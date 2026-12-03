@@ -34,6 +34,10 @@ export function buildItemStableAttrs(it, { depth = 0, zone = undefined } = {}) {
   if (it && typeof it._token === 'string' && it._token.length > 0) {
     attrs['data-item-token'] = it._token;
   }
+  // Host state name of a tray row bound to host state, filled when the menu opens.
+  if (it && typeof it.state === 'string' && it.state.length > 0) {
+    attrs['data-state'] = it.state;
+  }
   return attrs;
 }
 
@@ -467,6 +471,28 @@ export function normalizeSliderRange(it = {}) {
 }
 
 /**
+ * Wheel and arrow-key step of a normalized slider: the row's `step` capped at
+ * the range, or a twentieth of the range (at least 1) when `step` is not a
+ * positive integer. A constant slider (min === max) has step 0.
+ */
+export function sliderStep({ min, max, step }) {
+  const range = max - min;
+  if (range <= 0) return 0;
+  const s = +step;
+  if (Number.isInteger(s) && s >= 1) return Math.min(s, range);
+  return Math.max(1, Math.round(range / 20));
+}
+
+/**
+ * Star count of a rating row: `max` when it is an integer in 1..10, otherwise
+ * 5. Mirrors menu_action::RatingStarCount, which validates the reported value.
+ */
+export function ratingStarCount(it = {}) {
+  const n = +it.max;
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 5;
+}
+
+/**
  * Map a pointer client coordinate to a slider value.
  * Horizontal: min left, max right (clientX / width).
  * Vertical: min bottom, max top (clientY / height).
@@ -628,7 +654,7 @@ export function resolveNavRowRole({ kind, checkable, checked }) {
  * The literal key name "Enter" stays untranslated in both languages because it
  * names a physical key, not a word.
  */
-export function buildRichNavAriaLabel({ kind, label, value, min, max, locale }) {
+export function buildRichNavAriaLabel({ kind, label, value, min, max, stars = 5, locale }) {
   const zh = locale === 'zh';
   const name = label || kind || (zh ? '控件' : 'control');
   const hint = zh ? '按 Enter 键调整' : 'Press Enter to adjust';
@@ -639,8 +665,8 @@ export function buildRichNavAriaLabel({ kind, label, value, min, max, locale }) 
   }
   if (kind === 'rating') {
     return zh
-      ? `${name}，5 星中的 ${value} 星。${hint}`
-      : `${name}, ${value} of 5 stars. ${hint}`;
+      ? `${name}，${stars} 星中的 ${value} 星。${hint}`
+      : `${name}, ${value} of ${stars} stars. ${hint}`;
   }
   if (kind === 'segmented') {
     return zh

@@ -109,6 +109,8 @@ DropTargetBridge::DropTargetBridge(HWND target,
 
 void DropTargetBridge::BeginShutdown() {
     shuttingDown_ = true;
+    nativeFileSink_.reset();
+    nativeFileOwned_ = false;
     if (enterForwarded_ && delegate_ && delegate_->IsValid()) {
         delegate_->Leave();
     }
@@ -187,6 +189,32 @@ void DropTargetBridge::EmitDragEnded(const api::dnd::DragEndedPayload& payload) 
     Emit<api::dnd::events::DragEnded>(payload);
 }
 
+bool DropTargetBridge::ClaimForNativeFileSink(IDataObject* data, DWORD allowedMask) const {
+    // Only COPY is ever reported: a MOVE answer makes Explorer delete the user's source.
+    if ((allowedMask & DROPEFFECT_COPY) == 0) return false;
+    const auto sink = nativeFileSink_.lock();
+    if (!sink || !sink->Active()) return false;
+    // Asks for the format without reading the list; Drop reads the list it delivers
+    FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    if (data->QueryGetData(&format) != S_OK) return false;
+    sink->OnEnter();
+    return true;
+}
+
+DWORD DropTargetBridge::DropOnNativeFileSink(IDataObject* data, DWORD allowedMask) const noexcept {
+    try {
+        const auto sink = nativeFileSink_.lock();
+        if (!sink) return DROPEFFECT_NONE;
+        sink->OnLeave();
+        std::vector<std::wstring> paths = ReadHdropPaths(data, nullptr);
+        if (paths.empty()) return DROPEFFECT_NONE;
+        sink->Take(std::move(paths));
+        return allowedMask & DROPEFFECT_COPY;
+    } catch (...) {
+        return DROPEFFECT_NONE;
+    }
+}
+
 std::string DropTargetBridge::ClearActiveDrag() noexcept {
     std::string sessionId;
     // Moved out rather than copied, so this cannot throw and the caller still
@@ -252,6 +280,11 @@ HRESULT STDMETHODCALLTYPE DropTargetBridge::DragEnter(IDataObject* data, DWORD k
     }
 
     try {
+        nativeFileOwned_ = ClaimForNativeFileSink(data, allowedMask);
+        if (nativeFileOwned_) {
+            *effect = DROPEFFECT_COPY;
+            return S_OK;
+        }
         overTrace_ = OverTrace{};
         overForward_ = DragOverForwardState{};
         sawRendererEffect_ = false;
@@ -361,6 +394,10 @@ HRESULT STDMETHODCALLTYPE DropTargetBridge::DragOver(DWORD keyState, POINTL pt,
         return E_INVALIDARG;
     }
     const DWORD allowedMask = *effect;
+    if (nativeFileOwned_) {
+        *effect = allowedMask & DROPEFFECT_COPY;
+        return S_OK;
+    }
 
     try {
         if (shuttingDown_) {
@@ -444,6 +481,14 @@ HRESULT STDMETHODCALLTYPE DropTargetBridge::DragOver(DWORD keyState, POINTL pt,
 }
 
 HRESULT STDMETHODCALLTYPE DropTargetBridge::DragLeave() noexcept {
+    if (nativeFileOwned_) {
+        nativeFileOwned_ = false;
+        try {
+            if (const auto sink = nativeFileSink_.lock()) sink->OnLeave();
+        } catch (...) {
+        }
+        return S_OK;
+    }
     // Whether the matching Enter reached the delegate, read before the state is
     // cleared: an unpaired leave must not go downstream.
     const bool wasForwarded = enterForwarded_;
@@ -498,6 +543,11 @@ HRESULT STDMETHODCALLTYPE DropTargetBridge::Drop(IDataObject* data, DWORD keySta
         return E_INVALIDARG;
     }
     const DWORD allowedMask = *effect;
+    if (nativeFileOwned_) {
+        nativeFileOwned_ = false;
+        *effect = DropOnNativeFileSink(data, allowedMask);
+        return S_OK;
+    }
     // Read and cleared before anything can throw, for the same reason as in
     // DragEnter: the catch-all reports S_OK, and a stale flag or id would let the
     // next callback act on a gesture that already ended here.

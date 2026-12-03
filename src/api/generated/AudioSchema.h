@@ -39,6 +39,13 @@ struct GetOutputInfoResult;
 struct GetOutputInfoParams;
 struct GetStreamInfoResult;
 struct GetStreamInfoParams;
+struct AudioStreamInfo;
+struct GetAudioStreamsResult;
+struct GetAudioStreamsParams;
+struct GetAudioStreamSelectionResult;
+struct GetAudioStreamSelectionParams;
+struct SetAudioStreamResult;
+struct SetAudioStreamParams;
 struct IsVisualizationAvailableResult;
 struct IsVisualizationAvailableParams;
 struct DecodePcmResult;
@@ -64,6 +71,7 @@ struct StreamPayload;
 struct OutputDeviceChangedPayload;
 struct DspPresetChangedPayload;
 struct ReplaygainModeChangedPayload;
+struct AudioStreamChangedPayload;
 inline json ToJson(const SubscribeSpectrumResult& v);
 inline bool FromJson(const json& j, SubscribeSpectrumParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const UnsubscribeSpectrumResult& v);
@@ -88,6 +96,13 @@ inline json ToJson(const GetOutputInfoResult& v);
 inline bool FromJson(const json& j, GetOutputInfoParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const GetStreamInfoResult& v);
 inline bool FromJson(const json& j, GetStreamInfoParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const AudioStreamInfo& v);
+inline json ToJson(const GetAudioStreamsResult& v);
+inline bool FromJson(const json& j, GetAudioStreamsParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const GetAudioStreamSelectionResult& v);
+inline bool FromJson(const json& j, GetAudioStreamSelectionParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const SetAudioStreamResult& v);
+inline bool FromJson(const json& j, SetAudioStreamParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const IsVisualizationAvailableResult& v);
 inline bool FromJson(const json& j, IsVisualizationAvailableParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const DecodePcmResult& v);
@@ -113,6 +128,7 @@ inline json ToJson(const StreamPayload& v);
 inline json ToJson(const OutputDeviceChangedPayload& v);
 inline json ToJson(const DspPresetChangedPayload& v);
 inline json ToJson(const ReplaygainModeChangedPayload& v);
+inline json ToJson(const AudioStreamChangedPayload& v);
 
 struct SubscribeSpectrumResult {
     static constexpr std::array<std::string_view, 12> kFields{{"subscriptionId", "fftSize", "bands", "fps", "scale", "backgroundThrottle", "minFrequency", "maxFrequency", "output", "channels", "event", "streamReady"}};
@@ -684,6 +700,131 @@ inline bool FromJson(const json& j, GetStreamInfoParams&, std::string& error, co
         && r.OnlyKeys({});
 }
 
+struct AudioStreamInfo {
+    static constexpr std::array<std::string_view, 9> kFields{{"index", "default", "selected", "codec", "bitrate", "sampleRate", "channels", "language", "info"}};
+
+    std::int64_t index{};
+    bool default_{};
+    bool selected{};
+    std::optional<std::string> codec{};
+    std::optional<std::int64_t> bitrate{};
+    std::optional<std::int64_t> sampleRate{};
+    std::optional<std::int64_t> channels{};
+    std::optional<std::string> language{};
+    std::map<std::string, std::string> info{};
+};
+
+inline json ToJson(const AudioStreamInfo& v) {
+    json j = json::object();
+    api::results::Put(j, "index", v.index);
+    api::results::Put(j, "default", v.default_);
+    api::results::Put(j, "selected", v.selected);
+    api::results::Put(j, "codec", v.codec);
+    api::results::Put(j, "bitrate", v.bitrate);
+    api::results::Put(j, "sampleRate", v.sampleRate);
+    api::results::Put(j, "channels", v.channels);
+    api::results::Put(j, "language", v.language);
+    api::results::Put(j, "info", v.info);
+    return j;
+}
+
+struct GetAudioStreamsResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"path", "streams"}};
+
+    std::string path{};
+    std::vector<AudioStreamInfo> streams{};
+};
+
+inline json ToJson(const GetAudioStreamsResult& v) {
+    json j = json::object();
+    api::results::Put(j, "path", v.path);
+    api::results::Put(j, "streams", v.streams);
+    return j;
+}
+
+struct GetAudioStreamsParams {
+    static constexpr const char* kMethod = "audio.getAudioStreams";
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaRead, false, false, nullptr}}};
+    using Result = GetAudioStreamsResult;
+
+    std::string path{};
+};
+
+inline bool FromJson(const json& j, GetAudioStreamsParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"path"})
+        && r.Required("path", out.path)
+        && r.MinLength("path", out.path, 1);
+}
+
+struct GetAudioStreamSelectionResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"path", "selectedIndex"}};
+
+    std::string path{};
+    std::optional<std::int64_t> selectedIndex{};
+};
+
+inline json ToJson(const GetAudioStreamSelectionResult& v) {
+    json j = json::object();
+    api::results::Put(j, "path", v.path);
+    api::results::PutNullable(j, "selectedIndex", v.selectedIndex);
+    return j;
+}
+
+struct GetAudioStreamSelectionParams {
+    static constexpr const char* kMethod = "audio.getAudioStreamSelection";
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaRead, false, false, nullptr}}};
+    using Result = GetAudioStreamSelectionResult;
+
+    std::string path{};
+};
+
+inline bool FromJson(const json& j, GetAudioStreamSelectionParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"path"})
+        && r.Required("path", out.path)
+        && r.MinLength("path", out.path, 1);
+}
+
+struct SetAudioStreamResult {
+    static constexpr std::array<std::string_view, 3> kFields{{"path", "selectedIndex", "restarted"}};
+
+    std::string path{};
+    std::int64_t selectedIndex{};
+    bool restarted{};
+};
+
+inline json ToJson(const SetAudioStreamResult& v) {
+    json j = json::object();
+    api::results::Put(j, "path", v.path);
+    api::results::Put(j, "selectedIndex", v.selectedIndex);
+    api::results::Put(j, "restarted", v.restarted);
+    return j;
+}
+
+struct SetAudioStreamParams {
+    static constexpr const char* kMethod = "audio.setAudioStream";
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaRead, false, false, nullptr}}};
+    using Result = SetAudioStreamResult;
+
+    std::string path{};
+    std::optional<std::int64_t> index{};
+    bool restart = true;
+};
+
+inline bool FromJson(const json& j, SetAudioStreamParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"path", "index", "restart"})
+        && r.Required("path", out.path)
+        && r.MinLength("path", out.path, 1)
+        && r.Optional("index", out.index)
+        && r.Range("index", out.index, std::optional<std::int64_t>(0), std::nullopt)
+        && r.Optional("restart", out.restart);
+}
+
 struct IsVisualizationAvailableResult {
     static constexpr std::array<std::string_view, 1> kFields{{"available"}};
 
@@ -1138,6 +1279,20 @@ inline json ToJson(const ReplaygainModeChangedPayload& v) {
     return j;
 }
 
+struct AudioStreamChangedPayload {
+    static constexpr std::array<std::string_view, 2> kFields{{"path", "selectedIndex"}};
+
+    std::string path{};
+    std::int64_t selectedIndex{};
+};
+
+inline json ToJson(const AudioStreamChangedPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "path", v.path);
+    api::results::Put(j, "selectedIndex", v.selectedIndex);
+    return j;
+}
+
 namespace events {
 
 struct Spectrum {
@@ -1192,6 +1347,12 @@ struct ReplaygainModeChanged {
     static constexpr const char* kName = "audio:replaygainModeChanged";
     static constexpr bool kCustomName = false;
     using Payload = ReplaygainModeChangedPayload;
+};
+
+struct AudioStreamChanged {
+    static constexpr const char* kName = "audio:audioStreamChanged";
+    static constexpr bool kCustomName = false;
+    using Payload = AudioStreamChangedPayload;
 };
 
 }  // namespace events

@@ -98,7 +98,7 @@ interface ResponsePayload {
   status?: Int;
   /**
    * Response headers by name; of repeated headers the last one wins. Present on success.
-   * @zh 响应头键值对（键名转为小写；存在重复响应头时以最后出现的数值为准；请求成功时提供）
+   * @zh 响应头键值对（键名保持服务器给出的大小写；存在重复响应头时以最后出现的数值为准；请求成功时提供）
    */
   headers?: Record<string, string>;
   /**
@@ -205,8 +205,8 @@ interface RequestParams {
   timeout?: Int;
   /**
    * Return a receipt at once and deliver the response as `http:response`; `false` blocks until
-   * the response is in.
-   * @zh 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应）
+   * the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds.
+   * @zh 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应，fb2k.invoke() 最多等待 30 秒）
    * @default true
    */
   async?: boolean;
@@ -262,8 +262,8 @@ interface BodyRequestParams {
   timeout?: Int;
   /**
    * Return a receipt at once and deliver the response as `http:response`; `false` blocks until
-   * the response is in.
-   * @zh 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应）
+   * the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds.
+   * @zh 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应，fb2k.invoke() 最多等待 30 秒）
    * @default true
    */
   async?: boolean;
@@ -313,8 +313,8 @@ interface HeadParams {
   timeout?: Int;
   /**
    * Return a receipt at once and deliver the response as `http:response`; `false` blocks until
-   * the response is in.
-   * @zh 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应）
+   * the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds.
+   * @zh 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应，fb2k.invoke() 最多等待 30 秒）
    * @default true
    */
   async?: boolean;
@@ -353,7 +353,7 @@ interface RequestResult {
   /**
    * Response headers by name; of repeated headers the last one wins. Present in a synchronous
    * response.
-   * @zh 响应头键值对（键名转为小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供）
+   * @zh 响应头键值对（键名保持服务器给出的大小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供）
    */
   headers?: Record<string, string>;
   /**
@@ -388,7 +388,7 @@ interface HeadResult {
   /**
    * Response headers by name; of repeated headers the last one wins. Present in a synchronous
    * response.
-   * @zh 响应头键值对（键名转为小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供）
+   * @zh 响应头键值对（键名保持服务器给出的大小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供）
    */
   headers?: Record<string, string>;
   /**
@@ -419,9 +419,10 @@ interface DownloadParams {
    */
   url: string;
   /**
-   * File to write; path variables are expanded and missing folders are created. An existing
-   * file is replaced.
-   * @zh 待保存的目标文件路径（支持路径变量展开并自动创建缺失的父级目录；若目标文件已存在将被覆盖）
+   * File to write; path variables are expanded and missing folders are created. The download is
+   * written to `<saveTo>.part` and replaces an existing file only when it completes, so a failed
+   * download leaves the existing file unchanged.
+   * @zh 待保存的目标文件路径（支持路径变量展开并自动创建缺失的父级目录；下载先写入 `<saveTo>.part`，完成后才替换已有文件，下载失败时已有文件保持不变）
    * @minLength 1
    * @security Write
    */
@@ -442,8 +443,9 @@ interface DownloadParams {
   timeout?: Int;
   /**
    * Return a receipt at once and deliver the outcome as `http:downloadComplete`; `false` blocks
-   * until the file is written.
-   * @zh 是否以异步模式下载（默认 false，阻塞调用至文件写入完成；传 true 立即返回回执并通过 http:downloadComplete 派发结果）
+   * until the file is written, and `fb2k.invoke()` stops waiting for it after 30 seconds, so pass
+   * `true` for a download that can take longer.
+   * @zh 是否以异步模式下载（默认 false，阻塞调用至文件写入完成，fb2k.invoke() 最多等待 30 秒，可能更久的下载请传 true；传 true 立即返回回执并通过 http:downloadComplete 派发结果）
    * @default false
    */
   async?: boolean;

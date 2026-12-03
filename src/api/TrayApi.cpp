@@ -14,6 +14,7 @@
 #include "ui/UserInterface.h"
 #include "core/WebViewContext.h"
 #include "window/MainWindow.h"
+#include <climits>
 
 namespace {
 
@@ -107,6 +108,72 @@ struct TrayMenuParseError {
 
 std::vector<TrayMenuItem> ToStoredRows(const std::vector<tray::TrayMenuItem>& rows);
 
+// State names a `hostState` row may key its `states` by.
+bool IsStateOf(const std::string& hostState, const std::string& state) {
+    if (hostState == "playback") return state == "playing" || state == "paused" || state == "stopped";
+    if (hostState == "mute") return state == "muted" || state == "unmuted";
+    if (hostState == "playbackOrder") return TrayPlaybackOrderIndex(state).has_value();
+    return false;
+}
+
+// playbackOrder / hostState / states / bind / volumeScale: store them and
+// reject a placement the declaration forbids, so a stored row never looks like
+// a working control that silently does nothing.
+void ParseHostBoundFields(const tray::TrayMenuItem& item, TrayMenuItem& m) {
+    if (item.playbackOrder) {
+        if (m.type != "normal" || !m.submenu.empty()) {
+            throw TrayMenuParseError{ "playbackOrder requires a 'normal' leaf",
+                                      { {"id", m.id}, {"type", m.type} } };
+        }
+        if (!m.playbackAction.empty()) {
+            throw TrayMenuParseError{ "playbackOrder cannot be combined with playbackAction",
+                                      { {"id", m.id} } };
+        }
+        m.playbackOrder = *item.playbackOrder;
+    }
+    if (item.hostState) {
+        if (m.type != "normal" && m.type != "checkbox" && m.type != "submenu") {
+            throw TrayMenuParseError{ "hostState requires type 'normal', 'checkbox' or 'submenu'",
+                                      { {"id", m.id}, {"type", m.type} } };
+        }
+        m.hostState = *item.hostState;
+    }
+    if (item.states) {
+        if (m.hostState.empty()) {
+            throw TrayMenuParseError{ "states requires hostState", { {"id", m.id} } };
+        }
+        for (const auto& [state, look] : *item.states) {
+            if (!IsStateOf(m.hostState, state)) {
+                throw TrayMenuParseError{ "states key is not a state of hostState",
+                                          { {"id", m.id}, {"hostState", m.hostState}, {"state", state} } };
+            }
+            TrayStateLook stored;
+            stored.label = look.label;
+            if (look.iconSvg) {
+                stored.iconSvgViewBox = look.iconSvg->viewBox;
+                stored.iconSvgContent = look.iconSvg->content;
+            }
+            m.states.emplace(state, std::move(stored));
+        }
+    }
+    if (item.bind) {
+        if (m.type != "slider") {
+            throw TrayMenuParseError{ "bind requires type 'slider'", { {"id", m.id}, {"type", m.type} } };
+        }
+        if (item.min.value_or(0) != 0 || item.max.value_or(100) != 100) {
+            throw TrayMenuParseError{ "a volume-bound slider has the range 0 to 100",
+                                      { {"id", m.id}, {"min", item.min.value_or(0)}, {"max", item.max.value_or(100)} } };
+        }
+        m.bind = *item.bind;
+    }
+    if (item.volumeScale) {
+        if (m.bind.empty()) {
+            throw TrayMenuParseError{ "volumeScale requires bind", { {"id", m.id} } };
+        }
+        m.volumeScale = *item.volumeScale;
+    }
+}
+
 TrayMenuItem ToStored(const tray::TrayMenuItem& item) {
     TrayMenuItem m;
     m.id = item.id.value_or("");
@@ -144,6 +211,21 @@ TrayMenuItem ToStored(const tray::TrayMenuItem& item) {
         }
     }
     if (item.submenu) m.submenu = ToStoredRows(*item.submenu);
+    if (item.step) {
+        if (m.type != "slider") {
+            throw TrayMenuParseError{ "step requires type 'slider'", { {"id", m.id}, {"type", m.type} } };
+        }
+        m.step = static_cast<int>(std::min<std::int64_t>(*item.step, INT_MAX));
+    }
+    if (m.type == "rating") {
+        if (item.max && (*item.max < 1 || *item.max > menu_action::kMaxRatingStars)) {
+            throw TrayMenuParseError{
+                "rating max must be 1 to " + std::to_string(menu_action::kMaxRatingStars),
+                { {"id", m.id}, {"max", *item.max} }
+            };
+        }
+        m.maxValue = static_cast<int>(item.max.value_or(menu_action::kDefaultRatingStars));
+    }
     // Slider normalization: range order, value clamp, orientation only kept for sliders.
     if (m.type == "slider") {
         if (m.maxValue < m.minValue) std::swap(m.minValue, m.maxValue);
@@ -171,6 +253,7 @@ TrayMenuItem ToStored(const tray::TrayMenuItem& item) {
         }
         m.playbackAction = pa;
     }
+    ParseHostBoundFields(item, m);
     return m;
 }
 
@@ -204,8 +287,11 @@ tray::TrayMenuItem ToDeclared(const TrayMenuItem& m) {
     if (m.type == "slider") {
         out.min = m.minValue;
         out.max = m.maxValue;
+        if (m.step > 0) out.step = m.step;
         if (m.orientation == "vertical" || m.orientation == "horizontal") out.orientation = m.orientation;
     }
+    // A rating that was stored without `max` reads back without it.
+    if (m.type == "rating" && m.maxValue != menu_action::kDefaultRatingStars) out.max = m.maxValue;
     if (m.type == "segmented" && !m.segments.empty()) {
         std::vector<tray::TraySegment> segs;
         for (const auto& s : m.segments) {
@@ -221,6 +307,22 @@ tray::TrayMenuItem ToDeclared(const TrayMenuItem& m) {
     }
     if (!m.submenu.empty()) out.submenu = ToDeclaredRows(m.submenu);
     if (!m.playbackAction.empty()) out.playbackAction = m.playbackAction;
+    if (!m.playbackOrder.empty()) out.playbackOrder = m.playbackOrder;
+    if (!m.hostState.empty()) out.hostState = m.hostState;
+    if (!m.states.empty()) {
+        std::map<std::string, tray::TrayStateLook> states;
+        for (const auto& [state, look] : m.states) {
+            tray::TrayStateLook declared;
+            declared.label = look.label;
+            if (taskbar_tray_contracts::TrayItemHasRenderableIconSvg(look.iconSvgViewBox, look.iconSvgContent)) {
+                declared.iconSvg = tray::TrayIconSvg{look.iconSvgViewBox, look.iconSvgContent};
+            }
+            states.emplace(state, std::move(declared));
+        }
+        out.states = std::move(states);
+    }
+    if (!m.bind.empty()) out.bind = m.bind;
+    if (!m.volumeScale.empty()) out.volumeScale = m.volumeScale;
     return out;
 }
 
@@ -402,8 +504,11 @@ api::Result<void> TraySetCloseToTray(const tray::SetCloseToTrayParams& p) {
 
 api::Result<void> TraySetClickAction(const tray::SetClickActionParams& p) {
     if (IsPanelMode()) return api::PanelModeUnsupported("tray.setClickAction");
-    TrayIcon::GetInstance().SetClickAction(p.action == "toggleMainWindow"
-        ? tray_click::Action::ToggleMainWindow : tray_click::Action::Event);
+    if (!tray_click::IsActionAllowed(p.gesture, p.action)) {
+        return api::Fail("action is not available for this gesture", ApiErrorCode::INVALID_PARAMS,
+                         {{"details", {{"gesture", p.gesture}, {"action", p.action}}}});
+    }
+    TrayIcon::GetInstance().SetGestureAction(p.gesture, p.action);
     return api::Ok();
 }
 

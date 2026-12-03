@@ -18,6 +18,7 @@
 #include "window/WindowShellBase.h"
 #include "window/WindowGeometryMath.h"
 #include "webview/WebViewHost.h"
+#include "webview/OriginPolicy.h"
 #include "webview/TextScaleFactor.h"
 #include "settings/SecurityConfig.h"
 #include "settings/WindowStateConfig.h"
@@ -1892,6 +1893,13 @@ api::Result<wn::GetDevServerConfigResult> WindowGetDevServerConfig(const wn::Get
 
 
 api::Result<wn::SetDevServerConfigResult> WindowSetDevServerConfig(const wn::SetDevServerConfigParams& p) {
+    // 宿主把开发服务器的来源登记为可信。页面只能设回环地址，否则注入页面的脚本能让以后每次
+    // 都加载外部页面并给它完整的 API。首选项页面不受此限
+    if (p.devServerUrl && !p.devServerUrl->empty() &&
+        !origin_policy::IsLoopbackOrigin(origin_policy::OriginOf(Utf8ToWide(*p.devServerUrl)))) {
+        return api::Fail("The development server URL must be an http or https URL on localhost, 127.x.x.x or [::1]",
+                         ApiErrorCode::PERMISSION_DENIED);
+    }
     // 两个字段各自独立写入: 省略 devServerUrl 曾经会把已存的地址擦成空串,
     // 于是「只想打开开关」的调用把下次启动要用的地址一起丢掉了.
     if (p.useDevServer) {

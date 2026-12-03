@@ -7,60 +7,6 @@ using json = nlohmann::json;
 class IPlaylistService;
 class IPlaybackService;
 
-// ============================================
-// Playlist API Registration
-// ============================================
-//
-// Registered APIs (47):
-//   playlist.getCount
-//   playlist.getAll
-//   playlist.getActive
-//   playlist.setActive
-//   playlist.getPlaying
-//   playlist.create
-//   playlist.remove
-//   playlist.rename
-//   playlist.clear
-//   playlist.insertTracks
-//   playlist.getTrackCount
-//   playlist.getTracks
-//   playlist.getSelectedTracks
-//   playlist.setSelection
-//   playlist.removeTracks
-//   playlist.removeSelectedTracks
-//   playlist.moveTracks
-//   playlist.playTrack
-//   playlist.focusTrack
-//   playlist.getFocusTrack
-//   playlist.sort
-//   playlist.shuffle
-//   playlist.undo
-//   playlist.redo
-//   playlist.isAutoplaylist
-//   playlist.createAutoplaylist
-//   playlist.convertToAutoplaylist
-//   playlist.removeAutoplaylist
-//   playlist.getAutoplaylistInfo
-//   playlist.getAutoplaylistQuery
-//   playlist.duplicate
-//   playlist.addPaths
-//   playlist.addHandles
-//   playlist.getLockInfo
-//   playlist.isLocked
-//   playlist.getSelection
-//   playlist.selectAll
-//   playlist.deselectAll
-//   playlist.getFocusedTrack
-//   playlist.setFocusedTrack
-//   playlist.reverse
-//   playlist.reorder
-//   playlist.addPathsSequential
-//   playlist.addPathsAsync
-//   playlist.replaceAllAndPlay
-//   playlist.reorderPlaylists
-//   playlist.getAvailableColumns
-//
-
 // Register all playlist-related APIs with BridgeCore
 /** @brief Register the playlist.* API handlers and playlist:* events. */
 void RegisterPlaylistApi();

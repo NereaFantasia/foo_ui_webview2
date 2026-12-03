@@ -136,6 +136,21 @@ void RunOnMediaRead(const DeferredResponder& responder, F work, std::vector<std:
         std::move(paths));
 }
 
+// Runs `work` on the main thread, for a media read that has to finish there. An exception
+// it lets through answers INTERNAL_ERROR instead of escaping the main thread callback.
+template <class F>
+void ContinueOnMainThread(const DeferredResponder& responder, F work) {
+    fb2k::inMainThread([responder, work = std::move(work)]() mutable {
+        try {
+            work();
+        } catch (const std::exception& e) {
+            responder.SendError(e.what(), ApiErrorCode::INTERNAL_ERROR);
+        } catch (...) {
+            responder.SendError("Unknown internal error", ApiErrorCode::INTERNAL_ERROR);
+        }
+    });
+}
+
 // Runs `work` on the media read queue and answers with the api::Result it returns.
 template <class F>
 void AnswerFromMediaRead(const DeferredResponder& responder, F work, std::vector<std::string> paths = {}) {

@@ -307,14 +307,10 @@ LRESULT WebViewCuiPanel::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             return 0;
         }
         
-        // 用 Columns UI 当前的背景色填满客户区，包括 WebView 子窗口下面：页面透明处露出的就是它。
+        // 擦除包括 WebView 子窗口下面的整个客户区：页面透明处露出的就是它。
+        // 背景取自父窗口，容器自绘的渐变、图片才会透出；父窗口不应答时用 Columns UI 背景色。
         case WM_ERASEBKGND: {
-            RECT rc;
-            GetClientRect(hwnd, &rc);
-            if (HBRUSH brush = CreateSolidBrush(QueryHostBackground())) {
-                FillRect(reinterpret_cast<HDC>(wParam), &rc, brush);
-                DeleteObject(brush);
-            }
+            EraseHostBackground(hwnd, reinterpret_cast<HDC>(wParam));
             return 1;
         }
 

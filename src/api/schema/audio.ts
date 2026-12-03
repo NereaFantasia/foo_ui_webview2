@@ -71,10 +71,44 @@ export interface Api {
   getOutputInfo(): GetOutputInfoResult;
 
   /**
-   * Report the format of the playing track.
-   * @zh 报告正在播放的曲目的格式。
+   * Report the format of the playing track. For a file with several audio streams this is the
+   * selected stream, which changes with `setAudioStream` while the audio keeps coming from the
+   * old stream until the track is reopened.
+   * @zh 报告正在播放的曲目的格式。文件有多路音频流时，报告的是选中的流：`setAudioStream` 改变选择后立即随之变化，而播出的仍是原来的流，直到曲目重新打开。
    */
   getStreamInfo(): GetStreamInfoResult;
+
+  /**
+   * List the audio streams of a file and mark the default one and the one foobar2000 decodes.
+   * A file whose input offers no stream information returns an empty list. Unrelated to
+   * `subscribeStream`, which delivers live PCM.
+   * @zh 列出文件的音频流，并标出默认流和 foobar2000 解码的那一路。输入不提供流信息的文件返回空列表。与交付实时 PCM 的 `subscribeStream` 无关。
+   * @experimental
+   * @effect read
+   */
+  getAudioStreams(params: GetAudioStreamsParams): GetAudioStreamsResult;
+
+  /**
+   * Report which audio stream of a file foobar2000 decodes, without reading the file again once
+   * `getAudioStreams` or `setAudioStream` has seen the path. Suited to polling.
+   * @zh 报告 foobar2000 为该文件解码的音频流。路径被 `getAudioStreams` 或 `setAudioStream` 处理过之后不再读文件，适合轮询。
+   * @experimental
+   * @effect read
+   */
+  getAudioStreamSelection(params: GetAudioStreamSelectionParams): GetAudioStreamSelectionResult;
+
+  /**
+   * Store the audio stream foobar2000 decodes for a file, as the user's preference that the
+   * built-in stream selector shares. The stream changes when the file is opened again: the
+   * playing track keeps its current stream, so by default the host restarts it at the current
+   * position when it is this file and the selection changed. Fails with `NOT_SUPPORTED` when the
+   * file has no selectable streams.
+   * @zh 保存 foobar2000 为该文件解码的音频流，作为与自带流选择器共用的用户偏好。流在文件重新打开时才切换：正在播放的曲目仍用当前的流，因此该文件正在播放且选择改变时，宿主缺省在当前位置重启它。文件没有可选的音频流时以 `NOT_SUPPORTED` 失败。
+   * @experimental
+   * @effect write
+   * @idempotent
+   */
+  setAudioStream(params: SetAudioStreamParams): SetAudioStreamResult;
 
   /**
    * Report whether foobar2000 provides an active visualization stream (required by
@@ -209,6 +243,15 @@ export interface Events {
    * @delivery broadcast
    */
   replaygainModeChanged: ReplaygainModeChangedPayload;
+
+  /**
+   * `audio.setAudioStream` changed the selected audio stream of a file. A change made by
+   * another writer, such as the built-in stream selector, reaches pages as `metadb:changed`
+   * for the file's tracks.
+   * @zh `audio.setAudioStream` 改变了某个文件选中的音频流。其他写入者（如自带流选择器）的改动以该文件曲目的 `metadb:changed` 送达页面。
+   * @delivery broadcast
+   */
+  audioStreamChanged: AudioStreamChangedPayload;
 }
 
 /**
@@ -1108,6 +1151,158 @@ interface GetStreamInfoResult {
    * @zh 曲目长度，秒。
    */
   duration?: number;
+}
+
+// ---- getAudioStreams, getAudioStreamSelection, setAudioStream ----
+
+interface GetAudioStreamsParams {
+  /**
+   * File path; a `|subsong:N` suffix is ignored.
+   * @zh 文件路径；`|subsong:N` 后缀被忽略。
+   * @minLength 1
+   * @security MediaRead
+   */
+  path: string;
+}
+
+interface GetAudioStreamsResult {
+  /**
+   * The requested path.
+   * @zh 请求里的路径。
+   */
+  path: string;
+  /**
+   * The streams in index order; empty when the file's input offers no stream information.
+   * @zh 按序号排列的流；文件的输入不提供流信息时为空。
+   */
+  streams: AudioStreamInfo[];
+}
+
+interface AudioStreamInfo {
+  /**
+   * Zero-based index, the value `setAudioStream` takes.
+   * @zh 从 0 起的序号，也是 `setAudioStream` 接受的值。
+   */
+  index: Int;
+  /**
+   * The input's default stream.
+   * @zh 输入的默认流。
+   */
+  default: boolean;
+  /**
+   * The stream foobar2000 decodes: the user's preference, else the default.
+   * @zh foobar2000 解码的流：有用户偏好时取偏好，否则取默认流。
+   */
+  selected: boolean;
+  /**
+   * Codec name from the stream's `codec` info field.
+   * @zh 流的 `codec` 信息字段里的编码名。
+   */
+  codec?: string;
+  /**
+   * Bitrate in kbps, from the `bitrate` info field.
+   * @zh 码率，kbps，取自 `bitrate` 信息字段。
+   */
+  bitrate?: Int;
+  /**
+   * Sample rate in Hz, from the `samplerate` info field.
+   * @zh 采样率，Hz，取自 `samplerate` 信息字段。
+   */
+  sampleRate?: Int;
+  /**
+   * Channel count, from the `channels` info field.
+   * @zh 声道数，取自 `channels` 信息字段。
+   */
+  channels?: Int;
+  /**
+   * Language code from the `stream_language` info field, such as `eng`.
+   * @zh 语言代码，取自 `stream_language` 信息字段，如 `eng`。
+   */
+  language?: string;
+  /**
+   * Every info field of the stream as foobar2000 reports it.
+   * @zh foobar2000 报告的该流的全部信息字段。
+   */
+  info: Record<string, string>;
+}
+
+interface GetAudioStreamSelectionParams {
+  /**
+   * File path; a `|subsong:N` suffix is ignored.
+   * @zh 文件路径；`|subsong:N` 后缀被忽略。
+   * @minLength 1
+   * @security MediaRead
+   */
+  path: string;
+}
+
+interface GetAudioStreamSelectionResult {
+  /**
+   * The requested path.
+   * @zh 请求里的路径。
+   */
+  path: string;
+  /**
+   * Index of the stream foobar2000 decodes; `null` when the file's input offers no stream
+   * information.
+   * @zh foobar2000 解码的流的序号；文件的输入不提供流信息时为 `null`。
+   */
+  selectedIndex: Int | null;
+}
+
+interface SetAudioStreamParams {
+  /**
+   * File path; a `|subsong:N` suffix is ignored.
+   * @zh 文件路径；`|subsong:N` 后缀被忽略。
+   * @minLength 1
+   * @security MediaRead
+   */
+  path: string;
+  /**
+   * Index of the stream to decode; omit to clear the preference and use the default stream. An
+   * index beyond the stream count fails with `INVALID_PARAMS`.
+   * @zh 要解码的流的序号；省略则清除偏好，改用默认流。超过流数量的序号返回 `INVALID_PARAMS`。
+   * @minimum 0
+   */
+  index?: Int;
+  /**
+   * Restart the playing track at its current position when it is this file and the selected
+   * stream changed. With `false` the new stream applies the next time the file is opened.
+   * @zh 该文件正在播放且选中的流改变时，在当前位置重启该曲目。为 `false` 时，新流在下次打开该文件时生效。
+   * @default true
+   */
+  restart?: boolean;
+}
+
+interface SetAudioStreamResult {
+  /**
+   * The requested path.
+   * @zh 请求里的路径。
+   */
+  path: string;
+  /**
+   * Index of the stream foobar2000 decodes after the change.
+   * @zh 变化后 foobar2000 解码的流的序号。
+   */
+  selectedIndex: Int;
+  /**
+   * The playing track was restarted.
+   * @zh 宿主重启了正在播放的曲目。
+   */
+  restarted: boolean;
+}
+
+interface AudioStreamChangedPayload {
+  /**
+   * Path of the file, as given to `audio.setAudioStream`.
+   * @zh 文件路径，同传给 `audio.setAudioStream` 的路径。
+   */
+  path: string;
+  /**
+   * Index of the stream foobar2000 decodes after the change.
+   * @zh 变化后 foobar2000 解码的流的序号。
+   */
+  selectedIndex: Int;
 }
 
 // ---- isVisualizationAvailable ----

@@ -35,6 +35,27 @@ export interface Api {
    * @zh 弹出 foobar2000 主窗口上下文菜单（省略坐标、传入非正数或传入坐标与实际光标距离超过 50 像素时，自动纠正为当前系统光标位置以适配高 DPI 场景）
    */
   showContextMenu(params: ShowContextMenuParams): void;
+
+  /**
+   * List the registered user interface modules, such as the Default User Interface, Columns UI
+   * and this plugin.
+   * @zh 列出已注册的界面模块，例如默认界面、Columns UI 与本插件
+   * @experimental
+   */
+  getModules(): GetModulesResult;
+
+  /**
+   * Make `guid` the user interface module that foobar2000 loads at startup, then restart
+   * foobar2000; the response is sent before the restart. Selecting the module that is already
+   * selected changes nothing and returns `restarting: false`. Fails without changing anything
+   * with `INVALID_PARAMS` for a malformed GUID, `NOT_FOUND` when no registered module has it, and
+   * `NOT_SUPPORTED` when the host cannot read foobar2000's module setting. Fails with
+   * `OPERATION_FAILED` when foobar2000 does not run the restart; the module then loads at the
+   * next start.
+   * @zh 将 `guid` 设为 foobar2000 启动时加载的界面模块，然后重启 foobar2000；应答在重启前发出。选择已选中的模块时不做改动，返回 `restarting: false`。GUID 格式错误时以 `INVALID_PARAMS` 失败，没有该 GUID 的已注册模块时以 `NOT_FOUND` 失败，宿主读不到 foobar2000 的界面模块设置时以 `NOT_SUPPORTED` 失败，这三种情况都不做改动。foobar2000 没有执行重启时以 `OPERATION_FAILED` 失败，新模块在下次启动时加载
+   * @experimental
+   */
+  setModule(params: SetModuleParams): SetModuleResult;
 }
 
 export interface Events {
@@ -276,4 +297,47 @@ interface ShowContextMenuParams {
    * @default -1
    */
   y?: Int;
+}
+
+interface GetModulesResult {
+  /**
+   * Registered modules, in the order foobar2000 lists them.
+   * @zh 已注册的界面模块，按 foobar2000 列出的顺序
+   */
+  modules: UiModule[];
+}
+
+interface UiModule {
+  /**
+   * Module GUID in braces, the value `setModule` takes.
+   * @zh 带花括号的模块 GUID，即 `setModule` 接受的值
+   */
+  guid: string;
+  /**
+   * Name the module reports.
+   * @zh 模块自身报告的名称
+   */
+  name: string;
+  /**
+   * Whether foobar2000 loads this module at startup. Every entry is `false` when the host cannot
+   * read foobar2000's module setting.
+   * @zh 是否为 foobar2000 启动时加载的模块。宿主读不到 foobar2000 的界面模块设置时全部为 `false`
+   */
+  current: boolean;
+}
+
+interface SetModuleParams {
+  /**
+   * GUID of a registered module, as listed by `getModules`.
+   * @zh 已注册模块的 GUID，取自 `getModules`
+   */
+  guid: string;
+}
+
+interface SetModuleResult {
+  /**
+   * `false` when the module was already selected and nothing changed.
+   * @zh 模块已被选中、没有改动时为 `false`
+   */
+  restarting: boolean;
 }

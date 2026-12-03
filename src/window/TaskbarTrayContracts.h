@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
+#include <vector>
+#include "window/MenuActionContract.h"
 
 namespace taskbar_tray_contracts {
 
@@ -77,15 +80,43 @@ inline bool RichTrayItemKeepsMenuOpen(const std::string& type) {
     return type == "rating" || type == "slider" || type == "segmented";
 }
 
-// Native degrade: a rating item becomes a "1..N stars" submenu.
-inline int RatingNativeLevelCount() {
-    return 5;
+// Native degrade: a rating item becomes a "1..N stars" submenu, N being the
+// row's star count.
+inline int RatingNativeLevelCount(int max) {
+    return menu_action::RatingStarCount(max);
 }
 
 // Native degrade: a slider item becomes a stepped submenu (inclusive of both
-// endpoints), so SliderNativeStopCount stops span min..max.
+// endpoints). Without a usable step, SliderNativeStopCount stops span min..max.
 inline int SliderNativeStopCount() {
     return 5;
+}
+
+// Most entries a stepped slider submenu may hold before it falls back to
+// SliderNativeStopCount evenly spaced stops.
+inline constexpr long long kMaxSliderNativeStops = 21;
+
+// Values the native slider submenu offers, ascending and distinct, for a
+// normalized range with min < max. A positive step (capped at the range) gives
+// min, min + step, … and max when that is at most kMaxSliderNativeStops entries.
+inline std::vector<int> SliderNativeStops(int min, int max, int step) {
+    std::vector<int> out;
+    const long long range = static_cast<long long>(max) - min;
+    if (step > 0) {
+        const long long s = std::min<long long>(step, range);
+        if ((range + s - 1) / s + 1 <= kMaxSliderNativeStops) {
+            for (long long v = min; v < max; v += s) out.push_back(static_cast<int>(v));
+            out.push_back(max);
+            return out;
+        }
+    }
+    const long long span = SliderNativeStopCount() - 1;
+    for (long long s = 0; s <= span; ++s) {
+        const int val = static_cast<int>(min + range * s / span);
+        // A narrow range (e.g. 0..2) would repeat values across five stops.
+        if (out.empty() || out.back() != val) out.push_back(val);
+    }
+    return out;
 }
 
 // Returns true when `value` is a whole number. Nothing on the tray path calls

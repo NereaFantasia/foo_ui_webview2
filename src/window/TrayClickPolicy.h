@@ -1,22 +1,54 @@
 #pragma once
 #include <cstdint>
+#include <string>
+#include <string_view>
+#include "window/MenuActionContract.h"
 
 namespace tray_click {
-enum class Action { Event, ToggleMainWindow };
+// How left clicks are handled. Event sends the page events at once. Native runs
+// a host action and waits one double-click interval to tell a click from a
+// double click.
+enum class Action { Event, Native };
 enum class Input { Down, Up, DoubleClick };
 struct Timer {
     std::uintptr_t id = 0;
     std::uint64_t generation = 0;
     std::uint64_t deadline = 0;
 };
+
+// Whether `action` may be set for `gesture` (the declared tokens of
+// tray.setClickAction). Window and playback actions fit every gesture; `event`
+// fits the click and the double click, `followClick` only the double click and
+// `none` only the middle click.
+inline bool IsActionAllowed(std::string_view gesture, std::string_view action) {
+    const bool native = action == "toggleMainWindow" || action == "showMainWindow" ||
+        menu_action::PlaybackActionFromString(std::string(action)).has_value();
+    if (gesture == "click") return native || action == "event";
+    if (gesture == "doubleClick") return native || action == "event" || action == "followClick";
+    if (gesture == "middleClick") return native || action == "none";
+    return false;
+}
+
 class Policy {
 public:
     void SetAction(Action action) { ResetGesture(); action_ = action; }
     Action GetAction() const { return action_; }
+    // In Native mode, a double click that cancels the pending click runs its own
+    // action instead of one click action.
+    void SetDoubleDistinct(bool distinct) { ResetGesture(); doubleDistinct_ = distinct; }
+    bool DoubleDistinct() const { return doubleDistinct_; }
     void Created() { created_ = true; }
-    void Destroyed() { ResetGesture(); created_ = false; action_ = Action::Event; }
+    void Destroyed() {
+        ResetGesture();
+        created_ = false;
+        action_ = Action::Event;
+        doubleDistinct_ = false;
+    }
     void Rebuilding() { ResetGesture(); created_ = false; }
-    unsigned Handle(Input input, std::uint64_t now, unsigned interval) {
+    // Returns the number of click actions to run now. When a distinct double
+    // click cancels the pending click, returns 0 and sets *doubleClick instead.
+    unsigned Handle(Input input, std::uint64_t now, unsigned interval, bool* doubleClick = nullptr) {
+        if (doubleClick) *doubleClick = false;
         if (!created_) {
             if (input == Input::Up) { down_ = false; residualUp_ = false; }
             return 0;
@@ -36,6 +68,10 @@ public:
             residualUp_ = true;
             if (!pending_.id) return 0;
             CancelPending();
+            if (doubleDistinct_) {
+                if (doubleClick) *doubleClick = true;
+                return 0;
+            }
             return 1;
         }
         if (!down_) return 0;
@@ -47,7 +83,7 @@ public:
         return previous;
     }
     unsigned Expire(Timer timer, std::uint64_t now) {
-        if (!created_ || action_ != Action::ToggleMainWindow || !timer.id ||
+        if (!created_ || action_ != Action::Native || !timer.id ||
             timer.id != pending_.id || timer.generation != generation_ || now < pending_.deadline) return 0;
         CancelPending();
         return 1;
@@ -62,6 +98,7 @@ private:
         CancelPending();
     }
     Action action_ = Action::Event;
+    bool doubleDistinct_ = false;
     bool created_ = false;
     bool down_ = false;
     bool residualUp_ = false;

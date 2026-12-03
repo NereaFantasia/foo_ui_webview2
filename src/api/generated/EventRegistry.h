@@ -45,6 +45,7 @@ using All = std::tuple<
     api::audio::events::OutputDeviceChanged,
     api::audio::events::DspPresetChanged,
     api::audio::events::ReplaygainModeChanged,
+    api::audio::events::AudioStreamChanged,
     api::cursor::events::HiddenChanged,
     api::dnd::events::Enter,
     api::dnd::events::Leave,

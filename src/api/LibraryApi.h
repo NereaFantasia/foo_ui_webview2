@@ -1,42 +1,16 @@
 ﻿#pragma once
 #include "pch.h"
+#include "domain/library/LibraryLists.h"
 #include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
 
-// ============================================
-// Library API Registration
-// ============================================
-//
-// Registered APIs (25):
-//   library.isEnabled
-//   library.getStats
-//   library.invalidateCache
-//   library.getCacheStats
-//   library.search
-//   library.getAlbums
-//   library.getArtists
-//   library.getGenres
-//   library.getAlbumTracks
-//   library.getArtistTracks
-//   library.getRandomTracks
-//   library.rescan
-//   library.addToPlaylist
-//   library.getArtistAlbums
-//   library.getFieldValues
-//   library.query
-//   library.getRoots
-//   library.browseTree
-//   library.browseDirectory
-//   library.getStatus
-//   library.getCount
-//   library.getAll
-//   library.getByPath
-//   library.getRecentlyAdded
-//   library.refresh
-//
-
 // Register all library-related APIs with BridgeCore
 /** @brief Register the library.* (media library) API handlers. */
 void RegisterLibraryApi();
+
+namespace library_lists {
+// library.createList 创建的列表。只在主线程访问；宿主导航开始与析构时按 hostSerial 撤销。
+LibraryLists<metadb_handle_list>& Lists();
+}  // namespace library_lists
 

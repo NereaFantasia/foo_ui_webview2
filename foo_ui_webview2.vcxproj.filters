@@ -96,6 +96,9 @@
     <ClCompile Include="src\ui\BackgroundService.cpp">
       <Filter>src\ui</Filter>
     </ClCompile>
+    <ClCompile Include="src\ui\UiModuleSwitch.cpp">
+      <Filter>src\ui</Filter>
+    </ClCompile>
     <ClCompile Include="src\ui\WebViewMainMenu.cpp">
       <Filter>src\ui</Filter>
     </ClCompile>
@@ -106,6 +109,15 @@
       <Filter>src\core</Filter>
     </ClCompile>
     <ClCompile Include="src\core\FrontendDirectoryPolicy.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\HttpFetch.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\HttpFetchRules.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\TemplateInstaller.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
     <ClCompile Include="src\core\FrontendDirectoryResolver.cpp">
@@ -160,6 +172,9 @@
       <Filter>src\utils</Filter>
     </ClCompile>
     <ClCompile Include="src\window\MainWindow.cpp">
+      <Filter>src\window</Filter>
+    </ClCompile>
+    <ClCompile Include="src\window\OnboardingDropSink.cpp">
       <Filter>src\window</Filter>
     </ClCompile>
     <ClCompile Include="src\window\MainWindowActivation.cpp">
@@ -395,10 +410,25 @@
     <ClInclude Include="src\ui\BackgroundService.h">
       <Filter>src\ui</Filter>
     </ClInclude>
+    <ClInclude Include="src\ui\UiModuleSwitch.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
     <ClInclude Include="src\core\QueueManagerInternal.h">
       <Filter>src\core</Filter>
     </ClInclude>
     <ClInclude Include="src\core\FrontendDirectoryPolicy.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\HttpFetch.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\HttpFetchRules.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\TemplateInstallPlan.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\TemplateInstaller.h">
       <Filter>src\core</Filter>
     </ClInclude>
     <ClInclude Include="src\core\JitSessionModel.h">
@@ -435,6 +465,9 @@
       <Filter>src\domain\library</Filter>
     </ClInclude>
     <ClInclude Include="src\domain\library\LibraryChangeLog.h">
+      <Filter>src\domain\library</Filter>
+    </ClInclude>
+    <ClInclude Include="src\domain\library\LibraryLists.h">
       <Filter>src\domain\library</Filter>
     </ClInclude>
     <ClInclude Include="src\domain\library\LibrarySync.h">
@@ -674,6 +707,12 @@
     <ClInclude Include="src\webview\dnd\ChainedDelegate.h">
       <Filter>src\webview\dnd</Filter>
     </ClInclude>
+    <ClInclude Include="src\webview\dnd\NativeFileDropSink.h">
+      <Filter>src\webview\dnd</Filter>
+    </ClInclude>
+    <ClInclude Include="src\window\OnboardingDropSink.h">
+      <Filter>src\window</Filter>
+    </ClInclude>
     <ClInclude Include="src\webview\dnd\DropTargetBridge.h">
       <Filter>src\webview\dnd</Filter>
     </ClInclude>
@@ -760,5 +799,13 @@
     <ClCompile Include="src\webview\WebViewHostMedia.cpp">
       <Filter>src\webview</Filter>
     </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\api\AudioStreamApi.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClInclude Include="src\api\AudioStreamApi.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

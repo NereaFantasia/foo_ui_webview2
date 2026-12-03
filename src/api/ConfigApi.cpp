@@ -9,6 +9,7 @@
 #include "api/generated/ConfigSchema.h"
 #include "version.h"
 #include <foobar2000/SDK/replaygain.h>
+#include "settings/SecurityConfig.h"
 #include "utils/GuidUtils.h"
 #include <sstream>
 
@@ -321,6 +322,10 @@ namespace {
         GUID guid = {};
         if (!StringToGuid(params.guid, guid)) {
             return api::Fail("Invalid GUID format", ApiErrorCode::INVALID_PARAMS);
+        }
+        if (security_config::IsPageWriteProtectedAdvancedEntry(guid)) {
+            return api::Fail("This security setting can only be changed in Preferences",
+                             ApiErrorCode::PERMISSION_DENIED);
         }
 
         service_ptr_t<advconfig_entry> entry;

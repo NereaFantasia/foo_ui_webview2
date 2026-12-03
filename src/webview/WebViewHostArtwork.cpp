@@ -12,6 +12,7 @@
 #include "api/ArtworkRequestParser.h"
 #include "utils/ArtworkCacheKey.h"
 #include "utils/ImageUtils.h"
+#include "utils/MediaContainerPath.h"
 #include "utils/SubsongUtils.h"
 #include "domain/PathSecurity.h"
 #include <wrl/event.h>
@@ -30,31 +31,30 @@ using namespace Microsoft::WRL;
 // share the same folder image to reuse the same resized JPEG entry.
 // ==========================================================================
 namespace {
-    struct NegativeCacheEntry {
-        std::chrono::steady_clock::time_point timestamp;
-    };
-
     static constexpr size_t MAX_SCALED_CACHE = 500;
     static constexpr size_t MAX_SCALED_CACHE_BYTES = 64ull * 1024 * 1024;
     static constexpr int SCALED_CACHE_TTL_SEC = 300;  // entries without a source fingerprint only
+    static constexpr size_t MAX_NEGATIVE_CACHE = 4096;
     static constexpr int NEGATIVE_CACHE_TTL_SEC = 30;
 
-    // Positive cache locks internally; both the async completion callback and the
-    // synchronous fallback write through it so one eviction policy applies.
+    // Both caches lock internally; the async completion callback and the
+    // synchronous fallback write through them so one eviction policy applies.
     artwork_cache::ScaledArtworkCache s_scaledArtworkCache{artwork_cache::ScaledArtworkLimits{
         MAX_SCALED_CACHE, MAX_SCALED_CACHE_BYTES, std::chrono::seconds(SCALED_CACHE_TTL_SEC)}};
 
-    std::unordered_map<std::string, NegativeCacheEntry> s_artworkNegativeCache;
-    std::mutex s_artworkNegativeCacheMutex;
+    artwork_cache::ArtworkMissCache s_artworkMissCache{
+        MAX_NEGATIVE_CACHE, std::chrono::seconds(NEGATIVE_CACHE_TTL_SEC)};
 }
 
 // Compute a source-content fingerprint from filesystem metadata.
-// Returns an empty string when no source paths are accessible.
+// Returns an empty string when there are no source paths.
 static std::string ComputeSourceFingerprint(const std::vector<std::string>& sourcePaths) {
     std::string data;
     data.reserve(sourcePaths.size() * 64);
     for (const auto& p : sourcePaths) {
-        const std::wstring wp = pfc::stringcvt::string_wide_from_utf8(p.c_str()).get_ptr();
+        // Source paths are canonical (file://, archive://); the stat needs the file on disk.
+        const std::string onDisk = media_container_path::Unwrap(p);
+        const std::wstring wp = pfc::stringcvt::string_wide_from_utf8(onDisk.c_str()).get_ptr();
         WIN32_FILE_ATTRIBUTE_DATA attrs = {};
         if (GetFileAttributesExW(wp.c_str(), GetFileExInfoStandard, &attrs)) {
             const uint64_t mtime =
@@ -108,19 +108,27 @@ static ArtworkLookup ResolveArtworkLookup(const std::string& path, const std::st
     return lookup;
 }
 
-// True while a recorded miss is younger than NEGATIVE_CACHE_TTL_SEC; drops an expired one.
+// ETag is exposed so that cross-origin page scripts can read it, for example to
+// revalidate a cover they keep in their own storage.
+static std::wstring ArtworkOkHeaders(const std::string& mimeType, const std::string& etag) {
+    return L"Content-Type: " + std::wstring(mimeType.begin(), mimeType.end()) +
+           L"\r\nCache-Control: public, max-age=86400\r\nETag: " +
+           std::wstring(etag.begin(), etag.end()) +
+           L"\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: ETag\r\n";
+}
+
+static std::wstring ArtworkNotModifiedHeaders(const std::string& etag) {
+    return L"ETag: " + std::wstring(etag.begin(), etag.end()) +
+           L"\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\n"
+           L"Access-Control-Expose-Headers: ETag\r\n";
+}
+
 static bool IsNegativeCacheHit(const std::string& negCacheKey) {
-    std::lock_guard lock(s_artworkNegativeCacheMutex);
-    auto nit = s_artworkNegativeCache.find(negCacheKey);
-    if (nit == s_artworkNegativeCache.end()) {
-        return false;
-    }
-    const auto age = std::chrono::steady_clock::now() - nit->second.timestamp;
-    if (std::chrono::duration_cast<std::chrono::seconds>(age).count() < NEGATIVE_CACHE_TTL_SEC) {
-        return true;
-    }
-    s_artworkNegativeCache.erase(nit);
-    return false;
+    return s_artworkMissCache.Contains(negCacheKey, std::chrono::steady_clock::now());
+}
+
+static void RecordNegativeCacheMiss(const std::string& negCacheKey) {
+    s_artworkMissCache.Record(negCacheKey, std::chrono::steady_clock::now());
 }
 
 // WorkItem::prepare of the resource handler: the lookup and the three cache answers
@@ -177,12 +185,7 @@ static bool TryRespondFromScaledCache(
     IStream* cacheStream = SHCreateMemStream(
         hitBytes.data(), static_cast<UINT>(hitBytes.size()));
     if (!cacheStream) return false;
-    const std::wstring mimeTypeW(hit->mimeType.begin(), hit->mimeType.end());
-    const std::wstring etagW(etag.begin(), etag.end());
-    std::wstring headers = L"Content-Type: " + mimeTypeW + L"\r\n";
-    headers += L"Cache-Control: public, max-age=86400\r\n";
-    headers += L"ETag: " + etagW + L"\r\n";
-    headers += L"Access-Control-Allow-Origin: *\r\n";
+    const std::wstring headers = ArtworkOkHeaders(hit->mimeType, etag);
     wil::com_ptr<ICoreWebView2WebResourceResponse> response;
     if (SUCCEEDED(environment->CreateWebResourceResponse(
             cacheStream, 200, L"OK", headers.c_str(), &response))) {
@@ -415,32 +418,18 @@ void WebViewHost::SetupCustomProtocol() {
                                 sharedBytes->data(),
                                 static_cast<UINT>(sharedBytes->size()));
                             if (stream) {
-                                const std::wstring mimeW(
-                                    result.mime.begin(), result.mime.end());
-                                const std::wstring etagW(
-                                    result.etag.begin(), result.etag.end());
-                                std::wstring h = L"Content-Type: " + mimeW + L"\r\n";
-                                h += L"Cache-Control: public, max-age=86400\r\n";
-                                h += L"ETag: " + etagW + L"\r\n";
-                                h += L"Access-Control-Allow-Origin: *\r\n";
+                                const std::wstring h = ArtworkOkHeaders(result.mime, result.etag);
                                 envCapture->CreateWebResourceResponse(
                                     stream, 200, L"OK", h.c_str(), &response);
                                 stream->Release();
                             }
                         } else if (result.statusCode == 304 || result.is304) {
-                            const std::wstring etagW(
-                                result.etag.begin(), result.etag.end());
-                            const std::wstring h304 =
-                                L"ETag: " + etagW + L"\r\n"
-                                L"Cache-Control: no-cache\r\n"
-                                L"Access-Control-Allow-Origin: *\r\n";
+                            const std::wstring h304 = ArtworkNotModifiedHeaders(result.etag);
                             envCapture->CreateWebResourceResponse(
                                 nullptr, 304, L"Not Modified", h304.c_str(), &response);
                         } else if (result.statusCode == 404) {
                             if (result.isNegative && !result.negCacheKey.empty()) {
-                                std::lock_guard lock(s_artworkNegativeCacheMutex);
-                                s_artworkNegativeCache[result.negCacheKey] =
-                                    NegativeCacheEntry{std::chrono::steady_clock::now()};
+                                RecordNegativeCacheMiss(result.negCacheKey);
                             }
                             envCapture->CreateWebResourceResponse(
                                 nullptr, 404, L"Not Found",
@@ -526,11 +515,7 @@ void WebViewHost::SetupCustomProtocol() {
                         const std::string ifNoneMatchStr(
                             pfc::stringcvt::string_utf8_from_wide(ifNoneMatch.get()).get_ptr());
                         if (ifNoneMatchStr == etag) {
-                            const std::wstring etagW(etag.begin(), etag.end());
-                            const std::wstring headers304 =
-                                L"ETag: " + etagW + L"\r\n"
-                                L"Cache-Control: no-cache\r\n"
-                                L"Access-Control-Allow-Origin: *\r\n";
+                            const std::wstring headers304 = ArtworkNotModifiedHeaders(etag);
                             wil::com_ptr<ICoreWebView2WebResourceResponse> response;
                             if (SUCCEEDED(environment_->CreateWebResourceResponse(
                                     nullptr, 304, L"Not Modified",
@@ -558,12 +543,7 @@ void WebViewHost::SetupCustomProtocol() {
                 bool found = artwork_internal::GetArtworkBinaryForPath(pathUtf8, artworkType, artwork);
                 
                 if (!found || artwork.bytes.empty()) {
-                    // Write negative cache so repeated requests skip the extractor.
-                    {
-                        std::lock_guard lock(s_artworkNegativeCacheMutex);
-                        s_artworkNegativeCache[negCacheKey] =
-                            NegativeCacheEntry{std::chrono::steady_clock::now()};
-                    }
+                    RecordNegativeCacheMiss(negCacheKey);
                     instrumentation.Complete("missing", "artwork-not-found");
                     artworkLifecycle_.Complete(*lifecycleCapture);
                     wil::com_ptr<ICoreWebView2WebResourceResponse> response;
@@ -619,13 +599,7 @@ void WebViewHost::SetupCustomProtocol() {
                     static_cast<UINT>(finalSize)
                 );
                 if (stream) {
-                    std::wstring mimeTypeW(finalMimeType.begin(), finalMimeType.end());
-                    std::wstring etagW(etag.begin(), etag.end());
-                    
-                    std::wstring headers = L"Content-Type: " + mimeTypeW + L"\r\n";
-                    headers += L"Cache-Control: public, max-age=86400\r\n";  // no immutable
-                    headers += L"ETag: " + etagW + L"\r\n";
-                    headers += L"Access-Control-Allow-Origin: *\r\n";
+                    const std::wstring headers = ArtworkOkHeaders(finalMimeType, etag);
 
                     wil::com_ptr<ICoreWebView2WebResourceResponse> response;
                     if (SUCCEEDED(environment_->CreateWebResourceResponse(

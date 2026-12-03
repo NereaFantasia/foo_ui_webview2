@@ -11,9 +11,10 @@ export interface Api {
   create(params: CreateParams): void;
 
   /**
-   * Remove the tray icon, cancel pending clicks and reset the click action to `event`. A main
-   * window hidden to the tray is shown again, since nothing else could bring it back.
-   * @zh 销毁系统托盘图标（取消挂起的待处理点击，并将左键点击动作重置为 event；若主窗口当前处于隐藏到托盘状态，将自动恢复显示以防界面无法唤回）
+   * Remove the tray icon, cancel pending clicks and restore the default action of every icon
+   * gesture (see `setClickAction`). A main window hidden to the tray is shown again, since nothing
+   * else could bring it back.
+   * @zh 销毁系统托盘图标（取消挂起的待处理点击，并将各图标手势的动作恢复为缺省值，见 setClickAction；若主窗口当前处于隐藏到托盘状态，将自动恢复显示以防界面无法唤回）
    */
   destroy(): void;
 
@@ -40,9 +41,9 @@ export interface Api {
    * other zones are left as they are. Nothing is stored when any row is rejected or the
    * resource limits are exceeded. An ordinary row reports its click through
    * `tray:menuItemClicked`; the built-in playback and system rows, and rows declaring
-   * `playbackAction`, run natively and do not. To replace every zone at once, use
-   * `setMenuZones`.
-   * @zh 整体替换指定分区（由 config.customPosition 指定，默认为 top）的自定义菜单项（其余分区保持不变；任一菜单项校验失败或超出资源配额时整体放弃更新；普通菜单项点击时通过 tray:menuItemClicked 派发事件，内置播放/系统项与声明了 playbackAction 的项由宿主原生直接执行而不派发事件；如需单次原子更新全部三个分区请使用 setMenuZones）
+   * `playbackAction`, `playbackOrder` or `bind`, run natively and do not. To replace every zone
+   * at once, use `setMenuZones`.
+   * @zh 整体替换指定分区（由 config.customPosition 指定，默认为 top）的自定义菜单项（其余分区保持不变；任一菜单项校验失败或超出资源配额时整体放弃更新；普通菜单项点击时通过 tray:menuItemClicked 派发事件，内置播放/系统项与声明了 playbackAction、playbackOrder 或 bind 的项由宿主原生直接执行而不派发事件；如需单次原子更新全部三个分区请使用 setMenuZones）
    */
   setContextMenu(params: SetContextMenuParams): void;
 
@@ -108,15 +109,17 @@ export interface Api {
   setCloseToTray(params: SetCloseToTrayParams): void;
 
   /**
-   * Set the process-wide left-click action, even before `create`. `event` is the default
-   * and emits the existing click events. `toggleMainWindow` hides a visible, non-minimized
-   * standalone main window, or shows, restores and requests focus otherwise, without page
-   * execution or the old click events. A double-click performs one toggle. Pending clicks
-   * are cancelled on every setter call; the latest successful caller wins. Shell recreation
-   * preserves this setting; `destroy` resets it. Fails with `PANEL_MODE_UNSUPPORTED` in panels.
+   * Set the process-wide action of one icon gesture, even before `create`; `gesture` defaults
+   * to `click`, the left click. `event` is the default and emits the existing click events.
+   * `toggleMainWindow` hides a visible, non-minimized standalone main window, or shows,
+   * restores and requests focus otherwise; `showMainWindow` only shows, restores and requests
+   * focus. The playback actions are those of `TrayMenuItem.playbackAction`. Native actions run
+   * without page execution and without the old click events. Pending clicks are cancelled on
+   * every setter call; the latest successful caller wins. Shell recreation preserves the
+   * settings; `destroy` resets every gesture. Fails with `PANEL_MODE_UNSUPPORTED` in panels.
    * Remove legacy click handlers that issue window commands before enabling native actions;
    * already queued page events cannot be recalled. The OS may refuse foreground activation.
-   * @zh 配置系统托盘图标进程级左键点击行为（支持在 create 前预先设置；默认 event 模式派发常规点击事件；toggleMainWindow 模式由宿主原生切换独立主窗口的显隐与恢复聚焦状态，无需唤醒页面脚本亦不派发点击事件；双击仅触发单次状态切换；调用时自动取消挂起的待处理点击，以最后一次成功设置的值为准；Shell 重建时保留此配置，destroy 时重置为 event；面板模式下调用返回 PANEL_MODE_UNSUPPORTED；启用原生切换前应移除前端已注册的窗口控制监听器，系统可能因焦点策略拒绝前台激活）
+   * @zh 配置系统托盘图标某一手势的进程级动作（支持在 create 前预先设置；gesture 缺省为 click 即左键单击；默认 event 派发常规点击事件；toggleMainWindow 由宿主原生切换独立主窗口的显隐与恢复聚焦状态；showMainWindow 只显示、恢复并请求聚焦；播放动作与 TrayMenuItem.playbackAction 相同；原生动作无需唤醒页面脚本亦不派发点击事件；调用时自动取消挂起的待处理点击，以最后一次成功设置的值为准；Shell 重建时保留配置，destroy 时全部手势恢复缺省；面板模式下调用返回 PANEL_MODE_UNSUPPORTED；启用原生动作前应移除前端已注册的窗口控制监听器，系统可能因焦点策略拒绝前台激活）
    */
   setClickAction(params: SetClickActionParams): void;
 
@@ -145,11 +148,11 @@ export interface Events {
 
   /**
    * A row of the tray menu was chosen, or a rich control in it changed value. The built-in
-   * playback and system rows, and rows that declare `playbackAction`, run natively and send
-   * nothing. With `render: 'webview'` a rich control reports every change and the menu stays
-   * open; the default native menu closes on each pick, offers a slider as five stops and shows
-   * a segmented row as an ordinary row, which reports no `value`.
-   * @zh 自定义托盘菜单项被点击或内嵌富控件值发生变更时广播（内置播放/系统项及声明了 playbackAction 的项由宿主原生直接执行而不派发此事件；在 render: 'webview' 模式下富控件每次变更均会实时派发且菜单保持展开，在默认 native 模式下每次点击后菜单自动关闭、滑块离散为五档、分段项降级为普通项且不携带 value）
+   * playback and system rows, and rows that declare `playbackAction`, `playbackOrder` or `bind`,
+   * run natively and send nothing. With `render: 'webview'` a rich control reports every change
+   * and the menu stays open; the default native menu closes on each pick, offers a slider as
+   * stops (see `step`) and shows a segmented row as an ordinary row, which reports no `value`.
+   * @zh 自定义托盘菜单项被点击或内嵌富控件值发生变更时广播（内置播放/系统项及声明了 playbackAction、playbackOrder 或 bind 的项由宿主原生直接执行而不派发此事件；在 render: 'webview' 模式下富控件每次变更均会实时派发且菜单保持展开，在默认 native 模式下每次点击后菜单自动关闭、滑块离散为若干档（见 step）、分段项降级为普通项且不携带 value）
    * @delivery broadcast
    */
   menuItemClicked: MenuItemClickedPayload;
@@ -215,10 +218,10 @@ interface MenuItemClickedPayload {
    */
   id: string;
   /**
-   * The new value of a rich control: stars `0` to `5` for `rating` (`0` clears), a value within
-   * `min` to `max` for `slider`, the index of the chosen segment for `segmented`. Absent for
-   * other rows.
-   * @zh 富控件的最新数值（rating 返回 0 至 5 星，0 表示清除评分；slider 返回 min 至 max 范围内的整数；segmented 返回当前选中分段的索引；普通菜单项不附带该字段）
+   * The new value of a rich control: stars `0` to `max` for `rating` (`0` clears), a value
+   * within `min` to `max` for `slider`, the index of the chosen segment for `segmented`. Absent
+   * for other rows.
+   * @zh 富控件的最新数值（rating 返回 0 至 max 星，0 表示清除评分；slider 返回 min 至 max 范围内的整数；segmented 返回当前选中分段的索引；普通菜单项不附带该字段）
    */
   value?: Int;
 }
@@ -335,7 +338,7 @@ interface TraySegment {
 /**
  * One tray menu row. The rich kinds (`nowplaying`, `rating`, `slider`, `segmented`) are fully
  * rendered by the `webview` backend only; the native backend degrades them (a disabled header
- * line, a 1 to 5 stars submenu, a stepped-level submenu, a plain text row).
+ * line, a 1 to `max` stars submenu, a stepped-level submenu, a plain text row).
  * @zh 托盘菜单项定义（富类型 nowplaying、rating、slider、segmented 仅在 webview 渲染后端下完整支持；native 原生后端将自动降级为禁用标题、星级子菜单、分档子菜单或普通文本行）
  */
 interface TrayMenuItem {
@@ -406,9 +409,9 @@ interface TrayMenuItem {
    */
   subtitle?: string;
   /**
-   * Current value: stars `0` to `5` for `rating`, a value within `min` to `max` for `slider`
+   * Current value: stars `0` to `max` for `rating`, a value within `min` to `max` for `slider`
    * (clamped), the selected index for `segmented`. Reported back only for those kinds.
-   * @zh 控件当前数值（rating 支持 0 至 5 星；slider 支持 min 至 max 范围内的数值，超出范围自动夹取；segmented 为当前选中分段索引；仅在此三类控件上生效并回传）
+   * @zh 控件当前数值（rating 支持 0 至 max 星；slider 支持 min 至 max 范围内的数值，超出范围自动夹取；segmented 为当前选中分段索引；仅在此三类控件上生效并回传）
    */
   value?: Int;
   /**
@@ -417,10 +420,20 @@ interface TrayMenuItem {
    */
   min?: Int;
   /**
-   * `slider` range maximum.
-   * @zh slider 滑块数值上限
+   * `slider` range maximum, or the number of `rating` stars: `1` to `10`, `5` when omitted. A
+   * star count outside that range fails the whole call.
+   * @zh slider 滑块数值上限；用于 rating 时为星的个数（1 至 10，缺省为 5，超出范围时整次调用失败）
    */
   max?: Int;
+  /**
+   * `slider` step for the mouse wheel and the arrow keys; a twentieth of the range when omitted,
+   * and the whole range when larger. The native backend offers the stops `min`, `min + step`, …
+   * up to `max` when there are at most 21 of them, and five stops otherwise. Giving it on another
+   * kind fails the whole call.
+   * @zh slider 滑块的滚轮与方向键步长（缺省为量程的二十分之一，大于量程时按量程处理；原生后端在档位不超过 21 个时按 min、min + step … max 分档，否则分五档；用于其他类型时整次调用失败）
+   * @minimum 1
+   */
+  step?: Int;
   /**
    * `slider` axis (`webview` only); horizontal when omitted. Vertical puts `min` at the bottom.
    * @zh slider 滑块布局方向（仅 webview 后端支持；缺省为水平方向，垂直方向时 min 位于底部）
@@ -440,11 +453,83 @@ interface TrayMenuItem {
   /**
    * A playback command the plugin runs natively when the row is picked, so it keeps working
    * while the page is suspended (minimized, hidden to the tray, session locked). Such a row does
-   * not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails
-   * the whole call.
-   * @zh 声明由宿主原生直接执行的播放命令（支持在主页面挂起、最小化或锁屏状态下稳定响应；配置后点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上）
+   * not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with
+   * `playbackOrder`; any other placement fails the whole call.
+   * @zh 声明由宿主原生直接执行的播放命令（支持在主页面挂起、最小化或锁屏状态下稳定响应；配置后点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，且不能与 playbackOrder 同时出现）
    */
-  playbackAction?: 'play-pause' | 'previous' | 'next' | 'stop';
+  playbackAction?: 'play-pause' | 'previous' | 'next' | 'stop' | 'toggle-mute' | 'volume-up' | 'volume-down';
+  /**
+   * A playback order the plugin activates natively when the row is picked. When the menu opens
+   * the plugin checks the row whose order is active, overriding `checked`. Such a row does not
+   * fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the
+   * whole call.
+   * @zh 声明由宿主原生切换的播放顺序（菜单打开时宿主按当前生效的顺序勾选对应项并覆盖 checked；点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，否则整次调用失败）
+   */
+  playbackOrder?: TrayPlaybackOrder;
+  /**
+   * Host state the row follows; `states` gives its appearance per state. The plugin reads the
+   * state each time the menu opens, so the row is current even while the page is suspended.
+   * Allowed on `normal`, `checkbox` and `submenu` rows.
+   * @zh 该行跟随的宿主状态（各状态下的外观由 states 给出；宿主在每次打开菜单时读取状态，页面挂起期间同样准确；仅允许用于 normal、checkbox 与 submenu 行）
+   */
+  hostState?: 'playback' | 'mute' | 'playbackOrder';
+  /**
+   * Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`;
+   * `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A
+   * state without an entry, or a third-party playback order, keeps the row's own `label` and
+   * `iconSvg`. The `webview` backend also writes the current state name to the row's
+   * `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails
+   * the whole call.
+   * @zh 按 hostState 的状态给出的外观（playback 为 playing、paused、stopped；mute 为 muted、unmuted；playbackOrder 为各播放顺序名；状态缺项或当前为第三方播放顺序时沿用该行自身的 label 与 iconSvg；webview 后端还会把当前状态名写入该行的 data-state 属性；键不属于对应状态集合或未给 hostState 时整次调用失败）
+   */
+  states?: Record<string, TrayStateLook>;
+  /**
+   * `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu
+   * opens and sets the volume natively on every change, without `tray:menuItemClicked`. The
+   * range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is
+   * disabled while the output device uses its own volume control.
+   * @zh 设为 'volume' 时把 slider 绑定到播放音量（宿主在菜单打开时填入 value，每次变更由宿主直接设置音量且不触发 tray:menuItemClicked；量程固定为 0 至 100，min 与 max 须省略或与之相同；输出设备使用自身音量控制时该行置灰）
+   */
+  bind?: 'volume';
+  /**
+   * How a bound volume slider maps its position `p` (0 to 100) to decibels; position `0` is
+   * always muted (−100 dB). `linear` (the default): 20·log10(p / 100), the scale of
+   * `playback.setVolume`. `db`: p − 100. `perceptual`: 50·log10(0.0099·p + 0.01). Giving it
+   * without `bind` fails the whole call.
+   * @zh 已绑定音量的滑块位置 p（0 至 100）与分贝的换算方式（位置 0 始终为静音即 −100 dB；linear 为缺省值，即 20·log10(p / 100)，与 playback.setVolume 一致；db 为 p − 100；perceptual 为 50·log10(0.0099·p + 0.01)；未给 bind 时传入则整次调用失败）
+   */
+  volumeScale?: 'linear' | 'db' | 'perceptual';
+}
+
+/**
+ * A playback order by name, in the order foobar2000 numbers its built-in orders from `0`; the
+ * names of `playback.setPlaybackOrder`.
+ * @zh 播放顺序名称（按 foobar2000 内置播放顺序从 0 起的编号排列，与 playback.setPlaybackOrder 的名称一致）
+ */
+type TrayPlaybackOrder =
+  | 'default'
+  | 'repeat-playlist'
+  | 'repeat-track'
+  | 'random'
+  | 'shuffle-tracks'
+  | 'shuffle-albums'
+  | 'shuffle-folders';
+
+/**
+ * The appearance of a row in one host state.
+ * @zh 某一宿主状态下菜单项的外观
+ */
+interface TrayStateLook {
+  /**
+   * Text shown instead of the row's `label`.
+   * @zh 替代该行 label 的显示文本
+   */
+  label?: string;
+  /**
+   * Icon drawn instead of the row's `iconSvg` (`webview` only).
+   * @zh 替代该行 iconSvg 的图标（仅 webview 后端绘制）
+   */
+  iconSvg?: TrayIconSvg;
 }
 
 /**
@@ -633,10 +718,33 @@ interface SetMenuItemStateResult {
 
 interface SetClickActionParams {
   /**
-   * `event` sends clicks to pages; `toggleMainWindow` executes once natively per gesture.
-   * @zh 左键点击行为模式（event 向页面派发点击事件；toggleMainWindow 触发原生窗口显隐切换）
+   * The action of the gesture. Every gesture accepts `toggleMainWindow`, `showMainWindow` and
+   * the playback actions. `click` also accepts `event`; `doubleClick` accepts `event` and
+   * `followClick`, its default, which runs the click action once (or sends
+   * `tray:doubleClick` while the click action is `event`); `middleClick` accepts `none`, its
+   * default. A native `click` action runs after the system double-click interval, so that a
+   * double click can replace it. Any other combination fails with `INVALID_PARAMS`.
+   * @zh 手势对应的动作（三种手势都接受 toggleMainWindow、showMainWindow 与播放动作；click 另接受 event；doubleClick 另接受 event 与缺省值 followClick，后者执行一次单击动作，单击为 event 时则派发 tray:doubleClick；middleClick 另接受缺省值 none；单击的原生动作要等系统双击间隔过后才执行，以便双击取代它；其他组合以 INVALID_PARAMS 失败）
    */
-  action: 'event' | 'toggleMainWindow';
+  action:
+    | 'event'
+    | 'followClick'
+    | 'none'
+    | 'toggleMainWindow'
+    | 'showMainWindow'
+    | 'play-pause'
+    | 'previous'
+    | 'next'
+    | 'stop'
+    | 'toggle-mute'
+    | 'volume-up'
+    | 'volume-down';
+  /**
+   * The icon gesture: the left click, the left double click or the middle click.
+   * @zh 图标手势（左键单击、左键双击或中键单击）
+   * @default "click"
+   */
+  gesture?: 'click' | 'doubleClick' | 'middleClick';
 }
 
 interface SetMinimizeToTrayParams {

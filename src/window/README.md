@@ -69,8 +69,7 @@ Chrome's "resolve" and "apply" are strictly layered; there is only one schema, a
 
 | `MenuActionContract.h` / `MenuTokenTable.h` / `MenuResourceLimits.h` / `MenuOverlayGeometry.h` | Header-only pieces shared by the tray and self-drawn menus: the internal routing identity of menu actions, the per-show opaque token table, resource caps and overlay geometry; unit tests include them directly |
 | `menu-overlay/` and `MenuOverlayPage.inl` | HTML/CSS/JS sources of the self-drawn menu page; `MenuOverlayPage.inl` is generated from them and not edited by hand |
-
-> `TestPageHtml.inl` is the embedded test-page HTML, shown when no template can be loaded.
+| `onboarding/` and `OnboardingPage.inl` | HTML/CSS/JS sources of the onboarding page that the main window shows when no template can be loaded; `OnboardingPage.inl` is generated from them and not edited by hand |
 
 ---
 

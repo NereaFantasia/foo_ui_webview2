@@ -45,32 +45,43 @@ constexpr const wchar_t* kBridgeBootstrapScript = LR"(
                     }
 
                     const id = ++this._callId;
-                    this._callbacks.set(id, { resolve, reject });
-                    
+                    const callback = { resolve, reject, timer: 0 };
+                    // 超时只表示页面停止等待：宿主可能仍在执行，也可能已执行完，之后到达的应答被丢弃。
+                    // 模态对话框或菜单打开期间，宿主定期发 pending，每次都从头计时。
+                    callback.restartTimer = () => {
+                        clearTimeout(callback.timer);
+                        callback.timer = setTimeout(() => {
+                            if (this._callbacks.get(id) === callback) {
+                                this._callbacks.delete(id);
+                                const err = new Error('Request timeout: ' + method);
+                                err.code = 'TIMEOUT';
+                                reject(err);
+                            }
+                        }, 30000);
+                    };
+                    this._callbacks.set(id, callback);
+
                     window.chrome.webview.postMessage({
                         type: 'invoke',
                         id: id,
                         method: method,
                         params: params || {}
                     });
-                    
-                    // 超时只说明页面不再等了：宿主可能仍在执行，也可能已执行完，之后到达的应答被丢弃。
-                    setTimeout(() => {
-                        if (this._callbacks.has(id)) {
-                            this._callbacks.delete(id);
-                            const err = new Error('Request timeout: ' + method);
-                            err.code = 'TIMEOUT';
-                            reject(err);
-                        }
-                    }, 30000);
+                    callback.restartTimer();
                 });
             },
-            
+
+            _handlePending: function(id) {
+                const callback = this._callbacks.get(id);
+                if (callback) callback.restartTimer();
+            },
+
             // 接收 C++ 响应
             _handleResponse: function(id, error, result, code) {
                 const callback = this._callbacks.get(id);
                 if (callback) {
                     this._callbacks.delete(id);
+                    clearTimeout(callback.timer);
                     if (error) {
                         const err = new Error(error);
                         if (code) err.code = code;
@@ -239,6 +250,8 @@ constexpr const wchar_t* kBridgeBootstrapScript = LR"(
             const msg = e.data;
             if (msg.type === 'response') {
                 window.fb2k._handleResponse(msg.id, msg.error, msg.result, msg.code);
+            } else if (msg.type === 'pending') {
+                window.fb2k._handlePending(msg.id);
             } else if (msg.type === 'event') {
                 window.fb2k._emit(msg.event, msg.data);
             }

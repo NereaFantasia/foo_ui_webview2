@@ -1,0 +1,217 @@
+:root {
+  color-scheme: light dark;
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --fg1: #242424;
+  --fg2: #424242;
+  --fg3: #616161;
+  --stroke: #d1d1d1;
+  --stroke-soft: #e0e0e0;
+  --card: rgba(255, 255, 255, 0.72);
+  --btn-bg: rgba(255, 255, 255, 0.6);
+  --fill-hover: rgba(0, 0, 0, 0.06);
+  --fill-press: rgba(0, 0, 0, 0.09);
+  --accent: #007a78;
+  --accent-hover: #08696a;
+  --accent-press: #135c5e;
+  --accent-fg: #007a78;
+  --accent-tint: rgba(0, 122, 120, 0.1);
+  --on-accent: #fff;
+  --overlay-base: rgba(255, 255, 255, 0.82);
+  /* 压在宿主背景材质上的遮罩，取 Windows 11 的窗口底色，材质仍隐约可见 */
+  --mask: rgba(243, 243, 243, 0.72);
+  --danger-fg: #b10e1c;
+  --danger-bg: rgba(177, 14, 28, 0.07);
+  --danger-stroke: rgba(177, 14, 28, 0.3);
+  --ok-fg: #0e700e;
+  --ok-bg: rgba(14, 112, 14, 0.07);
+  --ok-stroke: rgba(14, 112, 14, 0.3);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg1: #fff;
+    --fg2: #d6d6d6;
+    --fg3: #adadad;
+    --stroke: #666;
+    --stroke-soft: #525252;
+    --card: rgba(255, 255, 255, 0.05);
+    --btn-bg: rgba(255, 255, 255, 0.06);
+    --fill-hover: rgba(255, 255, 255, 0.06);
+    --fill-press: rgba(255, 255, 255, 0.1);
+    --accent: #08696a;
+    --accent-hover: #007a78;
+    --accent-press: #135c5e;
+    --accent-fg: #78d7ce;
+    --accent-tint: rgba(120, 215, 206, 0.12);
+    --overlay-base: rgba(30, 30, 30, 0.82);
+    --mask: rgba(32, 32, 32, 0.72);
+    --danger-fg: #e37d80;
+    --danger-bg: rgba(227, 125, 128, 0.1);
+    --danger-stroke: rgba(227, 125, 128, 0.35);
+    --ok-fg: #54b054;
+    --ok-bg: rgba(84, 176, 84, 0.1);
+    --ok-stroke: rgba(84, 176, 84, 0.35);
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+}
+
+html { background: var(--mask); }
+
+body {
+  display: flex;
+  flex-direction: column;
+  font: 400 14px/20px var(--font);
+  color: var(--fg1);
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+  user-select: none;
+}
+
+:focus-visible { outline: 2px solid var(--fg1); outline-offset: 2px; }
+
+/* title bar */
+.titlebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--tb-h, 32px);
+  -webkit-app-region: drag;
+  user-select: none;
+  transition: opacity 0.15s;
+}
+.inactive .titlebar > * { opacity: 0.6; }
+.tb-icon { width: 16px; height: 16px; margin-left: 16px; color: var(--accent-fg); }
+.tb-title { flex: 1; min-width: 0; margin-left: 16px; font: 400 12px/16px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-buttons { display: flex; height: 100%; -webkit-app-region: no-drag; }
+.tb-btn {
+  width: var(--cap-w, 46px);
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--fg1);
+  font: 400 10px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  -webkit-app-region: no-drag;
+}
+.tb-btn:hover { background: var(--fill-hover); }
+.tb-btn:active { background: var(--fill-press); }
+.tb-btn.close:hover { background: #c42b1c; color: #fff; }
+.tb-btn.close:active { background: #c42b1c; color: #fff; opacity: 0.9; }
+.tb-btn:focus-visible { outline-offset: -2px; }
+
+/* content */
+.stage { flex: 1; min-height: 0; padding: 32px 24px 24px; overflow: auto; }
+.col { width: min(640px, 100%); margin: 0 auto; display: flex; flex-direction: column; }
+h1 { font: 600 28px/36px var(--font); }
+.lead { margin-top: 4px; color: var(--fg2); text-wrap: balance; }
+.note { margin-top: 16px; font-size: 12px; line-height: 16px; color: var(--fg3); }
+
+.cards { display: flex; flex-direction: column; gap: 4px; margin-top: 20px; }
+.card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 1px solid var(--stroke-soft);
+  border-radius: 4px;
+  background: var(--card);
+}
+.card > svg { flex: none; width: 20px; height: 20px; }
+.card .txt { flex: 1; min-width: 0; }
+.card .d { font-size: 12px; line-height: 16px; color: var(--fg3); text-wrap: pretty; }
+.card .acts { display: flex; gap: 8px; flex: none; }
+
+/* whole-window drop overlay */
+.overlay {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  top: var(--tb-h, 32px);
+  bottom: 8px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+  color: var(--accent-fg);
+  border: 2px solid var(--accent-fg);
+  border-radius: 8px;
+  background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--overlay-base);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+html[data-state="hover"] .overlay { opacity: 1; }
+.overlay svg { margin-bottom: 4px; }
+.overlay-title { font: 600 20px/28px var(--font); color: var(--fg1); }
+
+/* buttons */
+.btn {
+  min-height: 32px;
+  padding: 5px 12px;
+  font: 600 14px/20px var(--font);
+  color: var(--fg1);
+  background: var(--btn-bg);
+  border: 1px solid var(--stroke);
+  border-radius: 4px;
+  user-select: none;
+}
+.btn:hover { background: var(--fill-hover); }
+.btn:active { background: var(--fill-press); }
+.btn.primary { color: var(--on-accent); background: var(--accent); border-color: transparent; }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.primary:active { background: var(--accent-press); }
+.btn:disabled { opacity: 0.4; }
+
+/* message bar */
+.msg {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--stroke-soft);
+  border-radius: 4px;
+  background: var(--card);
+}
+.msg[hidden] { display: none; }
+.msg svg { flex: none; margin-top: 2px; }
+.msg-body { min-width: 0; }
+.msg-link {
+  display: block;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent-fg);
+  text-align: left;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.msg-link[hidden] { display: none; }
+.msg[data-kind="busy"] svg { color: var(--accent-fg); }
+.msg[data-kind="busy"]::after { content: ""; position: absolute; left: 0; bottom: 0; width: 25%; height: 2px; background: var(--accent-fg); animation: slide 1.2s ease-in-out infinite; }
+.msg[data-kind="error"] { background: var(--danger-bg); border-color: var(--danger-stroke); }
+.msg[data-kind="error"] svg { color: var(--danger-fg); }
+.msg[data-kind="ok"] { background: var(--ok-bg); border-color: var(--ok-stroke); }
+.msg[data-kind="ok"] svg { color: var(--ok-fg); }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay { transition: none; }
+  .msg[data-kind="busy"]::after { animation: none; width: 100%; opacity: 0.6; }
+}

@@ -1,5 +1,4 @@
-﻿// HttpApi.cpp - HTTP Request API
-// Provides HTTP GET/POST/HEAD requests and file download (ASYNC VERSION)
+﻿// HttpApi.cpp - http.* 方法：请求、下载与中止。网络部分由 core/HttpFetch 完成
 
 #include "pch.h"
 #include "api/HttpApi.h"
@@ -9,30 +8,25 @@
 #include "api/EventEmit.h"
 #include "api/TypedApi.h"
 #include "api/generated/HttpSchema.h"
+#include "core/HttpFetch.h"
 #include "core/WebViewContext.h"
 #include "settings/SecurityConfig.h"
+#include "utils/Base64.h"
 #include "utils/PathExpansion.h"
-#include <winhttp.h>
-#include <ws2tcpip.h>
-#include <thread>
+#include <condition_variable>
+#include <deque>
 #include <filesystem>
 #include <fstream>
-#include <regex>
-#include <atomic>
-#include <mutex>
 #include <random>
 #include <unordered_map>
 #include <variant>
-#include "utils/Base64.h"
-
-#pragma comment(lib, "winhttp.lib")
-#pragma comment(lib, "ws2_32.lib")
 
 namespace fs = std::filesystem;
 
 namespace {
     using json = nlohmann::json;
     namespace ht = api::http;
+    namespace hf = http_fetch;
 
     // What one request produced. The synchronous call turns it into its
     // declared result, the async path into the http:response payload, so the
@@ -56,15 +50,18 @@ namespace {
     };
     using DownloadOutcome = std::variant<DownloadData, api::Failure>;
 
-    // A numeric Content-Length header, for HEAD responses.
+    constexpr std::uint64_t kMaxResponseBytes = 100ULL * 1024 * 1024;
+    constexpr std::uint64_t kMaxDownloadBytes = 500ULL * 1024 * 1024;
+
+    // 数值形式的 Content-Length，供 HEAD 响应使用。响应头保持服务器给出的大小写，查找时不区分
     std::optional<std::int64_t> ContentLength(const std::map<std::string, std::string>& headers) {
-        const auto it = headers.find("Content-Length");
-        if (it == headers.end()) return std::nullopt;
-        try {
-            return std::stoll(it->second);
-        } catch (...) {
-            return std::nullopt;
+        for (const auto& [name, value] : headers) {
+            if (_stricmp(name.c_str(), "Content-Length") != 0) continue;
+            const auto length = hf::ParseContentLength(value);
+            if (!length || *length > static_cast<std::uint64_t>(INT64_MAX)) return std::nullopt;
+            return static_cast<std::int64_t>(*length);
         }
+        return std::nullopt;
     }
 
     // A failed request or download as its event reports it. Of a failure's extra
@@ -138,736 +135,204 @@ namespace {
         }
     }
 
+    // 在主线程上把事件发给发起调用的页面。载荷经 shared_ptr 传递：响应体最大 100 MB，
+    // 闭包被拷贝时不复制它；std::map 的移动在 MSVC 下会分配，放在闭包里会让闭包的移动可能抛出
+    template <class E, class P>
+    void EmitToCaller(HWND callerHwnd, const std::string& callerWindowId, P payload) {
+        auto shared = std::make_shared<const P>(std::move(payload));
+        fb2k::inMainThread([shared = std::move(shared), callerHwnd, callerWindowId]() noexcept {
+            DispatchHttpEventSafely<E>(callerHwnd, callerWindowId, *shared);
+        });
+    }
+
     // http:response bodies go up to 100 MB, so the payload is turned into JSON on
     // the request thread rather than on the main thread.
     using PreparedResponse = api::emit::Prepared<ht::events::Response>;
 
-    // User agent string
-    constexpr const wchar_t* USER_AGENT = L"foo_ui_webview2/1.0 (WinHTTP)";
-    
-    // FIX-2: 响应体大小限制 (100MB)
-    constexpr size_t MAX_RESPONSE_SIZE = 100ULL * 1024 * 1024;
-    
-    // FIX-4: 下载文件大小限制 (500MB)
-    constexpr size_t MAX_DOWNLOAD_SIZE = 500ULL * 1024 * 1024;
-    
-    
-    // 请求扩展选项
-    struct RequestOptions {
-        std::string redirect = "follow";    // follow | error | manual
-        std::string responseType = "text";  // text | base64 | arraybuffer | binary
-        bool insecureTls = false;           // 允许自签 / 无效证书 (需全局开关同时 ON)
-        std::shared_ptr<std::atomic<bool>> cancelToken;
-    };
-    
+    // 只在主线程调用（B-9：随机前缀让 id 不可预测）
+    std::string GenerateRequestId() {
+        static std::mt19937 rng(std::random_device{}());
+        static std::uniform_int_distribution<uint32_t> dist;
+        static std::uint64_t counter = 0;
+        char buf[32];
+        snprintf(buf, sizeof(buf), "http_%08x%08llx", dist(rng), static_cast<unsigned long long>(++counter));
+        return buf;
+    }
+
+    void PinThisModule() noexcept {
+        HMODULE module = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                           reinterpret_cast<LPCWSTR>(&PinThisModule), &module);
+    }
+
     //==========================================================================
-    // 异步请求管理器
+    // 并发上限与排队：同时最多 10 个，其余排队，排队超过 64 个时拒绝。
+    // 带 requestId 的任务可由 http.abort 与弹出窗口关闭取消，排队中的任务取消后立即执行并以
+    // CANCELLED 结束，不等名额
     //==========================================================================
-    class AsyncRequestManager {
+    class HttpJobs {
     public:
-        // GAP_702: 并发请求上限
-        static constexpr int MAX_CONCURRENT_REQUESTS = 10;
+        static constexpr int kMaxRunning = 10;
+        static constexpr size_t kMaxQueued = 64;
 
-        static AsyncRequestManager& GetInstance() {
-            static AsyncRequestManager instance;
-            return instance;
+        static HttpJobs& Get() {
+            static HttpJobs jobs;
+            return jobs;
         }
-        
-        // 生成唯一请求ID (B-9: 随机化防止可预测性)
-        std::string GenerateRequestId() {
-            static std::mt19937 rng(std::random_device{}());
-            static std::uniform_int_distribution<uint32_t> dist;
-            char buf[32];
-            snprintf(buf, sizeof(buf), "http_%08x%08llx", dist(rng), static_cast<unsigned long long>(++requestCounter_));
-            return buf;
-        }
-        
-        // 在后台线程执行 HTTP 请求并通过事件返回结果
-        // callerHwnd / callerWindowId 在调用时捕获，用于路由到正确实例
-        void ExecuteAsync(
-            const std::string& requestId,
-            const std::string& method,
-            const std::string& url,
-            const std::map<std::string, std::string>& headers,
-            const std::string& body,
-            int timeout,
-            HWND callerHwnd = nullptr,
-            const std::string& callerWindowId = "",
-            RequestOptions options = {}
-        ) {
-            // GAP_702: 并发请求数检查
-            if (activeRequests_.load() >= MAX_CONCURRENT_REQUESTS) {
-                const auto errorResult = FailurePayload<ht::ResponsePayload>(
-                    requestId, api::Fail("Too many concurrent requests", ApiErrorCode::OPERATION_FAILED));
-                fb2k::inMainThread([errorResult, callerHwnd, callerWindowId]() noexcept {
-                    DispatchHttpEventSafely<ht::events::Response>(callerHwnd, callerWindowId, errorResult);
-                });
-                return;
+
+        // 排队已满或组件正在退出时返回 false，work 不会执行
+        bool Submit(std::string id, std::string windowId, std::shared_ptr<hf::CancelSource> cancel,
+                    std::function<void()> work) {
+            std::lock_guard lock(mutex_);
+            if (closed_) return false;
+            if (running_ >= kMaxRunning && queued_.size() >= kMaxQueued) return false;
+            if (!id.empty()) live_[id] = Entry{std::move(cancel), std::move(windowId)};
+            Job job{std::move(id), std::move(work)};
+            if (running_ < kMaxRunning) {
+                ++running_;
+                StartLocked(std::move(job), true);
+            } else {
+                queued_.push_back(std::move(job));
             }
-
-            console::printf("[HTTP Async] Starting async request %s for: %s", requestId.c_str(), url.c_str());
-            
-            // 注册取消令牌
-            auto cancelToken = RegisterCancelToken(requestId);
-            options.cancelToken = cancelToken;
-            RegisterWindowOwner(requestId, callerWindowId);
-            
-            // GAP_702: increment 在线程创建前（主线程）
-            ++activeRequests_;
-            
-            std::thread([this, requestId, method, url, headers, body, timeout, callerHwnd, callerWindowId, options]() noexcept {
-                // 最外层守卫：内层 catch handler 自身也可能抛（json 拷贝、
-                // FailureHook::LogAsync、inMainThread 的捕获拷贝），抛出去就是
-                // std::thread 上的 std::terminate。
-                //
-                // 守卫自己的 handler 体也必须不抛：C++ 规定 handler 体内抛出的
-                // 异常不由同一 try 的其他 handler 接，会直接冲出 noexcept。
-                // console::printf（SDK/console.h）没有 noexcept，所以下面单独包一层。
-                // 令牌清理与 GAP_702 计数放在守卫之后，请求无论怎么结束都要执行，
-                // 否则内层一抛就会漏掉摘除、计数永远回不到零。
-                try {
-                console::printf("[HTTP Async] Background thread started for %s", requestId.c_str());
-                try {
-                    PreparedResponse result(ResponseEventPayload(
-                        requestId, PerformHttpRequestInternal(method, url, headers, body, timeout, options),
-                        method == "HEAD"));
-
-                    console::printf("[HTTP Async] Request %s completed, emitting event", requestId.c_str());
-
-                    // 通过事件发送结果，路由到调用者实例
-                    fb2k::inMainThread([result = std::move(result), callerHwnd, callerWindowId]() noexcept {
-                        DispatchHttpEventSafely<ht::events::Response>(callerHwnd, callerWindowId, result);
-                    });
-                } catch (const std::exception& e) {
-                    console::printf("[HTTP Async] Request %s failed: %s", requestId.c_str(), e.what());
-                    const auto errorResult = FailurePayload<ht::ResponsePayload>(
-                        requestId, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
-                    FailureHook::LogAsync(ht::events::Response::kName, ApiErrorCode::OPERATION_FAILED,
-                                          e.what(), requestId.c_str());
-                    fb2k::inMainThread([errorResult, callerHwnd, callerWindowId]() noexcept {
-                        DispatchHttpEventSafely<ht::events::Response>(callerHwnd, callerWindowId, errorResult);
-                    });
-                }
-                } catch (...) {
-                    try {
-                        console::printf("[HTTP Async] Request %s outer guard caught unknown exception", requestId.c_str());
-                    } catch (...) {
-                    }
-                }
-                // 清理取消令牌。加锁与 erase 都可能抛，兜住以便下面的计数照常归还。
-                try {
-                    UnregisterCancelToken(requestId);
-                    UnregisterWindowOwner(requestId);
-                } catch (...) {
-                }
-                // GAP_702: decrement 在线程结束时
-                --activeRequests_;
-            }).detach();
-            
-            console::printf("[HTTP Async] Async request %s dispatched (returning immediately)", requestId.c_str());
-        }
-        
-        // 同步执行 HTTP 请求 (用于内部调用或下载)
-        static HttpOutcome PerformHttpRequestInternal(
-            const std::string& method,
-            const std::string& url,
-            const std::map<std::string, std::string>& headers,
-            const std::string& body,
-            int timeout,
-            const RequestOptions& options = {}
-        );
-        
-        // 请求取消支持
-        std::shared_ptr<std::atomic<bool>> RegisterCancelToken(const std::string& requestId) {
-            auto token = std::make_shared<std::atomic<bool>>(false);
-            std::lock_guard<std::mutex> lock(cancelMutex_);
-            cancelTokens_[requestId] = token;
-            return token;
-        }
-        
-        void UnregisterCancelToken(const std::string& requestId) {
-            std::lock_guard<std::mutex> lock(cancelMutex_);
-            cancelTokens_.erase(requestId);
-        }
-        
-        bool CancelRequest(const std::string& requestId) {
-            std::lock_guard<std::mutex> lock(cancelMutex_);
-            auto it = cancelTokens_.find(requestId);
-            if (it != cancelTokens_.end()) {
-                it->second->store(true);
-                return true;
-            }
-            return false;
+            return true;
         }
 
-        // 取消指定窗口的所有异步请求 (popup 关闭时调用)
-        int CancelAllForWindow(const std::string& windowId) {
+        // 不占并发名额
+        void RunNow(std::function<void()> work) {
+            std::lock_guard lock(mutex_);
+            if (!closed_) StartLocked(Job{{}, std::move(work)}, false);
+        }
+
+        bool Abort(const std::string& id) {
+            std::lock_guard lock(mutex_);
+            const auto it = live_.find(id);
+            if (it == live_.end()) return false;
+            it->second.cancel->Cancel();
+            StartQueuedNowLocked(id);
+            return true;
+        }
+
+        int AbortWindow(const std::string& windowId) {
             if (windowId.empty()) return 0;
-            std::lock_guard<std::mutex> lock(cancelMutex_);
-            int count = 0;
-            for (auto it = windowOwners_.begin(); it != windowOwners_.end(); ) {
-                if (it->second == windowId) {
-                    auto tokenIt = cancelTokens_.find(it->first);
-                    if (tokenIt != cancelTokens_.end()) {
-                        tokenIt->second->store(true);
-                    }
-                    it = windowOwners_.erase(it);
-                    ++count;
-                } else {
-                    ++it;
-                }
+            std::lock_guard lock(mutex_);
+            std::vector<std::string> ids;
+            for (const auto& [id, entry] : live_) {
+                if (entry.windowId != windowId) continue;
+                entry.cancel->Cancel();
+                ids.push_back(id);
             }
-            if (count > 0) {
-                console::printf("[HTTP] Cancelled %d pending requests for window %s", count, windowId.c_str());
-            }
-            return count;
+            for (const auto& id : ids) StartQueuedNowLocked(id);
+            return static_cast<int>(ids.size());
         }
 
-        // 注册请求所属窗口
-        void RegisterWindowOwner(const std::string& requestId, const std::string& windowId) {
-            if (!windowId.empty()) {
-                std::lock_guard<std::mutex> lock(cancelMutex_);
-                windowOwners_[requestId] = windowId;
-            }
+        // 组件退出：拒绝新任务，取消已登记的任务，丢弃排队中的任务
+        void Close() {
+            std::lock_guard lock(mutex_);
+            closed_ = true;
+            for (const auto& [id, entry] : live_) entry.cancel->Cancel();
+            for (const Job& job : queued_) live_.erase(job.id);
+            queued_.clear();
         }
 
-        void UnregisterWindowOwner(const std::string& requestId) {
-            std::lock_guard<std::mutex> lock(cancelMutex_);
-            windowOwners_.erase(requestId);
+        bool WaitIdle(std::chrono::milliseconds wait) {
+            std::unique_lock lock(mutex_);
+            return idle_.wait_for(lock, wait, [this] { return threads_ == 0; });
         }
-        
-        // GAP_701: download 异步路径用的活跃计数访问
-        int GetActiveCount() const { return activeRequests_.load(); }
-        void IncrementActive() { ++activeRequests_; }
-        void DecrementActive() { --activeRequests_; }
-        
+
     private:
-        std::atomic<uint64_t> requestCounter_{0};
-        std::atomic<int> activeRequests_{0};  // GAP_702: 活跃并发计数
-        std::mutex cancelMutex_;
-        std::unordered_map<std::string, std::shared_ptr<std::atomic<bool>>> cancelTokens_;
-        std::unordered_map<std::string, std::string> windowOwners_;  // requestId -> windowId
-    };
-    
-    //==========================================================================
-    // 安全: SSRF 防护 - 检查是否为内网地址
-    //==========================================================================
-    bool IsLocalNetworkUrl(const std::string& url) {
-        std::string lowerUrl = url;
-        std::transform(lowerUrl.begin(), lowerUrl.end(), lowerUrl.begin(), ::tolower);
-        
-        // localhost
-        if (lowerUrl.find("://localhost") != std::string::npos ||
-            lowerUrl.find("://localhost:") != std::string::npos) {
-            return true;
+        struct Job {
+            std::string id;
+            std::function<void()> work;
+        };
+        struct Entry {
+            std::shared_ptr<hf::CancelSource> cancel;
+            std::string windowId;
+        };
+
+        void StartQueuedNowLocked(const std::string& id) {
+            const auto it = std::find_if(queued_.begin(), queued_.end(), [&id](const Job& job) { return job.id == id; });
+            if (it == queued_.end()) return;
+            Job job = std::move(*it);
+            queued_.erase(it);
+            StartLocked(std::move(job), false);
         }
-        
-        // 127.x.x.x
-        if (lowerUrl.find("://127.") != std::string::npos) {
-            return true;
-        }
-        
-        // 10.x.x.x
-        if (lowerUrl.find("://10.") != std::string::npos) {
-            return true;
-        }
-        
-        // 172.16-31.x.x
-        std::regex r172(R"(://172\.(1[6-9]|2[0-9]|3[0-1])\.)");
-        if (std::regex_search(lowerUrl, r172)) {
-            return true;
-        }
-        
-        // 192.168.x.x
-        if (lowerUrl.find("://192.168.") != std::string::npos) {
-            return true;
-        }
-        
-        // 169.254.x.x (link-local)
-        if (lowerUrl.find("://169.254.") != std::string::npos) {
-            return true;
-        }
-        
-        // ::1, [::1] (IPv6 localhost)
-        if (lowerUrl.find("://[::1]") != std::string::npos ||
-            lowerUrl.find("://::1") != std::string::npos) {
-            return true;
-        }
-        
-        // FIX-6: 0.0.0.0 (Windows 上等同 localhost)
-        if (lowerUrl.find("://0.0.0.0") != std::string::npos) {
-            return true;
-        }
-        
-        // FIX-6: [::ffff:x.x.x.x] (IPv6 映射的 IPv4 地址)
-        if (lowerUrl.find("://[::ffff:") != std::string::npos) {
-            return true;
-        }
-        
-        // FIX-6: fc00::/fd00:: (IPv6 私有地址)
-        if (lowerUrl.find("://[fc") != std::string::npos ||
-            lowerUrl.find("://[fd") != std::string::npos) {
-            return true;
-        }
-        
-        // FIX-6: [::] (IPv6 unspecified, 等同 0.0.0.0)
-        if (lowerUrl.find("://[::]") != std::string::npos) {
-            return true;
-        }
-        
-        return false;
-    }
-    
-    //==========================================================================
-    // SSRF 增强: DNS 解析后验证 IP 不是私有地址 (防 DNS rebinding / 十进制绕过)
-    //==========================================================================
-    bool IsResolvedAddressPrivate(const std::wstring& host) {
-        // Convert wide host to narrow for getaddrinfo
-        int len = WideCharToMultiByte(CP_UTF8, 0, host.c_str(), -1, nullptr, 0, nullptr, nullptr);
-        std::string narrowHost(len - 1, '\0');
-        WideCharToMultiByte(CP_UTF8, 0, host.c_str(), -1, narrowHost.data(), len, nullptr, nullptr);
-        
-        ADDRINFOA hints = {};
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_socktype = SOCK_STREAM;
-        
-        ADDRINFOA* result = nullptr;
-        if (getaddrinfo(narrowHost.c_str(), nullptr, &hints, &result) != 0 || !result) {
-            return false; // Can't resolve — let WinHTTP handle the error
-        }
-        
-        bool isPrivate = false;
-        for (ADDRINFOA* ptr = result; ptr != nullptr; ptr = ptr->ai_next) {
-            if (ptr->ai_family == AF_INET) {
-                auto* addr = reinterpret_cast<sockaddr_in*>(ptr->ai_addr);
-                uint32_t ip = ntohl(addr->sin_addr.s_addr);
-                // 127.0.0.0/8
-                if ((ip >> 24) == 127) { isPrivate = true; break; }
-                // 10.0.0.0/8
-                if ((ip >> 24) == 10) { isPrivate = true; break; }
-                // 172.16.0.0/12
-                if ((ip & 0xFFF00000) == 0xAC100000) { isPrivate = true; break; }
-                // 192.168.0.0/16
-                if ((ip & 0xFFFF0000) == 0xC0A80000) { isPrivate = true; break; }
-                // 169.254.0.0/16 (link-local)
-                if ((ip & 0xFFFF0000) == 0xA9FE0000) { isPrivate = true; break; }
-                // 0.0.0.0
-                if (ip == 0) { isPrivate = true; break; }
-            } else if (ptr->ai_family == AF_INET6) {
-                auto* addr6 = reinterpret_cast<sockaddr_in6*>(ptr->ai_addr);
-                const uint8_t* b = addr6->sin6_addr.s6_addr;
-                // ::1
-                static const uint8_t loopback[16] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1};
-                if (memcmp(b, loopback, 16) == 0) { isPrivate = true; break; }
-                // :: (unspecified)
-                static const uint8_t unspec[16] = {};
-                if (memcmp(b, unspec, 16) == 0) { isPrivate = true; break; }
-                // fc00::/7 (ULA)
-                if ((b[0] & 0xFE) == 0xFC) { isPrivate = true; break; }
-                // fe80::/10 (link-local)
-                if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) { isPrivate = true; break; }
-                // ::ffff:x.x.x.x (IPv4-mapped) — check inner IPv4
-                if (b[0]==0 && b[1]==0 && b[2]==0 && b[3]==0 &&
-                    b[4]==0 && b[5]==0 && b[6]==0 && b[7]==0 &&
-                    b[8]==0 && b[9]==0 && b[10]==0xFF && b[11]==0xFF) {
-                    uint32_t ip4 = (b[12]<<24)|(b[13]<<16)|(b[14]<<8)|b[15];
-                    if ((ip4>>24)==127 || (ip4>>24)==10 ||
-                        (ip4 & 0xFFF00000)==0xAC100000 ||
-                        (ip4 & 0xFFFF0000)==0xC0A80000 ||
-                        (ip4 & 0xFFFF0000)==0xA9FE0000 || ip4==0) {
-                        isPrivate = true; break;
-                    }
-                }
+
+        void StartLocked(Job job, bool counted) {
+            ++threads_;
+            const std::string id = job.id;
+            try {
+                std::thread([this, job = std::move(job), counted]() mutable noexcept { Run(job, counted); }).detach();
+            } catch (...) {
+                --threads_;
+                if (counted) --running_;
+                if (!id.empty()) live_.erase(id);
+                console::printf("[HTTP] Failed to start a request thread");
             }
         }
-        
-        freeaddrinfo(result);
-        return isPrivate;
+
+        void Run(Job& job, bool counted) noexcept {
+            try {
+                job.work();
+            } catch (...) {
+            }
+            try {
+                // 先释放 work 捕获的对象，WaitIdle 返回时它们已经析构
+                job.work = nullptr;
+                std::lock_guard lock(mutex_);
+                if (!job.id.empty()) live_.erase(job.id);
+                if (counted) {
+                    --running_;
+                    if (!closed_ && !queued_.empty()) {
+                        Job next = std::move(queued_.front());
+                        queued_.pop_front();
+                        ++running_;
+                        StartLocked(std::move(next), true);
+                    }
+                }
+                if (--threads_ == 0) idle_.notify_all();
+            } catch (...) {
+            }
+        }
+
+        std::mutex mutex_;
+        std::condition_variable idle_;
+        int running_ = 0;
+        int threads_ = 0;
+        bool closed_ = false;
+        std::deque<Job> queued_;
+        std::unordered_map<std::string, Entry> live_;
+    };
+
+    api::Failure TooManyRequests() {
+        return api::Fail("Too many concurrent requests", ApiErrorCode::OPERATION_FAILED);
     }
-    
-    //==========================================================================
-    // GAP_704: WinHTTP error diagnostic helper
-    //==========================================================================
-    std::string DescribeWinHttpError(DWORD err) {
-        switch (err) {
-        case ERROR_WINHTTP_SECURE_FAILURE:
-            return "TLS/SSL certificate verification failed";
-        case ERROR_WINHTTP_CANNOT_CONNECT:
-            return "Cannot connect to server";
-        case ERROR_WINHTTP_TIMEOUT:
-            return "Connection timed out";
-        case ERROR_WINHTTP_NAME_NOT_RESOLVED:
-            return "DNS name not resolved";
-        case ERROR_WINHTTP_CONNECTION_ERROR:
-            return "Connection error (reset or aborted)";
-        case ERROR_WINHTTP_SECURE_CERT_DATE_INVALID:
-            return "TLS certificate date is invalid";
-        case ERROR_WINHTTP_SECURE_CERT_CN_INVALID:
-            return "TLS certificate CN mismatch";
-        case ERROR_WINHTTP_SECURE_INVALID_CA:
-            return "TLS certificate authority is invalid or untrusted";
-        case ERROR_WINHTTP_SECURE_CERT_REV_FAILED:
-            return "TLS certificate revocation check failed";
-        case ERROR_WINHTTP_SECURE_CERT_REVOKED:
-            return "TLS certificate has been revoked";
+
+    api::Failure ToFailure(const hf::Outcome& outcome, bool download) {
+        switch (outcome.failure) {
+        case hf::Failure::Cancelled:
+            return api::Fail(download ? "Download cancelled" : "Request cancelled", ApiErrorCode::CANCELLED,
+                             {{"cancelled", true}});
+        case hf::Failure::AddressRejected:
+            return api::Fail(outcome.redirected
+                                 ? "Redirect target is a local network address"
+                                 : "Access to local network is disabled. Enable in Advanced Settings if needed.",
+                             ApiErrorCode::PERMISSION_DENIED);
+        case hf::Failure::InvalidUrl:
+            return api::Fail(outcome.message, ApiErrorCode::INVALID_PARAMS);
+        case hf::Failure::TooLarge:
+            return api::Fail(download ? "Download too large (exceeds 500MB limit)"
+                                      : "Response too large (exceeds 100MB limit)",
+                             ApiErrorCode::OPERATION_FAILED);
+        case hf::Failure::RedirectRejected:
+            if (outcome.redirectStatus != 0) {
+                return api::Fail(outcome.message, ApiErrorCode::OPERATION_FAILED, {{"status", outcome.redirectStatus}});
+            }
+            return api::Fail(outcome.message, ApiErrorCode::OPERATION_FAILED);
         default:
-            return "WinHTTP error (code " + std::to_string(err) + ")";
+            return api::Fail(outcome.message, ApiErrorCode::OPERATION_FAILED);
         }
     }
 
-    //==========================================================================
-    // Helper: Parse URL into components
-    //==========================================================================
-    struct UrlComponents {
-        std::wstring scheme;
-        std::wstring host;
-        INTERNET_PORT port;
-        std::wstring path;
-        bool isHttps;
-    };
-    
-    bool ParseUrl(const std::string& url, UrlComponents& components) {
-        std::wstring wurl = Utf8ToWide(url);
-        
-        URL_COMPONENTS urlComp = {};
-        urlComp.dwStructSize = sizeof(urlComp);
-        
-        wchar_t scheme[32], host[256], path[2048];
-        urlComp.lpszScheme = scheme;
-        urlComp.dwSchemeLength = static_cast<DWORD>(std::size(scheme));
-        urlComp.lpszHostName = host;
-        urlComp.dwHostNameLength = static_cast<DWORD>(std::size(host));
-        urlComp.lpszUrlPath = path;
-        urlComp.dwUrlPathLength = static_cast<DWORD>(std::size(path));
-        
-        if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &urlComp)) {
-            return false;
-        }
-        
-        components.scheme = scheme;
-        components.host = host;
-        components.port = urlComp.nPort;
-        components.path = path;
-        components.isHttps = (urlComp.nScheme == INTERNET_SCHEME_HTTPS);
-        
-        return true;
-    }
-    
-    //==========================================================================
-    // Helper: Perform HTTP request (同步内部实现)
-    // 安全: 添加 SSRF 检查
-    //==========================================================================
-    HttpOutcome AsyncRequestManager::PerformHttpRequestInternal(
-        const std::string& method,
-        const std::string& url,
-        const std::map<std::string, std::string>& headers,
-        const std::string& body,
-        int timeout,
-        const RequestOptions& options
-    ) {
-        // GAP_700: 最大重定向跟随次数
-        static constexpr int MAX_REDIRECTS = 10;
-
-        // Open session (可跨重定向复用, AUTOMATIC_PROXY 自动读取系统代理)
-        HINTERNET hSession = WinHttpOpen(USER_AGENT,
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            WINHTTP_NO_PROXY_NAME,
-            WINHTTP_NO_PROXY_BYPASS, 0);
-        
-        if (!hSession) {
-            return api::Fail("Failed to open HTTP session", ApiErrorCode::OPERATION_FAILED);
-        }
-        
-        // 启用 gzip/deflate 自动解压 (Win 8.1+)
-        DWORD decompFlags = WINHTTP_DECOMPRESSION_FLAG_ALL;
-        WinHttpSetOption(hSession, WINHTTP_OPTION_DECOMPRESSION, &decompFlags, sizeof(decompFlags));
-        
-        // Set timeouts
-        if (timeout > 0) {
-            WinHttpSetTimeouts(hSession, timeout, timeout, timeout, timeout);
-        }
-
-        // GAP_700: 手动重定向循环 — 每跳都校验目标地址防止 SSRF
-        std::string currentUrl = url;
-        std::string currentMethod = method;
-        std::string currentBody = body;
-        int redirectCount = 0;
-        DWORD statusCode = 0;
-        HINTERNET hConnect = nullptr;
-        HINTERNET hRequest = nullptr;
-
-        while (true) {
-            // 安全: SSRF 防护 (每跳都检查)
-            if (IsLocalNetworkUrl(currentUrl)) {
-                if (!security_config::IsLocalNetworkAccessAllowed()) {
-                    WinHttpCloseHandle(hSession);
-                    return api::Fail(redirectCount > 0
-                                         ? "Redirect target is a local network address"
-                                         : "Access to local network is disabled. Enable in Advanced Settings if needed.",
-                                     ApiErrorCode::PERMISSION_DENIED);
-                }
-            }
-
-            UrlComponents urlComp;
-            if (!ParseUrl(currentUrl, urlComp)) {
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Invalid URL", ApiErrorCode::INVALID_PARAMS);
-            }
-
-            // FIX-1: 协议白名单 — 只允许 http/https
-            if (_wcsicmp(urlComp.scheme.c_str(), L"http") != 0 &&
-                _wcsicmp(urlComp.scheme.c_str(), L"https") != 0) {
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Only http and https protocols are allowed", ApiErrorCode::INVALID_PARAMS);
-            }
-
-            // SSRF 增强: DNS 解析后验证目标 IP 不是私有地址
-            if (!security_config::IsLocalNetworkAccessAllowed() &&
-                IsResolvedAddressPrivate(urlComp.host)) {
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Target host resolves to a private/local network address", ApiErrorCode::PERMISSION_DENIED);
-            }
-
-            // Connect
-            hConnect = WinHttpConnect(hSession, urlComp.host.c_str(),
-                urlComp.port, 0);
-
-            if (!hConnect) {
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Failed to connect", ApiErrorCode::OPERATION_FAILED);
-            }
-
-            // Create request
-            std::wstring wmethod = Utf8ToWide(currentMethod);
-            DWORD flags = urlComp.isHttps ? WINHTTP_FLAG_SECURE : 0;
-
-            hRequest = WinHttpOpenRequest(hConnect,
-                wmethod.c_str(),
-                urlComp.path.c_str(),
-                nullptr,
-                WINHTTP_NO_REFERER,
-                WINHTTP_DEFAULT_ACCEPT_TYPES,
-                flags);
-
-            if (!hRequest) {
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Failed to create request", ApiErrorCode::OPERATION_FAILED);
-            }
-
-            // TLS 证书校验双层门禁：仅全局开关 ON 且请求显式 opt-in 时跳过。
-            // 任一条件不满足都保持 WinHTTP 默认严格校验。
-            if (urlComp.isHttps && options.insecureTls && security_config::IsInsecureTlsAllowed()) {
-                DWORD secFlags = SECURITY_FLAG_IGNORE_UNKNOWN_CA
-                               | SECURITY_FLAG_IGNORE_CERT_DATE_INVALID
-                               | SECURITY_FLAG_IGNORE_CERT_CN_INVALID
-                               | SECURITY_FLAG_IGNORE_CERT_WRONG_USAGE;
-                WinHttpSetOption(hRequest, WINHTTP_OPTION_SECURITY_FLAGS, &secFlags, sizeof(secFlags));
-                console::printf("[HTTP] TLS validation skipped for %s (user opt-in)", currentUrl.c_str());
-            }
-
-            // GAP_700: 始终禁用 WinHTTP 自动重定向，由手动循环处理
-            DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-            WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
-
-            // Add headers (仅首次请求; 重定向时不重传自定义 headers 防止 Authorization 泄露)
-            if (redirectCount == 0) {
-                for (const auto& [key, value] : headers) {
-                    // S-5: 过滤 CRLF 注入
-                    if (key.find('\r') != std::string::npos || key.find('\n') != std::string::npos ||
-                        value.find('\r') != std::string::npos || value.find('\n') != std::string::npos) {
-                        continue;
-                    }
-                    std::wstring header = Utf8ToWide(key) + L": " + Utf8ToWide(value);
-                    WinHttpAddRequestHeaders(hRequest, header.c_str(),
-                        static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
-                }
-            }
-
-            // Send request (307/308 保持原 body; 其他重定向清空 body)
-            BOOL bResult = WinHttpSendRequest(hRequest,
-                WINHTTP_NO_ADDITIONAL_HEADERS, 0,
-                currentBody.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(currentBody.data()),
-                static_cast<DWORD>(currentBody.size()),
-                static_cast<DWORD>(currentBody.size()), 0);
-
-            if (!bResult) {
-                DWORD err = GetLastError();
-                std::string errMsg = "Send failed: " + DescribeWinHttpError(err);
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail(errMsg, ApiErrorCode::OPERATION_FAILED);
-            }
-
-            // Receive response
-            bResult = WinHttpReceiveResponse(hRequest, nullptr);
-
-            if (!bResult) {
-                DWORD err = GetLastError();
-                std::string errMsg = "Receive failed: " + DescribeWinHttpError(err);
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail(errMsg, ApiErrorCode::OPERATION_FAILED);
-            }
-
-            // Get status code
-            statusCode = 0;
-            DWORD scSize = sizeof(statusCode);
-            (void)WinHttpQueryHeaders(hRequest,
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &scSize, WINHTTP_NO_HEADER_INDEX);
-
-            // GAP_700: 重定向处理
-            bool isRedirect = (statusCode == 301 || statusCode == 302 || statusCode == 303 ||
-                               statusCode == 307 || statusCode == 308);
-
-            if (isRedirect && options.redirect == "follow") {
-                if (++redirectCount > MAX_REDIRECTS) {
-                    WinHttpCloseHandle(hRequest);
-                    WinHttpCloseHandle(hConnect);
-                    WinHttpCloseHandle(hSession);
-                    return api::Fail("Too many redirects (limit: 10)", ApiErrorCode::OPERATION_FAILED);
-                }
-
-                // 提取 Location header
-                DWORD locSize = 0;
-                (void)WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION,
-                    WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &locSize, WINHTTP_NO_HEADER_INDEX);
-
-                if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || locSize == 0) {
-                    WinHttpCloseHandle(hRequest);
-                    WinHttpCloseHandle(hConnect);
-                    WinHttpCloseHandle(hSession);
-                    return api::Fail("Redirect without Location header", ApiErrorCode::OPERATION_FAILED);
-                }
-
-                std::vector<wchar_t> locBuf(locSize / sizeof(wchar_t) + 1);
-                if (!WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION,
-                    WINHTTP_HEADER_NAME_BY_INDEX, locBuf.data(), &locSize, WINHTTP_NO_HEADER_INDEX)) {
-                    WinHttpCloseHandle(hRequest);
-                    WinHttpCloseHandle(hConnect);
-                    WinHttpCloseHandle(hSession);
-                    return api::Fail("Failed to read Location header", ApiErrorCode::OPERATION_FAILED);
-                }
-
-                currentUrl = WideToUtf8(std::wstring(locBuf.data()));
-
-                // 301/302/303 → method 改为 GET, body 清空 (符合浏览器行为)
-                if (statusCode == 301 || statusCode == 302 || statusCode == 303) {
-                    currentMethod = "GET";
-                    currentBody.clear();
-                }
-                // 307/308 → 保持原 method 和 body
-
-                WinHttpCloseHandle(hRequest);
-                hRequest = nullptr;
-                WinHttpCloseHandle(hConnect);
-                hConnect = nullptr;
-                continue;  // 重新循环，对新 URL 执行 SSRF 检查
-            }
-
-            if (isRedirect && options.redirect == "error") {
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Redirect not allowed", ApiErrorCode::OPERATION_FAILED, {{"status", statusCode}});
-            }
-
-            // 非重定向 或 redirect=="manual" — 退出循环，正常读取响应
-            break;
-        }
-
-        // Get response headers
-        std::map<std::string, std::string> responseHeaders;
-        
-        // Get all headers
-        DWORD size = 0;
-        (void)WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_RAW_HEADERS_CRLF,
-            WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &size, WINHTTP_NO_HEADER_INDEX);
-        
-        if (size > 0) {
-            std::vector<wchar_t> headerBuffer(size / sizeof(wchar_t) + 1);
-            if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_RAW_HEADERS_CRLF,
-                WINHTTP_HEADER_NAME_BY_INDEX, headerBuffer.data(), &size, WINHTTP_NO_HEADER_INDEX)) {
-                
-                std::wstring allHeaders(headerBuffer.data());
-                std::wistringstream iss(allHeaders);
-                std::wstring line;
-                while (std::getline(iss, line)) {
-                    size_t colonPos = line.find(L':');
-                    if (colonPos != std::wstring::npos) {
-                        std::string key = WideToUtf8(line.substr(0, colonPos));
-                        std::string value = WideToUtf8(line.substr(colonPos + 1));
-                        // Trim whitespace
-                        while (!value.empty() && (value[0] == ' ' || value[0] == '\t'))
-                            value = value.substr(1);
-                        while (!value.empty() && (value.back() == '\r' || value.back() == '\n'))
-                            value.pop_back();
-                        responseHeaders[key] = value;
-                    }
-                }
-            }
-        }
-        
-        // Read body
-        std::string responseBody;
-        DWORD bytesAvailable = 0;
-        
-        do {
-            // 检查取消请求
-            if (options.cancelToken && options.cancelToken->load()) {
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Request cancelled", ApiErrorCode::CANCELLED, {{"cancelled", true}});
-            }
-            
-            // FIX-2: 检查响应体大小限制
-            if (responseBody.size() > MAX_RESPONSE_SIZE) {
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Response too large (exceeds 100MB limit)", ApiErrorCode::OPERATION_FAILED);
-            }
-            
-            bytesAvailable = 0;
-            WinHttpQueryDataAvailable(hRequest, &bytesAvailable);
-            
-            if (bytesAvailable > 0) {
-                std::vector<char> buffer(bytesAvailable);
-                DWORD bytesRead = 0;
-                if (WinHttpReadData(hRequest, buffer.data(), bytesAvailable, &bytesRead)) {
-                    responseBody.append(buffer.data(), bytesRead);
-                }
-            }
-        } while (bytesAvailable > 0);
-        
-        // Cleanup
-        WinHttpCloseHandle(hRequest);
-        WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
-        
-        // 响应类型处理
-        // arraybuffer/binary 视为 base64 别名 — 二进制响应统一以 base64 字符串传输，
-        // 避免非 UTF-8 字节让 nlohmann::json 序列化失败。
-        const bool wantBase64 = (options.responseType == "base64" ||
-                                 options.responseType == "arraybuffer" ||
-                                 options.responseType == "binary");
-        HttpResponseData data;
-        data.status = statusCode;
-        data.headers = std::move(responseHeaders);
-        if (wantBase64) {
-            data.body = utils::Base64Encode(reinterpret_cast<const uint8_t*>(responseBody.data()), responseBody.size());
-            data.responseType = "base64";
-        } else {
-            data.body = std::move(responseBody);
-            data.responseType = "text";
-        }
-        return data;
-    }
-    
     // 字符串原样发送，对象与数组发送其 JSON 文本，其余值按空请求体发送
     std::string RequestBody(const std::optional<json>& body) {
         if (!body) return "";
@@ -876,11 +341,72 @@ namespace {
         return "";
     }
 
-    // WinHTTP takes int milliseconds; a declared timeout beyond that range
-    // saturates instead of wrapping.
+    // A declared timeout beyond the int range saturates instead of wrapping.
     int TimeoutMs(std::int64_t timeout) {
         return static_cast<int>(std::clamp<std::int64_t>(
             timeout, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
+    }
+
+    // 已有方法的公共选项：timeout 同时作连接超时与空闲超时，不设总时限，大文件下载不会因此中断。
+    // 开启自动解压、只用 HTTP/1.1、允许从 HTTPS 重定向到 HTTP，与迁移前一致
+    hf::Request BuildRequest(const char* method, const std::string& url,
+                             const std::optional<std::map<std::string, std::string>>& headers,
+                             std::int64_t timeout, const std::string& redirect, bool insecureTls,
+                             std::uint64_t maxBytes) {
+        hf::Request request;
+        request.method = method;
+        request.url = url;
+        if (headers) {
+            for (const auto& [name, value] : *headers) request.headers.push_back({name, value});
+        }
+        if (const int ms = TimeoutMs(timeout); ms > 0) {
+            request.connectTimeout = std::chrono::milliseconds(ms);
+            request.idleTimeout = std::chrono::milliseconds(ms);
+        }
+        request.redirect = redirect == "error"    ? hf::RedirectMode::Error
+                           : redirect == "manual" ? hf::RedirectMode::Manual
+                                                  : hf::RedirectMode::Follow;
+        request.decompress = true;
+        // TLS 证书校验双层门禁：请求显式 opt-in 且宿主设置允许时才跳过
+        request.insecureTls = insecureTls && security_config::IsInsecureTlsAllowed();
+        if (request.insecureTls) {
+            console::printf("[HTTP] TLS validation skipped for %s (user opt-in)", hf::LogTarget(url).c_str());
+        }
+        request.maxBytes = maxBytes;
+        if (!security_config::IsLocalNetworkAccessAllowed()) {
+            request.allowAddress = [](const hf::IpAddress& ip) { return !hf::IsPrivateAddress(ip); };
+        }
+        request.cancel = std::make_shared<hf::CancelSource>();
+        return request;
+    }
+
+    HttpOutcome Execute(const hf::Request& request, bool base64) {
+        HttpResponseData data;
+        std::string body;
+        hf::Handlers handlers;
+        handlers.onHead = [&data](const hf::ResponseHead& head) {
+            data.status = static_cast<DWORD>(head.status);
+            // 重复的响应头以最后一个为准，与声明一致
+            for (const hf::Header& header : head.headers) data.headers[header.name] = header.value;
+            return true;
+        };
+        handlers.onChunk = [&body](const std::uint8_t* bytes, std::size_t size) {
+            body.append(reinterpret_cast<const char*>(bytes), size);
+            return true;
+        };
+        const hf::Outcome outcome = hf::Perform(request, handlers);
+        if (outcome.failure != hf::Failure::None) return ToFailure(outcome, false);
+
+        // arraybuffer/binary 视为 base64 别名 — 二进制响应统一以 base64 字符串传输，
+        // 避免非 UTF-8 字节让 nlohmann::json 序列化失败。
+        if (base64) {
+            data.body = utils::Base64Encode(reinterpret_cast<const uint8_t*>(body.data()), body.size());
+            data.responseType = "base64";
+        } else {
+            data.body = std::move(body);
+            data.responseType = "text";
+        }
+        return data;
     }
 
     template <class R>
@@ -905,442 +431,159 @@ namespace {
     // The six differ only in the method name, whether a body is sent and
     // whether responseType applies (HEAD answers with no body).
     // async (the default) returns { requestId, async } at once and delivers
-    // the response as http:response; otherwise the call blocks.
+    // the response as http:response; otherwise the call answers when the
+    // response is in. Both run on a worker thread.
     //==========================================================================
     template <class P>
-    api::Result<typename P::Result> RunRequest(const char* method, const P& p, const CallerContext& caller) {
+    void RunRequest(const char* method, const P& p, const CallerContext& caller,
+                    const DeferredResponder& responder) {
         using R = typename P::Result;
-        std::string body;
+        hf::Request built = BuildRequest(method, p.url, p.headers, p.timeout, p.redirect, p.insecureTls,
+                                         kMaxResponseBytes);
         if constexpr (requires(const P& q) { q.body; }) {
-            body = RequestBody(p.body);
+            built.body = RequestBody(p.body);
         }
-        const std::map<std::string, std::string> headers = p.headers.value_or(std::map<std::string, std::string>{});
-        const int timeout = TimeoutMs(p.timeout);
-
-        RequestOptions options;
-        options.redirect = p.redirect;
+        bool base64 = false;
         if constexpr (requires(const P& q) { q.responseType; }) {
-            options.responseType = p.responseType;
+            base64 = p.responseType != "text";
         }
-        options.insecureTls = p.insecureTls;
+        // 任务闭包只捕获移动不抛出的成员，请求本身经 shared_ptr 共享
+        const auto request = std::make_shared<const hf::Request>(std::move(built));
+        auto& jobs = HttpJobs::Get();
 
-        if (p.async) {
-            auto& manager = AsyncRequestManager::GetInstance();
-            std::string requestId = manager.GenerateRequestId();
-            manager.ExecuteAsync(requestId, method, p.url, headers, body, timeout,
-                                 caller.callerHwnd, caller.windowId, options);
-            R receipt;
-            receipt.requestId = std::move(requestId);
-            receipt.async = true;
-            return receipt;
+        if (!p.async) {
+            const bool accepted = jobs.Submit({}, {}, request->cancel, [request, base64, responder]() {
+                try {
+                    api::Send(responder, ToRequestResult<R>(Execute(*request, base64)));
+                } catch (const std::exception& e) {
+                    api::Send(responder, api::Result<R>(api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED)));
+                }
+            });
+            if (!accepted) api::Send(responder, api::Result<R>(TooManyRequests()));
+            return;
         }
-        return ToRequestResult<R>(
-            AsyncRequestManager::PerformHttpRequestInternal(method, p.url, headers, body, timeout, options));
+
+        const std::string requestId = GenerateRequestId();
+        console::printf("[HTTP Async] Starting async request %s for: %s", requestId.c_str(),
+                        hf::LogTarget(p.url).c_str());
+        R receipt;
+        receipt.requestId = requestId;
+        receipt.async = true;
+        api::Send(responder, api::Result<R>(std::move(receipt)));
+
+        const bool head = std::string_view(method) == "HEAD";
+        const HWND callerHwnd = caller.callerHwnd;
+        const std::string callerWindowId = caller.windowId;
+        const bool accepted = jobs.Submit(
+            requestId, callerWindowId, request->cancel,
+            [request, base64, head, requestId, callerHwnd, callerWindowId]() {
+                try {
+                    PreparedResponse result(ResponseEventPayload(requestId, Execute(*request, base64), head));
+                    console::printf("[HTTP Async] Request %s completed, emitting event", requestId.c_str());
+                    EmitToCaller<ht::events::Response>(callerHwnd, callerWindowId, std::move(result));
+                } catch (const std::exception& e) {
+                    console::printf("[HTTP Async] Request %s failed: %s", requestId.c_str(), e.what());
+                    FailureHook::LogAsync(ht::events::Response::kName, ApiErrorCode::OPERATION_FAILED, e.what(),
+                                          requestId.c_str());
+                    EmitToCaller<ht::events::Response>(
+                        callerHwnd, callerWindowId,
+                        FailurePayload<ht::ResponsePayload>(
+                            requestId, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED)));
+                }
+            });
+        if (!accepted) {
+            EmitToCaller<ht::events::Response>(callerHwnd, callerWindowId,
+                                               FailurePayload<ht::ResponsePayload>(requestId, TooManyRequests()));
+        }
     }
 
-    api::Result<ht::GetResult> HttpGet(const ht::GetParams& p, const CallerContext& caller) {
-        return RunRequest("GET", p, caller);
+    void HttpGet(const ht::GetParams& p, const CallerContext& caller, const DeferredResponder& responder) {
+        RunRequest("GET", p, caller, responder);
     }
 
-    api::Result<ht::PostResult> HttpPost(const ht::PostParams& p, const CallerContext& caller) {
-        return RunRequest("POST", p, caller);
+    void HttpPost(const ht::PostParams& p, const CallerContext& caller, const DeferredResponder& responder) {
+        RunRequest("POST", p, caller, responder);
     }
 
-    api::Result<ht::HeadResult> HttpHead(const ht::HeadParams& p, const CallerContext& caller) {
-        return RunRequest("HEAD", p, caller);
+    void HttpHead(const ht::HeadParams& p, const CallerContext& caller, const DeferredResponder& responder) {
+        RunRequest("HEAD", p, caller, responder);
     }
 
-    api::Result<ht::PutResult> HttpPut(const ht::PutParams& p, const CallerContext& caller) {
-        return RunRequest("PUT", p, caller);
+    void HttpPut(const ht::PutParams& p, const CallerContext& caller, const DeferredResponder& responder) {
+        RunRequest("PUT", p, caller, responder);
     }
 
-    api::Result<ht::DeleteResult> HttpDelete(const ht::DeleteParams& p, const CallerContext& caller) {
-        return RunRequest("DELETE", p, caller);
+    void HttpDelete(const ht::DeleteParams& p, const CallerContext& caller, const DeferredResponder& responder) {
+        RunRequest("DELETE", p, caller, responder);
     }
 
-    api::Result<ht::PatchResult> HttpPatch(const ht::PatchParams& p, const CallerContext& caller) {
-        return RunRequest("PATCH", p, caller);
+    void HttpPatch(const ht::PatchParams& p, const CallerContext& caller, const DeferredResponder& responder) {
+        RunRequest("PATCH", p, caller, responder);
     }
-    
+
     //==========================================================================
-    // http.download 内部实现 (GAP_701: 支持取消 + 每跳 SSRF 校验)
+    // http.download
     //==========================================================================
-    static DownloadOutcome HttpDownloadInternal(
-        const std::string& url,
-        const std::wstring& wsaveTo,
-        int timeout,
-        const std::string& redirect,
-        const std::map<std::string, std::string>& headers,
-        const std::shared_ptr<std::atomic<bool>>& cancelToken,
-        bool insecureTls = false
-    ) {
-        // GAP_701: 最大重定向跟随次数 (与 PerformHttpRequestInternal 一致)
-        static constexpr int MAX_REDIRECTS = 10;
 
-        // 打开 WinHTTP 会话 (可跨重定向复用, AUTOMATIC_PROXY 自动读取系统代理)
-        HINTERNET hSession = WinHttpOpen(USER_AGENT,
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            WINHTTP_NO_PROXY_NAME,
-            WINHTTP_NO_PROXY_BYPASS, 0);
-        
-        if (!hSession) {
-            return api::Fail("Failed to open HTTP session", ApiErrorCode::OPERATION_FAILED);
+    // 地址预检与建目录。失败时调用本身失败，与迁移前一致
+    std::optional<api::Failure> PrepareDownload(const hf::Request& request, const std::wstring& path) {
+        const hf::Outcome check = hf::Precheck(request);
+        if (check.failure != hf::Failure::None) return ToFailure(check, true);
+        std::error_code error;
+        const fs::path parent = fs::path(path).parent_path();
+        if (!parent.empty() && !fs::exists(parent, error)) fs::create_directories(parent, error);
+        if (error) {
+            return api::Fail("Failed to create directory (error " + std::to_string(error.value()) + ")",
+                             ApiErrorCode::OPERATION_FAILED);
         }
-        
-        // 启用 gzip/deflate 自动解压
-        DWORD decompFlags = WINHTTP_DECOMPRESSION_FLAG_ALL;
-        WinHttpSetOption(hSession, WINHTTP_OPTION_DECOMPRESSION, &decompFlags, sizeof(decompFlags));
-        
-        if (timeout > 0) {
-            WinHttpSetTimeouts(hSession, timeout, timeout, timeout, timeout);
+        return std::nullopt;
+    }
+
+    // 先写 <path>.part，完成后再替换目标文件：下载失败时原文件保留
+    DownloadOutcome DownloadTo(const hf::Request& request, const std::wstring& path) {
+        const std::wstring partPath = path + L".part";
+        std::ofstream file;
+        DWORD status = 0;
+        const char* writeError = nullptr;
+        hf::Handlers handlers;
+        handlers.onHead = [&](const hf::ResponseHead& head) {
+            status = static_cast<DWORD>(head.status);
+            file.open(partPath, std::ios::binary | std::ios::trunc);
+            if (file.is_open()) return true;
+            writeError = "Failed to create output file";
+            return false;
+        };
+        handlers.onChunk = [&](const std::uint8_t* bytes, std::size_t size) {
+            file.write(reinterpret_cast<const char*>(bytes), static_cast<std::streamsize>(size));
+            if (file) return true;
+            writeError = "Failed to write output file";
+            return false;
+        };
+        const hf::Outcome outcome = hf::Perform(request, handlers);
+        const bool opened = file.is_open();
+        if (opened) file.close();
+
+        std::error_code ignored;
+        if (outcome.failure != hf::Failure::None || file.fail()) {
+            if (opened) fs::remove(partPath, ignored);
+            if (writeError) return api::Fail(writeError, ApiErrorCode::OPERATION_FAILED);
+            if (outcome.failure == hf::Failure::None) {
+                return api::Fail("Failed to write output file", ApiErrorCode::OPERATION_FAILED);
+            }
+            return ToFailure(outcome, true);
         }
-
-        // GAP_701: 手动重定向循环 — 每跳都校验目标地址防止 SSRF
-        std::string currentUrl = url;
-        int redirectCount = 0;
-        DWORD statusCode = 0;
-        HINTERNET hConnect = nullptr;
-        HINTERNET hRequest = nullptr;
-
-        while (true) {
-            // GAP_701: 取消检查
-            if (cancelToken && cancelToken->load()) {
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Download cancelled", ApiErrorCode::CANCELLED, {{"cancelled", true}});
-            }
-
-            // SSRF 防护 (每跳都检查)
-            if (IsLocalNetworkUrl(currentUrl)) {
-                if (!security_config::IsLocalNetworkAccessAllowed()) {
-                    WinHttpCloseHandle(hSession);
-                    return api::Fail(redirectCount > 0
-                                         ? "Redirect target is a local network address"
-                                         : "Access to local network is disabled. Enable in Advanced Settings if needed.",
-                                     ApiErrorCode::PERMISSION_DENIED);
-                }
-            }
-
-            UrlComponents urlComp;
-            if (!ParseUrl(currentUrl, urlComp)) {
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Invalid URL", ApiErrorCode::INVALID_PARAMS);
-            }
-
-            // FIX-1: 协议白名单
-            if (_wcsicmp(urlComp.scheme.c_str(), L"http") != 0 &&
-                _wcsicmp(urlComp.scheme.c_str(), L"https") != 0) {
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Only http and https protocols are allowed", ApiErrorCode::INVALID_PARAMS);
-            }
-
-            // SSRF 增强: DNS 解析后验证目标 IP 不是私有地址
-            if (!security_config::IsLocalNetworkAccessAllowed() &&
-                IsResolvedAddressPrivate(urlComp.host)) {
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Target host resolves to a private/local network address", ApiErrorCode::PERMISSION_DENIED);
-            }
-
-            // 连接
-            hConnect = WinHttpConnect(hSession, urlComp.host.c_str(),
-                urlComp.port, 0);
-
-            if (!hConnect) {
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Failed to connect", ApiErrorCode::OPERATION_FAILED);
-            }
-
-            // 创建请求 (download 始终 GET)
-            DWORD flags = urlComp.isHttps ? WINHTTP_FLAG_SECURE : 0;
-            hRequest = WinHttpOpenRequest(hConnect,
-                L"GET",
-                urlComp.path.c_str(),
-                nullptr,
-                WINHTTP_NO_REFERER,
-                WINHTTP_DEFAULT_ACCEPT_TYPES,
-                flags);
-
-            if (!hRequest) {
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Failed to create request", ApiErrorCode::OPERATION_FAILED);
-            }
-
-            // TLS 证书校验双层门禁：仅全局开关 ON 且调用者 opt-in 时跳过。
-            if (urlComp.isHttps && insecureTls && security_config::IsInsecureTlsAllowed()) {
-                DWORD secFlags = SECURITY_FLAG_IGNORE_UNKNOWN_CA
-                               | SECURITY_FLAG_IGNORE_CERT_DATE_INVALID
-                               | SECURITY_FLAG_IGNORE_CERT_CN_INVALID
-                               | SECURITY_FLAG_IGNORE_CERT_WRONG_USAGE;
-                WinHttpSetOption(hRequest, WINHTTP_OPTION_SECURITY_FLAGS, &secFlags, sizeof(secFlags));
-                console::printf("[HTTP Download] TLS validation skipped for %s (user opt-in)", currentUrl.c_str());
-            }
-
-            // GAP_701: 始终禁用 WinHTTP 自动重定向，由手动循环处理
-            DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-            WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
-
-            // 添加请求头 (仅首次请求; 重定向时不重传自定义 headers 防止 Authorization 泄露)
-            if (redirectCount == 0) {
-                for (const auto& [key, value] : headers) {
-                    // S-5: 过滤 CRLF 注入
-                    if (key.find('\r') != std::string::npos || key.find('\n') != std::string::npos ||
-                        value.find('\r') != std::string::npos || value.find('\n') != std::string::npos) {
-                        continue;
-                    }
-                    std::wstring header = Utf8ToWide(key) + L": " + Utf8ToWide(value);
-                    WinHttpAddRequestHeaders(hRequest, header.c_str(),
-                        static_cast<DWORD>(-1), WINHTTP_ADDREQ_FLAG_ADD);
-                }
-            }
-
-            // 发送请求
-            BOOL bResult = WinHttpSendRequest(hRequest,
-                WINHTTP_NO_ADDITIONAL_HEADERS, 0,
-                WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
-
-            if (!bResult) {
-                DWORD err = GetLastError();
-                std::string errMsg = "Send failed: " + DescribeWinHttpError(err);
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail(errMsg, ApiErrorCode::OPERATION_FAILED);
-            }
-
-            // 接收响应
-            bResult = WinHttpReceiveResponse(hRequest, nullptr);
-            if (!bResult) {
-                DWORD err = GetLastError();
-                std::string errMsg = "Receive failed: " + DescribeWinHttpError(err);
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail(errMsg, ApiErrorCode::OPERATION_FAILED);
-            }
-
-            // 获取状态码
-            statusCode = 0;
-            DWORD scSize = sizeof(statusCode);
-            (void)WinHttpQueryHeaders(hRequest,
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &scSize, WINHTTP_NO_HEADER_INDEX);
-
-            // GAP_701: 重定向处理 (与 PerformHttpRequestInternal 保持一致)
-            bool isRedirect = (statusCode == 301 || statusCode == 302 || statusCode == 303 ||
-                               statusCode == 307 || statusCode == 308);
-
-            if (isRedirect && redirect == "follow") {
-                if (++redirectCount > MAX_REDIRECTS) {
-                    WinHttpCloseHandle(hRequest);
-                    WinHttpCloseHandle(hConnect);
-                    WinHttpCloseHandle(hSession);
-                    return api::Fail("Too many redirects (limit: 10)", ApiErrorCode::OPERATION_FAILED);
-                }
-
-                // 提取 Location header
-                DWORD locSize = 0;
-                (void)WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION,
-                    WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &locSize, WINHTTP_NO_HEADER_INDEX);
-
-                if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || locSize == 0) {
-                    WinHttpCloseHandle(hRequest);
-                    WinHttpCloseHandle(hConnect);
-                    WinHttpCloseHandle(hSession);
-                    return api::Fail("Redirect without Location header", ApiErrorCode::OPERATION_FAILED);
-                }
-
-                std::vector<wchar_t> locBuf(locSize / sizeof(wchar_t) + 1);
-                if (!WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION,
-                    WINHTTP_HEADER_NAME_BY_INDEX, locBuf.data(), &locSize, WINHTTP_NO_HEADER_INDEX)) {
-                    WinHttpCloseHandle(hRequest);
-                    WinHttpCloseHandle(hConnect);
-                    WinHttpCloseHandle(hSession);
-                    return api::Fail("Failed to read Location header", ApiErrorCode::OPERATION_FAILED);
-                }
-
-                currentUrl = WideToUtf8(std::wstring(locBuf.data()));
-
-                // download 始终 GET，无需 method 变更
-                WinHttpCloseHandle(hRequest);
-                hRequest = nullptr;
-                WinHttpCloseHandle(hConnect);
-                hConnect = nullptr;
-                continue;  // 重新循环，对新 URL 执行 SSRF 检查
-            }
-
-            if (isRedirect && redirect == "error") {
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Redirect not allowed", ApiErrorCode::OPERATION_FAILED, {{"status", statusCode}});
-            }
-
-            // 非重定向 或 redirect=="manual" — 退出循环
-            break;
+        if (!MoveFileExW(partPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            fs::remove(partPath, ignored);
+            return api::Fail("Failed to replace the output file", ApiErrorCode::OPERATION_FAILED);
         }
-
-        // 打开输出文件
-        std::ofstream file(wsaveTo, std::ios::binary);
-        if (!file.is_open()) {
-            WinHttpCloseHandle(hRequest);
-            WinHttpCloseHandle(hConnect);
-            WinHttpCloseHandle(hSession);
-            return api::Fail("Failed to create output file", ApiErrorCode::OPERATION_FAILED);
-        }
-        
-        // FIX-4: 流式读取并直接写入文件，不在内存中积累完整 body
-        size_t totalBytesWritten = 0;
-        DWORD bytesAvailable = 0;
-        
-        do {
-            // GAP_701: 取消检查 (每次读取循环)
-            if (cancelToken && cancelToken->load()) {
-                file.close();
-                try { fs::remove(wsaveTo); } catch (...) {}
-                WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
-                return api::Fail("Download cancelled", ApiErrorCode::CANCELLED, {{"cancelled", true}});
-            }
-
-            bytesAvailable = 0;
-            WinHttpQueryDataAvailable(hRequest, &bytesAvailable);
-            
-            if (bytesAvailable > 0) {
-                std::vector<char> buffer(bytesAvailable);
-                DWORD bytesRead = 0;
-                if (WinHttpReadData(hRequest, buffer.data(), bytesAvailable, &bytesRead)) {
-                    file.write(buffer.data(), bytesRead);
-                    totalBytesWritten += bytesRead;
-                    
-                    // 检查下载大小限制
-                    if (totalBytesWritten > MAX_DOWNLOAD_SIZE) {
-                        file.close();
-                        try { fs::remove(wsaveTo); } catch (...) {}
-                        WinHttpCloseHandle(hRequest);
-                        WinHttpCloseHandle(hConnect);
-                        WinHttpCloseHandle(hSession);
-                        return api::Fail("Download too large (exceeds 500MB limit)", ApiErrorCode::OPERATION_FAILED);
-                    }
-                }
-            }
-        } while (bytesAvailable > 0);
-        
-        file.close();
-        
-        // 清理 WinHTTP 句柄
-        WinHttpCloseHandle(hRequest);
-        WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
-        
         DownloadData data;
-        data.status = statusCode;
-        data.bytesWritten = totalBytesWritten;
-        data.path = WideToUtf8(wsaveTo);
+        data.status = status;
+        data.bytesWritten = static_cast<size_t>(outcome.bytes);
+        data.path = WideToUtf8(path);
         return data;
     }
 
-    //==========================================================================
-    // http.download - Download file (GAP_701: 异步取消 + 每跳 SSRF 校验)
-    //==========================================================================
-    api::Result<ht::DownloadResult> HttpDownload(const ht::DownloadParams& p, const CallerContext& caller) {
-        const std::string& url = p.url;
-        const int timeout = TimeoutMs(p.timeout);
-        const std::string& redirect = p.redirect;
-        const bool insecureTls = p.insecureTls;
-
-        // SSRF 防护 (初始 URL 快速检查)
-        if (IsLocalNetworkUrl(url)) {
-            if (!security_config::IsLocalNetworkAccessAllowed()) {
-                return api::Fail("Access to local network is disabled. Enable in Advanced Settings if needed.",
-                                 ApiErrorCode::PERMISSION_DENIED);
-            }
-        }
-        
-        // SSRF 增强: DNS 解析后验证
-        if (!security_config::IsLocalNetworkAccessAllowed()) {
-            UrlComponents preCheck;
-            if (ParseUrl(url, preCheck) && IsResolvedAddressPrivate(preCheck.host)) {
-                return api::Fail("Target host resolves to a private/local network address", ApiErrorCode::PERMISSION_DENIED);
-            }
-        }
-        
-        const std::map<std::string, std::string> headers = p.headers.value_or(std::map<std::string, std::string>{});
-
-        // 展开路径变量 — 使用共享 PathExpansion 模块，与框架层装饰器一致
-        std::wstring wsaveTo = PathExpansion::Expand(p.saveTo);
-        
-        // 确保父目录存在
-        try {
-            fs::path filePath(wsaveTo);
-            fs::path parentDir = filePath.parent_path();
-            if (!parentDir.empty() && !fs::exists(parentDir)) {
-                fs::create_directories(parentDir);
-            }
-        } catch (const std::exception& e) {
-            return api::Fail(std::string("Failed to create directory: ") + e.what(), ApiErrorCode::OPERATION_FAILED);
-        }
-        
-        if (p.async) {
-            // GAP_701: 异步下载模式
-            auto& mgr = AsyncRequestManager::GetInstance();
-
-            // GAP_702: 并发请求数检查
-            if (mgr.GetActiveCount() >= AsyncRequestManager::MAX_CONCURRENT_REQUESTS) {
-                return api::Fail("Too many concurrent requests", ApiErrorCode::OPERATION_FAILED);
-            }
-            
-            std::string requestId = mgr.GenerateRequestId();
-            auto cancelToken = mgr.RegisterCancelToken(requestId);
-            mgr.RegisterWindowOwner(requestId, caller.windowId);
-            mgr.IncrementActive();
-            
-            HWND callerHwnd = caller.callerHwnd;
-            std::string callerWindowId = caller.windowId;
-            
-            console::printf("[HTTP Download] Starting async download %s for: %s", requestId.c_str(), url.c_str());
-            
-            std::thread([url = std::string(url), wsaveTo, timeout, redirect = std::string(redirect), headers,
-                         cancelToken, insecureTls, requestId, callerHwnd, callerWindowId]() noexcept {
-                // 最外层守卫，结构与 ExecuteAsync 完全相同：handler 体内的日志
-                // 单独兜住，清理与计数放在守卫之后无条件执行。
-                try {
-                ht::DownloadCompletePayload result;
-                try {
-                    result = DownloadEventPayload(
-                        requestId,
-                        HttpDownloadInternal(url, wsaveTo, timeout, redirect, headers, cancelToken, insecureTls));
-                } catch (const std::exception& e) {
-                    result = FailurePayload<ht::DownloadCompletePayload>(
-                        requestId, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
-                }
-
-                fb2k::inMainThread([result, callerHwnd, callerWindowId]() noexcept {
-                    DispatchHttpEventSafely<ht::events::DownloadComplete>(callerHwnd, callerWindowId, result);
-                });
-                } catch (...) {
-                    try {
-                        console::printf("[HTTP Download] Request %s outer guard caught unknown exception", requestId.c_str());
-                    } catch (...) {
-                    }
-                }
-                try {
-                    AsyncRequestManager::GetInstance().UnregisterCancelToken(requestId);
-                    AsyncRequestManager::GetInstance().UnregisterWindowOwner(requestId);
-                } catch (...) {
-                }
-                AsyncRequestManager::GetInstance().DecrementActive();
-            }).detach();
-            
-            ht::DownloadResult receipt;
-            receipt.requestId = requestId;
-            receipt.async = true;
-            receipt.message = "Download started";
-            return receipt;
-        }
-
-        // 同步下载
-        DownloadOutcome outcome = HttpDownloadInternal(url, wsaveTo, timeout, redirect, headers, nullptr, insecureTls);
+    api::Result<ht::DownloadResult> ToDownloadResult(DownloadOutcome outcome) {
         if (auto* failure = std::get_if<api::Failure>(&outcome)) {
             return std::move(*failure);
         }
@@ -1351,24 +594,109 @@ namespace {
         result.path = std::move(data.path);
         return result;
     }
-    
+
+    // saveTo 的路径检查与变量展开在主线程；预检与建目录在不占并发名额的工作线程上做，
+    // 排在别的下载后面时回执也能及时送达
+    void HttpDownload(const ht::DownloadParams& p, const CallerContext& caller,
+                      const DeferredResponder& responder) {
+        const auto request = std::make_shared<const hf::Request>(
+            BuildRequest("GET", p.url, p.headers, p.timeout, p.redirect, p.insecureTls, kMaxDownloadBytes));
+        const std::wstring path = PathExpansion::Expand(p.saveTo);
+        const std::string requestId = p.async ? GenerateRequestId() : std::string();
+        const HWND callerHwnd = caller.callerHwnd;
+        const std::string callerWindowId = caller.windowId;
+
+        HttpJobs::Get().RunNow([request, path, requestId, callerHwnd, callerWindowId, responder]() {
+            using Result = api::Result<ht::DownloadResult>;
+            try {
+                if (auto failure = PrepareDownload(*request, path)) {
+                    api::Send(responder, Result(std::move(*failure)));
+                    return;
+                }
+            } catch (const std::exception& e) {
+                api::Send(responder, Result(api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED)));
+                return;
+            }
+            auto& jobs = HttpJobs::Get();
+            if (requestId.empty()) {
+                const bool accepted = jobs.Submit({}, {}, request->cancel, [request, path, responder]() {
+                    try {
+                        api::Send(responder, ToDownloadResult(DownloadTo(*request, path)));
+                    } catch (const std::exception& e) {
+                        api::Send(responder, Result(api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED)));
+                    }
+                });
+                if (!accepted) api::Send(responder, Result(TooManyRequests()));
+                return;
+            }
+
+            console::printf("[HTTP Download] Starting async download %s for: %s", requestId.c_str(),
+                            hf::LogTarget(request->url).c_str());
+            ht::DownloadResult receipt;
+            receipt.requestId = requestId;
+            receipt.async = true;
+            receipt.message = "Download started";
+            api::Send(responder, Result(std::move(receipt)));
+
+            const bool accepted = jobs.Submit(
+                requestId, callerWindowId, request->cancel, [request, path, requestId, callerHwnd, callerWindowId]() {
+                    ht::DownloadCompletePayload result;
+                    try {
+                        result = DownloadEventPayload(requestId, DownloadTo(*request, path));
+                    } catch (const std::exception& e) {
+                        result = FailurePayload<ht::DownloadCompletePayload>(
+                            requestId, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
+                    }
+                    EmitToCaller<ht::events::DownloadComplete>(callerHwnd, callerWindowId, std::move(result));
+                });
+            if (!accepted) {
+                EmitToCaller<ht::events::DownloadComplete>(
+                    callerHwnd, callerWindowId,
+                    FailurePayload<ht::DownloadCompletePayload>(requestId, TooManyRequests()));
+            }
+        });
+    }
+
     //==========================================================================
     // http.abort - Cancel an async HTTP request
     //==========================================================================
     api::Result<ht::AbortResult> HttpAbort(const ht::AbortParams& p) {
         ht::AbortResult result;
         result.requestId = p.requestId;
-        result.cancelled = AsyncRequestManager::GetInstance().CancelRequest(p.requestId);
+        result.cancelled = HttpJobs::Get().Abort(p.requestId);
         return result;
     }
-    
+
+    // 组件退出时取消全部请求，最多等 2 秒。没等到时钉住本模块，
+    // 避免 WinHTTP 回调与工作线程进入已卸载的代码
+    class HttpShutdownInitQuit : public initquit {
+    public:
+        void on_quit() override {
+            // 从 on_quit 抛出会打断宿主的关停序列，自己兜住
+            try {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                HttpJobs::Get().Close();
+                hf::Shutdown(std::chrono::seconds(2));
+                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    deadline - std::chrono::steady_clock::now());
+                if (!HttpJobs::Get().WaitIdle(std::max(left, std::chrono::milliseconds(0)))) PinThisModule();
+            } catch (...) {
+            }
+        }
+    };
+
+    initquit_factory_t<HttpShutdownInitQuit> g_httpShutdownInitQuit;
+
 } // anonymous namespace
 
 //==========================================================================
 // Cancel all HTTP requests for a window (called on popup close)
 //==========================================================================
 void CancelAllHttpRequestsForWindow(const std::string& windowId) {
-    AsyncRequestManager::GetInstance().CancelAllForWindow(windowId);
+    const int count = HttpJobs::Get().AbortWindow(windowId);
+    if (count > 0) {
+        console::printf("[HTTP] Cancelled %d pending requests for window %s", count, windowId.c_str());
+    }
 }
 
 //==========================================================================
@@ -1377,13 +705,13 @@ void CancelAllHttpRequestsForWindow(const std::string& windowId) {
 void RegisterHttpApi() {
     // Parameters, results and the saveTo security level come from
     // src/api/schema/http.ts through the generated types.
-    api::RegisterApi("http.get", HttpGet);
-    api::RegisterApi("http.post", HttpPost);
-    api::RegisterApi("http.head", HttpHead);
-    api::RegisterApi("http.download", HttpDownload);
-    api::RegisterApi("http.put", HttpPut);
-    api::RegisterApi("http.delete", HttpDelete);
-    api::RegisterApi("http.patch", HttpPatch);
+    api::RegisterApiDeferred("http.get", HttpGet);
+    api::RegisterApiDeferred("http.post", HttpPost);
+    api::RegisterApiDeferred("http.head", HttpHead);
+    api::RegisterApiDeferred("http.download", HttpDownload);
+    api::RegisterApiDeferred("http.put", HttpPut);
+    api::RegisterApiDeferred("http.delete", HttpDelete);
+    api::RegisterApiDeferred("http.patch", HttpPatch);
     api::RegisterApi("http.abort", HttpAbort);
 
     LOG("HTTP API registered (8 APIs)");

@@ -131,6 +131,7 @@
     <ClCompile Include="..\src\utils\MediaMembershipIndex.cpp" />
     <ClCompile Include="..\src\utils\PathCanonicalCache.cpp" />
     <ClCompile Include="..\src\core\FrontendDirectoryPolicy.cpp" />
+    <ClCompile Include="..\src\core\HttpFetchRules.cpp" />
     <!-- src\utils\I18n.cpp needs the full SDK to probe fb2k's own strings;
          this project builds against compat\fb2k_types.h, so stub it instead. -->
     <ClCompile Include="compat\i18n_stub.cpp">
@@ -138,6 +139,7 @@
     </ClCompile>
     <ClCompile Include="test_error_envelope.cpp" />
     <ClCompile Include="test_base64.cpp" />
+    <ClCompile Include="test_http_fetch_rules.cpp" />
     <ClCompile Include="test_tag_write_guard.cpp" />
     <ClCompile Include="test_guid_utils.cpp" />
     <ClCompile Include="test_artwork_cache_key.cpp" />
@@ -162,6 +164,9 @@
     <ClCompile Include="test_preferences_draft.cpp" />
     <ClCompile Include="test_preferences_template_name.cpp" />
     <ClCompile Include="test_frontend_directory_policy.cpp" />
+    <ClCompile Include="test_template_install_plan.cpp" />
+    <ClCompile Include="test_template_installer.cpp" />
+    <ClCompile Include="..\src\core\TemplateInstaller.cpp" />
     <ClCompile Include="test_preferences_dev_server_url.cpp" />
     <ClCompile Include="test_preferences_zoom.cpp" />
     <ClCompile Include="test_preferences_cdp_port.cpp" />
@@ -251,6 +256,7 @@
     <ClCompile Include="test_api_schema_results.cpp" />
     <ClCompile Include="test_library_utf8.cpp" />
     <ClCompile Include="test_library_change_log.cpp" />
+    <ClCompile Include="test_library_lists.cpp" />
     <ClCompile Include="test_metadata_text.cpp" />
     <ClCompile Include="test_api_schema_common.cpp" />
     <ClCompile Include="test_api_schema_events.cpp" />
@@ -294,6 +300,7 @@
     <ClInclude Include="..\src\window\MaximizeButtonRegion.h" />
     <ClInclude Include="..\src\window\WindowTargetPolicy.h" />
     <ClInclude Include="..\src\core\FrontendDirectoryPolicy.h" />
+    <ClInclude Include="..\src\core\HttpFetchRules.h" />
     <ClInclude Include="..\src\core\JitShadowRows.h" />
     <ClInclude Include="..\src\core\JitSessionModel.h" />
     <ClInclude Include="..\src\core\QueueSessionState.h" />

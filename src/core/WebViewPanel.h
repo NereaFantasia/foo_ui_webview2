@@ -17,6 +17,7 @@ class SelectionHolder;
 
 namespace fb2k_dnd {
 class DndRegistrar;
+class NativeFileDropSink;
 }
 
 enum class WebViewPanelMode {
@@ -200,6 +201,14 @@ protected:
      */
     virtual COLORREF QueryHostBackground();
 
+    /**
+     * 宿主窗口的 WM_ERASEBKGND 处理：让父窗口把它在本窗口位置上的背景画进 hdc，
+     * 容器自绘的渐变、图片因此原样透出，不必知道容器画的是什么。
+     * 父窗口不应答时（返回 0，例如它在 WM_PAINT 里才画背景）用 QueryHostBackground() 的颜色填满。
+     * 只用于面板窗口；hwnd 是面板的宿主窗口，hdc 取自 WM_ERASEBKGND 的 wParam。
+     */
+    void EraseHostBackground(HWND hwnd, HDC hdc);
+
     // ========== 辅助方法 ==========
 
     /**
@@ -289,6 +298,8 @@ protected:
     // Owns the IDropTarget registered on hwnd_. Created after the WebView is
     // ready and destroyed at the start of DestroyWebView.
     std::unique_ptr<fb2k_dnd::DndRegistrar> dndRegistrar_;
+    // 每次注册拖放时交给新的 DropTargetBridge。派生类在构造时设置，之后不再改
+    std::weak_ptr<fb2k_dnd::NativeFileDropSink> nativeFileSink_;
     
     bool hasFocus_ = false;
     

@@ -12,6 +12,7 @@
 #include <optional>
 #include <array>
 #include <algorithm>
+#include <cmath>
 
 // One segment of a "segmented" rich item (webview backend only): an inline
 // single-select control. Each segment shows its inline SVG icon when present,
@@ -21,6 +22,13 @@ struct TraySegment {
     std::string iconSvgViewBox;
     std::string iconSvgContent;
     bool enabled = true;
+};
+
+// Appearance of a row in one host state (public `TrayMenuItem.states` value).
+struct TrayStateLook {
+    std::optional<std::string> label;
+    std::string iconSvgViewBox;
+    std::string iconSvgContent;
 };
 
 struct TrayMenuItem {
@@ -54,7 +62,8 @@ struct TrayMenuItem {
     int value = 0;           // rating: 0-5 stars; slider: current value in [min,max];
                              // segmented: zero-based index of the selected segment
     int minValue = 0;        // slider: range minimum
-    int maxValue = 100;      // slider: range maximum
+    int maxValue = 100;      // slider: range maximum; rating: star count (see RatingStarCount)
+    int step = 0;            // slider: wheel / arrow-key step; 0 = a twentieth of the range
     // Slider-only axis. Exact "vertical" is vertical; missing /
     // "horizontal" / unknown → horizontal. Non-slider types ignore this field.
     // Native backend ignores orientation and keeps the stepped-submenu degrade.
@@ -70,6 +79,18 @@ struct TrayMenuItem {
     // values fail-loud, so a stored item only ever holds a valid token or "".
     std::string playbackAction;
 
+    // Host-bound fields (public API, round-tripped by getMenuItems). The API
+    // layer validates their placement, so stored values are always well-formed.
+    std::string playbackOrder;   // normal leaf: one of the seven order names, or ""
+    std::string hostState;       // "", "playback", "mute" or "playbackOrder"
+    std::map<std::string, TrayStateLook> states;   // keyed by state name of hostState
+    std::string bind;            // slider: "volume" or ""
+    std::string volumeScale;     // with bind: "linear" (also when empty), "db" or "perceptual"
+
+    // Host state name applied when the menu opened (internal; sent to the
+    // webview renderer as `state`, never to the public API).
+    std::string activeState;
+
     // segmented: the inline single-select options (webview backend only).
     std::vector<TraySegment> segments;
 
@@ -83,6 +104,7 @@ struct TrayMenuItem {
     // uses a prefix.
     menu_action::Origin origin = menu_action::Origin::User;
     menu_action::Builtin builtinAction = menu_action::Builtin::None;
+    int builtinArg = 0;
 };
 
 // Single action authority for the native command map and the WebView token
@@ -91,7 +113,7 @@ struct TrayMenuItem {
 // user action.
 inline menu_action::ResolvedAction ResolveTrayMenuItemAction(const TrayMenuItem& item) {
     return menu_action::NormalizeResolvedAction({
-        item.id, item.origin, item.builtinAction
+        item.id, item.origin, item.builtinAction, item.builtinArg
     });
 }
 
@@ -218,6 +240,59 @@ struct EffectiveTrayZones {
 // degraded to a normal leaf so native does not open an empty popup and the
 // WebView does not keep an empty submenu array that would still look like a
 // parent row.
+// The seven built-in playback orders by name, in foobar2000's numbering; the
+// names of playback.setPlaybackOrder. Third-party orders have no name here.
+inline constexpr std::array<const char*, menu_action::kPlaybackOrderCount> kTrayPlaybackOrderNames{{
+    "default", "repeat-playlist", "repeat-track", "random",
+    "shuffle-tracks", "shuffle-albums", "shuffle-folders",
+}};
+
+inline std::optional<int> TrayPlaybackOrderIndex(const std::string& name) {
+    for (int i = 0; i < menu_action::kPlaybackOrderCount; ++i) {
+        if (name == kTrayPlaybackOrderNames[static_cast<size_t>(i)]) return i;
+    }
+    return std::nullopt;
+}
+
+// Name of a built-in order index, or nullptr for a third-party or invalid index.
+inline const char* TrayPlaybackOrderName(int index) {
+    if (index < 0 || index >= menu_action::kPlaybackOrderCount) return nullptr;
+    return kTrayPlaybackOrderNames[static_cast<size_t>(index)];
+}
+
+inline menu_action::VolumeScale TrayVolumeScaleFromString(const std::string& s) {
+    if (s == "db") return menu_action::VolumeScale::Db;
+    if (s == "perceptual") return menu_action::VolumeScale::Perceptual;
+    return menu_action::VolumeScale::Linear;
+}
+
+// Volume-bound slider mapping between position 0..100 and decibels. Position 0
+// and anything at or below -100 dB are muted; the formulas are those of the
+// public `volumeScale` declaration.
+inline constexpr double kTrayMuteDb = -100.0;
+
+inline double TrayVolumeDbFromPosition(int position, menu_action::VolumeScale scale) {
+    const double p = std::clamp(position, 0, 100) / 100.0;
+    if (p <= 0.0) return kTrayMuteDb;
+    switch (scale) {
+        case menu_action::VolumeScale::Db:         return 100.0 * p - 100.0;
+        case menu_action::VolumeScale::Perceptual: return 50.0 * std::log10(0.99 * p + 0.01);
+        case menu_action::VolumeScale::Linear:     break;
+    }
+    return std::max(kTrayMuteDb, 20.0 * std::log10(p));
+}
+
+inline int TrayVolumePositionFromDb(double db, menu_action::VolumeScale scale) {
+    if (!(db > kTrayMuteDb)) return 0;
+    double p = 0.0;
+    switch (scale) {
+        case menu_action::VolumeScale::Db:         p = (db + 100.0) / 100.0; break;
+        case menu_action::VolumeScale::Perceptual: p = (std::pow(10.0, db / 50.0) - 0.01) / 0.99; break;
+        case menu_action::VolumeScale::Linear:     p = std::pow(10.0, db / 20.0); break;
+    }
+    return std::clamp(static_cast<int>(std::lround(p * 100.0)), 0, 100);
+}
+
 inline std::vector<TrayMenuItem> NormalizeVisibleMenuItems(std::vector<TrayMenuItem> items) {
     std::vector<TrayMenuItem> out;
     out.reserve(items.size());
@@ -359,18 +434,79 @@ inline void PromoteReservedBuiltinItems(std::vector<TrayMenuItem>& items) {
 // valid playback action; PlaybackActionFromString still gates defensively.
 // Runs after reserved-id promotion and before default injection so the stamp
 // is present when the token table indexes the internal action fields.
+//
+// The same pass stamps the other host-bound rows: a normal leaf declaring
+// `playbackOrder` gets SetPlaybackOrder with the order index, and a slider with
+// `bind: "volume"` gets SetVolume with its scale, so its value changes route
+// natively through the value sink.
 inline void PromoteDeclaredPlaybackItems(std::vector<TrayMenuItem>& items) {
     for (auto& item : items) {
         if (!item.submenu.empty()) {
             PromoteDeclaredPlaybackItems(item.submenu);
             continue;  // a submenu parent is not itself a selectable leaf
         }
-        if (item.playbackAction.empty()) continue;
+        if (item.type == "slider" && item.bind == "volume") {
+            item.origin = menu_action::Origin::BuiltinPlayback;
+            item.builtinAction = menu_action::Builtin::SetVolume;
+            item.builtinArg = static_cast<int>(TrayVolumeScaleFromString(item.volumeScale));
+            continue;
+        }
         if (item.type != "normal") continue;
+        if (auto order = TrayPlaybackOrderIndex(item.playbackOrder)) {
+            item.origin = menu_action::Origin::BuiltinPlayback;
+            item.builtinAction = menu_action::Builtin::SetPlaybackOrder;
+            item.builtinArg = *order;
+            continue;
+        }
+        if (item.playbackAction.empty()) continue;
         if (auto action = menu_action::PlaybackActionFromString(item.playbackAction)) {
             item.origin = menu_action::Origin::BuiltinPlayback;
             item.builtinAction = *action;
         }
+    }
+}
+
+// Host state read when the tray menu opens.
+struct TrayHostSnapshot {
+    std::string playback = "stopped";   // "playing", "paused" or "stopped"
+    bool muted = false;
+    int orderIndex = -1;                // active playback order; >= kPlaybackOrderCount for third-party orders
+    double volumeDb = 0.0;
+    bool customVolume = false;          // output device controls its own volume
+};
+
+// Fill host-bound rows from `host`, recursively: the appearance of `hostState`
+// rows, the check of `playbackOrder` leaves, and the value of volume-bound
+// sliders. Host values override what the caller stored; the stored zones are
+// untouched because the caller passes the effective copy.
+inline void ApplyTrayHostState(std::vector<TrayMenuItem>& items, const TrayHostSnapshot& host) {
+    const char* activeOrder = TrayPlaybackOrderName(host.orderIndex);
+    for (auto& item : items) {
+        if (!item.hostState.empty()) {
+            std::string state;
+            if (item.hostState == "playback") state = host.playback;
+            else if (item.hostState == "mute") state = host.muted ? "muted" : "unmuted";
+            else if (item.hostState == "playbackOrder" && activeOrder) state = activeOrder;
+            item.activeState = state;
+            if (auto look = item.states.find(state); look != item.states.end()) {
+                if (look->second.label) item.label = *look->second.label;
+                if (!look->second.iconSvgContent.empty()) {
+                    item.iconSvgViewBox = look->second.iconSvgViewBox;
+                    item.iconSvgContent = look->second.iconSvgContent;
+                }
+            }
+        }
+        if (!item.playbackOrder.empty()) {
+            item.checkable = true;
+            item.checked = activeOrder != nullptr && item.playbackOrder == activeOrder;
+        }
+        if (item.type == "slider" && item.bind == "volume") {
+            item.minValue = 0;
+            item.maxValue = 100;
+            item.value = TrayVolumePositionFromDb(host.volumeDb, TrayVolumeScaleFromString(item.volumeScale));
+            if (host.customVolume) item.enabled = false;
+        }
+        if (!item.submenu.empty()) ApplyTrayHostState(item.submenu, host);
     }
 }
 
@@ -478,14 +614,17 @@ inline std::vector<TrayMenuItem> ComposeTrayMenuSnapshot(
     return FlattenEffectiveZones(BuildEffectiveTrayZones(top, playback, bottom, config));
 }
 
-// Discard any single SVG content > 32 KiB (item icon + segmented option icons,
-// recursive into submenu). Oversized singles do not count toward the 256 KiB
-// total and do not fail the API (DESIGN 8.5).
+// Discard any single SVG content > 32 KiB (item icon, segmented option icons
+// and per-state icons, recursive into submenu). Oversized singles do not count
+// toward the 256 KiB total and do not fail the API (DESIGN 8.5).
 inline void StripOversizedSvgInTree(std::vector<TrayMenuItem>& items) {
     for (auto& m : items) {
         menu_limits::StripOneSvgIfOversized(m.iconSvgViewBox, m.iconSvgContent);
         for (auto& s : m.segments) {
             menu_limits::StripOneSvgIfOversized(s.iconSvgViewBox, s.iconSvgContent);
+        }
+        for (auto& entry : m.states) {
+            menu_limits::StripOneSvgIfOversized(entry.second.iconSvgViewBox, entry.second.iconSvgContent);
         }
         if (!m.submenu.empty()) StripOversizedSvgInTree(m.submenu);
     }
@@ -523,6 +662,10 @@ inline void TallyTrayItem(const TrayMenuItem& item, long long& itemCount, long l
     if (!breach.ok) return;
     for (const auto& s : item.segments) {
         AddSvg(svgTotal, s.iconSvgContent, breach);
+        if (!breach.ok) return;
+    }
+    for (const auto& entry : item.states) {
+        AddSvg(svgTotal, entry.second.iconSvgContent, breach);
         if (!breach.ok) return;
     }
     for (const auto& sub : item.submenu) {
@@ -716,7 +859,9 @@ public:
     void SetCloseToTray(bool enabled) { m_closeToTray = enabled; }
     bool GetMinimizeToTray() const { return m_minimizeToTray; }
     bool GetCloseToTray() const { return m_closeToTray; }
-    void SetClickAction(tray_click::Action action);
+    // gesture: "click", "doubleClick" or "middleClick"; action: a declared
+    // tray.setClickAction token already checked by tray_click::IsActionAllowed.
+    void SetGestureAction(const std::string& gesture, const std::string& action);
 
     LRESULT HandleTrayCallback(WPARAM wParam, LPARAM lParam);
 
@@ -747,8 +892,14 @@ private:
     void SyncClickTimer();
     void HandleClickTimer(UINT_PTR id);
     void ToggleMainWindowNatively() const;
+    void RunGestureAction(const std::string& action);
+    void RunDoubleClickAction(int x, int y);
     tray_click::Policy m_clickPolicy;
     tray_click::Timer m_clickTimer;
+    // Per-gesture actions (tray.setClickAction tokens); destroy restores these defaults.
+    std::string m_clickAction = "event";
+    std::string m_doubleClickAction = "followClick";
+    std::string m_middleClickAction = "none";
 
     HWND m_ownerHwnd = nullptr;
     HWND m_hwnd = nullptr;
@@ -772,10 +923,10 @@ private:
     // Native-backend command id -> resolved action (public id + trusted origin +
     // built-in). Routing keys off the stored origin, never the id prefix.
     std::map<int, menu_action::ResolvedAction> m_menuIdMap;
-    // Native-backend command id -> (richItemId, value) for the degraded
+    // Native-backend command id -> (resolved action, value) for the degraded
     // rating/slider submenus. Resolved before m_menuIdMap so a value-bearing
     // pick routes through RouteValueChanged instead of RouteResolvedAction.
-    std::map<int, std::pair<std::string, int>> m_menuValueMap;
+    std::map<int, std::pair<menu_action::ResolvedAction, int>> m_menuValueMap;
 
     ClickCallback m_clickCb;
     DoubleClickCallback m_doubleClickCb;
@@ -795,6 +946,9 @@ private:
     // reaches the frontend callback (-> tray:menuItemClicked). Shared sink for
     // native (sync) and, once tokenised, the webview (async) paths.
     void RouteResolvedAction(const menu_action::ResolvedAction& action);
-    void RouteValueChanged(const std::string& id, int value);  // 富控件值变更路由（两路共用）
+    // Route a rich control's value change (rating, slider, segmented) by its trusted
+    // origin: a host-bound control runs natively; every other control reaches the
+    // frontend callback.
+    void RouteValueChanged(const menu_action::ResolvedAction& action, int value);
     void ShowContextMenu();
 };

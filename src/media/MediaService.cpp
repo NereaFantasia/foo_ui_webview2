@@ -5,7 +5,6 @@
 #pragma comment(lib, "bcrypt.lib")
 
 namespace media {
-namespace {
 std::string RandomToken() {
     unsigned char bytes[16]{};
     if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return {};
@@ -16,7 +15,6 @@ std::string RandomToken() {
         result += hex[byte & 15];
     }
     return result;
-}
 }
 MediaTokens& Tokens() {
     static MediaTokens tokens(RandomToken, [] { return GetTickCount64(); });

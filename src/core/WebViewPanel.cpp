@@ -17,6 +17,7 @@
 #include "window/WindowChromeTrace.h"
 #include "core/PanelCrashDiagnostics.h"
 #include "core/FrontendDirectoryResolver.h"
+#include "utils/I18n.h"
 
 #include "selection/SelectionWatcher.h"
 #include "selection/SelectionHolder.h"
@@ -140,6 +141,7 @@ void WebViewPanel::CompleteWebViewInit(uint64_t generation) {
         [this](const char* event, const nlohmann::json& data) {
             if (bridge_) bridge_->EmitEvent(event, data);
         });
+    if (auto* dropTarget = dndRegistrar_->Bridge()) dropTarget->SetNativeFileSink(nativeFileSink_);
 }
 
 void WebViewPanel::DestroyWebView() {
@@ -183,6 +185,30 @@ bool WebViewPanel::IsWebViewOperable() const {
 
 COLORREF WebViewPanel::QueryHostBackground() {
     return WebViewHost::kDefaultOpaqueBackground;
+}
+
+void WebViewPanel::EraseHostBackground(HWND hwnd, HDC hdc) {
+    RECT client;
+    GetClientRect(hwnd, &client);
+
+    if (const HWND parent = GetParent(hwnd)) {
+        POINT origin = {0, 0};
+        MapWindowPoints(hwnd, parent, &origin, 1);
+
+        // 父窗口按自己的客户区坐标绘制：把 DC 原点挪到本窗口在父窗口里的位置，
+        // 并把剪裁限制在本窗口的客户区，它画不到别处。
+        const int saved = SaveDC(hdc);
+        OffsetViewportOrgEx(hdc, -origin.x, -origin.y, nullptr);
+        IntersectClipRect(hdc, origin.x, origin.y, origin.x + client.right, origin.y + client.bottom);
+        const LRESULT erased = SendMessageW(parent, WM_ERASEBKGND, reinterpret_cast<WPARAM>(hdc), 0);
+        RestoreDC(hdc, saved);
+        if (erased) return;
+    }
+
+    if (HBRUSH brush = CreateSolidBrush(QueryHostBackground())) {
+        FillRect(hdc, &client, brush);
+        DeleteObject(brush);
+    }
 }
 
 void WebViewPanel::ApplyPanelBackground(bool transparent) {
@@ -431,8 +457,10 @@ WebViewPanel::FrontendOrigin WebViewPanel::LocalFrontendOrigin(
 }
 
 std::wstring WebViewPanel::GetTestPageHtml() const {
-    return LR"(<!DOCTYPE html>
-<html>
+    std::wstring html = LR"(<!DOCTYPE html>
+<html lang=")";
+    html += TR("en", "zh");
+    html += LR"(">
 <head>
     <meta charset="UTF-8">
     <title>WebView Panel</title>
@@ -458,10 +486,13 @@ std::wstring WebViewPanel::GetTestPageHtml() const {
 <body>
     <div class="container">
         <h1>WebView Panel</h1>
-        <p>Frontend not found. Please install a template.</p>
+        <p>)";
+    html += TR("Frontend not found. Please install a template.", "未找到前端页面。请安装模板。");
+    html += LR"(</p>
     </div>
 </body>
 </html>)";
+    return html;
 }
 
 // ============================================

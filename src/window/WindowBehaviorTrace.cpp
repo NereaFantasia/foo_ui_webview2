@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "window/WindowBehaviorTrace.h"
+#include "core/HttpFetchRules.h"
 
 #include <CommCtrl.h>
 #include <cstdio>
@@ -506,9 +507,18 @@ std::string InvokeHeader(const std::string& method, const nlohmann::json& params
     std::string paramsText;
     if (params.is_object()) {
         nlohmann::json visible = nlohmann::json::object();
+        // http.* 的地址、请求头与请求体可能带着 API 密钥或令牌：地址只记协议、主机与端口，其余不记
+        const bool http = method.starts_with("http.");
         for (auto it = params.begin(); it != params.end(); ++it) {
+            const std::string& key = it.key();
             // 文档控制令牌与内部路由字段都不写入诊断轨迹。
-            if (!it.key().empty() && it.key()[0] != '_' && it.key() != "controlToken") visible[it.key()] = it.value();
+            if (key.empty() || key[0] == '_' || key == "controlToken") continue;
+            if (http && (key == "headers" || key == "body" || key == "bodyBase64" || key == "password")) continue;
+            if (http && key == "url" && it->is_string()) {
+                visible[key] = http_fetch::LogTarget(it->get<std::string>());
+                continue;
+            }
+            visible[key] = it.value();
         }
         if (!visible.empty()) paramsText = visible.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     } else if (!params.is_null()) {

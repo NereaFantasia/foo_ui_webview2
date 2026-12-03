@@ -23,6 +23,11 @@ struct ShowNotificationResult;
 struct ShowNotificationParams;
 struct HideNotificationParams;
 struct ShowContextMenuParams;
+struct UiModule;
+struct GetModulesResult;
+struct GetModulesParams;
+struct SetModuleResult;
+struct SetModuleParams;
 struct MenuItemClickedPayload;
 struct ToastPayload;
 struct ColoursChangedPayload;
@@ -35,6 +40,11 @@ inline json ToJson(const ShowNotificationResult& v);
 inline bool FromJson(const json& j, ShowNotificationParams& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, HideNotificationParams& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, ShowContextMenuParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const UiModule& v);
+inline json ToJson(const GetModulesResult& v);
+inline bool FromJson(const json& j, GetModulesParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const SetModuleResult& v);
+inline bool FromJson(const json& j, SetModuleParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const MenuItemClickedPayload& v);
 inline json ToJson(const ToastPayload& v);
 inline json ToJson(const ColoursChangedPayload& v);
@@ -183,6 +193,73 @@ inline bool FromJson(const json& j, ShowContextMenuParams& out, std::string& err
         && r.OnlyKeys({"x", "y"})
         && r.Optional("x", out.x)
         && r.Optional("y", out.y);
+}
+
+struct UiModule {
+    static constexpr std::array<std::string_view, 3> kFields{{"guid", "name", "current"}};
+
+    std::string guid{};
+    std::string name{};
+    bool current{};
+};
+
+inline json ToJson(const UiModule& v) {
+    json j = json::object();
+    api::results::Put(j, "guid", v.guid);
+    api::results::Put(j, "name", v.name);
+    api::results::Put(j, "current", v.current);
+    return j;
+}
+
+struct GetModulesResult {
+    static constexpr std::array<std::string_view, 1> kFields{{"modules"}};
+
+    std::vector<UiModule> modules{};
+};
+
+inline json ToJson(const GetModulesResult& v) {
+    json j = json::object();
+    api::results::Put(j, "modules", v.modules);
+    return j;
+}
+
+struct GetModulesParams {
+    static constexpr const char* kMethod = "ui.getModules";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetModulesResult;
+};
+
+inline bool FromJson(const json& j, GetModulesParams&, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({});
+}
+
+struct SetModuleResult {
+    static constexpr std::array<std::string_view, 1> kFields{{"restarting"}};
+
+    bool restarting{};
+};
+
+inline json ToJson(const SetModuleResult& v) {
+    json j = json::object();
+    api::results::Put(j, "restarting", v.restarting);
+    return j;
+}
+
+struct SetModuleParams {
+    static constexpr const char* kMethod = "ui.setModule";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = SetModuleResult;
+
+    std::string guid{};
+};
+
+inline bool FromJson(const json& j, SetModuleParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"guid"})
+        && r.Required("guid", out.guid);
 }
 
 struct MenuItemClickedPayload {

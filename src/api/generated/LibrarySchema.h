@@ -78,6 +78,13 @@ struct GetChangesResult;
 struct GetChangesParams;
 struct GetTracksResult;
 struct GetTracksParams;
+struct CreateListResult;
+struct CreateListParams;
+struct GetListTracksResult;
+struct GetListTracksParams;
+struct AddListToPlaylistResult;
+struct AddListToPlaylistParams;
+struct ReleaseListParams;
 struct InitializedPayload;
 struct ItemsAddedPayload;
 struct ItemsRemovedPayload;
@@ -145,6 +152,13 @@ inline json ToJson(const GetChangesResult& v);
 inline bool FromJson(const json& j, GetChangesParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const GetTracksResult& v);
 inline bool FromJson(const json& j, GetTracksParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const CreateListResult& v);
+inline bool FromJson(const json& j, CreateListParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const GetListTracksResult& v);
+inline bool FromJson(const json& j, GetListTracksParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const AddListToPlaylistResult& v);
+inline bool FromJson(const json& j, AddListToPlaylistParams& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, ReleaseListParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const InitializedPayload& v);
 inline json ToJson(const ItemsAddedPayload& v);
 inline json ToJson(const ItemsRemovedPayload& v);
@@ -1393,6 +1407,133 @@ inline bool FromJson(const json& j, GetTracksParams& out, std::string& error, co
         && r.Required("handles", out.handles)
         && r.Optional("fields", out.fields)
         && r.MinItems("fields", out.fields, 1);
+}
+
+struct CreateListResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"listId", "total"}};
+
+    std::string listId{};
+    std::int64_t total{};
+};
+
+inline json ToJson(const CreateListResult& v) {
+    json j = json::object();
+    api::results::Put(j, "listId", v.listId);
+    api::results::Put(j, "total", v.total);
+    return j;
+}
+
+struct CreateListParams {
+    static constexpr const char* kMethod = "library.createList";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = CreateListResult;
+
+    std::string query{};
+    std::string sort = "";
+};
+
+inline bool FromJson(const json& j, CreateListParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"query", "sort"})
+        && r.Required("query", out.query)
+        && r.MinLength("query", out.query, 1)
+        && r.Optional("sort", out.sort);
+}
+
+struct GetListTracksResult {
+    static constexpr std::array<std::string_view, 5> kFields{{"tracks", "total", "offset", "limit", "hasMore"}};
+
+    std::vector<LibraryTrackPartial> tracks{};
+    std::int64_t total{};
+    std::int64_t offset{};
+    std::int64_t limit{};
+    bool hasMore{};
+};
+
+inline json ToJson(const GetListTracksResult& v) {
+    json j = json::object();
+    api::results::Put(j, "tracks", v.tracks);
+    api::results::Put(j, "total", v.total);
+    api::results::Put(j, "offset", v.offset);
+    api::results::Put(j, "limit", v.limit);
+    api::results::Put(j, "hasMore", v.hasMore);
+    return j;
+}
+
+struct GetListTracksParams {
+    static constexpr const char* kMethod = "library.getListTracks";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetListTracksResult;
+
+    std::string listId{};
+    std::int64_t offset = 0;
+    std::int64_t limit = 100;
+    std::optional<std::vector<std::string>> fields{};
+};
+
+inline bool FromJson(const json& j, GetListTracksParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"listId", "offset", "limit", "fields"})
+        && r.Required("listId", out.listId)
+        && r.Optional("offset", out.offset)
+        && r.Range("offset", out.offset, std::optional<std::int64_t>(0), std::nullopt)
+        && r.Optional("limit", out.limit)
+        && r.Range("limit", out.limit, std::optional<std::int64_t>(0), std::nullopt)
+        && r.Optional("fields", out.fields)
+        && r.MinItems("fields", out.fields, 1);
+}
+
+struct AddListToPlaylistResult {
+    static constexpr std::array<std::string_view, 1> kFields{{"added"}};
+
+    std::int64_t added{};
+};
+
+inline json ToJson(const AddListToPlaylistResult& v) {
+    json j = json::object();
+    api::results::Put(j, "added", v.added);
+    return j;
+}
+
+struct AddListToPlaylistParams {
+    static constexpr const char* kMethod = "library.addListToPlaylist";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = AddListToPlaylistResult;
+
+    std::string listId{};
+    std::optional<std::vector<std::int64_t>> indices{};
+    std::optional<std::int64_t> playlist{};
+    std::optional<std::string> playlistGuid{};
+};
+
+inline bool FromJson(const json& j, AddListToPlaylistParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"listId", "indices", "playlist", "playlistGuid"})
+        && r.Required("listId", out.listId)
+        && r.Optional("indices", out.indices)
+        && r.ItemsRange("indices", out.indices, std::optional<std::int64_t>(0), std::nullopt)
+        && r.MinItems("indices", out.indices, 1)
+        && r.Optional("playlist", out.playlist)
+        && r.Range("playlist", out.playlist, std::optional<std::int64_t>(0), std::nullopt)
+        && r.Optional("playlistGuid", out.playlistGuid);
+}
+
+struct ReleaseListParams {
+    static constexpr const char* kMethod = "library.releaseList";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = void;
+
+    std::string listId{};
+};
+
+inline bool FromJson(const json& j, ReleaseListParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"listId"})
+        && r.Required("listId", out.listId);
 }
 
 struct InitializedPayload {

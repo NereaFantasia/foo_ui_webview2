@@ -17,9 +17,15 @@ using json = nlohmann::json;
 
 struct GetSourceResult;
 struct GetSourceParams;
+struct GetTemplatesResult;
+struct GetTemplatesParams;
+struct SetTemplateParams;
 struct ProcessFailedPayload;
 inline json ToJson(const GetSourceResult& v);
 inline bool FromJson(const json& j, GetSourceParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const GetTemplatesResult& v);
+inline bool FromJson(const json& j, GetTemplatesParams& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, SetTemplateParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const ProcessFailedPayload& v);
 
 struct GetSourceResult {
@@ -54,6 +60,48 @@ inline bool FromJson(const json& j, GetSourceParams&, std::string& error, const 
     api::params::Reader r(j, error, where);
     return r.IsObject()
         && r.OnlyKeys({});
+}
+
+struct GetTemplatesResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"templates", "activeTemplateName"}};
+
+    std::vector<std::string> templates{};
+    std::string activeTemplateName{};
+};
+
+inline json ToJson(const GetTemplatesResult& v) {
+    json j = json::object();
+    api::results::Put(j, "templates", v.templates);
+    api::results::Put(j, "activeTemplateName", v.activeTemplateName);
+    return j;
+}
+
+struct GetTemplatesParams {
+    static constexpr const char* kMethod = "webview.getTemplates";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetTemplatesResult;
+};
+
+inline bool FromJson(const json& j, GetTemplatesParams&, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({});
+}
+
+struct SetTemplateParams {
+    static constexpr const char* kMethod = "webview.setTemplate";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = void;
+
+    std::string name{};
+};
+
+inline bool FromJson(const json& j, SetTemplateParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"name"})
+        && r.Required("name", out.name)
+        && r.MinLength("name", out.name, 1);
 }
 
 struct ProcessFailedPayload {

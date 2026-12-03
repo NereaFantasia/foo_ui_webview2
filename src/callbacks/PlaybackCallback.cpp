@@ -13,6 +13,8 @@
 #include "utils/StringUtils.h"
 #include "window/TaskbarIntegration.h"
 
+#include <chrono>
+
 // ============================================
 // PlaybackCallback Implementation
 // ============================================
@@ -20,6 +22,32 @@
 // Also integrates with JIT Queue Manager for streaming media support
 
 namespace pb = api::playback;
+
+namespace {
+struct PendingResume {
+    bool armed = false;
+    double position = 0;
+    bool paused = false;
+    std::chrono::steady_clock::time_point deadline;
+};
+PendingResume g_pendingResume;
+
+void ApplyPendingResume() {
+    if (!g_pendingResume.armed) return;
+    g_pendingResume.armed = false;
+    if (std::chrono::steady_clock::now() > g_pendingResume.deadline) return;
+    // 核心在回调里直接 seek 会 bug check，推迟到回调返回之后。
+    fb2k::inMainThread([position = g_pendingResume.position, paused = g_pendingResume.paused] {
+        const auto playback = playback_control::get();
+        playback->playback_seek(position);
+        if (paused) playback->pause(true);
+    });
+}
+}  // namespace
+
+void playback_resume::Arm(double position, bool paused) {
+    g_pendingResume = {true, position, paused, std::chrono::steady_clock::now() + std::chrono::seconds(10)};
+}
 
 // Use play_callback_static for static registration with service factory
 class PlaybackCallbackImpl: public play_callback_static {
@@ -67,6 +95,8 @@ public:
             
             // Notify JIT Queue Manager
             g_QueueManager.OnPlaybackNewTrack(track);
+
+            ApplyPendingResume();
         } catch (...) {}
     }
     

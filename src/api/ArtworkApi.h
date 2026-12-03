@@ -4,22 +4,6 @@
 
 // Artwork API - Album art and lyrics functionality
 // Cover art and lyrics
-//
-// Registered APIs (13):
-//   artwork.getCurrent
-//   artwork.getByPath
-//   artwork.getForTrack
-//   artwork.getByPlaylistItem
-//   artwork.getAvailableTypes
-//   artwork.getFb2kUrl
-//   artwork.getFb2kUrlByPath
-//   artwork.getLyrics
-//   artwork.getMetadata
-//   artwork.getBatch
-//   artwork.getAvailableArtwork
-//   artwork.getFb2kUrlByPathBatch
-//   artwork.getFolderImages
-//
 
 /** @brief Register the artwork.* API handlers. */
 void RegisterArtworkApi();

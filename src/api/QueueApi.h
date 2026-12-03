@@ -4,31 +4,6 @@
 
 using json = nlohmann::json;
 
-// ============================================
-// Queue API Registration
-// ============================================
-//
-// Registered APIs (16):
-//   -- queue.* (8) --
-//   queue.get
-//   queue.add
-//   queue.addPaths
-//   queue.remove
-//   queue.clear
-//   queue.getCount
-//   queue.moveToTop
-//   queue.flush
-//   -- jitQueue.* (8) --
-//   jitQueue.playNow
-//   jitQueue.enqueueNext
-//   jitQueue.skip
-//   jitQueue.stop
-//   jitQueue.clear
-//   jitQueue.getState
-//   jitQueue.notifyEmpty
-//   jitQueue.preloadBatch
-//
-
 // Register all playback queue-related APIs with BridgeCore
 // Includes both native queue (queue.*) and JIT queue (jitQueue.*)
 /** @brief Register the queue.* (native playback queue) API handlers. */

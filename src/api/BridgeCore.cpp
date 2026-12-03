@@ -18,6 +18,9 @@ static constexpr int kInfoThresholdMs = 50;    // 50ms 以上记录
 static constexpr int kWarnThresholdMs = 200;   // 200ms 以上警告
 static constexpr int kBlockThresholdMs = 500;  // 500ms 以上视为阻塞
 
+// 须明显短于页面侧 invoke 的 30 秒超时，见 BridgeBootstrapScript.inl
+static constexpr UINT kPendingNoticeMs = 10000;
+
 static int ElapsedMs(std::chrono::steady_clock::time_point since) {
     return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - since).count());
@@ -256,15 +259,28 @@ void BridgeCore::HandleMessage(const std::wstring& message, WebViewHost* respons
             }
         }
         
-        std::string method = trimAscii(msg.value("method", ""));
-        json params = msg.value("params", json::object());
-        
+        // 形状不对的请求也要回错误包，否则页面收不到应答，只能等到 30 秒超时
+        std::string method;
+        if (const auto it = msg.find("method"); it != msg.end() && it->is_string()) {
+            method = trimAscii(it->get<std::string>());
+        }
         if (method.empty()) {
             if (!id.empty()) {
                 SendError(id, -32600, "Invalid request: method is required", responseTarget,
                           ApiErrorCode::INVALID_REQUEST);
             }
             return;
+        }
+        json params = json::object();
+        if (const auto it = msg.find("params"); it != msg.end() && !it->is_null()) {
+            if (!it->is_object()) {
+                if (!id.empty()) {
+                    SendError(id, -32602, "Invalid params: params must be an object", responseTarget,
+                              ApiErrorCode::INVALID_PARAMS, method);
+                }
+                return;
+            }
+            params = *it;
         }
         
         // 注入调用者上下文到 params
@@ -336,6 +352,15 @@ void BridgeCore::DispatchApiCall(const std::string& id, const std::string& metho
     try {
         ApiPerformanceTracker tracker(method, pathArgument, true);
         const window_behavior_trace::InvokeScope traceScope(method, params);
+        // 只有 handler 派发消息时计时器才会触发；不派发消息的卡死调用仍按页面的 30 秒超时
+        const UINT_PTR pendingTimer =
+            id.empty() ? 0 : SetTimer(nullptr, 0, kPendingNoticeMs, &BridgeCore::OnPendingTimer);
+        if (pendingTimer) pendingCalls_[pendingTimer] = PendingCall{id, responseTarget};
+        const auto stopPending = wil::scope_exit([this, pendingTimer] {
+            if (!pendingTimer) return;
+            KillTimer(nullptr, pendingTimer);
+            pendingCalls_.erase(pendingTimer);
+        });
         json result = handler(params);
         if (!id.empty()) {
             // move：大结果集响应体（数万曲 tracks 数组）不再多一次深拷贝
@@ -423,6 +448,27 @@ void BridgeCore::SendResponse(const std::string& id, json result, WebViewHost* t
     } else {
         SendToWeb(response);
     }
+}
+
+void CALLBACK BridgeCore::OnPendingTimer(HWND, UINT, UINT_PTR timerId, DWORD) {
+    BridgeCore& bridge = GetInstance();
+    const auto it = bridge.pendingCalls_.find(timerId);
+    if (it == bridge.pendingCalls_.end()) return;
+    const PendingCall call = it->second;
+    bridge.SendPending(call.id, call.target);
+}
+
+// 与 SendResponse 同一路由与存活校验，信封只有 type 与 id
+void BridgeCore::SendPending(const std::string& id, WebViewHost* target) {
+    json notice;
+    notice["type"] = "pending";
+    notice["id"] = NormalizeResponseId(id);
+    if (!target) {
+        SendToWeb(notice);
+        return;
+    }
+    if (!WebViewContext::GetInstance().IsLiveHost(target)) return;
+    target->PostMessage(Utf8ToWide(notice.dump()));
 }
 
 // 直写响应通道 —— 信封字符串拼接，result 段原样嵌入不二次转义。

@@ -3,6 +3,7 @@
 
 #include "pch.h"
 #include "api/AudioApi.h"
+#include "api/AudioStreamApi.h"
 #include "api/BridgeCore.h"
 #include "api/CallerContext.h"
 #include "api/ErrorEnvelope.h"
@@ -580,6 +581,9 @@ namespace {
         }
 
         // 退出闩置位后只停不起，也不建可视化流。
+        // 订阅清空时只停计时线程，可视化流留到 ShutdownRuntime。新建的流没有历史，攒满一窗才出
+        // 第一帧（fftSize / 采样率，65536 点约 1.5 s）；页面隐藏时退订、显示时重订，保留的流在
+        // 下一拍就能取到整窗。空闲的流不取数，fb2k 只按上次请求的长度保留 PCM
         void RefreshRuntime(bool shouldRun) {
             skipFrames.store(0);
             if (shouldRun && !quitting.load()) {
@@ -589,7 +593,6 @@ namespace {
             } else {
                 active.store(false);
                 StopBeatThread();
-                DestroyStream();
             }
         }
 
@@ -3301,6 +3304,8 @@ void RegisterAudioApi() {
     api::RegisterApi("audio.subscribeStream", AudioSubscribeStream);
     api::RegisterApi("audio.unsubscribeStream", AudioUnsubscribeStream);
     api::RegisterApi("audio.getPcmDebugState", AudioGetPcmDebugState);
+
+    RegisterAudioStreamApi();
 
     LOG("Audio API registered (17 APIs)");
 }

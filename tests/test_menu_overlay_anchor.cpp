@@ -287,8 +287,8 @@ TEST(MenuValueChangedContractTest, AcceptedValueResolvesToThePublicItemId) {
 
     const auto accepted = table.ResolveValue(ratingToken, 3);
     ASSERT_TRUE(accepted.has_value());
-    EXPECT_EQ(*accepted, "rate");
-    EXPECT_NE(*accepted, ratingToken);   // the token must never reach the event
+    EXPECT_EQ(accepted->publicId, "rate");
+    EXPECT_NE(accepted->publicId, ratingToken);   // the token must never reach the event
 
     EXPECT_FALSE(table.ResolveValue(ratingToken, 9).has_value());     // out of range
     EXPECT_FALSE(table.ResolveValue(lockedToken, 3).has_value());     // disabled item
@@ -315,5 +315,5 @@ TEST(MenuValueChangedContractTest, IdLessItemStillReportsAnEmptyPublicId) {
 
     const auto resolved = table.ResolveValue("only-token", 42);
     ASSERT_TRUE(resolved.has_value());
-    EXPECT_TRUE(resolved->empty());
+    EXPECT_TRUE(resolved->publicId.empty());
 }

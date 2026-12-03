@@ -1,9 +1,8 @@
 // i18n stub for the unit-test project.
 //
-// src/utils/I18n.cpp resolves the UI language by probing foobar2000's own
-// strings, so it needs the full SDK. The test project deliberately builds
-// against the minimal shim in compat/fb2k_types.h, so it cannot compile that
-// translation unit. Headers under test (e.g. window/TrayIcon.h) still use
+// src/utils/I18n.cpp keeps the language override in a cfg_var, so it needs the
+// full SDK. The test project deliberately builds against the minimal shim in
+// compat/fb2k_types.h, so it cannot compile that translation unit. Headers under test (e.g. window/TrayIcon.h) still use
 // TR/TRU, so provide a deterministic English-only definition here: test
 // expectations must not depend on the host machine's language.
 

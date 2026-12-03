@@ -26,6 +26,7 @@ public:
         bool canSelect = false;              // selectable leaf (normal / nowplaying)
         int sliderMin = 0;
         int sliderMax = 0;
+        int ratingStars = menu_action::kDefaultRatingStars;
         std::vector<char> segmentEnabled;    // segmented: per-index enabled (1/0)
     };
 
@@ -82,17 +83,19 @@ public:
     }
 
     // Resolve a value change: valid only for a known, enabled value control whose
-    // value is in range (rating 0..5 / slider [min,max] / segmented existing +
-    // enabled index). Returns the item's public id to report, else nullopt.
-    std::optional<std::string> ResolveValue(const std::string& token, int value) const {
+    // value is in range (rating 0..stars / slider [min,max] / segmented existing +
+    // enabled index). Returns the item's resolved action (public id plus trusted
+    // route), else nullopt.
+    std::optional<menu_action::ResolvedAction> ResolveValue(const std::string& token, int value) const {
         auto it = index_.find(token);
         if (it == index_.end()) return std::nullopt;
         if (!it->second.enabled) return std::nullopt;
         if (!menu_action::RichValueInRange(it->second.kind, value, it->second.sliderMin,
-                                           it->second.sliderMax, it->second.segmentEnabled)) {
+                                           it->second.sliderMax, it->second.segmentEnabled,
+                                           it->second.ratingStars)) {
             return std::nullopt;
         }
-        return it->second.action.publicId;
+        return it->second.action;
     }
 
     // Single-use invalidation: the first accepted select clears the whole set so
@@ -125,8 +128,13 @@ private:
                 it["_builtinAction"].is_string()) {
                 builtin = it["_builtinAction"].get<std::string>();
             }
+            int arg = 0;
+            if (trustInternalActionFields && it.contains("_builtinArg") &&
+                it["_builtinArg"].is_number_integer()) {
+                arg = it["_builtinArg"].get<int>();
+            }
             entry.action = menu_action::ResolveInternalActionFields(
-                entry.action.publicId, origin, builtin);
+                entry.action.publicId, origin, builtin, arg);
             // Tray owner-mode inputs explicitly opt into trusted internal
             // stamps. Public menu.show always opts out, so private JSON fields
             // and exact reserved ids remain ordinary user actions there.
@@ -142,6 +150,10 @@ private:
                 // Constant slider (min==max): never accept value changes.
                 // ResolveValue rejects via RichValueInRange when
                 // sliderMin==sliderMax after the constant gate below.
+            } else if (type == "rating") {
+                std::optional<long long> max;
+                if (it.contains("max") && it["max"].is_number_integer()) max = it["max"].get<long long>();
+                entry.ratingStars = menu_action::RatingStarCount(max);
             } else if (type == "segmented" && it.contains("segments") && it["segments"].is_array()) {
                 for (const auto& s : it["segments"]) {
                     entry.segmentEnabled.push_back(
@@ -169,6 +181,7 @@ private:
             it["_token"] = token;
             it.erase("_origin");        // internal routing fields never reach the renderer
             it.erase("_builtinAction");
+            it.erase("_builtinArg");
 
             if (hasSub && !BuildRecursive(it["submenu"], gen, trustInternalActionFields)) return false;
         }

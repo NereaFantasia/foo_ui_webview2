@@ -275,24 +275,25 @@
       applyDisabledAria(d, en);
       if(it.label){ var lb=document.createElement("span"); lb.className="fb-rating-label"; lb.textContent=it.label; d.appendChild(lb); }
       var box=document.createElement("span"); box.className="fb-stars"; box.setAttribute("part","rating-stars");
-      var ctl={v:clampInt(it.value,0,5)};
+      var starCount=ratingStarCount(it);
+      var ctl={v:clampInt(it.value,0,starCount)};
       var stars=[];
       // Internal focusable slider control (stars remain visual/pointer only).
       var focusEl=document.createElement("span");
       focusEl.className="fb-rating-control";
       focusEl.setAttribute("role","slider");
       focusEl.setAttribute("aria-valuemin","0");
-      focusEl.setAttribute("aria-valuemax","5");
+      focusEl.setAttribute("aria-valuemax", String(starCount));
       focusEl.setAttribute("aria-valuenow", String(ctl.v));
       focusEl.setAttribute("aria-orientation","horizontal");
       focusEl.setAttribute("tabindex","-1");
       focusEl.setAttribute("data-fb-focusable","1");
       function paint(n){
-        for(var k=0;k<5;k++) stars[k].classList.toggle("on", k<n);
+        for(var k=0;k<starCount;k++) stars[k].classList.toggle("on", k<n);
         focusEl.setAttribute("aria-valuenow", String(n));
         if(interactionMode==="navigation") applyNavAria();
       }
-      for(var k=0;k<5;k++){ (function(k){
+      for(var k=0;k<starCount;k++){ (function(k){
         var s=document.createElement("span"); s.className="fb-star"; s.setAttribute("part","rating-star"); s.textContent="\u2605";
         s.setAttribute("aria-hidden","true"); s.setAttribute("tabindex","-1");
         s.addEventListener("mouseenter", function(){ if(en) paint(k+1); });                                  // hover 预览
@@ -308,19 +309,19 @@
       function applyNavAria(){
         d.setAttribute("role","menuitem");
         d.setAttribute("tabindex","-1");
-        d.setAttribute("aria-label", buildRichNavAriaLabel({kind:"rating", label:it.label, value:ctl.v, locale:uiLocale}));
+        d.setAttribute("aria-label", buildRichNavAriaLabel({kind:"rating", label:it.label, value:ctl.v, stars:starCount, locale:uiLocale}));
         setSubtreeInert(box, true);
       }
       applyNavAria();
       var row={el:d, item:it, navigable:en, hasSub:false, kind:"rating", zone:zone, controlRoot:box, applyNavAria:applyNavAria,
-        adjust:function(delta){ if(!en) return; var nv=clampInt(ctl.v+delta,0,5); if(nv!==ctl.v){ ctl.v=nv; paint(nv); valueChange(it._token, nv); } },
+        adjust:function(delta){ if(!en) return; var nv=clampInt(ctl.v+delta,0,starCount); if(nv!==ctl.v){ ctl.v=nv; paint(nv); valueChange(it._token, nv); } },
         enterEditor:function(){ d.setAttribute("role","none"); d.removeAttribute("aria-label"); setSubtreeInert(box,false); focusEl.setAttribute("tabindex","0"); return focusEl; },
         exitEditor:function(){ focusEl.setAttribute("tabindex","-1"); applyNavAria(); },
         editorKey:function(e){
           if(e.key==="ArrowRight"||e.key==="ArrowUp"){ row.adjust(1); return true; }
           if(e.key==="ArrowLeft"||e.key==="ArrowDown"){ row.adjust(-1); return true; }
           if(e.key==="Home"){ if(ctl.v!==0){ ctl.v=0; paint(0); valueChange(it._token,0); } return true; }
-          if(e.key==="End"){ if(ctl.v!==5){ ctl.v=5; paint(5); valueChange(it._token,5); } return true; }
+          if(e.key==="End"){ if(ctl.v!==starCount){ ctl.v=starCount; paint(starCount); valueChange(it._token,starCount); } return true; }
           if(e.key==="Escape"||e.key==="Enter"){ exitEditor(true); return true; }
           return false;
         }};
@@ -395,7 +396,7 @@
       applyPaintStyles(ctl.v);
       menuEl.appendChild(d);
       var ridx=L.rows.length;
-      var step=constant?0:Math.max(1, Math.round((mx-mn)/20));
+      var step=sliderStep({min:mn, max:mx, step:it.step});
       function applyNavAria(){
         d.setAttribute("role","menuitem");
         d.setAttribute("tabindex","-1");

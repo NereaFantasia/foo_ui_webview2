@@ -234,6 +234,54 @@ export interface Api {
    * @effect read
    */
   getTracks(params: GetTracksParams): GetTracksResult;
+
+  /**
+   * Keep the tracks matching a foobar2000 query as a list in the host and return its `listId`.
+   * `query` and `sort` follow `library.query`. Read the list with `library.getListTracks` and add
+   * it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host.
+   * The list is a snapshot: later library changes do not alter it. It belongs to the calling
+   * document, which loses all its lists when it starts navigating, even if that navigation is
+   * then cancelled. A document holds at most 16 lists; creating another releases the one used
+   * least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
+   * @zh 把符合 foobar2000 查询的曲目存为宿主持有的列表，返回 `listId`。`query` 与 `sort` 的规则同 `library.query`。用 `library.getListTracks` 读取列表，用 `library.addListToPlaylist` 把它加入播放列表，路径无需再传回宿主。列表是创建时的快照，之后媒体库的变化不改变它。列表归发起调用的文档所有；文档开始导航时失去全部列表，导航随后被取消也是如此。每个文档至多持有 16 份列表，再创建时释放最久未用的一份。媒体库未启用时以 `LIBRARY_DISABLED` 失败
+   * @experimental
+   * @effect write
+   */
+  createList(params: CreateListParams): CreateListResult;
+
+  /**
+   * One page of a list from `library.createList`, in list order. The result has the shape of
+   * `library.search`, and `fields` follows `library.query`. A track removed from the library after
+   * the list was created keeps its row. A `listId` that the calling document does not hold, because
+   * it never existed, was released or belongs to another document, fails with `NOT_FOUND` and
+   * `details.param` `listId`.
+   * @zh 分页读取 `library.createList` 创建的列表，按列表次序排列。返回形状同 `library.search`，`fields` 的规则同 `library.query`。列表创建之后移出媒体库的曲目仍照常返回。调用方文档不持有该 `listId` 时（从未创建、已释放或属于其他文档），以 `NOT_FOUND` 失败，`details.param` 为 `listId`
+   * @experimental
+   * @effect read
+   */
+  getListTracks(params: GetListTracksParams): GetListTracksResult;
+
+  /**
+   * Append tracks of a list from `library.createList` to a playlist. The target, the lock check
+   * and the undo point follow `library.addToPlaylist`. The tracks are not checked against the
+   * library again. An `indices` entry that is not a position in the list fails with
+   * `INVALID_PARAMS` and `details.param` `indices`, and nothing is added. `listId` fails as in
+   * `library.getListTracks`.
+   * @zh 把 `library.createList` 创建的列表中的曲目追加到播放列表。目标列表、锁检查与撤销点的规则同 `library.addToPlaylist`。加入时不再核对曲目是否仍在媒体库中。`indices` 中有序号超出列表范围时，以 `INVALID_PARAMS` 失败，`details.param` 为 `indices`，不加入任何曲目。`listId` 的失败方式同 `library.getListTracks`
+   * @experimental
+   * @effect write
+   */
+  addListToPlaylist(params: AddListToPlaylistParams): AddListToPlaylistResult;
+
+  /**
+   * Release a list from `library.createList`. Succeeds without effect when the calling document
+   * holds no list with this `listId`.
+   * @zh 释放 `library.createList` 创建的列表。调用方文档不持有该 `listId` 时同样成功，不产生任何效果
+   * @experimental
+   * @effect write
+   * @idempotent
+   */
+  releaseList(params: ReleaseListParams): void;
 }
 
 export interface Events {
@@ -1839,4 +1887,137 @@ interface GetTracksResult {
    * @zh 未在媒体库中找到或媒体库禁用时的 handle 列表，保持输入顺序
    */
   missing: string[];
+}
+
+// ---- createList ----
+
+interface CreateListParams {
+  /**
+   * foobar2000 query expression, as for `library.query`.
+   * @zh foobar2000 查询表达式，规则同 `library.query`
+   * @minLength 1
+   */
+  query: string;
+  /**
+   * Title Formatting expression that orders the list, as for `library.query`; empty keeps
+   * library order.
+   * @zh 决定列表次序的 Title Formatting 表达式，规则同 `library.query`；为空时保持媒体库顺序
+   * @default ""
+   */
+  sort?: string;
+}
+
+interface CreateListResult {
+  /**
+   * Names the list in later calls; 32 lowercase hexadecimal digits.
+   * @zh 后续调用用来指定这份列表的标识，由 32 位小写十六进制数字组成
+   */
+  listId: string;
+  /**
+   * Tracks in the list; 0 when nothing matches.
+   * @zh 列表中的曲目数；没有匹配时为 0
+   */
+  total: Int;
+}
+
+// ---- getListTracks ----
+
+interface GetListTracksParams {
+  /**
+   * The list, as returned by `library.createList`.
+   * @zh `library.createList` 返回的列表标识
+   */
+  listId: string;
+  /**
+   * Tracks to skip.
+   * @zh 跳过的曲目数
+   * @default 0
+   * @minimum 0
+   */
+  offset?: Int;
+  /**
+   * Most rows to return.
+   * @zh 本页返回的曲目行数上限
+   * @default 100
+   * @minimum 0
+   */
+  limit?: Int;
+  /**
+   * Keys each row carries, as for `library.query`.
+   * @zh 每行曲目返回的字段白名单，规则同 `library.query`
+   * @minItems 1
+   */
+  fields?: string[];
+}
+
+interface GetListTracksResult {
+  /**
+   * This page of the list; `index` is the position in the list. Each row carries the `fields`
+   * asked for; `albumId` is omitted when unavailable.
+   * @zh 列表的当前一页；`index` 为曲目在列表中的位置；各行仅包含 `fields` 要求的字段，没有 `albumId` 时省略该键
+   */
+  tracks: Partial<LibraryTrack>[];
+  /**
+   * Tracks in the list.
+   * @zh 列表中的曲目总数
+   */
+  total: Int;
+  /**
+   * The `offset` applied.
+   * @zh 实际生效的起始偏移量
+   */
+  offset: Int;
+  /**
+   * The `limit` applied.
+   * @zh 实际生效的行数上限
+   */
+  limit: Int;
+  /**
+   * Whether tracks remain after this page.
+   * @zh 当前页之后是否还有曲目
+   */
+  hasMore: boolean;
+}
+
+// ---- addListToPlaylist ----
+
+interface AddListToPlaylistParams {
+  /**
+   * The list, as returned by `library.createList`.
+   * @zh `library.createList` 返回的列表标识
+   */
+  listId: string;
+  /**
+   * Positions in the list to add, in this order; a position may repeat. Omitted, every track in
+   * list order.
+   * @zh 要加入的曲目在列表中的位置，按此次序加入，可以重复；省略时按列表次序加入全部曲目
+   * @minItems 1
+   * @minimum 0
+   */
+  indices?: Int[];
+  /**
+   * Index of the target playlist, as for `library.addToPlaylist`; omitted, the active playlist.
+   * @zh 目标播放列表的索引，规则同 `library.addToPlaylist`；省略时为活动播放列表
+   * @minimum 0
+   */
+  playlist?: Int;
+  playlistGuid?: PlaylistGuid;
+}
+
+interface AddListToPlaylistResult {
+  /**
+   * Tracks added; 0 when the list is empty.
+   * @zh 加入播放列表的曲目数；列表为空时为 0
+   */
+  added: Int;
+}
+
+// ---- releaseList ----
+
+interface ReleaseListParams {
+  /**
+   * The list, as returned by `library.createList`.
+   * @zh `library.createList` 返回的列表标识
+   */
+  listId: string;
 }

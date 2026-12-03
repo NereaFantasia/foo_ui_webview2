@@ -1,10 +1,7 @@
 ﻿/**
  * I18n.h - 国际化辅助函数
  *
- * 提供中英双语支持。语言判定跟随 **foobar2000 程序呈现语言**，而非操作系统语言：
- * foobar2000 没有 i18n API，汉化版是把核心自带字符串硬编码替换成中文，
- * 因此这里反向探测核心自己的字符串来推断当前呈现语言（实现见 I18n.cpp）。
- * 探测失败时回退到操作系统 UI 语言。用户也可在偏好设置里显式覆盖。
+ * 提供中英双语支持。用户在偏好设置里选了语言时用该语言，否则跟随 Windows 界面语言。
  *
  * 使用方式：
  *   #include "utils/I18n.h"
@@ -12,7 +9,7 @@
  *   out = TRU("Description", "描述");
  *
  * 本头文件故意不引入 foobar2000 SDK —— 它被多个头文件间接包含，
- * 探测逻辑一律留在 I18n.cpp 里。
+ * 读取覆盖设置的逻辑留在 I18n.cpp 里。
  */
 
 #pragma once
@@ -25,23 +22,21 @@ namespace i18n {
  * 数值会持久化到 cfg_var，禁止重排或复用既有数值。
  */
 enum class LanguageOverride {
-    Auto = 0,     // 跟随 foobar2000 呈现语言（探测失败则回退系统语言）
+    Auto = 0,     // 跟随 Windows 界面语言
     English = 1,  // 强制英文
     Chinese = 2   // 强制中文
 };
 
 /** 语言判定的实际来源，供日志与诊断使用。 */
 enum class LanguageSource {
-    Unresolved = 0,  // 尚未判定（core_api 服务未就绪）
+    Unresolved = 0,  // 尚未判定
     Override,        // 用户在偏好设置里显式指定
-    Fb2kProbe,       // 探测 foobar2000 核心字符串成功
-    OsFallback       // 探测不可用，回退操作系统 UI 语言
+    OsUi             // Windows 界面语言
 };
 
 /**
- * 当前是否应呈现中文。
- * 首次成功判定后缓存；core_api 服务尚未就绪时返回系统语言且不缓存，
- * 避免把启动早期的回退值永久钉死。
+ * 当前是否应呈现中文。首次判定后缓存，改覆盖设置时清除。
+ * Windows 界面语言在运行中改变时，下次启动生效
  */
 bool IsChineseLocale();
 
@@ -52,10 +47,7 @@ LanguageSource GetLanguageSource();
 LanguageOverride GetLanguageOverride();
 void SetLanguageOverride(LanguageOverride value);
 
-/**
- * 丢弃缓存的判定结果，下次 IsChineseLocale() 重新解析。
- * 供覆盖设置变更与 initquit 预热使用。
- */
+/** 丢弃缓存的判定结果，下次 IsChineseLocale() 重新解析。 */
 void InvalidateLanguageCache();
 
 /**

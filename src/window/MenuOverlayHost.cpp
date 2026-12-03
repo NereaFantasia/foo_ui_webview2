@@ -548,25 +548,26 @@ void MenuOverlayHost::OnValueChanged(const std::string& token, int value) {
     if (!visible_ || closing_) {
         return;
     }
-    auto publicId = tokenTable_.ResolveValue(token, value);
-    if (!publicId.has_value()) {
+    auto action = tokenTable_.ResolveValue(token, value);
+    if (!action.has_value()) {
         return;   // not a value control, out-of-range value, disabled item, or unknown token
     }
+    const std::string& publicId = action->publicId;
     if (ownerMode_) {
         if (valueSink_) {
-            try { valueSink_(*publicId, value); } catch (...) {}
+            try { valueSink_(*action, value); } catch (...) {}
         }
     } else {
         // 公共 menu.show：与 menu:select 同口径，仅发索引里的 publicId（永不回 token）。
         // 值变更不关闭菜单，故此处不调 Hide。
         api::menu::ValueChangedPayload payload;
         payload.menuId = currentMenuId_;
-        payload.itemId = *publicId;
+        payload.itemId = publicId;
         payload.value = value;
         api::emit::ToCaller<api::menu::events::ValueChanged>(caller_.windowId, caller_.hwnd, payload);
     }
     console::printf("[MenuOverlayHost] ValueChanged item=%s value=%d owner=%d",
-                    publicId->c_str(), value, (int)ownerMode_);
+                    publicId.c_str(), value, (int)ownerMode_);
 }
 
 bool MenuOverlayHost::OnContentMeasured(const menu_overlay_geometry::MeasureReport& report) {
@@ -768,9 +769,7 @@ json MenuOverlayHost::GetMenuStateJson(HWND caller) const {
         // 子菜单悬停展开延迟：直接下发系统 SPI_GETMENUSHOWDELAY，让自绘菜单的展开节奏
         // 与原生菜单一致（渲染器不得自定义默认值）。
         {"menuShowDelayMs", ReadMenuShowDelayMs()},
-        // 屏幕阅读器文本语言：与 utils/I18n.h 同源，即 foobar2000 程序呈现语言
-        // （探测核心字符串，失败时回退系统 UI 语言；可被偏好设置覆盖），
-        // 与本组件其余原生界面文案保持一致。
+        // 屏幕阅读器文本语言：取 utils/I18n.h 的判定，与本组件其余原生界面文案一致。
         // 不用 navigator.language —— 那是 WebView2 自身的语言，可能与之不符。
         // 只有中/英两档，全部 zh-* (含繁体) 都归为 "zh"。
         {"locale", i18n::IsChineseLocale() ? "zh" : "en"}

@@ -31,6 +31,11 @@ bool CreateTemplate(const std::string& name);
 bool RenameTemplate(const std::string& oldName, const std::string& newName);
 bool DeleteTemplate(const std::string& name);
 bool TemplateExists(const std::string& name);
+// 模板可用：名字合法，目录存在且含非空 index.html
+bool TemplateIsUsable(const std::string& name);
+// 把全局活动模板设为 name，再重新加载跟随全局模板的前端。
+// 模板不可用或写入失败时返回 false，配置不变。重新加载排到当前消息处理完之后
+bool SwitchActiveTemplate(const std::string& name);
 
 // 窗口设置
 bool GetStartWithFoobar();
@@ -100,6 +105,12 @@ bool GetInsecureTlsAllowed();
 // 开发服务器开关或 URL 改变后，让主窗口、后台窗口与跟随全局模板的面板按当前配置重新加载前端；
 // 显式指定模板或 URL 的面板与弹出窗口不动。导航是异步的，返回不代表加载完成。
 void ReloadFrontendsForDevServerChange();
+// 引导页装好并激活主题后调用，与上面同一条加载路径。开发服务器已启用但不可达时，
+// 主窗口也要重新走完整路径才能从引导页切到新主题，所以不用 ReloadFrontendsForTemplateChange
+void ReloadFrontendsAfterTemplateInstall();
+// 全局活动模板改变后，让主窗口、后台窗口与跟随全局模板的面板改加载新模板。
+// 正在显示开发服务器页面的窗口与面板保留该页面
+void ReloadFrontendsForTemplateChange();
 
 // ============================================
 // Preferences 页面类
@@ -144,9 +155,6 @@ protected:
     INT_PTR OnMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) override;
 
 private:
-    // 模板可用：目录存在且含非空 index.html。作为字段表里模板字段的额外校验。
-    static bool TemplateIsUsable(const std::string& name);
-
     // UI 状态刷新
     void RefreshTemplateList(HWND hwnd);
     void RefreshTemplateFolderText();
@@ -154,7 +162,6 @@ private:
     void OnTemplateSelectionChanged(HWND hwnd);
 
     // Apply 写成之后的运行时刷新
-    void ReloadFrontendsForTemplateChange();
     void RefreshChromeForBackdropChange();
 
     // 模板操作

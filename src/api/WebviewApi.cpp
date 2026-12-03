@@ -1,10 +1,11 @@
-﻿// WebviewApi.cpp - webview.* API
+﻿// WebviewApi.cpp - webview.* API, plus the onboarding page's private onboarding.__install
 //
 // Shapes are declared in src/api/schema/webview.ts; the parameter and result
 // structs come from the generated WebviewSchema.h.
 
 #include "pch.h"
 #include "api/WebviewApi.h"
+#include "api/BridgeCore.h"
 #include "api/CallerContext.h"
 #include "api/ErrorEnvelope.h"
 #include "api/TypedApi.h"
@@ -15,6 +16,7 @@
 #include "ui/BackgroundService.h"
 #include "ui/UserInterface.h"
 #include "window/MainWindow.h"
+#include "window/OnboardingDropSink.h"
 #include "window/PopupWindow.h"
 #include "window/WindowManager.h"
 
@@ -99,8 +101,51 @@ api::Result<wv::GetSourceResult> WebviewGetSource(const wv::GetSourceParams&, co
     return result;
 }
 
+api::Result<wv::GetTemplatesResult> WebviewGetTemplates(const wv::GetTemplatesParams&) {
+    wv::GetTemplatesResult result;
+    for (std::string& name : webview_prefs::GetTemplateList()) {
+        if (webview_prefs::TemplateIsUsable(name)) result.templates.push_back(std::move(name));
+    }
+    result.activeTemplateName = ToUtf8(webview_prefs::GetActiveTemplateName());
+    return result;
+}
+
+api::Result<void> WebviewSetTemplate(const wv::SetTemplateParams& p) {
+    if (!webview_prefs::SwitchActiveTemplate(p.name)) {
+        return api::Fail("No template folder with this name holds a non-empty index.html", ApiErrorCode::NOT_FOUND);
+    }
+    return api::Ok();
+}
+
+// onboarding.__install {path}：引导页把系统对话框选中的路径交给安装流水线。
+// 只受理正在显示内置引导页的主窗口或后台窗口，其他调用方以 NOT_SUPPORTED 失败。
+// 受理后立即返回，结果经 onboarding:__state 通知
+json OnboardingInstall(const json& params) {
+    const auto path = params.find("path");
+    if (path == params.end() || !path->is_string() || path->get_ref<const std::string&>().empty()) {
+        return ApiEnvelope::MakeError("path must be a non-empty string", ApiErrorCode::INVALID_PARAMS);
+    }
+    const WebViewPanel* caller = FindCallerInstance(CallerContext::FromParams(params));
+    MainWindow* window = nullptr;
+    if (auto* ui = WebViewUI::GetInstance(); ui && caller && ui->GetMainWindow() == caller) window = ui->GetMainWindow();
+    if (MainWindow* background = background_service::GetBackgroundWindow(); background && background == caller) {
+        window = background;
+    }
+    if (!window || !window->GetOnboardingSink().Active()) {
+        return ApiEnvelope::MakeError("Only the built-in onboarding page can install themes",
+                                      ApiErrorCode::NOT_SUPPORTED);
+    }
+    const std::string& utf8 = path->get_ref<const std::string&>();
+    window->GetOnboardingSink().Take({pfc::stringcvt::string_wide_from_utf8(utf8.c_str()).get_ptr()});
+    return {{"success", true}};
+}
+
 }  // namespace
 
 void RegisterWebviewApi() {
     api::RegisterApi("webview.getSource", WebviewGetSource);
+    api::RegisterApi("webview.getTemplates", WebviewGetTemplates);
+    api::RegisterApi("webview.setTemplate", WebviewSetTemplate);
+
+    BridgeCore::GetInstance().RegisterUndeclaredApi("onboarding.__install", OnboardingInstall);
 }

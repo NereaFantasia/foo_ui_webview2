@@ -15,6 +15,7 @@
 #include "settings/SecurityConfig.h"
 #include "ui/UserInterface.h"
 #include "ui/BackgroundService.h"
+#include "core/TemplateInstallPlan.h"
 #include "core/WebViewContext.h"
 #include "core/WebViewPanel.h"
 #include "panels/PanelConfig.h"
@@ -518,7 +519,7 @@ preferences_page_instance::ptr WebViewPreferencesPage::instantiate(
 WebViewPreferencesInstance::WebViewPreferencesInstance(
     HWND parent, 
     preferences_page_callback::ptr callback)
-    : PreferencesPageBase(std::move(callback), overview::Table(&WebViewPreferencesInstance::TemplateIsUsable)) {
+    : PreferencesPageBase(std::move(callback), overview::Table(&TemplateIsUsable)) {
     
     // 语言覆盖只由本页写入，所以首个实例读到的值就是本进程启动值。
     static const int s_startupLanguage = static_cast<int>(i18n::GetLanguageOverride());
@@ -577,12 +578,10 @@ prefs_draft::Snapshot WebViewPreferencesInstance::StartupSnapshot() const {
     return s;
 }
 
-bool WebViewPreferencesInstance::TemplateIsUsable(const std::string& name) {
+bool TemplateIsUsable(const std::string& name) {
     if (!prefs_draft::IsValidTemplateName(name) || !TemplateExists(name)) return false;
-    std::wstring indexPath = GetWebResourcesBaseDir() + L"\\" +
-        pfc::stringcvt::string_wide_from_utf8(name.c_str()).get_ptr() + L"\\index.html";
-    std::error_code ec;
-    return fs::is_regular_file(indexPath, ec) && fs::file_size(indexPath, ec) > 0 && !ec;
+    return template_install::HasIndexHtml(fs::path(GetWebResourcesBaseDir()) /
+                                          pfc::stringcvt::string_wide_from_utf8(name.c_str()).get_ptr());
 }
 
 bool WebViewPreferencesInstance::WriteField(size_t field, const prefs_draft::Snapshot& value) {
@@ -638,8 +637,12 @@ std::vector<MainWindow*> CollectMainWindows() {
     return mainWindows;
 }
 
+bool ShowsDevServerPage(const WebViewPanel& panel) {
+    return panel.GetFrontendOrigin().kind == WebViewPanel::FrontendOrigin::Kind::DevServer;
+}
+
 // 面板：先取句柄快照，再逐个解析活实例；显式模板或 URL 覆盖的面板不跟随全局模板。
-void ReloadPanelsFollowingGlobalTemplate() {
+void ReloadPanelsFollowingGlobalTemplate(bool keepDevServerPages) {
     auto& context = WebViewContext::GetInstance();
     for (HWND hwnd : context.GetAllInstances()) {
         if (!IsWindow(hwnd)) continue;
@@ -647,32 +650,45 @@ void ReloadPanelsFollowingGlobalTemplate() {
         if (!panel) continue;
         const PanelConfig& cfg = panel->GetPanelConfig();
         if (!cfg.templateName.empty() || !cfg.urlOverride.empty()) continue;
+        if (keepDevServerPages && ShowsDevServerPage(*panel)) continue;
         panel->ReloadFrontend();
     }
+}
+
+// 主窗口走完整的前端加载路径：它会重新判断开发服务器开关与 URL，开发服务器不可达时回退本地模板。
+void ReloadAllFollowingGlobalTemplate() {
+    for (MainWindow* window : CollectMainWindows()) {
+        window->ReloadFrontend();
+    }
+    ReloadPanelsFollowingGlobalTemplate(false);
 }
 
 }  // namespace
 
 void ReloadFrontendsForDevServerChange() {
-    // 主窗口走完整的前端加载路径：它会重新判断开关与 URL，开发服务器不可达时回退本地模板。
-    for (MainWindow* window : CollectMainWindows()) {
-        window->ReloadFrontend();
-    }
-    ReloadPanelsFollowingGlobalTemplate();
+    ReloadAllFollowingGlobalTemplate();
     console::printf("[WebView2 UI] Development server settings applied; reloading frontends that follow the global template");
 }
 
-void WebViewPreferencesInstance::ReloadFrontendsForTemplateChange() {
-    // 开发服务器覆盖开启时默认模板只供之后的本地加载使用，不抢占当前开发页面。
-    if (security_config::UseDevServer()) {
-        console::printf("[WebView2 UI] Template changed; development server override is active, not reloading");
-        return;
-    }
-    
+void ReloadFrontendsAfterTemplateInstall() {
+    ReloadAllFollowingGlobalTemplate();
+    console::printf("[WebView2 UI] Theme installed; reloading frontends that follow the global template");
+}
+
+void ReloadFrontendsForTemplateChange() {
+    // 按窗口实际显示的页面判断：无法连接开发服务器而回退到本地模板的窗口照常重新加载
     for (MainWindow* window : CollectMainWindows()) {
-        window->ReloadFrontendForTemplateChange();
+        if (!ShowsDevServerPage(*window)) window->ReloadFrontendForTemplateChange();
     }
-    ReloadPanelsFollowingGlobalTemplate();
+    ReloadPanelsFollowingGlobalTemplate(true);
+}
+
+bool SwitchActiveTemplate(const std::string& name) {
+    if (!TemplateIsUsable(name)) return false;
+    SetActiveTemplateName(name);
+    // 发起切换的页面也会被重新加载：先让它的应答发出，再导航
+    fb2k::inMainThread([] { ReloadFrontendsForTemplateChange(); });
+    return true;
 }
 
 void WebViewPreferencesInstance::RefreshChromeForBackdropChange() {
@@ -884,7 +900,7 @@ void WebViewPreferencesInstance::CreateControls(HWND hwnd) {
     HWND hComboLanguage = createCombo(IDC_COMBO_LANGUAGE);
     // 顺序必须与 i18n::LanguageOverride 的数值一一对应（Auto=0 / English=1 / Chinese=2）。
     SendMessageW(hComboLanguage, CB_ADDSTRING, 0,
-        reinterpret_cast<LPARAM>(TR("Auto (follow foobar2000)", "自动（跟随 foobar2000）")));
+        reinterpret_cast<LPARAM>(TR("Auto (follow Windows)", "自动（跟随 Windows）")));
     SendMessageW(hComboLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"English"));
     SendMessageW(hComboLanguage, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"中文"));
     SendMessageW(hComboLanguage, CB_SETCURSEL, static_cast<WPARAM>(draft().GetInt(overview::Language)), 0);

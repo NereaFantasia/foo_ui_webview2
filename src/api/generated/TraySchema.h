@@ -22,6 +22,7 @@ struct SetTooltipParams;
 struct ShowBalloonParams;
 struct TrayIconSvg;
 struct TraySegment;
+struct TrayStateLook;
 struct TrayMenuItem;
 struct TrayMenuConfig;
 struct SetContextMenuParams;
@@ -52,6 +53,8 @@ inline bool FromJson(const json& j, TrayIconSvg& out, std::string& error, const 
 inline json ToJson(const TrayIconSvg& v);
 inline bool FromJson(const json& j, TraySegment& out, std::string& error, const std::string& where = {});
 inline json ToJson(const TraySegment& v);
+inline bool FromJson(const json& j, TrayStateLook& out, std::string& error, const std::string& where = {});
+inline json ToJson(const TrayStateLook& v);
 inline bool FromJson(const json& j, TrayMenuItem& out, std::string& error, const std::string& where = {});
 inline json ToJson(const TrayMenuItem& v);
 inline bool FromJson(const json& j, TrayMenuConfig& out, std::string& error, const std::string& where = {});
@@ -201,8 +204,30 @@ inline json ToJson(const TraySegment& v) {
     return j;
 }
 
+struct TrayStateLook {
+    static constexpr std::array<std::string_view, 2> kFields{{"label", "iconSvg"}};
+
+    std::optional<std::string> label{};
+    std::optional<TrayIconSvg> iconSvg{};
+};
+
+inline bool FromJson(const json& j, TrayStateLook& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"label", "iconSvg"})
+        && r.Optional("label", out.label)
+        && r.Optional("iconSvg", out.iconSvg);
+}
+
+inline json ToJson(const TrayStateLook& v) {
+    json j = json::object();
+    api::results::Put(j, "label", v.label);
+    api::results::Put(j, "iconSvg", v.iconSvg);
+    return j;
+}
+
 struct TrayMenuItem {
-    static constexpr std::array<std::string_view, 18> kFields{{"id", "label", "type", "enabled", "visible", "checked", "icon", "iconSvg", "cover", "title", "subtitle", "value", "min", "max", "orientation", "segments", "submenu", "playbackAction"}};
+    static constexpr std::array<std::string_view, 24> kFields{{"id", "label", "type", "enabled", "visible", "checked", "icon", "iconSvg", "cover", "title", "subtitle", "value", "min", "max", "step", "orientation", "segments", "submenu", "playbackAction", "playbackOrder", "hostState", "states", "bind", "volumeScale"}};
 
     std::optional<std::string> id{};
     std::optional<std::string> label{};
@@ -218,16 +243,22 @@ struct TrayMenuItem {
     std::optional<std::int64_t> value{};
     std::optional<std::int64_t> min{};
     std::optional<std::int64_t> max{};
+    std::optional<std::int64_t> step{};
     std::optional<std::string> orientation{};
     std::optional<std::vector<TraySegment>> segments{};
     std::optional<std::vector<TrayMenuItem>> submenu{};
     std::optional<std::string> playbackAction{};
+    std::optional<std::string> playbackOrder{};
+    std::optional<std::string> hostState{};
+    std::optional<std::map<std::string, TrayStateLook>> states{};
+    std::optional<std::string> bind{};
+    std::optional<std::string> volumeScale{};
 };
 
 inline bool FromJson(const json& j, TrayMenuItem& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"id", "label", "type", "enabled", "visible", "checked", "icon", "iconSvg", "cover", "title", "subtitle", "value", "min", "max", "orientation", "segments", "submenu", "playbackAction"})
+        && r.OnlyKeys({"id", "label", "type", "enabled", "visible", "checked", "icon", "iconSvg", "cover", "title", "subtitle", "value", "min", "max", "step", "orientation", "segments", "submenu", "playbackAction", "playbackOrder", "hostState", "states", "bind", "volumeScale"})
         && r.Optional("id", out.id)
         && r.Optional("label", out.label)
         && r.Optional("type", out.type)
@@ -243,12 +274,23 @@ inline bool FromJson(const json& j, TrayMenuItem& out, std::string& error, const
         && r.Optional("value", out.value)
         && r.Optional("min", out.min)
         && r.Optional("max", out.max)
+        && r.Optional("step", out.step)
+        && r.Range("step", out.step, std::optional<std::int64_t>(1), std::nullopt)
         && r.Optional("orientation", out.orientation)
         && r.OneOf("orientation", out.orientation, {"horizontal", "vertical"})
         && r.Optional("segments", out.segments)
         && r.Optional("submenu", out.submenu)
         && r.Optional("playbackAction", out.playbackAction)
-        && r.OneOf("playbackAction", out.playbackAction, {"play-pause", "previous", "next", "stop"});
+        && r.OneOf("playbackAction", out.playbackAction, {"play-pause", "previous", "next", "stop", "toggle-mute", "volume-up", "volume-down"})
+        && r.Optional("playbackOrder", out.playbackOrder)
+        && r.OneOf("playbackOrder", out.playbackOrder, {"default", "repeat-playlist", "repeat-track", "random", "shuffle-tracks", "shuffle-albums", "shuffle-folders"})
+        && r.Optional("hostState", out.hostState)
+        && r.OneOf("hostState", out.hostState, {"playback", "mute", "playbackOrder"})
+        && r.Optional("states", out.states)
+        && r.Optional("bind", out.bind)
+        && r.OneOf("bind", out.bind, {"volume"})
+        && r.Optional("volumeScale", out.volumeScale)
+        && r.OneOf("volumeScale", out.volumeScale, {"linear", "db", "perceptual"});
 }
 
 inline json ToJson(const TrayMenuItem& v) {
@@ -267,10 +309,16 @@ inline json ToJson(const TrayMenuItem& v) {
     api::results::Put(j, "value", v.value);
     api::results::Put(j, "min", v.min);
     api::results::Put(j, "max", v.max);
+    api::results::Put(j, "step", v.step);
     api::results::Put(j, "orientation", v.orientation);
     api::results::Put(j, "segments", v.segments);
     api::results::Put(j, "submenu", v.submenu);
     api::results::Put(j, "playbackAction", v.playbackAction);
+    api::results::Put(j, "playbackOrder", v.playbackOrder);
+    api::results::Put(j, "hostState", v.hostState);
+    api::results::Put(j, "states", v.states);
+    api::results::Put(j, "bind", v.bind);
+    api::results::Put(j, "volumeScale", v.volumeScale);
     return j;
 }
 
@@ -500,14 +548,17 @@ struct SetClickActionParams {
     using Result = void;
 
     std::string action{};
+    std::string gesture = "click";
 };
 
 inline bool FromJson(const json& j, SetClickActionParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"action"})
+        && r.OnlyKeys({"action", "gesture"})
         && r.Required("action", out.action)
-        && r.OneOf("action", out.action, {"event", "toggleMainWindow"});
+        && r.OneOf("action", out.action, {"event", "followClick", "none", "toggleMainWindow", "showMainWindow", "play-pause", "previous", "next", "stop", "toggle-mute", "volume-up", "volume-down"})
+        && r.Optional("gesture", out.gesture)
+        && r.OneOf("gesture", out.gesture, {"click", "doubleClick", "middleClick"});
 }
 
 struct IsVisibleResult {

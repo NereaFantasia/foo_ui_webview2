@@ -95,8 +95,9 @@ public:
     using SelectSink  = std::function<void(const menu_action::ResolvedAction& action)>;
     using DismissSink = std::function<void(const std::string& reason)>;
     // 富控件（rating/slider/segmented）值变更 sink：值改变但【不关闭菜单】。仅 owner-mode 用。
-    // token 解析出的 public id + 已按控件类型/范围校验过的 value。
-    using ValueSink   = std::function<void(const std::string& itemId, int value)>;
+    // token 解析出的 ResolvedAction（public id + 可信 origin/builtin，与 SelectSink 同源）
+    // + 已按控件类型/范围校验过的 value；宿主绑定的控件据此按可信来源原生执行。
+    using ValueSink   = std::function<void(const menu_action::ResolvedAction& action, int value)>;
 
     // 在屏幕物理像素 (screenX, screenY) 所在显示器显示菜单，渲染 items。
     // 返回 menuId（空串=失败）。仅 UI 线程调用。

@@ -8,6 +8,8 @@
 #include "window/WindowChromeState.h"
 #include "window/WindowShellBase.h"
 
+class OnboardingDropSink;
+
 // ============================================
 // 标题栏区域定义
 // ============================================
@@ -29,6 +31,9 @@ public:
 
     MainWindow();
     ~MainWindow();
+
+    // 引导页的安装入口，onboarding.__install 经它受理
+    OnboardingDropSink& GetOnboardingSink() const { return *onboardingSink_; }
 
     // 创建窗口
     HWND Create(HWND parent);
@@ -192,6 +197,7 @@ protected:
     
 private:
     HWND parentHwnd_ = nullptr;
+    std::shared_ptr<OnboardingDropSink> onboardingSink_;
     // 注: hwnd_, webView_, bridge_ 继承自 WebViewPanel
     
     // 窗口类名
@@ -317,10 +323,10 @@ private:
     bool startupSurfaceFirstPresentCommitted_ = false;
     bool startupDeferredSurfaceConvergePending_ = false; // 一次性 startup-post-first-present converge 门控
     bool needsAuthoritativeChromeReapply_ = false; // 下一消息周期需要 DWM 完整重置
-    // 窗口曾被 SW_HIDE 物理隐藏，下次可见时需一次 NONE→目标值重置才能重建 DWM
-    // 合成管线。初值 false：cold-start reveal 不经过
-    // EnsureAuthoritativeNativeChrome，启动期从未依赖该重置。
-    bool dwmCompositionResetPending_ = false;
+    // 窗口下次可见时需要一次 NONE→目标值的切换，DWM 才会为背景材质建立合成管线。
+    // 初值 true：首次显示前的材质写入都发生在窗口隐藏时，显示后重写相同的值不会补建管线。
+    // 之后只有 SW_HIDE 物理隐藏会再次置位
+    bool dwmCompositionResetPending_ = true;
     bool startupImmediateShowMode_ = false;        // 默认 cold-start reveal 模式
     bool startupChromeLayerSuppressed_ = false;     // Legacy: immediate-show 旧实验门控，cold-start reveal 默认不启用
     int savedShowCmd_ = SW_SHOW;              // 延迟 reveal 的 showCmd
@@ -393,6 +399,14 @@ private:
     // 最小化期间收到的约束变更被推迟到恢复后执行。
     // 对 iconic 窗口调 SetWindowPos 会改写还原态几何，故不能就地校正。
     bool pendingConstraintRevalidate_ = false;
+
+    // 引导页的最小尺寸（DIP）。窗口更窄时，卡片右侧的按钮会挤压说明文字；按最宽的英文文案取值
+    static constexpr int kOnboardingMinWidthDip = 560;
+    static constexpr int kOnboardingMinHeightDip = 400;
+    // 显示引导页时调大最小尺寸，离开后恢复原值。离开后的页面在加载期间自己设过最小尺寸时，保留页面设的值
+    struct OnboardingMinSize { int savedWidth, savedHeight, appliedWidth, appliedHeight; };
+    std::optional<OnboardingMinSize> onboardingMinSize_;
+    void SyncOnboardingMinSize();
     
     // 窗口圆角偏好
     std::string cornerPreference_ = "default";  // default, none, round, small
@@ -421,7 +435,6 @@ private:
     void OnSize(int width, int height);
     void OnPaint();
     void OnContextMenu(int x, int y);
-    void OnCommand(WORD cmdId);
     
     // ========== 客户区扩展到标题栏 ==========
     LRESULT OnNcCalcSize(WPARAM wParam, LPARAM lParam);
@@ -510,15 +523,7 @@ private:
     bool HasWebViewInitFailed() const;
     void ShowInitFailureDialog();
     void ShowFallbackContextMenu(LPARAM lParam);
-    bool HandleWebViewMenuCommand(WORD cmdId);
-    bool HandleStandardMenuCommand(WORD cmdId);
-    bool HandleMainMenuLookupCommand(WORD cmdId);
-    bool HandleLibraryMenuCommand(WORD cmdId);
-    bool HandleHelpMenuCommand(WORD cmdId);
-    
-    // 菜单命令辅助 - 使用 SDK 的 g_find_by_name 快速查找
-    bool ExecuteMainMenuCommand(const char* commandPath);
-    
+
     // 窗口位置记忆
     void SaveWindowPosition();
     void RestoreWindowPosition(int& x, int& y, int& width, int& height, int& showCmd);
@@ -531,17 +536,4 @@ private:
     // 把物理口径的默认尺寸下限迁移为 DIP 存储值。
     // 必须在 RestoreWindowPosition 之前调用——后者会用这些约束钳制保存的尺寸。
     void SeedDefaultConstraintsFromInitialDpi();
-    
-    // 菜单命令ID
-    enum MenuCommands {
-        CMD_OPEN_FILE = 1001,
-        CMD_OPEN_FOLDER = 1002,
-        CMD_PREFERENCES = 1003,
-        CMD_DEVTOOLS = 1004,
-        CMD_RELOAD = 1005,
-        CMD_ABOUT = 1006,
-        CMD_CONSOLE = 1007,
-        CMD_TEST_PAGE = 1008,
-        CMD_MAIN_PAGE = 1009,
-    };
 };

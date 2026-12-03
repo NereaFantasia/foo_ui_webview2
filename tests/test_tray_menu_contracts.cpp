@@ -505,6 +505,22 @@ TEST(TaskbarTrayContractsTest, TokenTableRejectsConstantSliderValue) {
     EXPECT_FALSE(table.ResolveValue(tok, 8).has_value());
 }
 
+// A rating's `max` sets the accepted star range; an absent or out-of-range
+// `max` keeps 0..5, matching the renderer's ratingStarCount.
+TEST(TaskbarTrayContractsTest, TokenTableRatingRangeFollowsMax) {
+    json items = json::array();
+    { json it; it["type"] = "rating"; it["id"] = "r10"; it["max"] = 10; items.push_back(it); }
+    { json it; it["type"] = "rating"; it["id"] = "r5"; items.push_back(it); }
+    { json it; it["type"] = "rating"; it["id"] = "rbad"; it["max"] = 11; items.push_back(it); }
+    MenuTokenTable table;
+    ASSERT_TRUE(table.Rebuild(items, SeqGen(std::make_shared<int>(0))));
+    EXPECT_TRUE(table.ResolveValue(items[0]["_token"], 10).has_value());
+    EXPECT_FALSE(table.ResolveValue(items[0]["_token"], 11).has_value());
+    EXPECT_TRUE(table.ResolveValue(items[1]["_token"], 5).has_value());
+    EXPECT_FALSE(table.ResolveValue(items[1]["_token"], 6).has_value());
+    EXPECT_FALSE(table.ResolveValue(items[2]["_token"], 6).has_value());
+}
+
 // ── DESIGN §6.6: caller-declared native playback action (playbackAction) ────
 
 // The public token maps to exactly the four playback built-ins; `exit` and any
@@ -528,9 +544,9 @@ TEST(TaskbarTrayContractsTest, PlaybackActionFromStringMapsFourTokens) {
     EXPECT_FALSE(PlaybackActionFromString("nonsense").has_value());
 }
 
-// Round-trip inverse: only the four playback actions have a public token; None
-// and the system built-ins (Exit / ShowMainWindow) map to empty so getMenuItems
-// never surfaces a synthetic token for a natively-routed system item.
+// Round-trip inverse: only the playbackAction built-ins have a public token;
+// None, the system built-ins (Exit / ShowMainWindow) and the host-bound
+// built-ins map to empty so getMenuItems never surfaces a synthetic token.
 TEST(TaskbarTrayContractsTest, PlaybackActionToStringRoundTrips) {
     using namespace menu_action;
     EXPECT_STREQ(PlaybackActionToString(Builtin::PlayPause), "play-pause");
@@ -540,7 +556,10 @@ TEST(TaskbarTrayContractsTest, PlaybackActionToStringRoundTrips) {
     EXPECT_STREQ(PlaybackActionToString(Builtin::None),      "");
     EXPECT_STREQ(PlaybackActionToString(Builtin::Exit),      "");
     EXPECT_STREQ(PlaybackActionToString(Builtin::ShowMainWindow), "");
-    for (const char* tok : {"play-pause", "previous", "next", "stop"}) {
+    EXPECT_STREQ(PlaybackActionToString(Builtin::SetPlaybackOrder), "");
+    EXPECT_STREQ(PlaybackActionToString(Builtin::SetVolume), "");
+    for (const char* tok : {"play-pause", "previous", "next", "stop",
+                            "toggle-mute", "volume-up", "volume-down"}) {
         auto b = PlaybackActionFromString(tok);
         ASSERT_TRUE(b.has_value());
         EXPECT_STREQ(PlaybackActionToString(*b), tok);
@@ -734,4 +753,152 @@ TEST(TaskbarTrayContractsTest, DeclaredPlaybackPreservesTrustedRouteAcrossBacken
     EXPECT_EQ(menu_action::DecideRoute(*webAction),
               menu_action::RouteDecision::ExecutePlayback);
     EXPECT_EQ(webAction->builtin, menu_action::Builtin::PlayPause);
+}
+
+// -- Host-bound rows (TRAY_CUSTOMIZATION_SPEC section 4) ----------------------
+
+// A playbackOrder leaf and a volume-bound slider are stamped with their operand;
+// the operand survives normalization only when it is in range.
+TEST(TaskbarTrayContractsTest, HostBoundRowsAreStampedWithOperand) {
+    TrayMenuItem order = MkTrayItem("ord");
+    order.playbackOrder = "shuffle-albums";
+    TrayMenuItem vol = MkTrayItem("vol");
+    vol.type = "slider";
+    vol.bind = "volume";
+    vol.volumeScale = "perceptual";
+    auto zones = BuildEffectiveTrayZones({ order, vol }, {}, {}, TrayMenuConfig{});
+    ASSERT_EQ(zones.top.size(), 2u);
+
+    const auto orderAction = ResolveTrayMenuItemAction(zones.top[0]);
+    EXPECT_EQ(orderAction.origin, menu_action::Origin::BuiltinPlayback);
+    EXPECT_EQ(orderAction.builtin, menu_action::Builtin::SetPlaybackOrder);
+    EXPECT_EQ(orderAction.arg, 5);
+
+    const auto volAction = ResolveTrayMenuItemAction(zones.top[1]);
+    EXPECT_EQ(volAction.builtin, menu_action::Builtin::SetVolume);
+    EXPECT_EQ(volAction.arg, static_cast<int>(menu_action::VolumeScale::Perceptual));
+
+    using menu_action::NormalizeResolvedAction;
+    using menu_action::ResolvedAction;
+    using menu_action::Origin;
+    using menu_action::Builtin;
+    EXPECT_EQ(NormalizeResolvedAction({"x", Origin::BuiltinPlayback, Builtin::SetPlaybackOrder, 7}).origin,
+              Origin::User);
+    EXPECT_EQ(NormalizeResolvedAction({"x", Origin::BuiltinPlayback, Builtin::SetVolume, 3}).origin,
+              Origin::User);
+    EXPECT_EQ(NormalizeResolvedAction({"x", Origin::BuiltinPlayback, Builtin::Next, 1}).origin,
+              Origin::User);
+    EXPECT_EQ(NormalizeResolvedAction({"x", Origin::BuiltinSystem, Builtin::ToggleMute, 0}).origin,
+              Origin::User);
+}
+
+// The value channel carries the trusted route of a bound slider only in owner
+// mode; public menu.show payloads cannot forge it.
+TEST(TaskbarTrayContractsTest, BoundSliderValueResolvesTrustedRouteOnlyInOwnerMode) {
+    auto make = [] {
+        return json::array({{
+            {"id", "vol"}, {"type", "slider"}, {"min", 0}, {"max", 100},
+            {"_origin", "builtin-playback"}, {"_builtinAction", "set-volume"}, {"_builtinArg", 1}
+        }});
+    };
+    json owner = make();
+    MenuTokenTable ownerTable;
+    ASSERT_TRUE(ownerTable.Rebuild(owner, SeqGen(std::make_shared<int>(0)), true));
+    EXPECT_FALSE(owner[0].contains("_builtinArg"));
+    const auto trusted = ownerTable.ResolveValue(owner[0]["_token"].get<std::string>(), 40);
+    ASSERT_TRUE(trusted.has_value());
+    EXPECT_EQ(trusted->builtin, menu_action::Builtin::SetVolume);
+    EXPECT_EQ(trusted->arg, static_cast<int>(menu_action::VolumeScale::Db));
+
+    json pub = make();
+    MenuTokenTable pubTable;
+    ASSERT_TRUE(pubTable.Rebuild(pub, SeqGen(std::make_shared<int>(0)), false));
+    const auto untrusted = pubTable.ResolveValue(pub[0]["_token"].get<std::string>(), 40);
+    ASSERT_TRUE(untrusted.has_value());
+    EXPECT_EQ(untrusted->origin, menu_action::Origin::User);
+    EXPECT_EQ(untrusted->publicId, "vol");
+}
+
+TEST(TaskbarTrayContractsTest, ApplyHostStateFillsAppearanceChecksAndVolume) {
+    TrayMenuItem pp = MkTrayItem("pp");
+    pp.label = "Play / Pause";
+    pp.iconSvgViewBox = "0 0 24 24";
+    pp.iconSvgContent = "<path d='play'/>";
+    pp.hostState = "playback";
+    pp.states["playing"] = TrayStateLook{ std::string("Pause"), "0 0 24 24", "<path d='pause'/>" };
+    pp.states["stopped"] = TrayStateLook{ std::nullopt, "", "" };
+
+    TrayMenuItem mute = MkTrayItem("mute");
+    mute.hostState = "mute";
+    mute.states["muted"] = TrayStateLook{ std::string("Unmute"), "", "" };
+
+    TrayMenuItem orders = MkTrayItem("orders");
+    orders.type = "submenu";
+    orders.label = "Order";
+    orders.hostState = "playbackOrder";
+    orders.states["random"] = TrayStateLook{ std::string("Random"), "", "" };
+    TrayMenuItem def = MkTrayItem("o-default");
+    def.playbackOrder = "default";
+    def.checked = true;   // caller value; the host overrides it
+    TrayMenuItem rnd = MkTrayItem("o-random");
+    rnd.playbackOrder = "random";
+    orders.submenu = { def, rnd };
+
+    TrayMenuItem vol = MkTrayItem("vol");
+    vol.type = "slider";
+    vol.bind = "volume";
+    vol.volumeScale = "db";
+    vol.value = 99;
+
+    std::vector<TrayMenuItem> items{ pp, mute, orders, vol };
+    TrayHostSnapshot host;
+    host.playback = "playing";
+    host.muted = true;
+    host.orderIndex = 3;   // random
+    host.volumeDb = -30.0;
+    ApplyTrayHostState(items, host);
+
+    EXPECT_EQ(items[0].label, "Pause");
+    EXPECT_EQ(items[0].iconSvgContent, "<path d='pause'/>");
+    EXPECT_EQ(items[0].activeState, "playing");
+    EXPECT_EQ(items[1].label, "Unmute");
+    EXPECT_EQ(items[1].activeState, "muted");
+    EXPECT_EQ(items[2].label, "Random");
+    EXPECT_FALSE(items[2].submenu[0].checked);
+    EXPECT_TRUE(items[2].submenu[0].checkable);
+    EXPECT_TRUE(items[2].submenu[1].checked);
+    EXPECT_EQ(items[3].value, 70);
+    EXPECT_TRUE(items[3].enabled);
+
+    // A state without an entry, a third-party order and a custom-volume device.
+    std::vector<TrayMenuItem> again{ pp, orders, vol };
+    TrayHostSnapshot other;
+    other.playback = "paused";
+    other.orderIndex = 9;
+    other.customVolume = true;
+    ApplyTrayHostState(again, other);
+    EXPECT_EQ(again[0].label, "Play / Pause");
+    EXPECT_EQ(again[0].iconSvgContent, "<path d='play'/>");
+    EXPECT_EQ(again[0].activeState, "paused");
+    EXPECT_EQ(again[1].label, "Order");
+    EXPECT_TRUE(again[1].activeState.empty());
+    EXPECT_FALSE(again[1].submenu[0].checked);
+    EXPECT_FALSE(again[1].submenu[1].checked);
+    EXPECT_FALSE(again[2].enabled);
+}
+
+TEST(TaskbarTrayContractsTest, VolumeScaleMapsPositionAndDecibels) {
+    using menu_action::VolumeScale;
+    EXPECT_NEAR(TrayVolumeDbFromPosition(50, VolumeScale::Linear), -6.0206, 1e-3);
+    EXPECT_NEAR(TrayVolumeDbFromPosition(50, VolumeScale::Db), -50.0, 1e-9);
+    EXPECT_NEAR(TrayVolumeDbFromPosition(50, VolumeScale::Perceptual), 50.0 * std::log10(0.505), 1e-9);
+    for (auto scale : {VolumeScale::Linear, VolumeScale::Db, VolumeScale::Perceptual}) {
+        EXPECT_EQ(TrayVolumeDbFromPosition(0, scale), kTrayMuteDb);
+        EXPECT_NEAR(TrayVolumeDbFromPosition(100, scale), 0.0, 1e-9);
+        EXPECT_EQ(TrayVolumePositionFromDb(kTrayMuteDb, scale), 0);
+        EXPECT_EQ(TrayVolumePositionFromDb(0.0, scale), 100);
+        for (int p : {1, 25, 50, 75, 99}) {
+            EXPECT_EQ(TrayVolumePositionFromDb(TrayVolumeDbFromPosition(p, scale), scale), p);
+        }
+    }
 }

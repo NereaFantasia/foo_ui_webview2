@@ -66,12 +66,16 @@ static HRESULT S_ApplyBackdropEffect(HWND hwnd, const std::string& effect) {
 
     HRESULT hr = S_DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE_V,
         &backdropType, sizeof(backdropType));
+    if (SUCCEEDED(hr)) {
+        return hr;
+    }
 
+    // DWMWA_MICA_EFFECT 是 build 22000 的旧 Mica 开关，只在 SYSTEMBACKDROP_TYPE 不可用时回退使用
     BOOL oldMicaEnabled = (effect == "mica" || effect == "mica-alt") ? TRUE : FALSE;
     HRESULT oldMicaHr = S_DwmSetWindowAttribute(hwnd, DWMWA_MICA_EFFECT_V,
         &oldMicaEnabled, sizeof(oldMicaEnabled));
 
-    if (FAILED(hr) && (effect == "mica" || effect == "mica-alt" || effect == "none" || effect == "system")) {
+    if (effect == "mica" || effect == "mica-alt" || effect == "none" || effect == "system") {
         return oldMicaHr;
     }
     return hr;

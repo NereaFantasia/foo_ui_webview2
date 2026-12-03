@@ -7,7 +7,7 @@ using tray_click::Policy;
 
 static Policy NativeTray() {
     Policy policy;
-    policy.SetAction(Action::ToggleMainWindow);
+    policy.SetAction(Action::Native);
     policy.Created();
     return policy;
 }
@@ -53,8 +53,8 @@ TEST(TrayClickPolicy, RepeatedSetterRejectsOldTimerAndResidualDoubleClickUp) {
     p.Handle(Input::Up, 20, 500);
     const auto old = p.Pending();
     EXPECT_EQ(p.Handle(Input::DoubleClick, 50, 500), 1u);
-    p.SetAction(Action::ToggleMainWindow);
-    p.SetAction(Action::ToggleMainWindow);
+    p.SetAction(Action::Native);
+    p.SetAction(Action::Native);
     EXPECT_EQ(p.Handle(Input::Up, 60, 500), 0u);
     EXPECT_EQ(p.Pending().id, 0u);
     p.Handle(Input::Down, 70, 500);
@@ -68,7 +68,7 @@ TEST(TrayClickPolicy, RebuildWhileHeldRequiresAFreshCompleteClick) {
     p.Handle(Input::Down, 10, 500);
     p.Rebuilding();
     p.Created();
-    EXPECT_EQ(p.GetAction(), Action::ToggleMainWindow);
+    EXPECT_EQ(p.GetAction(), Action::Native);
     EXPECT_EQ(p.Handle(Input::Up, 20, 500), 0u);
     EXPECT_EQ(p.Pending().id, 0u);
     p.Handle(Input::Down, 30, 500);
@@ -103,7 +103,7 @@ TEST(TrayClickPolicy, DestroyResetsModeAndInvalidatesPriorTimer) {
     p.Created();
     EXPECT_EQ(p.GetAction(), Action::Event);
     EXPECT_EQ(p.Expire(old, 900), 0u);
-    p.SetAction(Action::ToggleMainWindow);
+    p.SetAction(Action::Native);
     p.Handle(Input::Down, 50, 500);
     p.Handle(Input::Up, 60, 500);
     EXPECT_EQ(p.Expire(old, 900), 0u);
@@ -114,7 +114,7 @@ TEST(TrayClickPolicy, EventModeTracksHeldButtonAcrossModeChange) {
     Policy p;
     p.Created();
     p.Handle(Input::Down, 10, 500);
-    p.SetAction(Action::ToggleMainWindow);
+    p.SetAction(Action::Native);
     p.Handle(Input::Up, 20, 500);
     EXPECT_EQ(p.Pending().id, 0u);
     p.Handle(Input::Down, 30, 500);
@@ -128,7 +128,7 @@ TEST(TrayClickPolicy, RepeatedSetterCancelsPendingSingleClick) {
     p.Handle(Input::Up, 20, 500);
     const auto pending = p.Pending();
     ASSERT_NE(pending.id, 0u);
-    p.SetAction(Action::ToggleMainWindow);
+    p.SetAction(Action::Native);
     EXPECT_EQ(p.Pending().id, 0u);
     EXPECT_EQ(p.Expire(pending, 900), 0u);
 }
@@ -140,7 +140,7 @@ TEST(TrayClickPolicy, RebuildCancelsPendingSingleClickAndPreservesMode) {
     const auto pending = p.Pending();
     p.Rebuilding();
     p.Created();
-    EXPECT_EQ(p.GetAction(), Action::ToggleMainWindow);
+    EXPECT_EQ(p.GetAction(), Action::Native);
     EXPECT_EQ(p.Pending().id, 0u);
     EXPECT_EQ(p.Expire(pending, 900), 0u);
 }
@@ -151,7 +151,59 @@ TEST(TrayClickPolicy, RepeatedCreatePreservesModeAndPendingClick) {
     p.Handle(Input::Up, 20, 500);
     const auto pending = p.Pending();
     p.Created();
-    EXPECT_EQ(p.GetAction(), Action::ToggleMainWindow);
+    EXPECT_EQ(p.GetAction(), Action::Native);
     EXPECT_EQ(p.Pending().id, pending.id);
     EXPECT_EQ(p.Expire(pending, 520), 1u);
+}
+
+TEST(TrayClickPolicy, DistinctDoubleClickCancelsPendingClickAndReportsDouble) {
+    auto p = NativeTray();
+    p.SetDoubleDistinct(true);
+    p.Handle(Input::Down, 10, 500);
+    p.Handle(Input::Up, 20, 500);
+    const auto old = p.Pending();
+    bool doubleClick = false;
+    EXPECT_EQ(p.Handle(Input::DoubleClick, 50, 500, &doubleClick), 0u);
+    EXPECT_TRUE(doubleClick);
+    EXPECT_EQ(p.Handle(Input::Up, 60, 500, &doubleClick), 0u);
+    EXPECT_FALSE(doubleClick);
+    EXPECT_EQ(p.Expire(old, 800), 0u);
+}
+
+TEST(TrayClickPolicy, SingleClickStillRunsWhenDoubleIsDistinct) {
+    auto p = NativeTray();
+    p.SetDoubleDistinct(true);
+    bool doubleClick = true;
+    p.Handle(Input::Down, 10, 500, &doubleClick);
+    EXPECT_FALSE(doubleClick);
+    p.Handle(Input::Up, 20, 500);
+    EXPECT_EQ(p.Expire(p.Pending(), 520), 1u);
+}
+
+TEST(TrayClickPolicy, DestroyClearsDistinctDouble) {
+    auto p = NativeTray();
+    p.SetDoubleDistinct(true);
+    p.Destroyed();
+    EXPECT_FALSE(p.DoubleDistinct());
+    EXPECT_EQ(p.GetAction(), Action::Event);
+}
+
+TEST(TrayClickPolicy, GestureActionCombinations) {
+    using tray_click::IsActionAllowed;
+    for (const char* gesture : {"click", "doubleClick", "middleClick"}) {
+        EXPECT_TRUE(IsActionAllowed(gesture, "toggleMainWindow"));
+        EXPECT_TRUE(IsActionAllowed(gesture, "showMainWindow"));
+        EXPECT_TRUE(IsActionAllowed(gesture, "play-pause"));
+        EXPECT_TRUE(IsActionAllowed(gesture, "toggle-mute"));
+    }
+    EXPECT_TRUE(IsActionAllowed("click", "event"));
+    EXPECT_FALSE(IsActionAllowed("click", "followClick"));
+    EXPECT_FALSE(IsActionAllowed("click", "none"));
+    EXPECT_TRUE(IsActionAllowed("doubleClick", "event"));
+    EXPECT_TRUE(IsActionAllowed("doubleClick", "followClick"));
+    EXPECT_FALSE(IsActionAllowed("doubleClick", "none"));
+    EXPECT_TRUE(IsActionAllowed("middleClick", "none"));
+    EXPECT_FALSE(IsActionAllowed("middleClick", "event"));
+    EXPECT_FALSE(IsActionAllowed("middleClick", "followClick"));
+    EXPECT_FALSE(IsActionAllowed("rightClick", "toggleMainWindow"));
 }

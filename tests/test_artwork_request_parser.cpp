@@ -157,6 +157,18 @@ TEST(ArtworkRequestParser, QueryPathUsesFormCompatiblePlusAsSpace) {
     EXPECT_EQ(result.request.path, "A B.flac");
 }
 
+TEST(ArtworkRequestParser, IgnoresParametersOutsideTheContract) {
+    const auto plain = artwork_request::Parse(
+        "fb2k://artwork/?path=C%3A%5Ca.flac&type=back&maxSize=300");
+    const auto versioned = artwork_request::Parse(
+        "fb2k://artwork/?path=C%3A%5Ca.flac&type=back&maxSize=300&v=2");
+    ASSERT_TRUE(plain.ok());
+    ASSERT_TRUE(versioned.ok());
+    EXPECT_EQ(versioned.request.path, plain.request.path);
+    EXPECT_EQ(versioned.request.type, plain.request.type);
+    EXPECT_EQ(versioned.request.maxSize, plain.request.maxSize);
+}
+
 TEST(ArtworkRequestParser, KeepsExactPositiveSizeWithoutBucketing) {
     const auto result = artwork_request::Parse("artwork://track?maxSize=257");
     ASSERT_TRUE(result.ok());

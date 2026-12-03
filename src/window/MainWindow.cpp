@@ -4,6 +4,7 @@
 #include "window/MainWindow.h"
 #include "window/ChromeController.h"
 #include "window/MenuOverlayHost.h"
+#include "window/OnboardingDropSink.h"
 #include "window/WindowBehaviorTrace.h"
 #include "window/WindowChromeResolver.h"
 #include "window/WindowChromeTrace.h"
@@ -71,7 +72,9 @@ using namespace mainwindow_detail;
 
 bool MainWindow::classRegistered_ = false;
 
-MainWindow::MainWindow() = default;
+MainWindow::MainWindow() : onboardingSink_(std::make_shared<OnboardingDropSink>(*this)) {
+    nativeFileSink_ = onboardingSink_;
+}
 
 MainWindow::~MainWindow() {
     Destroy();
@@ -803,8 +806,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 if (needsAuthoritativeChromeReapply_ && !isMinimized_ && IsWindowVisible(hwnd_)) {
                     needsAuthoritativeChromeReapply_ = false;
                     TraceWindowPhase("DeferredBackdropTimer.enter");
-                    // Chrome 层 reapply（仅在 WebView 就绪后触发）
-                    ApplyResolvedChrome(true);
+                    // 首次显示后的 NONE→目标值切换在此完成（见 dwmCompositionResetPending_）
+                    EnsureAuthoritativeNativeChrome("deferred-backdrop");
                     TraceWindowPhase("DeferredBackdropTimer.done");
                 } else {
                     needsAuthoritativeChromeReapply_ = false;
@@ -1088,9 +1091,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             // 缩略图按钮点击
             if (HIWORD(wParam) == THBN_CLICKED) {
                 TaskbarIntegration::GetInstance().HandleButtonClicked(LOWORD(wParam));
-                return 0;
             }
-            OnCommand(LOWORD(wParam));
             return 0;
             
         case WM_KEYDOWN:
@@ -1525,8 +1526,17 @@ void MainWindow::OnPaint() {
     EndPaint(hwnd_, &ps);
 }
 
-// Test page HTML moved to separate file for maintainability
-#include "window/TestPageHtml.inl"
+#include "window/OnboardingPage.inl"
+
+// 没有可加载的模板时显示引导页。页面按 <html lang> 选择中英文案
+std::wstring MainWindow::GetTestPageHtml() const {
+    std::wstring html = BuildOnboardingHtmlFromSources();
+    static constexpr std::wstring_view kLangPlaceholder = L"__FB_LANG__";
+    if (const size_t at = html.find(kLangPlaceholder); at != std::wstring::npos) {
+        html.replace(at, kLangPlaceholder.size(), i18n::IsChineseLocale() ? L"zh-CN" : L"en");
+    }
+    return html;
+}
 
 void MainWindow::OnWebViewReady() {
     LOG("MainWindow::OnWebViewReady");
@@ -1587,9 +1597,25 @@ void MainWindow::OnWebViewReady() {
 // 启动 reveal 状态机
 // ============================================
 
+void MainWindow::SyncOnboardingMinSize() {
+    const bool onboarding = GetFrontendOrigin().kind == FrontendOrigin::Kind::BuiltInPage;
+    if (onboarding && !onboardingMinSize_) {
+        const int width = (std::max)(minWidthDip_, kOnboardingMinWidthDip);
+        const int height = (std::max)(minHeightDip_, kOnboardingMinHeightDip);
+        onboardingMinSize_ = OnboardingMinSize{minWidthDip_, minHeightDip_, width, height};
+        SetMinSizeDip(width, height);
+    } else if (!onboarding && onboardingMinSize_) {
+        if (minWidthDip_ == onboardingMinSize_->appliedWidth && minHeightDip_ == onboardingMinSize_->appliedHeight) {
+            SetMinSizeDip(onboardingMinSize_->savedWidth, onboardingMinSize_->savedHeight);
+        }
+        onboardingMinSize_.reset();
+    }
+}
+
 void MainWindow::OnNavigationCompleted(bool success) {
     LogWebViewLifecycle("navigation.completed",
         std::string("success=") + (success ? "1" : "0"));
+    SyncOnboardingMinSize();
     ApplyStartupPresentationDecision(
         startupPresentationCoordinator_.OnNavigationCompleted(success, IsStartupRevealChromeReady()),
         success ? "OnNavigationCompleted" : "OnNavigationCompletedFailed");
@@ -1902,8 +1928,7 @@ bool MainWindow::EnsureAuthoritativeNativeChrome(const char* reason) {
         " inactiveEffect=", resolvedChromeState_.effectiveInactiveEffect.c_str(),
         " transparent=", resolvedChromeState_.transparentBackground ? "true" : "false");
 
-    // 仅在窗口真被 SW_HIDE 隐藏过时重置：DWM 对隐藏窗口写入 SYSTEMBACKDROP_TYPE 不会
-    // 初始化合成管线，重设相同值被视为 no-op，必须 NONE→目标值制造真实状态变更。
+    // 只在首次显示后与 SW_HIDE 隐藏后重置（见 dwmCompositionResetPending_）。
     // 最小化不销毁合成状态（任务栏预览仍出图），此时重置只会让 acrylic 断掉一帧。
     // 门控留到窗口真正可见才消费：隐藏期的写入同样被 DWM 丢弃。
     const bool resetDwmComposition = dwmCompositionResetPending_ && IsWindowVisible(hwnd_);

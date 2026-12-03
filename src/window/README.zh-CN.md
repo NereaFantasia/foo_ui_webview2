@@ -69,8 +69,7 @@ Chrome 的「解析」与「应用」严格分层，只有一套 schema，禁止
 
 | `MenuActionContract.h` / `MenuTokenTable.h` / `MenuResourceLimits.h` / `MenuOverlayGeometry.h` | 托盘与自绘菜单共用的纯头文件：菜单动作的内部路由身份、每次弹出的不透明令牌表、资源上限、覆盖面几何；单测直接 include |
 | `menu-overlay/` 与 `MenuOverlayPage.inl` | 自绘菜单页面的 HTML/CSS/JS 源文件；`MenuOverlayPage.inl` 由它们生成，不手改 |
-
-> `TestPageHtml.inl` 是内嵌测试页 HTML，没有可加载的模板时显示。
+| `onboarding/` 与 `OnboardingPage.inl` | 引导页的 HTML/CSS/JS 源文件，主窗口没有可加载的模板时显示；`OnboardingPage.inl` 由它们生成，不手改 |
 
 ---
 

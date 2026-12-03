@@ -105,10 +105,31 @@ TEST(TaskbarTrayContractsTest, OnlyValueControlsKeepMenuOpen) {
     EXPECT_FALSE(taskbar_tray_contracts::RichTrayItemKeepsMenuOpen("separator"));
 }
 
-// Native degrade fans rating into a 5-level submenu and slider into 5 stops.
+// Native degrade fans rating into one level per star (5 unless `max` is 1..10)
+// and slider into 5 stops when no usable step is given.
 TEST(TaskbarTrayContractsTest, NativeDegradeUsesFiveStepsForRichControls) {
-    EXPECT_EQ(taskbar_tray_contracts::RatingNativeLevelCount(), 5);
+    EXPECT_EQ(taskbar_tray_contracts::RatingNativeLevelCount(5), 5);
+    EXPECT_EQ(taskbar_tray_contracts::RatingNativeLevelCount(10), 10);
+    EXPECT_EQ(taskbar_tray_contracts::RatingNativeLevelCount(100), 5);
+    EXPECT_EQ(taskbar_tray_contracts::RatingNativeLevelCount(0), 5);
     EXPECT_EQ(taskbar_tray_contracts::SliderNativeStopCount(), 5);
+}
+
+// A step yields min, min+step, … and max when that fits in 21 entries;
+// otherwise five evenly spaced, de-duplicated stops.
+TEST(TaskbarTrayContractsTest, NativeSliderStopsFollowStep) {
+    using taskbar_tray_contracts::SliderNativeStops;
+    EXPECT_EQ(SliderNativeStops(0, 100, 0), (std::vector<int>{0, 25, 50, 75, 100}));
+    const auto by5 = SliderNativeStops(0, 100, 5);
+    ASSERT_EQ(by5.size(), 21u);
+    EXPECT_EQ(by5.front(), 0);
+    EXPECT_EQ(by5[1], 5);
+    EXPECT_EQ(by5.back(), 100);
+    EXPECT_EQ(SliderNativeStops(0, 100, 7).back(), 100);    // max appended off-grid
+    EXPECT_EQ(SliderNativeStops(0, 100, 7).size(), 16u);
+    EXPECT_EQ(SliderNativeStops(0, 100, 1), (std::vector<int>{0, 25, 50, 75, 100}));  // 101 entries: fallback
+    EXPECT_EQ(SliderNativeStops(0, 100, 500), (std::vector<int>{0, 100}));          // capped at the range
+    EXPECT_EQ(SliderNativeStops(0, 2, 0), (std::vector<int>{0, 1, 2}));             // narrow range de-duplicated
 }
 
 // Integrality probe for tray rich-control values. The host path reads the value
@@ -387,6 +408,8 @@ TEST(TaskbarTrayContractsTest, RichValueRangeGate) {
     EXPECT_TRUE (RichValueInRange("rating", 5, 0, 0, {}));
     EXPECT_FALSE(RichValueInRange("rating", 6, 0, 0, {}));
     EXPECT_FALSE(RichValueInRange("rating", -1, 0, 0, {}));
+    EXPECT_TRUE (RichValueInRange("rating", 8, 0, 0, {}, 8));
+    EXPECT_FALSE(RichValueInRange("rating", 9, 0, 0, {}, 8));
     EXPECT_TRUE (RichValueInRange("slider", 50, 0, 100, {}));
     EXPECT_FALSE(RichValueInRange("slider", 101, 0, 100, {}));
     EXPECT_FALSE(RichValueInRange("slider", -1, 0, 100, {}));
@@ -659,7 +682,7 @@ TEST(TaskbarTrayContractsTest, TokenTableRejectsUnknownDisabledAndValueSelects) 
     EXPECT_FALSE(table.ResolveSelect(volTok).has_value());          // value control not selectable
     auto val = table.ResolveValue(volTok, 55);
     ASSERT_TRUE(val.has_value());
-    EXPECT_EQ(*val, "vol");
+    EXPECT_EQ(val->publicId, "vol");
     EXPECT_FALSE(table.ResolveValue(volTok, 101).has_value());      // slider out of range
     EXPECT_FALSE(table.ResolveValue(items[0]["_token"], 1).has_value());  // "play" is not a value control
 

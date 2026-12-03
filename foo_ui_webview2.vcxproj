@@ -224,12 +224,16 @@
     <ClCompile Include="src\domain\library\LibraryTreeIndex.cpp" />
     <ClCompile Include="src\ui\AppQuit.cpp" />
     <ClCompile Include="src\ui\BackgroundService.cpp" />
+    <ClCompile Include="src\ui\UiModuleSwitch.cpp" />
     <ClCompile Include="src\ui\WebViewMainMenu.cpp" />
     <ClCompile Include="src\core\WebViewContext.cpp" />
     <ClCompile Include="src\core\WebViewPanel.cpp" />
     <ClCompile Include="src\core\PanelBootstrap.cpp" />
     <ClCompile Include="src\core\PanelCrashDiagnostics.cpp" />
     <ClCompile Include="src\core\FrontendDirectoryPolicy.cpp" />
+    <ClCompile Include="src\core\HttpFetch.cpp" />
+    <ClCompile Include="src\core\HttpFetchRules.cpp" />
+    <ClCompile Include="src\core\TemplateInstaller.cpp" />
     <ClCompile Include="src\core\FrontendDirectoryResolver.cpp" />
     <!-- MainWindow.cpp 与下面的 MetadataApi.cpp 关掉 LTCG 以避开 C1001 ICE。Release|Win32 的 pch
          带 /GL，编译这两个文件时报 C4652（以文件自己的选项为准，无害）；主工程开了 /WX，就地压掉这一条。 -->
@@ -238,6 +242,7 @@
       <DisableSpecificWarnings>4652;%(DisableSpecificWarnings)</DisableSpecificWarnings>
     </ClCompile>
     <ClCompile Include="src\window\MainWindowActivation.cpp" />
+    <ClCompile Include="src\window\OnboardingDropSink.cpp" />
     <ClCompile Include="src\window\MainWindowBackground.cpp" />
     <ClCompile Include="src\window\MainWindowCaption.cpp" />
     <ClCompile Include="src\window\MainWindowInitFailure.cpp" />
@@ -423,6 +428,7 @@
     <ClInclude Include="src\core\QueueManagerInternal.h" />
     <ClInclude Include="src\domain\library\LibraryCache.h" />
     <ClInclude Include="src\domain\library\LibraryChangeLog.h" />
+    <ClInclude Include="src\domain\library\LibraryLists.h" />
     <ClInclude Include="src\domain\library\LibrarySync.h" />
     <ClInclude Include="src\domain\autoplaylist\AutoplaylistConfig.h" />
     <ClInclude Include="src\domain\autoplaylist\ManagedAutoplaylist.h" />
@@ -431,10 +437,15 @@
     <ClInclude Include="src\domain\library\LibraryTreeIndex.h" />
     <ClInclude Include="src\ui\AppQuit.h" />
     <ClInclude Include="src\ui\BackgroundService.h" />
+    <ClInclude Include="src\ui\UiModuleSwitch.h" />
     <ClInclude Include="src\core\WebViewContext.h" />
     <ClInclude Include="src\core\WebViewPanel.h" />
     <ClInclude Include="src\core\PanelCrashDiagnostics.h" />
     <ClInclude Include="src\core\FrontendDirectoryPolicy.h" />
+    <ClInclude Include="src\core\HttpFetch.h" />
+    <ClInclude Include="src\core\HttpFetchRules.h" />
+    <ClInclude Include="src\core\TemplateInstallPlan.h" />
+    <ClInclude Include="src\core\TemplateInstaller.h" />
     <ClInclude Include="src\core\JitShadowRows.h" />
     <ClInclude Include="src\core\JitSessionModel.h" />
     <ClInclude Include="src\core\JitNativeContext.h" />
@@ -454,6 +465,7 @@
     <ClInclude Include="src\window\MenuTokenTable.h" />
     <ClInclude Include="src\window\MenuResourceLimits.h" />
     <ClInclude Include="src\window\MenuOverlayPage.inl" />
+    <ClInclude Include="src\window\OnboardingPage.inl" />
     <None Include="src\window\menu-overlay\menu-overlay.html" />
     <None Include="src\window\menu-overlay\menu-overlay.css" />
     <None Include="src\window\menu-overlay\menu-overlay.protected.css" />
@@ -499,6 +511,8 @@
     <ClInclude Include="src\webview\dnd\CompositionDelegate.h" />
     <ClInclude Include="src\webview\dnd\ChainedDelegate.h" />
     <ClInclude Include="src\webview\dnd\DropTargetBridge.h" />
+    <ClInclude Include="src\webview\dnd\NativeFileDropSink.h" />
+    <ClInclude Include="src\window\OnboardingDropSink.h" />
     <ClInclude Include="src\webview\dnd\DndRegistrar.h" />
     <ClInclude Include="src\api\BridgeCore.h" />
     <ClInclude Include="src\api\CallerContext.h" />
@@ -686,4 +700,8 @@
 
   <!-- 编译前重新生成 src/api/generated 的参数头 -->
   <Import Project="$(MSBuildProjectDirectory)\scripts\api-schema\ApiSchema.targets" Condition="Exists('$(MSBuildProjectDirectory)\scripts\api-schema\ApiSchema.targets')" />
+  <ItemGroup>
+    <ClCompile Include="src\api\AudioStreamApi.cpp" />
+    <ClInclude Include="src\api\AudioStreamApi.h" />
+  </ItemGroup>
 </Project>

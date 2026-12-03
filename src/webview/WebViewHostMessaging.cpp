@@ -7,6 +7,7 @@
 #include "pch.h"
 #include "webview/WebViewHost.h"
 #include "api/ErrorEnvelope.h"
+#include "api/LibraryApi.h"
 #include "webview/dnd/DndTrace.h"
 #include "window/WindowBehaviorTrace.h"
 #include <wrl/event.h>
@@ -80,6 +81,7 @@ void WebViewHost::RegisterMessageHandler() {
                 }
                 artworkLifecycle_.OnNavigationStarting();
                 ClearMediaRequests();
+                library_lists::Lists().InvalidateHost(instanceSerial_);
                 // Abort queued/in-flight work that captured the previous generation.
                 if (artworkWorkerQueue_) {
                     artworkWorkerQueue_->CancelStale(

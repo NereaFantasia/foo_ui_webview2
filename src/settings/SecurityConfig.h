@@ -42,6 +42,10 @@ namespace security_config {
 
     // 允许自签 / 无效 TLS 证书 (fb.http.* 用,每请求还需 opt-in)
     bool IsInsecureTlsAllowed();
+
+    // 上面三个开关对应的高级设置条目。它们决定页面能否跳过安全检查，只能由用户在首选项中修改，
+    // config.setAdvancedConfigValue 写入时以 PERMISSION_DENIED 失败
+    bool IsPageWriteProtectedAdvancedEntry(const GUID& guid);
     
     // 后台模式开关。启动时由后台服务读取，改动后需重启；Window 子页 Apply 时写入。
     bool IsBackgroundModeEnabled();

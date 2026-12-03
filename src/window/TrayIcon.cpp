@@ -264,6 +264,9 @@ void TrayIcon::RecreateAfterShellRestart() {
 
 void TrayIcon::Destroy() {
     m_clickPolicy.Destroyed();
+    m_clickAction = "event";
+    m_doubleClickAction = "followClick";
+    m_middleClickAction = "none";
     SyncClickTimer();
     if (!m_created) {
         if (m_hwnd) DestroyWindow(m_hwnd);
@@ -473,7 +476,7 @@ HMENU TrayIcon::BuildMenu(const std::vector<TrayMenuItem>& items, int& cmdId) {
         } else if (item.type == "rating") {
             // Native degrade: a "1..N stars" submenu; each pick reports a value.
             HMENU hSub = CreatePopupMenu();
-            const int levels = taskbar_tray_contracts::RatingNativeLevelCount();
+            const int levels = taskbar_tray_contracts::RatingNativeLevelCount(item.maxValue);
             int curRating = item.value;
             if (curRating < 0) curRating = 0;
             if (curRating > levels) curRating = levels;
@@ -481,12 +484,12 @@ HMENU TrayIcon::BuildMenu(const std::vector<TrayMenuItem>& items, int& cmdId) {
                 UINT flags = MF_STRING;
                 if (k <= curRating) flags |= MF_CHECKED;
                 int id = cmdId++;
-                m_menuValueMap[id] = { item.id, k };
+                m_menuValueMap[id] = { ResolveTrayMenuItemAction(item), k };
                 std::wstring lbl = std::to_wstring(k) + L" \u2605";
                 AppendMenuW(hSub, flags, id, lbl.c_str());
             }
             int clearId = cmdId++;
-            m_menuValueMap[clearId] = { item.id, 0 };
+            m_menuValueMap[clearId] = { ResolveTrayMenuItemAction(item), 0 };
             AppendMenuW(hSub, MF_STRING, clearId, TR("Clear", "清除"));
             UINT pflags = MF_POPUP;
             if (!item.enabled) pflags |= MF_GRAYED;
@@ -505,19 +508,11 @@ HMENU TrayIcon::BuildMenu(const std::vector<TrayMenuItem>& items, int& cmdId) {
                 // Constant: one disabled display row, no value map / no picks.
                 AppendMenuW(hSub, MF_STRING | MF_GRAYED, 0, std::to_wstring(mn).c_str());
             } else {
-                const int stops = taskbar_tray_contracts::SliderNativeStopCount();
-                const int span = stops > 1 ? stops - 1 : 1;
-                // Deduplicate stop values so a narrow range never emits the same
-                // selectable value twice (e.g. min=0 max=2 with 5 stops).
-                int lastVal = mn - 1;
-                for (int s = 0; s < stops; ++s) {
-                    int val = mn + (mx - mn) * s / span;
-                    if (s > 0 && val == lastVal) continue;
-                    lastVal = val;
+                for (const int val : taskbar_tray_contracts::SliderNativeStops(mn, mx, item.step)) {
                     UINT flags = MF_STRING;
                     if (val == item.value) flags |= MF_CHECKED;
                     int id = cmdId++;
-                    m_menuValueMap[id] = { item.id, val };
+                    m_menuValueMap[id] = { ResolveTrayMenuItemAction(item), val };
                     AppendMenuW(hSub, flags, id, std::to_wstring(val).c_str());
                 }
             }
@@ -597,10 +592,12 @@ json TrayItemToMenuJson(const TrayMenuItem& m, const char* zone = nullptr) {
         if (!m.subtitle.empty()) j["subtitle"] = m.subtitle;
     } else if (m.type == "rating") {
         j["value"] = m.value;
+        j["max"] = menu_action::RatingStarCount(m.maxValue);
     } else if (m.type == "slider") {
         j["value"] = m.value;
         j["min"] = m.minValue;
         j["max"] = m.maxValue;
+        if (m.step > 0) j["step"] = m.step;
         // Orientation: emit only when vertical so the renderer can set
         // data-orientation; missing/horizontal = horizontal default.
         if (m.orientation == "vertical") j["orientation"] = "vertical";
@@ -634,7 +631,10 @@ json TrayItemToMenuJson(const TrayMenuItem& m, const char* zone = nullptr) {
     if (actionFields.IsStamped()) {
         j["_origin"] = *actionFields.origin;
         j["_builtinAction"] = *actionFields.builtin;
+        j["_builtinArg"] = actionFields.arg;
     }
+    // Host state applied at open time; the renderer writes it to data-state.
+    if (!m.activeState.empty()) j["state"] = m.activeState;
 
     if (m.type == "submenu" && !m.submenu.empty()) {
         json sub = json::array();
@@ -699,6 +699,20 @@ void RestoreMainWindowNatively() {
         ui->activate();
     }
 }
+
+TrayHostSnapshot ReadTrayHostSnapshot() {
+    TrayHostSnapshot host;
+    try {
+        auto pc = playback_control::get();
+        host.playback = pc->is_paused() ? "paused" : pc->is_playing() ? "playing" : "stopped";
+        host.volumeDb = pc->get_volume();
+        host.muted = pc->is_muted();
+        playback_control_v3::ptr v3;
+        host.customVolume = pc->service_query_t(v3) && v3->custom_volume_is_active();
+        host.orderIndex = static_cast<int>(playlist_manager::get()->playback_order_get_active());
+    } catch (...) {}
+    return host;
+}
 }  // namespace
 
 std::vector<TrayMenuItem> TrayIcon::ComposeMenu() const {
@@ -726,6 +740,13 @@ void TrayIcon::RouteResolvedAction(const menu_action::ResolvedAction& action) {
                     case menu_action::Builtin::Previous:  pc->previous();      break;
                     case menu_action::Builtin::Next:      pc->next();          break;
                     case menu_action::Builtin::Stop:      pc->stop();          break;
+                    case menu_action::Builtin::ToggleMute: pc->volume_mute_toggle(); break;
+                    case menu_action::Builtin::VolumeUp:   pc->volume_up();     break;
+                    case menu_action::Builtin::VolumeDown: pc->volume_down();   break;
+                    case menu_action::Builtin::SetPlaybackOrder:
+                        playlist_manager::get()->playback_order_set_active(
+                            static_cast<t_size>(normalized.arg));
+                        break;
                     default: break;
                 }
             } catch (...) {}
@@ -759,11 +780,22 @@ void TrayIcon::RouteResolvedAction(const menu_action::ResolvedAction& action) {
     }
 }
 
-void TrayIcon::RouteValueChanged(const std::string& id, int value) {
-    // Rich-item (rating / slider) value change. Shared by the native (sync,
-    // submenu pick) and webview (async, value sink) paths. The menu stays open
-    // on the webview side; the native popup has already closed by this point.
-    if (m_menuItemValueCb) m_menuItemValueCb(id, value);
+void TrayIcon::RouteValueChanged(const menu_action::ResolvedAction& action, int value) {
+    // Shared by the native (sync, submenu pick) and webview (async, value sink)
+    // paths. The menu stays open on the webview side; the native popup has
+    // already closed by this point.
+    const auto normalized = menu_action::NormalizeResolvedAction(action);
+    if (normalized.origin == menu_action::Origin::BuiltinPlayback &&
+        normalized.builtin == menu_action::Builtin::SetVolume) {
+        try {
+            const auto scale = static_cast<menu_action::VolumeScale>(normalized.arg);
+            playback_control::get()->set_volume(
+                static_cast<float>(TrayVolumeDbFromPosition(value, scale)));
+        } catch (...) {}
+        return;
+    }
+    if (normalized.origin != menu_action::Origin::User) return;
+    if (m_menuItemValueCb) m_menuItemValueCb(normalized.publicId, value);
 }
 
 void TrayIcon::ShowContextMenu() {
@@ -795,6 +827,12 @@ void TrayIcon::ShowContextMenu() {
     AutoFillNowPlaying(effective.top, m_menuConfig.autoNowPlaying, webview);
     AutoFillNowPlaying(effective.playback, m_menuConfig.autoNowPlaying, webview);
     AutoFillNowPlaying(effective.bottom, m_menuConfig.autoNowPlaying, webview);
+    // Host-bound rows reflect the state at this moment: the page may be suspended
+    // and unable to have sent an up-to-date menu.
+    const TrayHostSnapshot host = ReadTrayHostSnapshot();
+    ApplyTrayHostState(effective.top, host);
+    ApplyTrayHostState(effective.playback, host);
+    ApplyTrayHostState(effective.bottom, host);
 
     std::vector<TrayMenuItem> composed = FlattenEffectiveZones(effective);
 
@@ -831,8 +869,8 @@ void TrayIcon::ShowContextMenu() {
             // value sink: rich items (rating/slider/segmented) report value WITHOUT
             // closing. MenuOverlayHost resolves the opaque token to the item's
             // public id (empty stays empty) and validates the value before calling.
-            [this](const std::string& id, int value) {
-                try { RouteValueChanged(id, value); } catch (...) {}
+            [this](const menu_action::ResolvedAction& action, int value) {
+                try { RouteValueChanged(action, value); } catch (...) {}
             });
         return;
     }
@@ -875,15 +913,18 @@ LRESULT TrayIcon::HandleTrayCallback(WPARAM /*wParam*/, LPARAM lParam) {
     if (event == WM_LBUTTONDOWN || event == WM_LBUTTONUP || event == WM_LBUTTONDBLCLK) {
         const auto input = event == WM_LBUTTONDOWN ? tray_click::Input::Down :
             event == WM_LBUTTONUP ? tray_click::Input::Up : tray_click::Input::DoubleClick;
-        const unsigned toggles = m_clickPolicy.Handle(input, GetTickCount64(), GetDoubleClickTime());
+        bool doubleClick = false;
+        const unsigned clicks = m_clickPolicy.Handle(input, GetTickCount64(), GetDoubleClickTime(), &doubleClick);
         SyncClickTimer();
         std::ostringstream line;
         line << "[TrayClick] message=" << event << " native="
-             << (m_clickPolicy.GetAction() == tray_click::Action::ToggleMainWindow)
-             << " timer=" << m_clickTimer.id << " generation=" << m_clickTimer.generation << " toggles=" << toggles;
+             << (m_clickPolicy.GetAction() == tray_click::Action::Native)
+             << " timer=" << m_clickTimer.id << " generation=" << m_clickTimer.generation
+             << " clicks=" << clicks << " double=" << doubleClick;
         WindowChromeTrace::EmitAuxiliaryLine(line.str());
-        if (m_clickPolicy.GetAction() == tray_click::Action::ToggleMainWindow) {
-            if (toggles) ToggleMainWindowNatively();
+        if (m_clickPolicy.GetAction() == tray_click::Action::Native) {
+            if (clicks) RunGestureAction(m_clickAction);
+            if (doubleClick) RunDoubleClickAction(x, y);
             return 0;
         }
     }
@@ -896,15 +937,45 @@ LRESULT TrayIcon::HandleTrayCallback(WPARAM /*wParam*/, LPARAM lParam) {
             ShowContextMenu();
             break;
         case WM_LBUTTONDBLCLK:
-            if (m_doubleClickCb) m_doubleClickCb(x, y);
+            RunDoubleClickAction(x, y);
+            break;
+        case WM_MBUTTONUP:
+            RunGestureAction(m_middleClickAction);
             break;
     }
     return 0;
 }
 
-void TrayIcon::SetClickAction(tray_click::Action action) {
-    m_clickPolicy.SetAction(action);
+void TrayIcon::SetGestureAction(const std::string& gesture, const std::string& action) {
+    if (gesture == "doubleClick") m_doubleClickAction = action;
+    else if (gesture == "middleClick") m_middleClickAction = action;
+    else m_clickAction = action;
+    // Both setters start a fresh gesture, so any setter call cancels a pending click.
+    m_clickPolicy.SetAction(m_clickAction == "event" ? tray_click::Action::Event : tray_click::Action::Native);
+    m_clickPolicy.SetDoubleDistinct(m_doubleClickAction != "followClick");
     SyncClickTimer();
+}
+
+void TrayIcon::RunGestureAction(const std::string& action) {
+    if (!m_created) return;
+    if (action == "toggleMainWindow") {
+        ToggleMainWindowNatively();
+    } else if (action == "showMainWindow") {
+        RestoreMainWindowNatively();
+    } else if (auto builtin = menu_action::PlaybackActionFromString(action)) {
+        RouteResolvedAction({ std::string(), menu_action::Origin::BuiltinPlayback, *builtin, 0 });
+    }
+    // "event", "followClick" and "none" have no native action.
+}
+
+void TrayIcon::RunDoubleClickAction(int x, int y) {
+    // "followClick" while the click is native never gets here: the policy
+    // counts that double click as one click.
+    if (m_doubleClickAction == "event" || m_doubleClickAction == "followClick") {
+        if (m_doubleClickCb) m_doubleClickCb(x, y);
+        return;
+    }
+    RunGestureAction(m_doubleClickAction);
 }
 
 void TrayIcon::SyncClickTimer() {
@@ -925,9 +996,9 @@ void TrayIcon::SyncClickTimer() {
 
 void TrayIcon::HandleClickTimer(UINT_PTR id) {
     if (!m_created || !id || id != m_clickTimer.id) return;
-    const unsigned toggles = m_clickPolicy.Expire(m_clickTimer, GetTickCount64());
+    const unsigned clicks = m_clickPolicy.Expire(m_clickTimer, GetTickCount64());
     SyncClickTimer();
-    if (toggles) ToggleMainWindowNatively();
+    if (clicks) RunGestureAction(m_clickAction);
 }
 
 void TrayIcon::ToggleMainWindowNatively() const {

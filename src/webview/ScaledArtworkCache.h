@@ -1,5 +1,6 @@
 #pragma once
 // ScaledArtworkCache - bounded in-memory cache for resized artwork bytes.
+// ArtworkMissCache at the end of this file remembers covers that were not found.
 //
 // Pure STL, no SDK/COM dependency, so the same type is exercised by unit tests
 // and by the WebView resource handler. The cache owns its lock: Get/Put may be
@@ -175,6 +176,58 @@ private:
     mutable std::mutex mutex_;
     Map entries_;
     size_t totalBytes_ = 0;
+};
+
+// Covers recently found missing, so repeated requests skip the extractor. A miss
+// answers for `ttl`. Once the map holds maxEntries, recording a new key first drops
+// the expired misses, and clears the map if every miss is still live, so browsing
+// a large library without covers keeps the map bounded.
+class ArtworkMissCache {
+public:
+    using Clock = std::chrono::steady_clock;
+    using TimePoint = Clock::time_point;
+
+    ArtworkMissCache(size_t maxEntries, std::chrono::seconds ttl)
+        : maxEntries_(maxEntries), ttl_(ttl) {}
+
+    ArtworkMissCache(const ArtworkMissCache&) = delete;
+    ArtworkMissCache& operator=(const ArtworkMissCache&) = delete;
+
+    // True while the miss for `key` is younger than ttl; drops an expired one.
+    bool Contains(const std::string& key, TimePoint now) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = misses_.find(key);
+        if (it == misses_.end()) {
+            return false;
+        }
+        if (now - it->second < ttl_) {
+            return true;
+        }
+        misses_.erase(it);
+        return false;
+    }
+
+    void Record(const std::string& key, TimePoint now) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (misses_.size() >= maxEntries_ && !misses_.contains(key)) {
+            std::erase_if(misses_, [&](const auto& miss) { return now - miss.second >= ttl_; });
+            if (misses_.size() >= maxEntries_) {
+                misses_.clear();
+            }
+        }
+        misses_[key] = now;
+    }
+
+    size_t EntryCount() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return misses_.size();
+    }
+
+private:
+    size_t maxEntries_;
+    std::chrono::seconds ttl_;
+    mutable std::mutex mutex_;
+    std::unordered_map<std::string, TimePoint> misses_;
 };
 
 }  // namespace artwork_cache

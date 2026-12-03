@@ -486,6 +486,10 @@ function buildItemStableAttrs(it, { depth = 0, zone = undefined } = {}) {
   if (it && typeof it._token === 'string' && it._token.length > 0) {
     attrs['data-item-token'] = it._token;
   }
+  // Host state name of a tray row bound to host state, filled when the menu opens.
+  if (it && typeof it.state === 'string' && it.state.length > 0) {
+    attrs['data-state'] = it.state;
+  }
   return attrs;
 }
 
@@ -613,14 +617,14 @@ function buildItemNodes(items, { depth, zone, zoneFromItem = false }) {
 function menuDirectItems(doc) {
   const menu = findById(doc, 'menu');
   if (!menu) return [];
-  return (menu.children || []).filter((c) => hasClass(c, 'fb-item'));
+  return (menu.children || []).filter((c) => ha)MENUHTML"
+        LR"MENUHTML(sClass(c, 'fb-item'));
 }
 
 /** Direct-child separators under #menu (excludes zone separators). */
 function menuDirectSeparators(doc) {
   const menu = findById(doc, 'menu');
-  if (!menu) return)MENUHTML"
-        LR"MENUHTML( [];
+  if (!menu) return [];
   return (menu.children || []).filter((c) => hasClass(c, 'fb-sep') && !hasClass(c, 'fb-zone-separator'));
 }
 
@@ -755,11 +759,11 @@ function resolveMenuArrowLeftAction({ windowModel, depth } = {}) {
     : { kind: 'noop' };
 }
 
-/** Source-level contract for the independent first-level submenu surface. */
+/** Source-level contract for the independent firs)MENUHTML"
+        LR"MENUHTML(t-level submenu surface. */
 function analyzeIndependentSubmenuWindowContract(source) {
   const text = String(source || '');
-  const arrowLeftMatch = text.match(/case "ArrowLeft":\s*\{([\s\S]*)MENUHTML"
-        LR"MENUHTML(?)case "Enter"/);
+  const arrowLeftMatch = text.match(/case "ArrowLeft":\s*\{([\s\S]*?)case "Enter"/);
   const arrowLeftBody = arrowLeftMatch ? arrowLeftMatch[1] : '';
   const escapeMatch = text.match(/case "Escape":\s*([\s\S]*?)default:/);
   const escapeBody = escapeMatch ? escapeMatch[1] : '';
@@ -863,13 +867,13 @@ function analyzeContentSizedGeometryContract(source) {
   const clearMatch = text.match(/function clearContentSizedGeometry\s*\([^)]*\)\s*\{([\s\S]*?)\n\s*\}/);
   const applyBody = applyMatch ? applyMatch[1] : '';
   const clearBody = clearMatch ? clearMatch[1] : '';
-  const required = ['left', 'top', 'width', 'height', 'max-width', 'max-height', 'min-width', 'overflow'];
+  const required = ['left', 'top', 'width', 'height', 'max-width', 'max-height', 'min-width', ')MENUHTML"
+        LR"MENUHTML(overflow'];
   return {
     hasApplyHelper: !!applyMatch,
     hasClearHelper: !!clearMatch,
     appliesImportantGeometry: required.every((name) =>
-      new RegExp(`setProperty\\(\\s*["']${nam)MENUHTML"
-        LR"MENUHTML(e}["'][^\\n]*["']important["']`).test(applyBody)),
+      new RegExp(`setProperty\\(\\s*["']${name}["'][^\\n]*["']important["']`).test(applyBody)),
     clearsGeometry: required.every((name) =>
       new RegExp(`removeProperty\\(\\s*["']${name}["']\\s*\\)`).test(clearBody)),
     forcesVisibleDisplay: /setProperty\(\s*["']display["']/.test(applyBody),
@@ -919,6 +923,28 @@ function normalizeSliderRange(it = {}) {
     constant: max === min,
     orientation: resolveSliderOrientation(it),
   };
+}
+
+/**
+ * Wheel and arrow-key step of a normalized slider: the row's `step` capped at
+ * the range, or a twentieth of the range (at least 1) when `step` is not a
+ * positive integer. A constant slider (min === max) has step 0.
+ */
+function sliderStep({ min, max, step }) {
+  const range = max - min;
+  if (range <= 0) return 0;
+  const s = +step;
+  if (Number.isInteger(s) && s >= 1) return Math.min(s, range);
+  return Math.max(1, Math.round(range / 20));
+}
+
+/**
+ * Star count of a rating row: `max` when it is an integer in 1..10, otherwise
+ * 5. Mirrors menu_action::RatingStarCount, which validates the reported value.
+ */
+function ratingStarCount(it = {}) {
+  const n = +it.max;
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 5;
 }
 
 /**
@@ -1017,7 +1043,8 @@ function sliderKeyAction(key, orientation) {
   }
 }
 
-/** Apply a slider key action to a current value. Constant → unchanged. */
+/*)MENUHTML"
+        LR"MENUHTML(* Apply a slider key action to a current value. Constant → unchanged. */
 function applySliderKey({ key, orientation, min, max, value, step = 1 }) {
   if (max === min) return min;
   const action = sliderKeyAction(key, orientation);
@@ -1044,8 +1071,7 @@ function wheelAdjustStep({ deltaY, deltaX } = {}) {
 }
 
 /**
- * Whether a value change should )MENUHTML"
-        LR"MENUHTML(be emitted for a slider.
+ * Whether a value change should be emitted for a slider.
  * Constant sliders never emit; NaN / out-of-range rejected.
  */
 function shouldEmitSliderValue({ min, max, value, previous }) {
@@ -1084,7 +1110,7 @@ function resolveNavRowRole({ kind, checkable, checked }) {
  * The literal key name "Enter" stays untranslated in both languages because it
  * names a physical key, not a word.
  */
-function buildRichNavAriaLabel({ kind, label, value, min, max, locale }) {
+function buildRichNavAriaLabel({ kind, label, value, min, max, stars = 5, locale }) {
   const zh = locale === 'zh';
   const name = label || kind || (zh ? '控件' : 'control');
   const hint = zh ? '按 Enter 键调整' : 'Press Enter to adjust';
@@ -1095,8 +1121,8 @@ function buildRichNavAriaLabel({ kind, label, value, min, max, locale }) {
   }
   if (kind === 'rating') {
     return zh
-      ? `${name}，5 星中的 ${value} 星。${hint}`
-      : `${name}, ${value} of 5 stars. ${hint}`;
+      ? `${name}，${stars} 星中的 ${value} 星。${hint}`
+      : `${name}, ${value} of ${stars} stars. ${hint}`;
   }
   if (kind === 'segmented') {
     return zh
@@ -1189,7 +1215,8 @@ function planSegmentedEditorRoving({ segments, selectedIndex } = {}) {
 
 /**
  * Left/Right plan in segmented editor: next enabled selection + focus/tabindex.
- * @returns {null | { nextIndex: number, focusIndex: number, tabIndexes: string[], ariaChecked: string[] }}
+ * @returns {null | { nextIndex: number, f)MENUHTML"
+        LR"MENUHTML(ocusIndex: number, tabIndexes: string[], ariaChecked: string[] }}
  */
 function planSegmentedEditorAdjust({ segments, current, delta } = {}) {
   const segs = segments || [];
@@ -1215,8 +1242,7 @@ function planSegmentedNavigationInternals({ segments, selectedIndex } = {}) {
   const segs = segments || [];
   const n = segs.length;
   const tabIndexes = Array(n).fill('-1');
-  c)MENUHTML"
-        LR"MENUHTML(onst ariaChecked = Array(n).fill('false');
+  const ariaChecked = Array(n).fill('false');
   const sel = Number.isFinite(selectedIndex) ? selectedIndex : -1;
   if (sel >= 0 && sel < n && isSegmentEnabled(segs[sel])) ariaChecked[sel] = 'true';
   return { tabIndexes, ariaChecked, ariaHidden: true };
@@ -1346,7 +1372,8 @@ function sliceBetween(text, fromMarker, toMarker) {
   const a = text.indexOf(fromMarker);
   if (a < 0) return '';
   const b = text.indexOf(toMarker, a + fromMarker.length);
-  return b > a ? text.slice(a, b) : text.slice(a);
+  return b > a ? text.slice(a, b) : text.slice)MENUHTML"
+        LR"MENUHTML((a);
 }
 
 /**
@@ -1367,8 +1394,7 @@ function analyzeHoverIntentWiring(jsSource) {
     ['normal', 'function appendItems(', 'function itemsHaveIcon('],
   ];
   const hoverIntentSites = {};
-  for (const [name, from, to] of s)MENUHTML"
-        LR"MENUHTML(iteBounds) {
+  for (const [name, from, to] of siteBounds) {
     const region = sliceBetween(text, from, to);
     const hovers = collectHandlerBodies(region, 'mouseenter')
       .filter((b) => /setActiveFromPointer\s*\(/.test(b));
@@ -1455,7 +1481,8 @@ function analyzeMenuInteractionCleanup(jsSource) {
     hideCleans,
     selectCleans,
     dismissCleans,
-    renderCleans,
+    rende)MENUHTML"
+        LR"MENUHTML(rCleans,
     allPathsClean: !!(hasCleanupHelper && hideCleans && selectCleans && dismissCleans && renderCleans),
   };
 }
@@ -1480,8 +1507,7 @@ function findCssRuleBody(css, selector) {
  * 4px. The fullscreen sheet keeps its original radius and shadow.
  */
 function analyzeContentSizedChromeCss(css) {
-  // :where() keep)MENUHTML"
-        LR"MENUHTML(s the compact-chrome default at 0-1-0 specificity so the
+  // :where() keeps the compact-chrome default at 0-1-0 specificity so the
   // frontend css takeover (fb-user layer) can still restyle radius/shadow.
   // Radius stays 0 on compact surfaces: content must cover the corners so the
   // window-level DWM clip (ROUNDSMALL) shapes them; a CSS arc would expose an
@@ -1558,7 +1584,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         var s=steps[i];
         if(s.op==="addClass") el.classList.add(s.className);
         else if(s.op==="removeClass") el.classList.remove(s.className);
-        else if(s.op==="setProperty") el.style.setProperty(s.name, s.value, s.priority||"");
+        else if(s.op==="setProperty") el.style.setProperty(s.name, s.value, s.prior)MENUHTML"
+        LR"MENUHTML(ity||"");
         else if(s.op==="removeProperty") el.style.removeProperty(s.name);
       }
     }
@@ -1576,8 +1603,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       // 整数上取整，1-2px 残差会在右/底露出内容盖不住的裸 DWM 材质带、四角圆角错位
       //（tray zones 嵌套内容的小数布局尤其明显）。
       el.style.setProperty("width",geometry.width||"auto","important");
-      el.style.setProperty("height",geometry.height||"auto","impo)MENUHTML"
-        LR"MENUHTML(rtant");
+      el.style.setProperty("height",geometry.height||"auto","important");
       el.style.setProperty("max-width",geometry.maxWidth,"important");
       el.style.setProperty("max-height",geometry.maxHeight,"important");
       el.style.setProperty("min-width","0px","important");
@@ -1680,7 +1706,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
     function hoverIntentToken(){ return ((cur&&cur.menuId)||"")+"#"+hoverIntentGeneration; }
     function hoverIntentDelayMs(){ return resolveMenuShowDelayMs(cur); }   // 宿主缺 menuShowDelayMs（旧宿主）时回退 400
     function cancelHoverIntent(){ if(hoverIntentTimer){ try{ clearTimeout(hoverIntentTimer); }catch(e){} } hoverIntentTimer=0; hoverIntentTarget=null; }
-    function cancelHoverIntentFor(depth, ridx){ if(hoverIntentTarget && hoverIntentTarget.depth===depth && hoverIntentTarget.ridx===ridx) cancelHoverIntent(); }
+    function cancelHoverIntentFor(depth, ridx){ if(hoverIntentTarget && hoverIntentTarget.)MENUHTML"
+        LR"MENUHTML(depth===depth && hoverIntentTarget.ridx===ridx) cancelHoverIntent(); }
     function invalidateHoverIntent(){ cancelHoverIntent(); hoverIntentGeneration++; }
     function runHoverIntent(depth, ridx, hasSub){
       if(interactionMode==="editor") return;
@@ -1696,8 +1723,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       if(plan.action!=="schedule") return;   // cancel=回到已开子菜单的父行（幂等不重开）；none=无层可关且本行无子菜单
       if(plan.delayMs<=0){ runHoverIntent(depth, ridx, hasSub); return; }   // MenuShowDelay=0 保持即时
       var token=hoverIntentToken();
-      h)MENUHTML"
-        LR"MENUHTML(overIntentTarget={depth:depth, ridx:ridx};
+      hoverIntentTarget={depth:depth, ridx:ridx};
       hoverIntentTimer=setTimeout(function(){
         hoverIntentTimer=0; hoverIntentTarget=null;
         if(token!==hoverIntentToken()) return;   // 代际防护
@@ -1792,27 +1818,28 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       stampItem(d, it, depth, zone);
       applyDisabledAria(d, en);
       if(it.label){ var lb=document.createElement("span"); lb.className="fb-rating-label"; lb.textContent=it.label; d.appendChild(lb); }
-      var box=document.createElement("span"); box.className="fb-stars"; box.setAttribute("part","rating-stars");
-      var ctl={v:clampInt(it.value,0,5)};
+      var box=document.createElement("span"); box.className="fb-stars"; box.setAt)MENUHTML"
+        LR"MENUHTML(tribute("part","rating-stars");
+      var starCount=ratingStarCount(it);
+      var ctl={v:clampInt(it.value,0,starCount)};
       var stars=[];
       // Internal focusable slider control (stars remain visual/pointer only).
       var focusEl=document.createElement("span");
       focusEl.className="fb-rating-control";
       focusEl.setAttribute("role","slider");
       focusEl.setAttribute("aria-valuemin","0");
-      focusEl.setAttribute("aria-valuemax","5");
+      focusEl.setAttribute("aria-valuemax", String(starCount));
       focusEl.setAttribute("aria-valuenow", String(ctl.v));
       focusEl.setAttribute("aria-orientation","horizontal");
       focusEl.setAttribute("tabindex","-1");
       focusEl.setAttribute("data-fb-focusable","1");
       function paint(n){
-        for(var k=0;k<5;k++) stars[k].classList.toggle("on", k<n);
+        for(var k=0;k<starCount;k++) stars[k].classList.toggle("on", k<n);
         focusEl.setAttribute("aria-valuenow", String(n));
         if(interactionMode==="navigation") applyNavAria();
       }
-      for(var k=0;k<5;k++){ (function(k){
-        var s=document.createElement("span"); s.className="fb-star"; s)MENUHTML"
-        LR"MENUHTML(.setAttribute("part","rating-star"); s.textContent="\u2605";
+      for(var k=0;k<starCount;k++){ (function(k){
+        var s=document.createElement("span"); s.className="fb-star"; s.setAttribute("part","rating-star"); s.textContent="\u2605";
         s.setAttribute("aria-hidden","true"); s.setAttribute("tabindex","-1");
         s.addEventListener("mouseenter", function(){ if(en) paint(k+1); });                                  // hover 预览
         s.addEventListener("click", function(ev){ ev.stopPropagation(); if(!en) return; var nv=((k+1)===ctl.v)?0:(k+1); ctl.v=nv; paint(nv); valueChange(it._token, nv); });   // 点同星=清 0
@@ -1827,19 +1854,19 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       function applyNavAria(){
         d.setAttribute("role","menuitem");
         d.setAttribute("tabindex","-1");
-        d.setAttribute("aria-label", buildRichNavAriaLabel({kind:"rating", label:it.label, value:ctl.v, locale:uiLocale}));
+        d.setAttribute("aria-label", buildRichNavAriaLabel({kind:"rating", label:it.label, value:ctl.v, stars:starCount, locale:uiLocale}));
         setSubtreeInert(box, true);
       }
       applyNavAria();
       var row={el:d, item:it, navigable:en, hasSub:false, kind:"rating", zone:zone, controlRoot:box, applyNavAria:applyNavAria,
-        adjust:function(delta){ if(!en) return; var nv=clampInt(ctl.v+delta,0,5); if(nv!==ctl.v){ ctl.v=nv; paint(nv); valueChange(it._token, nv); } },
+        adjust:function(delta){ if(!en) return; var nv=clampInt(ctl.v+delta,0,starCount); if(nv!==ctl.v){ ctl.v=nv; paint(nv); valueChange(it._token, nv); } },
         enterEditor:function(){ d.setAttribute("role","none"); d.removeAttribute("aria-label"); setSubtreeInert(box,false); focusEl.setAttribute("tabindex","0"); return focusEl; },
         exitEditor:function(){ focusEl.setAttribute("tabindex","-1"); applyNavAria(); },
         editorKey:function(e){
           if(e.key==="ArrowRight"||e.key==="ArrowUp"){ row.adjust(1); return true; }
           if(e.key==="ArrowLeft"||e.key==="ArrowDown"){ row.adjust(-1); return true; }
           if(e.key==="Home"){ if(ctl.v!==0){ ctl.v=0; paint(0); valueChange(it._token,0); } return true; }
-          if(e.key==="End"){ if(ctl.v!==5){ ctl.v=5; paint(5); valueChange(it._token,5); } return true; }
+          if(e.key==="End"){ if(ctl.v!==starCount){ ctl.v=starCount; paint(starCount); valueChange(it._token,starCount); } return true; }
           if(e.key==="Escape"||e.key==="Enter"){ exitEditor(true); return true; }
           return false;
         }};
@@ -1889,7 +1916,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       function emit(v, force){
         if(constant) return;
         if(!shouldEmitSliderValue({min:mn,max:mx,value:v,previous:NaN}) && !force) return;
-        // Always gate constant; for force on same value still emit end value once.
+   )MENUHTML"
+        LR"MENUHTML(     // Always gate constant; for force on same value still emit end value once.
         if(!Number.isFinite(v) || v<mn || v>mx) return;
         var now=Date.now();
         if(shouldThrottleEmit(now, lastSent, force, 50)){
@@ -1908,14 +1936,13 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       }
       track.addEventListener("pointerdown", function(e){ if(!en||constant) return; e.stopPropagation(); dragging=true; try{ track.setPointerCapture(e.pointerId); }catch(x){} setFromEvent(e, false); });
       track.addEventListener("pointermove", function(e){ if(dragging) setFromEvent(e, false); });
-      track.addEventListener("pointerup", f)MENUHTML"
-        LR"MENUHTML(unction(e){ if(dragging){ dragging=false; try{ track.releasePointerCapture(e.pointerId); }catch(x){} setFromEvent(e, true); } });
+      track.addEventListener("pointerup", function(e){ if(dragging){ dragging=false; try{ track.releasePointerCapture(e.pointerId); }catch(x){} setFromEvent(e, true); } });
       track.addEventListener("pointercancel", function(){ if(dragging){ dragging=false; emit(ctl.v, true); } });
       track.addEventListener("click", function(ev){ ev.stopPropagation(); });   // 阻止冒泡到 row（不应选中/关闭）
       applyPaintStyles(ctl.v);
       menuEl.appendChild(d);
       var ridx=L.rows.length;
-      var step=constant?0:Math.max(1, Math.round((mx-mn)/20));
+      var step=sliderStep({min:mn, max:mx, step:it.step});
       function applyNavAria(){
         d.setAttribute("role","menuitem");
         d.setAttribute("tabindex","-1");
@@ -1984,7 +2011,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       function pick(idx, opts){
         var s=segs[idx]; if(!en||!s||!isSegmentEnabled(s)) return;
         ctl.v=idx;
-        var plan=planSegmentedEditorRoving({segments:segs, selectedIndex:idx});
+        var plan=planSegmentedEditorRoving({segments:segs, s)MENUHTML"
+        LR"MENUHTML(electedIndex:idx});
         if(interactionMode==="editor"){
           applySegmentPlan(plan, !!(opts&&opts.focus));
           // pointer: still sync tabindex even when not focusing outside menu.
@@ -2004,8 +2032,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         b.setAttribute("data-fb-focusable","1");
         if(c&&c.enabled===false) b.setAttribute("aria-disabled","true");
         if(c&&c.iconSvg&&c.iconSvg.content){ mountSanitizedSvgIcon(b, (c.iconSvg.viewBox)||"0 0 24 24", c.iconSvg.content); }
-        else { b.textContent=(c&&c.label)||")MENUHTML"
-        LR"MENUHTML("; }
+        else { b.textContent=(c&&c.label)||""; }
         b.addEventListener("click", function(ev){ ev.stopPropagation(); pick(idx, {focus:false}); });
         grp.appendChild(b); btns.push(b);
       })(segs[i], i); }
@@ -2085,7 +2112,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         menuEl.appendChild(d);
         var row={el:d, item:it, navigable:(en&&(hasSub||(it&&it._token))), hasSub:hasSub, zone:z, checkable:checkable};
         var idx=L.rows.length; L.rows.push(row);
-        (function(r, ridx){
+        (function(r, ridx)MENUHTML"
+        LR"MENUHTML(){
           r.el.addEventListener("mouseenter", function(){
             if(interactionMode==="editor") return;
             setActiveFromPointer(depth, ridx);                              // 高亮立即（原生手感）
@@ -2108,8 +2136,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
     }
 
     function itemsHaveIcon(items){
-      fo)MENUHTML"
-        LR"MENUHTML(r(var hi=0;hi<(items||[]).length;hi++){ var hit=items[hi]; if(isNormalKind(hit)&&hit.iconSvg&&hit.iconSvg.content) return true; }
+      for(var hi=0;hi<(items||[]).length;hi++){ var hit=items[hi]; if(isNormalKind(hit)&&hit.iconSvg&&hit.iconSvg.content) return true; }
       return false;
     }
 
@@ -2200,7 +2227,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       }
       sub.style.removeProperty("display");
       sub.style.removeProperty("visibility");
-      showMenuEl(sub);
+      showMenuEl(sub))MENUHTML"
+        LR"MENUHTML(;
       if(content){
         var virtualPlacement=submenuWindowPlacement({
           rootSlotW:geom.rootSlotW, viewportH:geom.viewportH,
@@ -2227,8 +2255,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       cur=st;
       cleanupMenuInteraction();
       closeLayersFrom(0); layers.length=0;
-      var root=document.getElementById("menu"); root.innerHTML=""; root.classList.re)MENUHTML"
-        LR"MENUHTML(move("in"); root.classList.remove("out");
+      var root=document.getElementById("menu"); root.innerHTML=""; root.classList.remove("in"); root.classList.remove("out");
       root.classList.toggle("fb-submenu", !!(st && st.windowModel==="submenu"));
       clearContentSizedGeometry(root);
       placedGeometry=null;
@@ -2325,7 +2352,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         sub.style.setProperty("top","-32000px","important");
         sub.style.setProperty("display","block","important");
         sub.style.setProperty("visibility","hidden","important");
-        sub.style.setProperty("max-width","none","important");
+        sub.style.setProperty("max-)MENUHTML"
+        LR"MENUHTML(width","none","important");
         sub.style.setProperty("max-height","none","important");
         mountHost().appendChild(sub);
         var oldLength=layers.length;
@@ -2351,8 +2379,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         var previous=null, equalFrames=0;
         function sample(){
           _measureRaf=0;
-          if(generation!==_measureGeneration||!cur||cur.windowModel!==)MENUHTML"
-        LR"MENUHTML("contentSized") return;
+          if(generation!==_measureGeneration||!cur||cur.windowModel!=="contentSized") return;
           var root=document.getElementById("menu"); if(!root) return;
           var payload=buildMeasurePayload({menuId:(cur&&cur.menuId)||"",root:measureElement(root),submenus:measureFirstLevelSubmenus(),dpr:window.devicePixelRatio||1});
           if(payload.root.w<=0||payload.root.h<=0) return;
@@ -2448,7 +2475,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
     window.addEventListener("mousedown", function(e){ if(!inMenu(e.target)) dismiss("outside"); }, true);
     window.addEventListener("contextmenu", function(e){ e.preventDefault(); if(!inMenu(e.target)) dismiss("outside"); }, true);
     window.addEventListener("keydown", onKey, true);
-    if(window.fb2k && fb2k.on){ fb2k.on("menu:show", pull); fb2k.on("menu:__placed", onPlaced); fb2k.on("menu:__submenuOpened", function(){ submenuPanelOpen=true; }); fb2k.on("menu:__submenuVisible", function(){ setActive(0,firstNav(0),{focus:true}); }); fb2k.on("menu:__submenuClosed", function(){ submenuPanelOpen=false; var parentIdx=(layers[1]&&layers[1].parentRowIdx!=null)?layers[1].parentRowIdx:-1; closeLayersFrom(1); if(parentIdx>=0) setActive(0,parentIdx,{focus:true}); }); fb2k.on("menu:__hide", function(){ cleanupMenuInteraction(); var root=document.getElementById("menu"); if(root){ root.classList.remove("in"); root.classList.add("out"); } }); }
+    if(window.fb2k && fb2k.on){ fb2k.on("menu:show", pull); fb2k.on("menu:__placed", onPlaced); fb2k.on("menu:__submenuOpened", function(){ submenuPanelOpen=true; }); fb2k.on("menu:__submenuVisible", function(){ setActive(0,firstNav(0),{focus:true}); }); fb2k.on("menu:__submenuClosed", function(){ submenuPanelOpen=false; var parentIdx=(laye)MENUHTML"
+        LR"MENUHTML(rs[1]&&layers[1].parentRowIdx!=null)?layers[1].parentRowIdx:-1; closeLayersFrom(1); if(parentIdx>=0) setActive(0,parentIdx,{focus:true}); }); fb2k.on("menu:__hide", function(){ cleanupMenuInteraction(); var root=document.getElementById("menu"); if(root){ root.classList.remove("in"); root.classList.add("out"); } }); }
     pull();
 </script>
 </body></html>

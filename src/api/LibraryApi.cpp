@@ -18,6 +18,8 @@
 #include "domain/library/LibrarySync.h"
 #include "domain/library/LibraryTreeIndex.h"
 #include "core/WebViewContext.h"
+#include "media/MediaService.h"
+#include "webview/WebViewHost.h"
 #include <foobar2000/SDK/album_art.h>
 #include <foobar2000/SDK/album_art_helpers.h>
 #include <algorithm>
@@ -484,7 +486,8 @@ QueryTrackCapture CaptureQueryTrack(const metadb_handle_ptr& track, uint32_t fie
 }
 
 // 各 API 的信封与错误体形状不同，不得混写。getTracks 借用同一条管线写行。
-enum class QueryWireApi { Query, Search, Tracks };
+// List 是 library.getListTracks：信封与 Search 相同，失败体与 Query 相同。
+enum class QueryWireApi { Query, Search, Tracks, List };
 
 // 查询过滤建起来之后的失败（取曲目、序列化等）。search 的失败一直带空的 tracks 与
 // total，照旧带出。
@@ -1672,18 +1675,43 @@ api::Result<void> LibraryRescan(const lb::RescanParams& /*params*/) {
 }
 
 
-api::Result<lb::AddToPlaylistResult> LibraryAddToPlaylist(const lb::AddToPlaylistParams& p) {
-  auto plm = playlist_manager::get();
-
-  size_t playlistIndex = 0;
-  if (auto failure = api::ResolvePlaylistTarget(*GetPlaylistService(), p.playlist, p.playlistGuid,
+// library.addToPlaylist 与 library.addListToPlaylist 共用。与 playlist.addPaths 等写入端点
+// 一致：目标列表有锁时拒绝，拒绝前不留撤销点。
+std::optional<api::Failure> ResolveUnlockedPlaylist(const std::optional<std::int64_t>& playlist,
+                                                    const std::optional<std::string>& playlistGuid,
+                                                    const char* method, size_t& playlistIndex) {
+  if (auto failure = api::ResolvePlaylistTarget(*GetPlaylistService(), playlist, playlistGuid,
                                                 playlistIndex)) {
-    return std::move(*failure);
+    return failure;
   }
+  if (playlist_manager::get()->playlist_lock_is_present(playlistIndex)) {
+    return PlaylistLocked(playlistIndex, method);
+  }
+  return std::nullopt;
+}
 
-  // 与 playlist.addPaths 等写入端点同一口径：有锁就拒绝，不先留撤销点。
-  if (plm->playlist_lock_is_present(playlistIndex)) {
-    return PlaylistLocked(playlistIndex, "library.addToPlaylist");
+// 留撤销点后整批追加到末尾，插入被拒时一条也不进。
+std::optional<api::Failure> AppendWithUndo(size_t playlistIndex, const metadb_handle_list& handles,
+                                           const char* method) {
+  auto plm = playlist_manager::get();
+  plm->playlist_undo_backup(playlistIndex);
+
+  // 整批插入或整批拒绝，拒绝时返回 SIZE_MAX。
+  if (plm->playlist_insert_items(playlistIndex, pfc::infinite_size, handles,
+                                 pfc::bit_array_false()) == SIZE_MAX) {
+    if (plm->playlist_lock_is_present(playlistIndex)) {
+      return PlaylistLocked(playlistIndex, method);
+    }
+    return api::Fail("Failed to add tracks to the playlist", ApiErrorCode::OPERATION_FAILED);
+  }
+  return std::nullopt;
+}
+
+api::Result<lb::AddToPlaylistResult> LibraryAddToPlaylist(const lb::AddToPlaylistParams& p) {
+  size_t playlistIndex = 0;
+  if (auto failure = ResolveUnlockedPlaylist(p.playlist, p.playlistGuid, "library.addToPlaylist",
+                                             playlistIndex)) {
+    return std::move(*failure);
   }
 
   // Resolve paths to handles. Accepts the repo-wide `path|subsong:N` spelling
@@ -1703,16 +1731,8 @@ api::Result<lb::AddToPlaylistResult> LibraryAddToPlaylist(const lb::AddToPlaylis
     return api::Fail("No valid tracks", ApiErrorCode::OPERATION_FAILED);
   }
 
-  // Undo backup before modification
-  plm->playlist_undo_backup(playlistIndex);
-
-  // 整批插入或整批拒绝，拒绝时返回 SIZE_MAX；插进去时条数就是 handles 的条数。
-  if (plm->playlist_insert_items(playlistIndex, pfc::infinite_size, handles,
-                                 pfc::bit_array_false()) == SIZE_MAX) {
-    if (plm->playlist_lock_is_present(playlistIndex)) {
-      return PlaylistLocked(playlistIndex, "library.addToPlaylist");
-    }
-    return api::Fail("Failed to add tracks to the playlist", ApiErrorCode::OPERATION_FAILED);
+  if (auto failure = AppendWithUndo(playlistIndex, handles, "library.addToPlaylist")) {
+    return std::move(*failure);
   }
 
   lb::AddToPlaylistResult result;
@@ -1938,6 +1958,36 @@ api::Result<lb::GetFieldValuesResult> LibraryGetFieldValues(const lb::GetFieldVa
 }
 
 
+// library.query 与 library.createList 共用的查询串规则：不加 KFlagAllowSort，
+// 含 SORT BY 的串与语法错误的串一样被拒。被拒时返回空指针。
+search_filter_v2::ptr CreateQueryFilter(const std::string& query) {
+  try {
+    return search_filter_manager_v2::get()->create_ex(
+        query.c_str(), fb2k::service_new<completion_notify_dummy>(),
+        search_filter_manager_v2::KFlagSuppressNotify);
+  } catch (...) {
+    return {};
+  }
+}
+
+// 全库中命中 filter 的曲目，按媒体库顺序。
+metadb_handle_list CollectMatches(library_manager& lib, search_filter_v2& filter) {
+  metadb_handle_list allItems;
+  lib.get_all_items(allItems);
+
+  pfc::array_t<bool> mask;
+  mask.set_size(allItems.get_count());
+  filter.test_multi(allItems, mask.get_ptr());
+
+  metadb_handle_list results;
+  for (size_t i = 0; i < allItems.get_count(); i++) {
+    if (mask[i]) {
+      results.add_item(allItems[i]);
+    }
+  }
+  return results;
+}
+
 // library.query 的延迟响应版：主线程只做过滤与标量捕获，排序、元数据读取与序列化
 // 下 CPU worker。排序发生在截 limit 之前，total 是截断前的全命中数。成功回包由直写器
 // 写出（形状见 src/api/schema/library.ts 的 QueryResult），失败回包走声明的失败信封。
@@ -1960,32 +2010,14 @@ void LibraryQueryDeferred(const lb::QueryParams& p, const DeferredResponder& res
     return;
   }
 
-  // query 只带 SuppressNotify，不带 AllowSort —— 带 SORT BY 的串在此会被 create_ex
-  // 拒掉，与语法错一样回 "Invalid query syntax"。
-  search_filter_v2::ptr filter;
-  try {
-    filter = search_filter_manager_v2::get()->create_ex(
-        query.c_str(), fb2k::service_new<completion_notify_dummy>(),
-        search_filter_manager_v2::KFlagSuppressNotify);
-  } catch (...) {
+  const search_filter_v2::ptr filter = CreateQueryFilter(query);
+  if (!filter.is_valid()) {
     responder.SendJson(MakeQuerySyntaxErrorBody(QueryWireApi::Query, nullptr));
     return;
   }
 
   try {
-    metadb_handle_list allItems;
-    lib->get_all_items(allItems);
-
-    pfc::array_t<bool> mask;
-    mask.set_size(allItems.get_count());
-    filter->test_multi(allItems, mask.get_ptr());
-
-    metadb_handle_list results;
-    for (size_t i = 0; i < allItems.get_count(); i++) {
-      if (mask[i]) {
-        results.add_item(allItems[i]);
-      }
-    }
+    metadb_handle_list results = CollectMatches(*lib, *filter);
 
     auto req = std::make_shared<QueryWireRequest>();
     req->api = QueryWireApi::Query;
@@ -2044,6 +2076,209 @@ void LibraryQueryDeferred(const lb::QueryParams& p, const DeferredResponder& res
   } catch (...) {
     responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::Query, nullptr));
   }
+}
+
+
+// ========== Host-held lists ==========
+//
+// library.createList 把查询命中存在宿主，页面之后只传 listId 与序号，路径不再往返，
+// 也不再逐条过路径安全校验与规范化。列表按文档归属，生命周期见 LibraryLists.h。
+
+media::DocumentOwner OwnerOf(const WebViewHost::DocumentStamp& stamp) {
+  return {stamp.hostSerial, stamp.navigationGeneration, stamp.hostGeneration};
+}
+
+// 调用方不是 WebView 宿主里的文档时为空。
+std::optional<WebViewHost::DocumentStamp> CallerDocument(const CallerContext& caller) {
+  const auto* host = WebViewContext::GetInstance().GetWebViewHost(caller.callerHwnd);
+  if (!host) return std::nullopt;
+  return host->CaptureDocument();
+}
+
+metadb_handle_list* FindCallerList(const CallerContext& caller, const std::string& listId) {
+  const auto stamp = CallerDocument(caller);
+  return stamp ? library_lists::Lists().Find(listId, OwnerOf(*stamp)) : nullptr;
+}
+
+api::Failure ListNotFound() {
+  return api::Fail("No list with this listId", ApiErrorCode::NOT_FOUND,
+                   {{"details", {{"param", "listId"}}}});
+}
+
+// 排序在 worker 上完成后回到主线程。发起调用的文档已经不在时不登记，也不回包。
+void CompleteCreateList(HWND hwnd, const WebViewHost::DocumentStamp& stamp,
+                        metadb_handle_list tracks, const DeferredResponder& responder) {
+  const auto* host = WebViewContext::GetInstance().GetWebViewHost(hwnd);
+  if (!host || !host->IsCurrentDocument(stamp)) return;
+  const size_t total = tracks.get_count();
+  const auto listId = library_lists::Lists().Add(OwnerOf(stamp), std::move(tracks));
+  if (!listId) {
+    responder.SendJson(api::results::FailureToJson(
+        api::Fail("Unable to issue a listId", ApiErrorCode::OPERATION_FAILED)));
+    return;
+  }
+  lb::CreateListResult result;
+  result.listId = *listId;
+  result.total = static_cast<std::int64_t>(total);
+  api::Send(responder, api::Result<lb::CreateListResult>(std::move(result)));
+}
+
+void LibraryCreateListDeferred(const lb::CreateListParams& p, const CallerContext& caller,
+                               const DeferredResponder& responder) {
+  const auto stamp = CallerDocument(caller);
+  if (!stamp) {
+    responder.SendJson(api::results::FailureToJson(api::Fail(
+        "library.createList needs a calling document", ApiErrorCode::OPERATION_FAILED)));
+    return;
+  }
+
+  auto lib = library_manager::get();
+  if (!lib->is_library_enabled()) {
+    responder.SendJson(api::results::FailureToJson(
+        api::Fail("Library not enabled", ApiErrorCode::LIBRARY_DISABLED)));
+    return;
+  }
+
+  const search_filter_v2::ptr filter = CreateQueryFilter(p.query);
+  if (!filter.is_valid()) {
+    responder.SendJson(MakeQuerySyntaxErrorBody(QueryWireApi::Query, nullptr));
+    return;
+  }
+
+  try {
+    auto tracks = std::make_shared<metadb_handle_list>(CollectMatches(*lib, *filter));
+
+    // 与 library.query 相同：脚本在主线程编译，编译失败即不排序。
+    titleformat_object::ptr script;
+    if (!p.sort.empty()) {
+      static_api_ptr_t<titleformat_compiler>()->compile(script, p.sort.c_str());
+    }
+
+    const HWND hwnd = caller.callerHwnd;
+    if (!script.is_valid() || tracks->get_count() < 2) {
+      CompleteCreateList(hwnd, *stamp, std::move(*tracks), responder);
+      return;
+    }
+
+    // 排序与 RunQueryWireWorker 用同一个 SDK 函数，在 worker 上运行。
+    fb2k::inCpuWorkerThread([tracks, script, hwnd, document = *stamp, responder]() {
+      try {
+        metadb_handle_list_helper::sort_by_format(*tracks, script, nullptr);
+      } catch (const std::exception& e) {
+        responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::Query, e.what()));
+        return;
+      } catch (...) {
+        responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::Query, nullptr));
+        return;
+      }
+      fb2k::inMainThread([tracks, hwnd, document, responder]() {
+        CompleteCreateList(hwnd, document, std::move(*tracks), responder);
+      });
+    });
+  } catch (const std::exception& e) {
+    responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::Query, e.what()));
+  } catch (...) {
+    responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::Query, nullptr));
+  }
+}
+
+// 与 library.search 同一条直写管线：主线程取一段 handle 并捕获标量，worker 读信息并写行。
+void LibraryGetListTracksDeferred(const lb::GetListTracksParams& p, const CallerContext& caller,
+                                  const DeferredResponder& responder) {
+  const TrackFieldSelection fields = ParseTrackFieldSelection(p.fields);
+  if (!fields.valid) {
+    responder.SendJson(MakeTrackFieldsErrorBody(fields));
+    return;
+  }
+
+  const metadb_handle_list* list = FindCallerList(caller, p.listId);
+  if (!list) {
+    responder.SendJson(api::results::FailureToJson(ListNotFound()));
+    return;
+  }
+
+  try {
+    const size_t offset = ToSize(p.offset);
+    const size_t limit = ToSize(p.limit);
+    const size_t total = list->get_count();
+
+    auto req = std::make_shared<QueryWireRequest>();
+    for (size_t i = offset; i < total && req->tracks.get_count() < limit; ++i) {
+      req->tracks.add_item((*list)[i]);
+    }
+
+    req->api = QueryWireApi::List;
+    req->method = "library.getListTracks";
+    req->limit = limit;
+    req->offset = offset;
+    req->baseIndex = offset;
+    req->total = total;
+    req->fieldMask = fields.mask;
+    req->projected = fields.projected;
+
+    if (SendEmptyQueryWireResultIfNoRows(req, responder)) {
+      return;
+    }
+
+    if (req->fieldMask & TrackField::kRating) {
+      static_api_ptr_t<titleformat_compiler>()->compile_safe(req->ratingScript, "%rating%");
+    }
+
+    req->caps.reserve(req->tracks.get_count());
+    for (size_t i = 0; i < req->tracks.get_count(); i++) {
+      req->caps.push_back(CaptureQueryTrack(req->tracks[i], req->fieldMask));
+    }
+
+    fb2k::inCpuWorkerThread([req, responder]() { RunQueryWireWorker(req, responder); });
+  } catch (const std::exception& e) {
+    responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::List, e.what()));
+  } catch (...) {
+    responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::List, "Reading the list failed"));
+  }
+}
+
+api::Result<lb::AddListToPlaylistResult> LibraryAddListToPlaylist(
+    const lb::AddListToPlaylistParams& p, const CallerContext& caller) {
+  const metadb_handle_list* list = FindCallerList(caller, p.listId);
+  if (!list) {
+    return ListNotFound();
+  }
+
+  metadb_handle_list handles;
+  if (p.indices) {
+    handles.prealloc(p.indices->size());
+    for (const std::int64_t index : *p.indices) {
+      if (index < 0 || static_cast<std::uint64_t>(index) >= list->get_count()) {
+        return api::Fail("Index outside the list", ApiErrorCode::INVALID_PARAMS,
+                         {{"details", {{"param", "indices"}}}});
+      }
+      handles.add_item((*list)[static_cast<size_t>(index)]);
+    }
+  } else {
+    handles = *list;
+  }
+
+  size_t playlistIndex = 0;
+  if (auto failure = ResolveUnlockedPlaylist(p.playlist, p.playlistGuid,
+                                             "library.addListToPlaylist", playlistIndex)) {
+    return std::move(*failure);
+  }
+
+  lb::AddListToPlaylistResult result;
+  if (handles.get_count() > 0) {
+    if (auto failure = AppendWithUndo(playlistIndex, handles, "library.addListToPlaylist")) {
+      return std::move(*failure);
+    }
+  }
+  result.added = static_cast<std::int64_t>(handles.get_count());
+  return result;
+}
+
+api::Result<void> LibraryReleaseList(const lb::ReleaseListParams& p, const CallerContext& caller) {
+  if (const auto stamp = CallerDocument(caller)) {
+    library_lists::Lists().Release(p.listId, OwnerOf(*stamp));
+  }
+  return api::Ok();
 }
 
 
@@ -2599,6 +2834,15 @@ api::Result<void> LibraryRefresh(const lb::RefreshParams& /*params*/) {
 
 } // namespace
 
+namespace library_lists {
+LibraryLists<metadb_handle_list>& Lists() {
+  // 有意不析构：DLL 卸载时 foobar2000 核心可能已关停，那时再释放 metadb handle 不安全。
+  // 宿主析构时会撤销自己的全部列表。
+  static auto* lists = new LibraryLists<metadb_handle_list>(media::RandomToken);
+  return *lists;
+}
+}  // namespace library_lists
+
 void RegisterLibraryApi() {
     // 全部方法已在 src/api/schema/library.ts 声明，参数、结果与路径安全级别都来自
     // 生成的类型。
@@ -2632,4 +2876,8 @@ void RegisterLibraryApi() {
     api::RegisterApi("library.getByPath", LibraryGetByPath);
     api::RegisterApi("library.getRecentlyAdded", LibraryGetRecentlyAdded);
     api::RegisterApi("library.refresh", LibraryRefresh);
+    api::RegisterApiDeferred("library.createList", LibraryCreateListDeferred);
+    api::RegisterApiDeferred("library.getListTracks", LibraryGetListTracksDeferred);
+    api::RegisterApi("library.addListToPlaylist", LibraryAddListToPlaylist);
+    api::RegisterApi("library.releaseList", LibraryReleaseList);
 }

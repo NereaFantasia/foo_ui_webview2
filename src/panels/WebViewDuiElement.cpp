@@ -171,13 +171,9 @@ LRESULT WebViewDuiElementInstance::HandleMessage(HWND hwnd, UINT msg, WPARAM wPa
         case WM_ERASEBKGND: {
             // 编辑模式的占位符自己会填满整个客户区，这里不必先擦一遍。
             if (m_editMode) return 1;
-            // 用 DUI 当前的背景色填满客户区，包括 WebView 子窗口下面：页面透明处露出的就是它。
-            RECT rc;
-            GetClientRect(hwnd, &rc);
-            if (HBRUSH brush = CreateSolidBrush(QueryHostBackground())) {
-                FillRect(reinterpret_cast<HDC>(wParam), &rc, brush);
-                DeleteObject(brush);
-            }
+            // 擦除包括 WebView 子窗口下面的整个客户区：页面透明处露出的就是它。
+            // 背景取自父窗口，容器自绘的渐变、图片才会透出；父窗口不应答时用 DUI 背景色。
+            EraseHostBackground(hwnd, reinterpret_cast<HDC>(wParam));
             return 1;
         }
         

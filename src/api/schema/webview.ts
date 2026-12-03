@@ -10,6 +10,45 @@ export interface Api {
    * @zh 获取调用方 WebView 页面的加载来源。来源包括开发服务器、自定义 URL、模板文件夹或内置「Frontend not found」缺省页。宿主在发起导航时记录来源；页面后续自行重定向仍返回该记录。调用方非本插件 WebView 或尚未加载页面时返回 `NOT_FOUND`
    */
   getSource(): GetSourceResult;
+
+  /**
+   * List the templates that `setTemplate` accepts and name the global active template.
+   * @zh 列出 `setTemplate` 接受的模板，并给出全局活动模板的名称
+   */
+  getTemplates(): GetTemplatesResult;
+
+  /**
+   * Make `name` the global active template, then reload the main window, the background window
+   * and the panels that follow the global template. Panels and popups with their own template or
+   * URL keep their page. The reload starts after the response is sent, so the calling page
+   * receives it. A window that shows the development server's page keeps it. Fails with
+   * `NOT_FOUND` when no template folder named `name` holds a non-empty `index.html`.
+   * @zh 将 `name` 设为全局活动模板，然后重新加载主窗口、后台窗口与跟随全局模板的面板。指定了自身模板或 URL 的面板与弹出窗口保留当前页面。重新加载在应答发出之后开始，发起调用的页面能收到应答。正在显示开发服务器页面的窗口保留该页面。名为 `name` 的模板文件夹不存在或不含非空 `index.html` 时以 `NOT_FOUND` 失败
+   */
+  setTemplate(params: SetTemplateParams): void;
+}
+
+interface GetTemplatesResult {
+  /**
+   * Template folders that hold a non-empty `index.html`.
+   * @zh 含非空 `index.html` 的模板文件夹名称
+   */
+  templates: string[];
+  /**
+   * The global active template as configured now. A template that cannot be loaded is missing
+   * from `templates`.
+   * @zh 当前配置的全局活动模板名称。该模板无法加载时不在 `templates` 中
+   */
+  activeTemplateName: string;
+}
+
+interface SetTemplateParams {
+  /**
+   * Template folder name, as listed in `templates`.
+   * @zh 模板文件夹名称，取自 `templates`
+   * @minLength 1
+   */
+  name: string;
 }
 
 interface GetSourceResult {

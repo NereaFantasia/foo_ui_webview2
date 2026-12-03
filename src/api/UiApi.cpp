@@ -13,6 +13,8 @@
 #include "window/MainWindow.h"
 #include "window/WindowManager.h"
 #include "webview/WebViewHost.h"
+#include "ui/UiModuleSwitch.h"
+#include "utils/GuidUtils.h"
 #include <map>
 #include <sstream>
 
@@ -290,6 +292,43 @@ namespace {
         return api::Ok();
     }
 
+    api::Result<ui::GetModulesResult> UiGetModules(const ui::GetModulesParams&) {
+        const auto selected = ui_module::SelectedModule();
+        ui::GetModulesResult result;
+        for (const auto& module : ui_module::ListModules()) {
+            ui::UiModule item;
+            item.guid = GuidUtils::GuidToString(module.guid);
+            item.name = module.name;
+            item.current = selected && *selected == module.guid;
+            result.modules.push_back(std::move(item));
+        }
+        return result;
+    }
+
+    api::Result<ui::SetModuleResult> UiSetModule(const ui::SetModuleParams& p) {
+        GUID guid;
+        if (!GuidUtils::StringToGuid(p.guid, guid)) {
+            return api::Fail("guid must be a GUID in braces", ApiErrorCode::INVALID_PARAMS);
+        }
+        ui::SetModuleResult result;
+        switch (ui_module::SwitchModule(guid)) {
+            case ui_module::SwitchResult::Restarting:
+                result.restarting = true;
+                return result;
+            case ui_module::SwitchResult::AlreadySelected:
+                return result;
+            case ui_module::SwitchResult::NotRegistered:
+                return api::Fail("No registered user interface module has this GUID", ApiErrorCode::NOT_FOUND);
+            case ui_module::SwitchResult::Unsupported:
+                return api::Fail("foobar2000's user interface module setting cannot be read",
+                                 ApiErrorCode::NOT_SUPPORTED);
+            case ui_module::SwitchResult::RestartFailed:
+                break;
+        }
+        return api::Fail("foobar2000 did not restart; the module loads at the next start",
+                         ApiErrorCode::OPERATION_FAILED);
+    }
+
 } // anonymous namespace
 
 //==========================================================================
@@ -308,5 +347,8 @@ void RegisterUiApi() {
     // ui.hideNotification - Hide system notification
     api::RegisterApi("ui.hideNotification", UiHideNotification);
 
-    LOG("UI API registered (4 APIs)");
+    api::RegisterApi("ui.getModules", UiGetModules);
+    api::RegisterApi("ui.setModule", UiSetModule);
+
+    LOG("UI API registered (6 APIs)");
 }

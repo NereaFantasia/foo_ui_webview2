@@ -266,3 +266,51 @@ TEST(ScaledArtworkCache, NullBytesAreIgnored) {
     cache.Put(Key(0), nullptr, "image/jpeg", "", Clock::now());
     EXPECT_EQ(cache.EntryCount(), 0u);
 }
+
+TEST(ArtworkMissCache, MissAnswersUntilTtl) {
+    artwork_cache::ArtworkMissCache misses(10, Seconds(30));
+    const auto base = Clock::now();
+    misses.Record(Key(0), base);
+
+    EXPECT_TRUE(misses.Contains(Key(0), base + Seconds(29)));
+    EXPECT_FALSE(misses.Contains(Key(0), base + Seconds(30)));
+    EXPECT_EQ(misses.EntryCount(), 0u);
+}
+
+TEST(ArtworkMissCache, FullMapDropsExpiredMissesBeforeRecording) {
+    artwork_cache::ArtworkMissCache misses(3, Seconds(30));
+    const auto base = Clock::now();
+    misses.Record(Key(0), base);
+    misses.Record(Key(1), base);
+    misses.Record(Key(2), base + Seconds(20));
+
+    misses.Record(Key(3), base + Seconds(40));
+
+    EXPECT_EQ(misses.EntryCount(), 2u);
+    EXPECT_TRUE(misses.Contains(Key(2), base + Seconds(40)));
+    EXPECT_TRUE(misses.Contains(Key(3), base + Seconds(40)));
+}
+
+TEST(ArtworkMissCache, FullMapOfLiveMissesIsCleared) {
+    artwork_cache::ArtworkMissCache misses(3, Seconds(30));
+    const auto base = Clock::now();
+    for (int i = 0; i < 3; ++i) {
+        misses.Record(Key(i), base);
+    }
+
+    misses.Record(Key(3), base + Seconds(1));
+
+    EXPECT_EQ(misses.EntryCount(), 1u);
+    EXPECT_TRUE(misses.Contains(Key(3), base + Seconds(1)));
+}
+
+TEST(ArtworkMissCache, RerecordingAKnownKeyDoesNotSweep) {
+    artwork_cache::ArtworkMissCache misses(2, Seconds(30));
+    const auto base = Clock::now();
+    misses.Record(Key(0), base);
+    misses.Record(Key(1), base);
+
+    misses.Record(Key(1), base + Seconds(1));
+
+    EXPECT_EQ(misses.EntryCount(), 2u);
+}

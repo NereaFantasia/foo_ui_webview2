@@ -127,8 +127,9 @@ export interface Api {
   /**
    * Create a playlist that foobar2000 fills from a library query and keeps up to date. An
    * autoplaylist foobar2000 refuses to set up fails with `OPERATION_FAILED`, and the new playlist
-   * is removed again.
-   * @zh 新建一个由 foobar2000 按媒体库查询填充并保持更新的播放列表。foobar2000 拒绝建立自动播放列表时以 `OPERATION_FAILED` 失败，新建的列表随之删除。
+   * is removed again. A query that foobar2000 cannot parse gives an empty playlist, and the call
+   * still succeeds.
+   * @zh 新建一个由 foobar2000 按媒体库查询填充并保持更新的播放列表。foobar2000 拒绝建立自动播放列表时以 `OPERATION_FAILED` 失败，新建的列表随之删除。foobar2000 无法解析的查询会得到空列表，调用仍然成功。
    * @effect write
    */
   createAutoplaylist(params: CreateAutoplaylistParams): CreateAutoplaylistResult;
@@ -168,8 +169,9 @@ export interface Api {
   /**
    * Turn an existing playlist into an autoplaylist; its tracks are replaced by the query results.
    * Fails with `OPERATION_FAILED` when foobar2000 refuses, for instance because the playlist is
-   * already an autoplaylist.
-   * @zh 把已有的播放列表变成自动播放列表，曲目换成查询结果。foobar2000 拒绝时（例如它已是自动播放列表）以 `OPERATION_FAILED` 失败。
+   * already an autoplaylist. A query that foobar2000 cannot parse empties the playlist, and the
+   * call still succeeds.
+   * @zh 把已有的播放列表变成自动播放列表，曲目换成查询结果。foobar2000 拒绝时（例如它已是自动播放列表）以 `OPERATION_FAILED` 失败。foobar2000 无法解析的查询会清空列表，调用仍然成功。
    * @effect destructive
    */
   convertToAutoplaylist(params: ConvertToAutoplaylistParams): ConvertToAutoplaylistResult;
@@ -1275,8 +1277,10 @@ interface CreateAutoplaylistParams {
    */
   query: string;
   /**
-   * Title Formatting pattern to sort the results by; empty, library order.
-   * @zh 结果的排序依据，Title Formatting 模式；为空时按媒体库顺序。
+   * Title Formatting pattern to sort the results by. When set, it overrides a `SORT BY` clause in
+   * `query`. When empty, the results follow that clause, or library order if there is none. For
+   * descending order, write `SORT DESCENDING BY <pattern>` in `query` and leave this empty.
+   * @zh 结果的排序依据，Title Formatting 模式。非空时取代 `query` 里的 `SORT BY` 子句。为空时按该子句排序，没有子句时按媒体库顺序。要降序，在 `query` 里写 `SORT DESCENDING BY <模式>`，本字段留空。
    * @default ""
    */
   sort?: string;
@@ -1329,8 +1333,10 @@ interface ConvertToAutoplaylistParams {
    */
   query: string;
   /**
-   * Title Formatting pattern to sort the results by; empty, library order.
-   * @zh 结果的排序依据，Title Formatting 模式；为空时按媒体库顺序。
+   * Title Formatting pattern to sort the results by. When set, it overrides a `SORT BY` clause in
+   * `query`. When empty, the results follow that clause, or library order if there is none. For
+   * descending order, write `SORT DESCENDING BY <pattern>` in `query` and leave this empty.
+   * @zh 结果的排序依据，Title Formatting 模式。非空时取代 `query` 里的 `SORT BY` 子句。为空时按该子句排序，没有子句时按媒体库顺序。要降序，在 `query` 里写 `SORT DESCENDING BY <模式>`，本字段留空。
    * @default ""
    */
   sort?: string;

@@ -80,8 +80,11 @@ export interface Api {
    * Write one Advanced preferences entry. The value has to suit the entry: a boolean for a
    * `checkbox` or `radio` entry; a string or a number for an `integer` or `string` entry, where a
    * number is stored as its decimal text (an `integer` entry drops the fraction, a `string` entry
-   * keeps six decimals). A `branch` or an entry of another kind cannot be written.
-   * @zh 写入单个高级首选项条目的值；传入的值须与条目类型严格匹配：`checkbox` 与 `radio` 需传入布尔值，`integer` 与 `string` 需传入字符串或数字（数值会以十进制文本保存，`integer` 舍去小数部分，`string` 保留六位小数）；分支节点（`branch`）及其他未知类别条目不可写入
+   * keeps six decimals). A `branch` or an entry of another kind cannot be written. This
+   * component's security entries, which allow requests to the local network, invalid TLS
+   * certificates and insecure HTTP, can only be changed in Preferences; writing one fails with
+   * `PERMISSION_DENIED`.
+   * @zh 写入单个高级首选项条目的值；传入的值须与条目类型严格匹配：`checkbox` 与 `radio` 需传入布尔值，`integer` 与 `string` 需传入字符串或数字（数值会以十进制文本保存，`integer` 舍去小数部分，`string` 保留六位小数）；分支节点（`branch`）及其他未知类别条目不可写入；本组件的安全条目（允许访问本地网络、允许无效 TLS 证书与允许不安全的 HTTP 连接）只能在首选项中修改，写入时以 `PERMISSION_DENIED` 失败
    */
   setAdvancedConfigValue(params: SetAdvancedConfigValueParams): void;
 

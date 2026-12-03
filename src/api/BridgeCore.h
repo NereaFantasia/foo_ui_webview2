@@ -228,6 +228,16 @@ private:
                                         const std::string& pathArgument,
                                         const DeferredResponder& responder);
 
+    // 同步 handler 跑消息循环（模态对话框、菜单）时，计时器定期通知页面这次调用仍在等待，
+    // 页面据此重置 invoke 的 30 秒超时。键是计时器 id，只在主线程读写
+    struct PendingCall {
+        std::string id;
+        WebViewHost* target = nullptr;
+    };
+    std::unordered_map<UINT_PTR, PendingCall> pendingCalls_;
+    static void CALLBACK OnPendingTimer(HWND hwnd, UINT message, UINT_PTR timerId, DWORD time);
+    void SendPending(const std::string& id, WebViewHost* target);
+
     // id 归一化（number/string 二态）——响应通道共用单点，见实现处注释
     static json NormalizeResponseId(const std::string& id);
 

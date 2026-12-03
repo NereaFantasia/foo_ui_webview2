@@ -2,12 +2,16 @@
 // ArtworkWorkerQueue — safe async artwork extraction off the UI thread.
 //
 // Bounded queue + single-flight + cancel-aware abort.
+// Two lanes, one request in flight on each: a cover whose media file is slow to
+// open (a share, a mapped network drive, a cloud placeholder) moves to the slow
+// lane, so it holds up only other slow covers. Same split as api::MediaReadQueue.
 // Extraction runs on fb2k::inCpuWorkerThread (NOT raw std::thread).
 // foobar2000 album-art SDK asserts when called from non-fb2k worker threads
 // (crash failure_00000252: uBugCheck inside GetArtworkBinaryForMetadbHandle).
 // Completions post via fb2k::inMainThread back to the owner thread.
 // Include only after pch.h (depends on foobar2000 SDK types).
 
+#include <algorithm>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -20,6 +24,7 @@
 
 #include "api/ArtworkApi.h"
 #include "utils/ImageUtils.h"
+#include "utils/SlowMediaPath.h"
 
 namespace artwork_worker {
 
@@ -80,7 +85,9 @@ public:
         DrainAll();
         {
             std::unique_lock<std::mutex> lock(mutex_);
-            cv_.wait(lock, [this]() { return !busy_; });
+            cv_.wait(lock, [this]() {
+                return std::ranges::none_of(lanes_, [](const Lane& lane) { return lane.busy; });
+            });
         }
     }
 
@@ -101,15 +108,15 @@ public:
             }
         }
 
-        if (queue_.size() >= kMaxQueueDepth) {
+        if (lanes_[kNormal].queue.size() + lanes_[kSlow].queue.size() >= kMaxQueueDepth) {
             return false;
         }
 
         if (!item.flightKey.empty()) {
             singleFlight_[item.flightKey] = {};  // register leader
         }
-        queue_.push_back(std::move(item));
-        PumpLocked();
+        lanes_[kNormal].queue.push_back(std::move(item));
+        PumpLocked(kNormal);
         return true;
     }
 
@@ -117,16 +124,18 @@ public:
     // Aborts the item so Execute() returns 503; completion still runs via Dispatch.
     void CancelStale(uint64_t currentNavGen, uint64_t currentHostGen) {
         std::lock_guard<std::mutex> lock(mutex_);
-        for (auto& item : queue_) {
-            if (item.navGen != currentNavGen || item.hostGen != currentHostGen) {
-                if (item.abort) {
-                    item.abort->abort();
+        for (Lane& lane : lanes_) {
+            for (auto& item : lane.queue) {
+                if (item.navGen != currentNavGen || item.hostGen != currentHostGen) {
+                    if (item.abort) {
+                        item.abort->abort();
+                    }
                 }
             }
-        }
-        if (inFlightAbort_) {
-            if (inFlightNavGen_ != currentNavGen || inFlightHostGen_ != currentHostGen) {
-                inFlightAbort_->abort();
+            if (lane.inFlightAbort) {
+                if (lane.inFlightNavGen != currentNavGen || lane.inFlightHostGen != currentHostGen) {
+                    lane.inFlightAbort->abort();
+                }
             }
         }
     }
@@ -137,21 +146,26 @@ public:
         std::vector<CompletionFn> toComplete;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            for (auto& item : queue_) {
-                if (item.abort) {
-                    item.abort->abort();
+            for (Lane& lane : lanes_) {
+                for (auto& item : lane.queue) {
+                    if (item.abort) {
+                        item.abort->abort();
+                    }
+                    if (item.complete) {
+                        toComplete.push_back(std::move(item.complete));
+                    }
+                    // Leader was registered in singleFlight_; drop it so Dispatch
+                    // for an already-popped in-flight leader does not re-complete
+                    // followers twice after we complete them here.
+                    if (!item.flightKey.empty()) {
+                        singleFlight_.erase(item.flightKey);
+                    }
                 }
-                if (item.complete) {
-                    toComplete.push_back(std::move(item.complete));
-                }
-                // Leader was registered in singleFlight_; drop it so Dispatch
-                // for an already-popped in-flight leader does not re-complete
-                // followers twice after we complete them here.
-                if (!item.flightKey.empty()) {
-                    singleFlight_.erase(item.flightKey);
+                lane.queue.clear();
+                if (lane.inFlightAbort) {
+                    lane.inFlightAbort->abort();
                 }
             }
-            queue_.clear();
 
             for (auto& entry : singleFlight_) {
                 for (auto& fn : entry.second) {
@@ -161,10 +175,6 @@ public:
                 }
             }
             singleFlight_.clear();
-
-            if (inFlightAbort_) {
-                inFlightAbort_->abort();
-            }
         }
 
         ArtworkResult cancelled;
@@ -175,34 +185,67 @@ public:
     }
 
 private:
+    struct Lane {
+        std::deque<WorkItem> queue;
+        bool busy = false;
+        std::shared_ptr<abort_callback_impl> inFlightAbort;
+        uint64_t inFlightNavGen = 0;
+        uint64_t inFlightHostGen = 0;
+    };
+
+    static constexpr size_t kNormal = 0;
+    static constexpr size_t kSlow = 1;
+
     // Must hold mutex_.
-    void PumpLocked() {
-        if (!running_ || busy_ || queue_.empty()) {
+    void PumpLocked(size_t laneIndex) {
+        Lane& lane = lanes_[laneIndex];
+        if (!running_ || lane.busy || lane.queue.empty()) {
             return;
         }
 
-        WorkItem item = std::move(queue_.front());
-        queue_.pop_front();
-        busy_ = true;
-        inFlightAbort_ = item.abort;
-        inFlightNavGen_ = item.navGen;
-        inFlightHostGen_ = item.hostGen;
+        WorkItem item = std::move(lane.queue.front());
+        lane.queue.pop_front();
+        lane.busy = true;
+        lane.inFlightAbort = item.abort;
+        lane.inFlightNavGen = item.navGen;
+        lane.inFlightHostGen = item.hostGen;
 
         // Run extraction on foobar2000 CPU worker — raw std::thread causes uBugCheck.
-        fb2k::inCpuWorkerThread([this, item = std::move(item)]() mutable {
+        fb2k::inCpuWorkerThread([this, laneIndex, item = std::move(item)]() mutable {
+            // The probe may touch a dead volume, which is why it runs here and not
+            // in Submit on the main thread. Once the queue stops, the slow lane no
+            // longer starts work, so the item runs here and still completes its deferral.
+            if (laneIndex == kNormal &&
+                slow_media_path::IsSlow(item.nativePath.empty() ? item.pathUtf8 : item.nativePath)) {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (running_) {
+                    lanes_[kSlow].queue.push_back(std::move(item));
+                    FinishLocked(kNormal);
+                    PumpLocked(kSlow);
+                    PumpLocked(kNormal);
+                    return;
+                }
+            }
+
             ArtworkResult result = Execute(item);
             Dispatch(item, std::move(result));
 
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                inFlightAbort_ = nullptr;
-                inFlightNavGen_ = 0;
-                inFlightHostGen_ = 0;
-                busy_ = false;
-                cv_.notify_all();
-                PumpLocked();
+                FinishLocked(laneIndex);
+                PumpLocked(laneIndex);
             }
         });
+    }
+
+    // Must hold mutex_.
+    void FinishLocked(size_t laneIndex) {
+        Lane& lane = lanes_[laneIndex];
+        lane.inFlightAbort = nullptr;
+        lane.inFlightNavGen = 0;
+        lane.inFlightHostGen = 0;
+        lane.busy = false;
+        cv_.notify_all();
     }
 
     // Cloud Files placeholders (OneDrive Files On-Demand and the like) that are
@@ -335,14 +378,10 @@ private:
 
     mutable std::mutex mutex_;
     std::condition_variable cv_;
-    std::deque<WorkItem> queue_;
+    Lane lanes_[2];
     bool running_ = true;
-    bool busy_ = false;
 
     std::unordered_map<std::string, std::vector<CompletionFn>> singleFlight_;
-    std::shared_ptr<abort_callback_impl> inFlightAbort_;
-    uint64_t inFlightNavGen_ = 0;
-    uint64_t inFlightHostGen_ = 0;
 };
 
 }  // namespace artwork_worker

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="__FB_LANG__" data-state="idle">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>foobar2000</title>
+<style>
+__FB_ONBOARDING_CSS__
+</style>
+</head>
+<body>
+<header class="titlebar" id="titlebar">
+  <svg class="tb-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor"/><path d="M1.5 6h13M6 6v7.5" fill="none" stroke="currentColor"/></svg>
+  <span class="tb-title" id="tb-title">foobar2000</span>
+  <div class="tb-buttons">
+    <button class="tb-btn" id="btn-min" data-label="minimize" type="button">&#xE921;</button>
+    <button class="tb-btn" id="btn-max" data-label="maximize" type="button">&#xE922;</button>
+    <button class="tb-btn close" id="btn-close" data-label="close" type="button">&#xE8BB;</button>
+  </div>
+</header>
+<main class="stage">
+  <div class="col">
+    <h1 data-i18n="title"></h1>
+    <p class="lead" data-i18n="lead"></p>
+    <div class="msg" id="msg" role="status" aria-live="polite" hidden>
+      <svg id="msg-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"></svg>
+      <span class="msg-body"><span id="msg-text"></span><button class="msg-link" id="msg-link" type="button" hidden></button></span>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0l-3-3m3 3l3-3M3.5 12v3a1.5 1.5 0 001.5 1.5h10a1.5 1.5 0 001.5-1.5v-3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="txt"><div class="t" data-i18n="installT"></div><div class="d" data-i18n="installD"></div></div>
+        <div class="acts"><button class="btn primary" data-act="pick-zip" type="button" data-i18n="pickZip"></button><button class="btn" data-act="pick-dir" type="button" data-i18n="pickDir"></button></div>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 014 4h3l1.5 2H15a1.5 1.5 0 011.5 1.5v7A1.5 1.5 0 0115 16H4a1.5 1.5 0 01-1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+        <div class="txt"><div class="t" data-i18n="folderT"></div><div class="d" data-i18n="folderD"></div></div>
+        <div class="acts"><button class="btn" data-act="open-folder" type="button" data-i18n="openFolder"></button></div>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3 10h14M10 3c2.2 2 2.2 12 0 14M10 3c-2.2 2-2.2 12 0 14" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+        <div class="txt"><div class="t" data-i18n="getT"></div><div class="d" data-i18n="getD"></div></div>
+        <div class="acts"><button class="btn" data-act="get-theme" type="button" data-i18n="openDownload"></button></div>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h8M14 6h2M4 14h2M8 14h8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="13" cy="6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="7" cy="14" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+        <div class="txt"><div class="t" data-i18n="prefsT"></div><div class="d" data-i18n="prefsD"></div></div>
+        <div class="acts"><button class="btn" data-act="open-prefs" type="button" data-i18n="openPrefs"></button></div>
+      </div>
+      <div class="card">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4.5A1.5 1.5 0 015.5 3H16v12H5.5A1.5 1.5 0 004 16.5zM4 16.5A1.5 1.5 0 005.5 18H16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+        <div class="txt"><div class="t" data-i18n="docsT"></div><div class="d" data-i18n="docsD"></div></div>
+        <div class="acts"><button class="btn" data-act="open-docs" type="button" data-i18n="viewDocs"></button></div>
+      </div>
+    </div>
+    <p class="note" data-i18n="note"></p>
+  </div>
+</main>
+<div class="overlay" aria-hidden="true">
+  <svg viewBox="0 0 32 32" width="40" height="40"><path d="M16 22V7m0 0l-6 6m6-6l6 6M6 20v4a2 2 0 002 2h16a2 2 0 002-2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div class="overlay-title" data-i18n="dropRelease"></div>
+</div>
+<script>
+__FB_ONBOARDING_JS__
+</script>
+</body>
+</html>

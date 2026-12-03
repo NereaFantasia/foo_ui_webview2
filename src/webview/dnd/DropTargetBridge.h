@@ -13,6 +13,7 @@
 #include "webview/dnd/DragOverThrottle.h"
 #include "webview/dnd/DragSession.h"
 #include "webview/dnd/IDropTargetDelegate.h"
+#include "webview/dnd/NativeFileDropSink.h"
 
 // Generated from src/api/schema/dnd.ts; declared here so this header does not pull the
 // generated one into every file that includes it.
@@ -66,6 +67,9 @@ public:
     // shutdown rule as EmitCapabilitiesChanged.
     void EmitDragEnded(const api::dnd::DragEndedPayload& payload) const;
 
+    // See NativeFileDropSink.h. Cleared by BeginShutdown.
+    void SetNativeFileSink(std::weak_ptr<NativeFileDropSink> sink) { nativeFileSink_ = std::move(sink); }
+
     DragSessionStore& Sessions() { return sessions_; }
 
     // IUnknown
@@ -112,6 +116,11 @@ private:
     template <class E>
     void Emit(const typename E::Payload& payload) const;
 
+    // Whether the native file sink takes this gesture; calls OnEnter when it does.
+    bool ClaimForNativeFileSink(IDataObject* data, DWORD allowedMask) const;
+    // Hands the Drop-time list to the native file sink. Returns the effect to report.
+    DWORD DropOnNativeFileSink(IDataObject* data, DWORD allowedMask) const noexcept;
+
     // Ends this gesture locally and returns the session id it held. The flag and
     // the id must move together, or Query answers for a gesture already over.
     std::string ClearActiveDrag() noexcept;
@@ -125,6 +134,8 @@ private:
     bool enterForwarded_ = false;
     bool shuttingDown_ = false;
     bool pathsAllowed_ = false;
+    std::weak_ptr<NativeFileDropSink> nativeFileSink_;
+    bool nativeFileOwned_ = false;
 
     // Which DragOver calls reach the WebView (DragOverThrottle.h); reset by
     // DragEnter.

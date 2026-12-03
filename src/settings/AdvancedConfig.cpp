@@ -253,6 +253,11 @@ namespace security_config {
     bool IsInsecureTlsAllowed() {
         return g_cfg_allow_insecure_tls.get();
     }
+
+    bool IsPageWriteProtectedAdvancedEntry(const GUID& guid) {
+        return guid == guid_adv_local_network || guid == guid_adv_allow_insecure_tls ||
+               guid == guid_adv_allow_insecure;
+    }
     
     bool IsBackgroundModeEnabled() {
         int64_t stored = g_cfg_background_mode_v2.get();

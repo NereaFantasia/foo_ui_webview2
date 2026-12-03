@@ -7,6 +7,7 @@
 #include "prefs/PreferencesLayout.h"
 #include "settings/SecurityConfig.h"
 #include "utils/I18n.h"
+#include <uxtheme.h>
 #include <algorithm>
 #include <iterator>
 #include <string>
@@ -341,6 +342,10 @@ INT_PTR PreferencesPageBase::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, L
         RefreshFontAndMetrics(GetParent(hwnd));
         CreateControls(hwnd);
         darkMode_.AddDialogWithControls(hwnd);
+        // 深色钩子只接管对话框背景与子控件，页面自身的滚动条要另设主题。只在创建时设置：
+        // 深浅色不在本页切换，切回本页时页面会重建。页面打开期间跟随系统改变深浅色时，
+        // 滚动条要到页面重建后才更新
+        if (darkMode_) SetWindowTheme(hwnd, L"DarkMode_Explorer", nullptr);
         LayoutControls();
         // 返回 FALSE：不让对话框管理器抢焦点，宿主决定初始焦点落点。
         return FALSE;

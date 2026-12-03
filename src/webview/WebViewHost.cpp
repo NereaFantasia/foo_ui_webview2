@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "webview/WebViewHost.h"
+#include "api/LibraryApi.h"
 #include "webview/WebViewEnvironment.h"
 #include "webview/ArtworkWorkerQueue.h"
 #include "window/WindowBehaviorTrace.h"
@@ -34,6 +35,7 @@ WebViewHost::~WebViewHost() {
         artworkWorkerQueue_.reset();  // joins worker thread
     }
     ClearMediaRequests(true);
+    library_lists::Lists().InvalidateHost(instanceSerial_);
     RemoveArtworkEventHandlers();
     artworkLifecycle_.OnClose();
         // 清理光标事件监听
