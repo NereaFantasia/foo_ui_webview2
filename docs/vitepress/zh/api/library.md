@@ -278,6 +278,8 @@ const results = await fb2k.invoke('library.getAlbums', { query: 'Beatles' });
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
 
+完整流程与示例见[大批量加入播放列表](#adding-many-tracks-to-a-playlist)。
+
 ### library.getAlbumTracks
 
 <!-- api-schema:begin library.getAlbumTracks -->
@@ -567,6 +569,8 @@ genres.sort((a, b) => b.trackCount - a.trackCount); // 按曲目数排序
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
+
+页面何时需要读取列表，见[大批量加入播放列表](#adding-many-tracks-to-a-playlist)。
 
 ### library.getRandomTracks
 
@@ -1142,6 +1146,8 @@ const bad = await fb2k.invoke('library.query', {
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
 
+`indices` 的取法见[大批量加入播放列表](#adding-many-tracks-to-a-playlist)。
+
 ### library.addToPlaylist
 
 <!-- api-schema:begin library.addToPlaylist -->
@@ -1185,6 +1191,8 @@ await fb2k.invoke('library.addToPlaylist', { paths, playlist: 0 });
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
+
+何时释放列表，见[大批量加入播放列表](#adding-many-tracks-to-a-playlist)。
 
 ### library.rescan
 

@@ -704,6 +704,11 @@ Set the process-wide action of one icon gesture, even before `create`; `gesture`
 
 Existing themes keep click events by default. New themes should remove window commands from their old click handlers during initialization, then select native mode. The minimize-to-tray and close-to-tray settings are unaffected.
 
+```js
+await fb2k.invoke('tray.setClickAction', { action: 'toggleMainWindow' });
+await fb2k.invoke('tray.setClickAction', { action: 'play-pause', gesture: 'middleClick' });
+```
+
 ### Tray events
 
 | Event | Payload | Description |

@@ -15,6 +15,11 @@ const follower = new MediaElementFollower(element);
 const unsubscribe = follower.onError(error => console.error(error));
 await follower.setSource('E:\\Music\\clip.mp4');
 
+// When the view is hidden
+follower.suspend();
+// When it is shown again
+follower.resume();
+
 // When the view is removed
 unsubscribe();
 follower.dispose();

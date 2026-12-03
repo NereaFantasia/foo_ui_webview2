@@ -928,3 +928,8 @@ fb2k.on('playback:trackChanged', () => {});
 <!-- api-schema:end -->
 
 旧主题默认仍使用点击事件。新主题应在初始化时移除旧版点击回调中的窗口命令并启用原生托盘模式；最小化到托盘与关闭到托盘两项设置不受影响。
+
+```js
+await fb2k.invoke('tray.setClickAction', { action: 'toggleMainWindow' });
+await fb2k.invoke('tray.setClickAction', { action: 'play-pause', gesture: 'middleClick' });
+```

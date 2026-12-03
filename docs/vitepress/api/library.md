@@ -27,6 +27,8 @@ Append tracks of a list from `library.createList` to a playlist. The target, the
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
+See [Adding many tracks to a playlist](#adding-many-tracks-to-a-playlist) for how to choose `indices`.
+
 ### library.addToPlaylist
 
 <!-- api-schema:begin library.addToPlaylist -->
@@ -185,6 +187,8 @@ Keep the tracks matching a foobar2000 query as a list in the host and return its
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
+
+See [Adding many tracks to a playlist](#adding-many-tracks-to-a-playlist) for the whole flow and an example.
 
 ### library.getAlbumTracks
 
@@ -765,6 +769,8 @@ One page of a list from `library.createList`, in list order. The result has the 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
+See [Adding many tracks to a playlist](#adding-many-tracks-to-a-playlist) for when a page needs to read the list.
+
 ### library.getRandomTracks
 
 <!-- api-schema:begin library.getRandomTracks -->
@@ -1105,6 +1111,8 @@ Release a list from `library.createList`. Succeeds without effect when the calli
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
+
+See [Adding many tracks to a playlist](#adding-many-tracks-to-a-playlist) for when to release a list.
 
 ### library.rescan
 

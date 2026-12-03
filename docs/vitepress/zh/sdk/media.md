@@ -15,6 +15,11 @@ const follower = new MediaElementFollower(element);
 const unsubscribe = follower.onError(error => console.error(error));
 await follower.setSource('E:\\Music\\clip.mp4');
 
+// 隐藏视图时暂停跟随
+follower.suspend();
+// 重新显示时恢复跟随
+follower.resume();
+
 // 移除视图时释放资源
 unsubscribe();
 follower.dispose();
