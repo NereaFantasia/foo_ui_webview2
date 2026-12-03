@@ -27,14 +27,16 @@ import { attachWindowProperties } from './windowProperties.js';
 /**
  * SMP compatibility bootstrap orchestrator.
  *
- * Wires the cache, event subscriptions, plman methods, fb extensions,
- * `fb.onSMP` registry, window-level properties, and SMP wrapper
- * classes onto the provided runtime `fb` object. Returns the fully
- * populated {@link SmpCompatApi} that the caller installs onto
- * `window.smp`.
+ * Builds the cache and its event subscriptions, attaches the SMP-style
+ * methods and `fb.onSMP` to the provided runtime `fb`, installs the
+ * window-level properties, and returns `smp`, `plman`, the helper
+ * namespaces and the wrapper classes for the caller to install on
+ * `window`.
  *
- * Idempotent — re-invoking with the same `fb` is safe because every
- * extension uses `_defineIfMissing` / `__smpCompatLoaded` guards.
+ * Call {@link bootstrapSmpCompat} once per `fb`. Each call creates its own
+ * cache, event subscriptions and `plman`, while the methods already
+ * attached to `fb` stay bound to the first call's cache. Call
+ * `smp.dispose()` before discarding a result.
  */
 
 /**
@@ -75,7 +77,7 @@ export interface SmpBootstrapResult {
  *   4. Attach SMP-style methods / properties to `fb` via {@link attachFbExtensions}.
  *   5. Attach `fb.onSMP(...)` via {@link createOnSmp}.
  *   6. Attach `window.GetProperty / SetProperty / NotifyOthers` via {@link attachWindowProperties}.
- *   7. Kick off the initial `populateCache` + `wrappersInstalled.resolve()`.
+ *   7. Start the initial `populateCache`; `smp.ready` resolves when it finishes.
  *
  * @returns A {@link SmpBootstrapResult} aggregate the caller should
  *          install onto `window.*`. The IIFE entry does that at script

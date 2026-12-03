@@ -31,6 +31,17 @@ export type ApiUnregisteredPayload = SystemApiInfo;
 export type AppBeforeQuitPayload = Record<string, never>;
 
 /**
+ * Payload of the `audio:audioStreamChanged` event.
+ * `audio.setAudioStream` changed the selected audio stream of a file. A change made by another writer, such as the built-in stream selector, reaches pages as `metadb:changed` for the file's tracks.
+ */
+export interface AudioAudioStreamChangedPayload {
+    /** Path of the file, as given to `audio.setAudioStream`. */
+    path: string;
+    /** Index of the stream foobar2000 decodes after the change. */
+    selectedIndex: number;
+}
+
+/**
  * Payload of the `audio:dspPresetChanged` event.
  * foobar2000's playback DSP chain changed, for example a DSP was added or a preset was loaded.
  */
@@ -1367,12 +1378,12 @@ export interface TrayDoubleClickPayload {
 
 /**
  * Payload of the `tray:menuItemClicked` event.
- * A row of the tray menu was chosen, or a rich control in it changed value. The built-in playback and system rows, and rows that declare `playbackAction`, run natively and send nothing. With `render: 'webview'` a rich control reports every change and the menu stays open; the default native menu closes on each pick, offers a slider as five stops and shows a segmented row as an ordinary row, which reports no `value`.
+ * A row of the tray menu was chosen, or a rich control in it changed value. The built-in playback and system rows, and rows that declare `playbackAction`, `playbackOrder` or `bind`, run natively and send nothing. With `render: 'webview'` a rich control reports every change and the menu stays open; the default native menu closes on each pick, offers a slider as stops (see `step`) and shows a segmented row as an ordinary row, which reports no `value`.
  */
 export interface TrayMenuItemClickedPayload {
     /** The row's `id`; `""` for a row without one. */
     id: string;
-    /** The new value of a rich control: stars `0` to `5` for `rating` (`0` clears), a value within `min` to `max` for `slider`, the index of the chosen segment for `segmented`. Absent for other rows. */
+    /** The new value of a rich control: stars `0` to `max` for `rating` (`0` clears), a value within `min` to `max` for `slider`, the index of the chosen segment for `segmented`. Absent for other rows. */
     value?: number;
 }
 
@@ -1590,6 +1601,7 @@ export type FBEventName =
     | "api:registered"
     | "api:unregistered"
     | "app:beforeQuit"
+    | "audio:audioStreamChanged"
     | "audio:dspPresetChanged"
     | "audio:fullWaveformFailed"
     | "audio:fullWaveformReady"
@@ -1712,6 +1724,7 @@ export interface FBEventPayloadMap {
     "api:registered": ApiRegisteredPayload;
     "api:unregistered": ApiUnregisteredPayload;
     "app:beforeQuit": AppBeforeQuitPayload;
+    "audio:audioStreamChanged": AudioAudioStreamChangedPayload;
     "audio:dspPresetChanged": AudioDspPresetChangedPayload;
     "audio:fullWaveformFailed": AudioFullWaveformFailedPayload;
     "audio:fullWaveformReady": AudioFullWaveformReadyPayload;

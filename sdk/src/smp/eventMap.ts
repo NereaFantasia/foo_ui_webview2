@@ -22,7 +22,7 @@ import type { SmpEventCallback, SmpEventName, SmpHandleLike } from './types.js';
 
 /**
  * Special markers returned when the SMP name does not resolve to a
- * single canonical event. The bootstrap intercepts these explicitly.
+ * single canonical event. {@link createOnSmp} handles these explicitly.
  */
 type SmpSpecialEventName = '__special_focus__' | '__special_playlists__';
 
@@ -30,7 +30,7 @@ type SmpSpecialEventName = '__special_focus__' | '__special_playlists__';
  * Map from SMP event name to canonical FB event name.
  *
  * Two SMP names resolve to special markers (`__special_*__`) — those
- * are dispatched manually inside the bootstrap because they bind to
+ * are dispatched manually inside {@link createOnSmp} because they bind to
  * multiple canonical events.
  */
 export const SMP_EVENT_MAP: Record<SmpEventName, FBEventName | SmpSpecialEventName> = {

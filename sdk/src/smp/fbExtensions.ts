@@ -23,9 +23,10 @@ import { clamp, normalizeHandleList, successOf, toHandleId } from './utils.js';
  * `fb.TitleFormat(expr)`). This module attaches them to the runtime
  * aggregate without overriding any value the bridge already supplies.
  *
- * Cache-rollback rule: every cache-backed setter writes the new value
- * optimistically, fires the C++ invoke, and on rejection reverts the
- * cache value so subsequent reads stay consistent with the host.
+ * Cache-rollback rule: every cache-backed setter writes the new value to
+ * the cache at once, then calls the host. A rejected call restores the
+ * previous value; a call that resolves with a failure envelope leaves the
+ * new value in the cache.
  */
 
 /**
@@ -61,7 +62,7 @@ function _defineIfMissing(
     return true;
 }
 
-/** Linear `0..100` percent → SMP dB scale conversion (used by VolumeUp/Down). */
+/** SMP dB volume (`-100..0`) → the linear percentage `playback.setVolume` takes. */
 function _dbToPercent(db: number): number {
     if (typeof db !== 'number' || !Number.isFinite(db)) return 0;
     if (db <= -100) return 0;
@@ -389,9 +390,9 @@ export function attachFbExtensions(
     });
     _defineIfMissing(fbExt, 'GetQueryItems', {
         value: async (_handlesLike: unknown, query: string) => {
-            // The handlesLike argument is intentionally ignored; the
-            // search runs against the entire library.
-            // (SMP API quirk preserved for behavioural parity.)
+            // The handle list is ignored and the whole library is searched;
+            // SMP filters the given list instead. The compatibility reference
+            // lists this difference.
             const q = String(query ?? '');
             if (!q) return new FbMetadbHandleList();
 

@@ -192,8 +192,8 @@ export const ui = {
     /**
      * Show, restore and request foreground activation for the exact window id,
      * or the caller's top-level window when omitted (including a panel's host).
-     * Supersedes older popup focus-restoration work. Windows may refuse foreground
-     * activation; a successful response only confirms that the request was made.
+     * Windows may refuse foreground activation; a successful response only
+     * confirms that the request was made.
      */
     focus: (windowId?: string) =>
         call(
@@ -202,10 +202,10 @@ export const ui = {
         ),
     /** Remove keyboard focus from the calling window. */
     blur: () => call('window.blur'),
-    /** Flash the calling window's title bar or frame. */
+    /** Flash the calling window's caption and taskbar button, or stop with `enabled: false`. */
     flash: (opts: WindowFlashParams) =>
         call('window.flash', opts),
-    /** Flash the calling window's taskbar button. */
+    /** Flash the calling window's taskbar button and caption `count` times. */
     flashTaskbar: (count?: number) =>
         call('window.flashTaskbar', {
             ...(count != null ? { count } : {}),
@@ -400,7 +400,12 @@ export const ui = {
     /** Report development server settings and address for hot reload. */
     getDevServerConfig: () =>
         call('window.getDevServerConfig'),
-    /** Configure the development server settings for the next page load. */
+    /**
+     * Configure the development server settings for the next page load.
+     * `devServerUrl` must be an http or https URL on `localhost`,
+     * `127.x.x.x` or `[::1]`, or empty; any other address resolves with
+     * `PERMISSION_DENIED` and changes neither setting.
+     */
     setDevServerConfig: (opts: WindowSetDevServerConfigParams) =>
         call('window.setDevServerConfig', opts),
     /** Open the main window's native context menu at coordinates or cursor position. */
@@ -408,4 +413,17 @@ export const ui = {
         call('ui.showContextMenu', {
             ...(x != null ? { x, y } : {}),
         }),
+
+    // === User interface module ===
+    /**
+     * List the registered user interface modules and mark the one foobar2000 loads at startup.
+     * @experimental
+     */
+    getModules: () => call('ui.getModules'),
+    /**
+     * Make `guid` the user interface module foobar2000 loads at startup, then restart
+     * foobar2000. Resolves with `restarting: false` when the module was already selected.
+     * @experimental
+     */
+    setModule: (guid: string) => call('ui.setModule', { guid }),
 };

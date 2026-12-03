@@ -19,9 +19,8 @@ interface SelectionResponse {
  * - `SetPlaylistSelectionTracking()`         → `selection.setPlaylistTracking` (`{ mode: 'selection' }`)
  * - `SetPlaylistTracking()`                  → `selection.setPlaylistTracking` (`{ mode: 'playlist' }`)
  *
- * Returns a Promise that resolves with the C++ handler envelope.
- * Callers should always `await` the result because the host may
- * refuse the request asynchronously.
+ * Each method resolves with `true` when the host accepted the call, and
+ * `false` when the host refused it or the SMP layer has no bridge.
  */
 export class FbUiSelectionHolder {
     /**

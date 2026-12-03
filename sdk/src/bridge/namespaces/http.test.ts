@@ -420,6 +420,105 @@ describe('http namespace', () => {
             url: 'https://192.168.1.10/file.bin',
             saveTo: 'C:\\out\\f.bin',
             insecureTls: true,
+            async: true,
+        });
+    });
+
+    describe('http.download without async', () => {
+        function nativeWithDownloadEvents(): { native: MockNative; emit: (payload: unknown) => void } {
+            const native = makeNative();
+            const handlers = new Set<(payload: unknown) => void>();
+            native.on.mockImplementation((event: string, h: (payload: unknown) => void) => {
+                if (event === 'http:downloadComplete') handlers.add(h);
+            });
+            native.off.mockImplementation((event: string, h: (payload: unknown) => void) => {
+                if (event === 'http:downloadComplete') handlers.delete(h);
+            });
+            return { native, emit: (payload) => handlers.forEach((h) => h(payload)) };
+        }
+
+        it('downloads asynchronously and resolves with the outcome, as a blocking download does', async () => {
+            const { native, emit } = nativeWithDownloadEvents();
+            native.invoke.mockResolvedValue({ success: true, async: true, requestId: 'dl-1', message: 'Download started' });
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            const promise = http.download('https://example.com/f.bin', 'C:\\out\\f.bin');
+            // A macrotask lets the receipt reach the wrapper first.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            emit({ requestId: 'other', success: true, status: 200, bytesWritten: 1, path: 'C:\\x' });
+            emit({ requestId: 'dl-1', success: true, status: 200, bytesWritten: 42, path: 'C:\\out\\f.bin' });
+
+            await expect(promise).resolves.toEqual({ success: true, status: 200, bytesWritten: 42, path: 'C:\\out\\f.bin' });
+            expect(native.invoke).toHaveBeenCalledWith('http.download', {
+                url: 'https://example.com/f.bin',
+                saveTo: 'C:\\out\\f.bin',
+                async: true,
+            });
+            expect(warn).not.toHaveBeenCalled();
+            warn.mockRestore();
+        });
+
+        it('resolves a failed download with its error and leaves it out of the default logger', async () => {
+            const { native, emit } = nativeWithDownloadEvents();
+            native.invoke.mockResolvedValue({ success: true, async: true, requestId: 'dl-2' });
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            const promise = http.download('https://example.com/f.bin', 'C:\\out\\f.bin');
+            // A macrotask lets the receipt reach the wrapper first.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            emit({ requestId: 'dl-2', success: false, error: 'HTTP 500', code: 'OPERATION_FAILED' });
+
+            await expect(promise).resolves.toEqual({ success: false, error: 'HTTP 500', code: 'OPERATION_FAILED' });
+            expect(warn).not.toHaveBeenCalled();
+            warn.mockRestore();
+        });
+
+        it('uses an outcome that arrives before the receipt', async () => {
+            const { native, emit } = nativeWithDownloadEvents();
+            native.invoke.mockImplementation(async () => {
+                emit({ requestId: 'dl-3', success: true, status: 200, bytesWritten: 7, path: 'C:\\out\\f.bin' });
+                return { success: true, async: true, requestId: 'dl-3' };
+            });
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            await expect(http.download('https://example.com/f.bin', 'C:\\out\\f.bin')).resolves.toEqual({
+                success: true, status: 200, bytesWritten: 7, path: 'C:\\out\\f.bin',
+            });
+        });
+
+        it('returns a refused receipt without retrying as a blocking download', async () => {
+            const { native } = nativeWithDownloadEvents();
+            native.invoke.mockResolvedValueOnce({
+                success: false, error: 'Too many concurrent requests', code: 'OPERATION_FAILED',
+            });
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            await expect(http.download('https://example.com/f.bin', 'C:\\out\\f.bin')).resolves.toEqual({
+                success: false, error: 'Too many concurrent requests', code: 'OPERATION_FAILED',
+            });
+            expect(native.invoke).toHaveBeenCalledTimes(1);
+        });
+
+        it('passes an explicit async: false through unchanged', async () => {
+            const native = makeNative();
+            native.invoke.mockResolvedValue({ success: true, status: 200, bytesWritten: 3, path: 'C:\\out\\f.bin' });
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            await http.download('https://example.com/f.bin', 'C:\\out\\f.bin', { async: false });
+
+            expect(native.invoke).toHaveBeenCalledTimes(1);
+            expect(native.invoke).toHaveBeenCalledWith('http.download', {
+                url: 'https://example.com/f.bin',
+                saveTo: 'C:\\out\\f.bin',
+                async: false,
+            });
         });
     });
 
@@ -518,5 +617,111 @@ describe('http namespace', () => {
         expect(Array.from(bytes)).toEqual([
             0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
         ]);
+    });
+    describe('http.request and its signal', () => {
+        function nativeWithResponses(): { native: MockNative; emit: (payload: unknown) => void } {
+            const native = makeNative();
+            const handlers = new Set<(payload: unknown) => void>();
+            native.on.mockImplementation((event: string, h: (payload: unknown) => void) => {
+                if (event === 'http:response') handlers.add(h);
+            });
+            native.off.mockImplementation((event: string, h: (payload: unknown) => void) => {
+                if (event === 'http:response') handlers.delete(h);
+            });
+            return { native, emit: (payload) => handlers.forEach((h) => h(payload)) };
+        }
+        const receipt = { success: true, async: true, requestId: 'req-7' };
+
+        it('cancels the host request after timeout + 5 s when no signal is given', async () => {
+            vi.useFakeTimers();
+            try {
+                const { native } = nativeWithResponses();
+                native.invoke.mockResolvedValue(receipt);
+                vi.stubGlobal('window', { fb2k: native });
+                const { http } = await import('./http.js');
+
+                let rejected = false;
+                const promise = http.request('https://example.com/big', { timeout: 1000 });
+                const outcome = expect(promise).rejects.toThrow(/clientTimeout=6000ms/);
+                promise.catch(() => { rejected = true; });
+                await vi.advanceTimersByTimeAsync(5999);
+                expect(rejected).toBe(false);
+                await vi.advanceTimersByTimeAsync(1);
+
+                await outcome;
+                expect(native.invoke).toHaveBeenCalledWith('http.abort', { requestId: 'req-7' });
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('waits past the client timeout when a signal is given', async () => {
+            vi.useFakeTimers();
+            try {
+                const { native, emit } = nativeWithResponses();
+                native.invoke.mockResolvedValue(receipt);
+                vi.stubGlobal('window', { fb2k: native });
+                const { http } = await import('./http.js');
+
+                const promise = http.request('https://example.com/big', {
+                    timeout: 1000,
+                    signal: new AbortController().signal,
+                });
+                await vi.advanceTimersByTimeAsync(120000);
+                emit({ requestId: 'req-7', success: true, status: 200, body: 'late' });
+
+                await expect(promise).resolves.toMatchObject({ body: 'late' });
+                expect(native.invoke.mock.calls.some((c) => c[0] === 'http.abort')).toBe(false);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('cancels the host request and rejects with the reason when the signal aborts', async () => {
+            const { native } = nativeWithResponses();
+            native.invoke.mockImplementation(async (method: string) =>
+                method === 'http.abort' ? { success: true, cancelled: true } : receipt);
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+            const controller = new AbortController();
+
+            const promise = http.request('https://example.com/big', { signal: controller.signal });
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            const reason = new Error('stop');
+            controller.abort(reason);
+
+            await expect(promise).rejects.toBe(reason);
+            expect(native.invoke).toHaveBeenCalledWith('http.abort', { requestId: 'req-7' });
+            expect(native.invoke).toHaveBeenCalledWith('http.get', { url: 'https://example.com/big' });
+        });
+
+        it('cancels the host request when the signal aborts before the receipt arrives', async () => {
+            const { native } = nativeWithResponses();
+            let answer: (value: unknown) => void = () => {};
+            native.invoke.mockImplementation((method: string) =>
+                method === 'http.abort'
+                    ? Promise.resolve({ success: true, cancelled: true })
+                    : new Promise((resolve) => { answer = resolve; }));
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+            const controller = new AbortController();
+
+            const promise = http.request('https://example.com/big', { signal: controller.signal });
+            controller.abort();
+            await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+            answer(receipt);
+            await vi.waitFor(() =>
+                expect(native.invoke).toHaveBeenCalledWith('http.abort', { requestId: 'req-7' }));
+        });
+
+        it('rejects at once for a signal that has already aborted', async () => {
+            const native = makeNative();
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            await expect(http.request('https://example.com/', { signal: AbortSignal.abort() }))
+                .rejects.toMatchObject({ name: 'AbortError' });
+            expect(native.invoke).not.toHaveBeenCalled();
+        });
     });
 });

@@ -114,21 +114,15 @@ export const player = {
             path,
         }),
     /**
-     * Begin playback of the supplied paths.
+     * Add the paths to the active playlist and start one of the added tracks.
      *
-     * Accepts either a single numeric `startIndex` matching the
-     * original `(paths, startIndex)` signature or an options object
-     * `{ startIndex?, replace? }` that additionally controls whether
-     * the active playlist is cleared before insertion.
-     *
-     * @param paths - Absolute file paths. Each entry may carry a
-     *                `|subsong:N` suffix for CUE tracks.
-     * @param options - Numeric `startIndex` (0-based offset into the
-     *                  active playlist), **or** an options object:
-     *                  - `startIndex` selects the entry to start
-     *                    playback from (0-based);
-     *                  - `replace: true` clears the active playlist
-     *                    before inserting; `false` (default) appends.
+     * @param paths - File paths, each optionally with a `|subsong:N` suffix.
+     * @param options - `startIndex` alone, or an options object:
+     *                  - `startIndex`: which of the added tracks to start
+     *                    with, counted among the tracks that resolved; a
+     *                    value past the end starts the first. Defaults to `0`.
+     *                  - `replace`: `true` clears the active playlist before
+     *                    adding; `false` (default) appends.
      */
     playPaths: ((
         paths: string[],

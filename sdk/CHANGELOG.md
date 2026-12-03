@@ -5,6 +5,63 @@ All notable changes to the foo-webview-sdk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Released together with foo_ui_webview2 2.3.0.
+
+### Added
+
+- Experimental `audio.getAudioStreams(path)`, `audio.getAudioStreamSelection(path)` and
+  `audio.setAudioStream(path, index?, options?)` list and choose the audio stream of a
+  multi-stream file. Omit `index` to return to the default stream. The playing track restarts
+  at its current position unless `options.restart` is `false`. `audio:audioStreamChanged`
+  follows changes made through `setAudioStream`.
+- `webview.getTemplates()` and `webview.setTemplate(name)` list the templates that can be
+  loaded and make one the global active template.
+- Experimental `ui.getModules()` and `ui.setModule(guid)` list the foobar2000 user interface
+  modules and switch to one; switching restarts foobar2000.
+- Experimental `library.createList(query, sort?)`, `getListTracks(listId, options?)`,
+  `addListToPlaylist(listId, indices?, playlist?)` and `releaseList(listId)` keep the tracks
+  matching a query in the host and add them to a playlist by position, so the paths do not pass
+  through the page.
+- `tray.setClickAction(action, gesture?)` takes `gesture`: `'click'`, `'doubleClick'` or
+  `'middleClick'`. Besides `'toggleMainWindow'`, `action` accepts `'showMainWindow'` and the
+  playback actions of `TrayMenuItem.playbackAction`.
+- `http.request(url, options)` takes `options.signal`, which limits the whole request in place
+  of the client-side timeout of `timeout` plus 5 seconds. Pass, for example,
+  `AbortSignal.timeout(300000)` for a large or slow response. Aborting the signal cancels the
+  request on the host.
+- Tray menu and `menu.show()` rows: a `slider` takes `step`, and a `rating` takes `max`, the
+  number of stars from 1 to 10. Tray rows can follow the host state through `hostState` and
+  `states`, switch the playback order through `playbackOrder`, and set the volume through
+  `bind: 'volume'` with `volumeScale`. `playbackAction` also accepts `'toggle-mute'`,
+  `'volume-up'` and `'volume-down'`.
+- `MediaElementFollower.suspend()` and `resume()`: stop and restart following while the source and
+  its buffered data stay loaded, for example while the element is hidden.
+
+### Changed
+
+- `http.download(url, saveTo)` without `async` downloads asynchronously and resolves once the
+  file is written, however long that takes. It no longer blocks foobar2000, and it emits
+  `http:downloadComplete` as well. Pass `{ async: false }` for a blocking download.
+- `http.download(url, saveTo)` no longer falls back to a blocking download when the host already
+  runs 10 requests. The host queues the request instead.
+- `config.setAdvancedConfigValue(guid, value)` resolves with a `PERMISSION_DENIED` failure for the
+  host's security entries, such as local network access. They can only be changed in Preferences.
+- `ui.setDevServerConfig(opts)` resolves with a `PERMISSION_DENIED` failure when `devServerUrl` is
+  not on `localhost`, `127.x.x.x` or `[::1]`, and changes neither setting.
+
+### Fixed
+
+- A call that opens a modal dialog or a menu, such as `dialog.openFile`, waits until it closes
+  instead of rejecting with `TIMEOUT` after 30 seconds.
+- `MediaElementFollower` no longer seeks when playback moves on to the next chapter of the same
+  file, so the picture does not freeze between consecutive chapters.
+- `MediaElementFollower` no longer seeks every 100 ms while foobar2000 is paused or stopped. Each
+  seek dropped the element's `readyState` to `HAVE_METADATA` until the frame was ready again.
+- `MediaElementFollower.setSource()` for the same file while its URL is still being requested
+  settles with that request. It resolved at once and missed a failure of that request.
+
 ## [2.2.0] - 2026-11-11
 
 Released together with foo_ui_webview2 2.2.0.

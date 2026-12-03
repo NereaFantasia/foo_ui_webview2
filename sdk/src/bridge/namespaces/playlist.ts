@@ -66,7 +66,8 @@ export const playlist = {
      * `PlaylistTrackPartial`. `formats` maps column names to Title
      * Formatting patterns; each row carries their values under `formats`.
      * An unknown field name resolves with
-     * `{ success: false, code: 'INVALID_PARAMS' }`.
+     * `{ success: false, code: 'INVALID_PARAMS' }`. A playlist that does not
+     * exist answers an empty page.
      *
      * Compare `total` with {@link playlist.getGroupRuns}'s `total` for the
      * same playlist to detect a change in track count between the reads.
@@ -505,10 +506,12 @@ export const playlist = {
         subscribe('playlist:autoplaylistUIResult', callback),
     /**
      * Create a playlist that foobar2000 fills from a library query and keeps up to date.
+     * A query that foobar2000 cannot parse gives an empty playlist, and the call still succeeds.
      *
      * @param name - Playlist name.
      * @param query - foobar2000 query string (e.g. `artist HAS rock`).
-     * @param sort - Title formatting pattern for sorting.
+     * @param sort - Title formatting pattern for sorting. When set, it overrides a `SORT BY`
+     *   clause in `query`. For descending order, put `SORT DESCENDING BY` in `query` and omit this.
      * @param keepSorted - Whether to re-sort automatically when new items match.
      */
     createAutoplaylist: (
@@ -525,10 +528,11 @@ export const playlist = {
         }),
     /**
      * Turn an existing playlist into an autoplaylist; its tracks are replaced by the query results.
+     * A query that foobar2000 cannot parse empties the playlist, and the call still succeeds.
      *
      * @param playlist - Target playlist index or GUID.
      * @param query - foobar2000 query string.
-     * @param sort - Title formatting pattern for sorting.
+     * @param sort - Title formatting pattern for sorting, as for `createAutoplaylist`.
      * @param keepSorted - Whether to re-sort automatically when new items match.
      */
     convertToAutoplaylist: (

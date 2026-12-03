@@ -242,7 +242,8 @@ export class Bridge {
      *          name in `details.method`. It rejects instead when no
      *          handler answers, for example for an unknown method, an
      *          exception inside the handler, no answer within 30 s, or a
-     *          call from a subframe.
+     *          call from a subframe. A call that opens a modal dialog or
+     *          a menu waits until it closes.
      */
     async invoke<TResp = unknown>(
         method: string,

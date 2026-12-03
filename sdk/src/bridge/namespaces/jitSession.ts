@@ -36,7 +36,7 @@ export const jitSession = {
     release: (params: JitSessionReleaseParams) => call('jitSession.release', params),
     /**
      * Snapshot native playback and its queue for a later adoption without changing either; the
-     * snapshot token expires after 30 seconds. Adoption itself is not available yet.
+     * snapshot expires after 30 seconds unadopted. {@link jitSession.adoptNative} commits it.
      * @experimental
      */
     prepareAdoption: (params: JitSessionPrepareAdoptionParams) => call('jitSession.prepareAdoption', params),

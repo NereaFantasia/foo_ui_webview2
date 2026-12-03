@@ -3,10 +3,11 @@ import { getFb } from './runtime.js';
 import type { FbConsoleUpdateDetail } from './types.js';
 
 /**
- * `<fb-console>` — foobar2000 console log viewer.
+ * `<fb-console>` — viewer for the component log file `webview_ui.log`.
  *
- * Polls `fb.log.read(maxLines)` on a fixed interval and renders one
- * row per line. Auto-scrolls to the bottom whenever the buffer grows
+ * Shows the lines pages write with `fb.log.write`, not the foobar2000
+ * console. Polls `fb.log.read(maxLines)` on a fixed interval and renders
+ * one row per line. Auto-scrolls to the bottom whenever the buffer grows
  * (toggle off via `auto-scroll="false"`).
  *
  * Attributes:

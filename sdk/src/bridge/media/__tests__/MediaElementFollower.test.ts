@@ -464,6 +464,64 @@ describe('MediaElementFollower', () => {
         expect(element.currentTime).toBe(0);
     });
 
+    it('aligns a paused element only when its frame is visibly off', async () => {
+        await playing();
+        let time = element.currentTime;
+        const seeks: number[] = [];
+        Object.defineProperty(element, 'currentTime', {
+            configurable: true,
+            get: () => time,
+            set: (value: number) => { seeks.push(value); time = value; },
+        });
+        clock.state = 'paused';
+        clock.seconds = 10.03;
+        clock.emit('state');
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(element.paused).toBe(true);
+        expect(seeks).toEqual([]);
+        clock.seconds = 10.5;
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(seeks).toEqual([10.5]);
+    });
+
+    it('keeps the source while suspended and resumes with the usual drift correction', async () => {
+        const follower = await playing();
+        follower.suspend();
+        expect(element.paused).toBe(true);
+        element.play.mockClear();
+        clock.seconds = 10.2;
+        await vi.advanceTimersByTimeAsync(500);
+        expect(element.play).not.toHaveBeenCalled();
+        expect(element.currentTime).toBe(10);
+        expect(element.src).toBe('https://media.test/first');
+        follower.resume();
+        await flush();
+        expect(element.currentTime).toBe(10);
+        expect(element.playbackRate).toBe(1.05);
+        expect(element.paused).toBe(false);
+        follower.suspend();
+        clock.seconds = 30;
+        follower.resume();
+        expect(element.currentTime).toBe(30);
+    });
+
+    it('loads a source selected while suspended but plays it only after resume', async () => {
+        const follower = await playing();
+        follower.suspend();
+        clock.emit('track');
+        clock.seconds = 5;
+        element.play.mockClear();
+        await follower.setSource('next.mp4');
+        element.metadata();
+        await vi.advanceTimersByTimeAsync(300);
+        expect(element.assigned).toHaveLength(2);
+        expect(element.play).not.toHaveBeenCalled();
+        follower.resume();
+        await flush();
+        expect(element.currentTime).toBe(5);
+        expect(element.paused).toBe(false);
+    });
+
     it('clamps offset targets to the media timeline and keeps a negative target paused', async () => {
         await playing(-20);
         expect(element.currentTime).toBe(0);
@@ -508,6 +566,24 @@ describe('MediaElementFollower', () => {
         expect(element.currentTime).toBe(21.5);
     });
 
+    it('continues into the next chapter of the same file without seeking', async () => {
+        const follower = make();
+        await follower.setSource('movie.mkv|subsong:1');
+        element.metadata();
+        await flush();
+        // The element runs slightly past the chapter end before the new track arrives,
+        // and the host reports the playing state right after it.
+        element.currentTime = 20.08;
+        clock.emit('track');
+        clock.seconds = 0;
+        await follower.setSource('movie.mkv|subsong:2', { timelineOffset: 20 });
+        clock.emit('state');
+        await flush();
+        expect(element.currentTime).toBe(20.08);
+        expect(element.playbackRate).toBeCloseTo(0.96);
+        expect(element.paused).toBe(false);
+    });
+
     it('replaces the resource for another file or after the kept resource failed', async () => {
         const follower = await playing();
         clock.emit('track');
@@ -522,6 +598,30 @@ describe('MediaElementFollower', () => {
         expect(bridge.invoke).toHaveBeenCalledTimes(3);
         expect(follower.error).toBeNull();
     });
+
+    it.each(['success', 'failure'] as const)(
+        'settles a same-file call made during the URL request with that request on %s', async (outcome) => {
+            const pending = deferred<MediaGetStreamUrlResponse>();
+            vi.mocked(bridge.invoke).mockReturnValueOnce(pending.promise);
+            const follower = make();
+            const first = follower.setSource('movie.mkv|subsong:1');
+            let settled = false;
+            const second = follower.setSource('movie.mkv|subsong:2');
+            void second.then(() => { settled = true; }, () => { settled = true; });
+            await flush();
+            expect(settled).toBe(false);
+            if (outcome === 'success') {
+                pending.resolve(issued('https://media.test/movie'));
+                await Promise.all([first, second]);
+                expect(element.src).toBe('https://media.test/movie');
+            } else {
+                pending.resolve({ success: false, code: 'NOT_FOUND', error: 'missing' });
+                await expect(first).rejects.toMatchObject({ code: 'NOT_FOUND' });
+                await expect(second).rejects.toMatchObject({ code: 'NOT_FOUND' });
+            }
+            expect(bridge.invoke).toHaveBeenCalledTimes(1);
+        },
+    );
 
     it('rejects a non-finite timeline offset without changing the source', async () => {
         const follower = await playing();

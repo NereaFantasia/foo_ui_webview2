@@ -11,4 +11,12 @@ export const webview = {
      * the time of the call.
      */
     getSource: () => call('webview.getSource'),
+    /** List the templates that `setTemplate` accepts and name the global active template. */
+    getTemplates: () => call('webview.getTemplates'),
+    /**
+     * Make `name` the global active template, then reload the windows and panels that follow
+     * the global template. The calling page reloads after the promise settles when it follows
+     * the global template.
+     */
+    setTemplate: (name: string) => call('webview.setTemplate', { name }),
 };

@@ -24,14 +24,14 @@ export type TrayMenuPosition = NonNullable<TrayMenuConfig['customPosition']>;
  * See the taskbar-tray page of the API reference for the full contract.
  */
 export const tray = {
-    /** Create the tray icon, preserving any previously configured click action. */
+    /** Create the tray icon, keeping the click actions already configured. */
     create: (opts: { icon?: string | null; tooltip?: string } = {}) =>
         call('tray.create', {
             ...(opts.icon != null ? { icon: opts.icon } : {}),
             ...(opts.tooltip !== undefined ? { tooltip: opts.tooltip } : {}),
         }),
 
-    /** Remove the icon, cancel pending clicks and reset the click action to `event`. */
+    /** Remove the icon, cancel pending clicks and restore the default action of every icon gesture. */
     destroy: () => call('tray.destroy', {}),
 
     /** Replace the tray icon image; omit or pass null to fall back to the main icon. */
@@ -40,7 +40,7 @@ export const tray = {
             ...(icon != null ? { icon } : {}),
         }),
 
-    /** Update the hover tooltip (max 128 characters). */
+    /** Update the hover tooltip; text beyond 127 UTF-16 code units is cut off, and `''` clears it. */
     setTooltip: (tooltip: string) =>
         call('tray.setTooltip', {
             tooltip,
@@ -94,16 +94,21 @@ export const tray = {
         }),
 
     /**
-     * Select the process-wide left-click action, even before creating the icon.
-     * `event` preserves existing click notifications. `toggleMainWindow` handles each
-     * gesture natively, including while the page is suspended, and emits neither
-     * click nor double-click events. It preserves window placement and tray settings.
+     * Select the process-wide action of an icon gesture, even before creating the
+     * icon. `gesture` defaults to `'click'`, the left click; `'doubleClick'` and
+     * `'middleClick'` are the others. `event` preserves existing click
+     * notifications. `toggleMainWindow`, `showMainWindow` and the playback actions
+     * run natively, including while the page is suspended, and emit no click
+     * events. Which actions each gesture accepts is listed with
+     * `TraySetClickActionParams`; any other combination is rejected.
      * Every call cancels pending clicks; the latest successful caller wins.
      * Remove click handlers that issue window commands before enabling native mode;
      * events already queued in a page cannot be recalled. Panel mode is unsupported.
      */
-    setClickAction: (action: TraySetClickActionParams['action']) =>
-        call('tray.setClickAction', { action }),
+    setClickAction: (
+        action: TraySetClickActionParams['action'],
+        gesture?: TraySetClickActionParams['gesture'],
+    ) => call('tray.setClickAction', gesture === undefined ? { action } : { action, gesture }),
 
     /** Resolve whether the tray icon currently exists. */
     isVisible: () => call('tray.isVisible', {}),

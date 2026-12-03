@@ -14,8 +14,8 @@ type NormalizeMode = 'adaptive' | 'gamma' | 'histogram';
  * renders it onto a Canvas in a SoundCloud-style asymmetric mirror:
  * tall top half (~72 %) with a faint reflection below.
  *
- * Click anywhere on the canvas to seek; we emit `fb-seek` so theme
- * code can intercept before the host commit.
+ * A click on the canvas seeks there, then emits `fb-seek` with the
+ * position and progress; the event cannot cancel the seek.
  *
  * Attributes:
  * - `src`           — explicit path; when set, suppresses
@@ -83,7 +83,7 @@ export class FbWaveform extends FbBaseElement {
             if (!this._duration) return;
             const me = e as MouseEvent;
             const rect = this._canvas.getBoundingClientRect();
-            // B5: zero-width guard avoids divide-by-zero on layout race.
+            // The canvas can have zero width while layout is pending.
             if (!rect.width) return;
             const x = me.clientX - rect.left;
             const progress = x / rect.width;

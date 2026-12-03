@@ -91,7 +91,9 @@ interface SmpHostShape {
  * - `Eval` / `EvalWithMetadb` → `titleformat.eval` (`{ path, pattern }`).
  * - `EvalWithMetadbs` → `titleformat.evalBatch` (`{ paths, pattern }`).
  *
- * Each path is the track's handle id, `|subsong:N` suffix included.
+ * Each path is the track's handle id, `|subsong:N` suffix included. A method
+ * that has a track to evaluate throws an `Error` when the SMP layer has no
+ * bridge.
  *
  * The single-pattern shape is preserved (rather than upgraded to the
  * newer `titleformat.evalFields` API) because SMP scripts depend on
@@ -111,7 +113,7 @@ export class FbTitleFormat {
 
     /**
      * Evaluate against the current now-playing track. Returns the empty
-     * string when nothing is playing or the bridge is unavailable.
+     * string when nothing is playing.
      */
     async Eval(_force?: boolean): Promise<string> {
         const cache = (globalThis as { smp?: SmpHostShape }).smp?.cache;

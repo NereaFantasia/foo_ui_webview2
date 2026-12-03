@@ -59,8 +59,7 @@ export const titleformat = {
         }),
     /**
      * Batch variant of {@link evalFields}. Compiles the merged pattern
-     * once and applies it to every path — host-side optimisation gives
-     * roughly 10× speedup vs. calling {@link evalFields} per track.
+     * once and applies it to every path in one call.
      *
      * Each row carries its own `infoAvailable` flag with the same meaning
      * and the same merged-script limitation as {@link evalFields}. Keys of

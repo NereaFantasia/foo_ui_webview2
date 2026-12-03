@@ -80,7 +80,7 @@ export function createPlaylistRefresher(
                     ? playing.index
                     : all.findIndex((p) => p && p.isPlaying);
         } catch (e) {
-            // Silent: only emitted in debug mode.
+            // A failed refresh keeps the previous playlist fields.
             void e;
         }
     };
@@ -222,9 +222,8 @@ export function attachCacheEventSubscriptions(
 }
 
 /**
- * Pull the full set of cache fields from the bridge in parallel.
- *
- * Mirrors `_populateCache(opts)` from `sdk/smp-compat.js:1710-1795`.
+ * Read the playback, playlist and setting fields of the cache from the
+ * bridge in parallel; `includePaths` also reads the paths and the version.
  */
 export async function populateCache(
     fb: SmpBridgeShape,

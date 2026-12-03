@@ -74,8 +74,8 @@ const HEADER_LABELS: Record<LibraryView, string> = {
  *
  * Attributes (all observed):
  * - `view`   — `'artist' | 'album' | 'genre'` (default `'artist'`).
- * - `sort`   — currently passed through; default `'name'`.
- * - `filter` — currently passed through; default empty.
+ * - `sort`   — stored, default `'name'`; it does not change the tree.
+ * - `filter` — stored, default empty; it does not change the tree.
  *
  * Reflects host attributes: `view`, `item-count`.
  */

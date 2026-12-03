@@ -18,14 +18,18 @@ import type {
     HttpHeadResponse,
 } from '../../types/generated/responses.js';
 
+/** Downloads that {@link http.download} waits for itself; their failures reach the caller. */
+const _awaitedDownloads = new Set<string>();
+
 /**
  * Default failure logger for `http:downloadComplete`.
  *
- * `http.download` returns immediately with a `requestId` and signals its
- * eventual outcome via `http:downloadComplete`. Without a subscriber,
- * download failures silently disappear; this module-level handler
- * surfaces non-cancelled failures into `console.warn` so theme authors
- * notice them during development.
+ * A download started with `async: true` resolves with a receipt at once
+ * and reports its outcome only through `http:downloadComplete`. This
+ * module-level handler writes the non-cancelled failures of such
+ * downloads to `console.warn`, so theme authors notice them during
+ * development. Downloads that {@link http.download} waits for itself are
+ * skipped, since their promise reports the failure.
  *
  * Theme code wanting custom handling can detach the default logger via
  * {@link disableDefaultHttpDownloadLogger}, register its own
@@ -34,7 +38,7 @@ import type {
 let _defaultHttpDownloadLoggerOff: (() => void) | null = subscribe(
     'http:downloadComplete',
     (event: HttpDownloadCompletePayload) => {
-        if (event && event.success === false && !event.cancelled) {
+        if (event && event.success === false && !event.cancelled && !_awaitedDownloads.has(event.requestId)) {
             console.warn('[fb.http] download failed:', {
                 requestId: event.requestId,
                 path: event.path,
@@ -68,7 +72,9 @@ export interface HttpBinaryRequestOptions extends HttpRequestOptions {
 
 /**
  * Options for `http.download`: its parameters other than `url` and
- * `saveTo`. Defaults to synchronous mode with a 60 s host-side timeout.
+ * `saveTo`. Without `async`, the promise resolves once the file is written,
+ * however long that takes. `async: true` resolves with a receipt at once;
+ * `async: false` blocks the host, and the page stops waiting after 30 s.
  */
 export interface HttpDownloadOptions extends Omit<HttpDownloadParams, 'url' | 'saveTo'> {
     /**
@@ -116,7 +122,7 @@ export type HttpBinaryResponse = HttpBinarySuccess | ApiFailure;
  * rejects keys it does not declare, so they are dropped here.
  */
 function _wire(opts: HttpRequestOptions = {}): Omit<HttpGetParams, 'url'> {
-    const { verifyTls: _verifyTls, sync: _sync, ...wire } = opts;
+    const { verifyTls: _verifyTls, sync: _sync, signal: _signal, ...wire } = opts;
     return wire;
 }
 
@@ -309,10 +315,10 @@ function httpRequest(
     url: string,
     opts?: HttpRequestOptions,
 ): Promise<HttpGetSuccess | HttpBinarySuccess> {
-    const promise = _httpRequest(
-        { url, ..._wire(opts) },
-        typeof opts?.timeout === 'number' ? opts.timeout + 5000 : 35000,
-    );
+    const clientTimeoutMs = opts?.signal
+        ? undefined
+        : typeof opts?.timeout === 'number' ? opts.timeout + 5000 : 35000;
+    const promise = _httpRequest({ url, ..._wire(opts) }, opts?.signal, clientTimeoutMs);
     return _wantsBinary(opts) ? promise.then(_decodeBinarySuccess) : promise;
 }
 
@@ -322,10 +328,44 @@ function httpDownload(
     opts: HttpDownloadOptions = {},
 ): Promise<HttpDownloadResponse> {
     const { requestId: _requestId, verifyTls: _verifyTls, ...wire } = opts;
-    return call(
-        'http.download',
-        { url, saveTo, ...wire },
-    );
+    const params: HttpDownloadParams = { url, saveTo, ...wire };
+    return wire.async === undefined ? _awaitDownload(params) : call('http.download', params);
+}
+
+/**
+ * Downloads asynchronously and resolves with what a blocking download
+ * returns, without the 30 s limit of a blocking call. Past the host's
+ * concurrent request limit the download waits in the host's queue.
+ */
+async function _awaitDownload(params: HttpDownloadParams): Promise<HttpDownloadResponse> {
+    let requestId: string | undefined;
+    let deliver: ((event: HttpDownloadCompletePayload) => void) | undefined;
+    // Kept until the receipt names the request, in case an outcome arrives first.
+    const early = new Map<string, HttpDownloadCompletePayload>();
+    const off = subscribe('http:downloadComplete', (event: HttpDownloadCompletePayload) => {
+        if (!event) return;
+        if (requestId === undefined) early.set(event.requestId, event);
+        else if (event.requestId === requestId) deliver?.(event);
+    });
+    try {
+        const receipt = await call('http.download', { ...params, async: true });
+        if (receipt.success === false) return receipt;
+        // A host that answered with the downloaded file instead of a receipt.
+        if (!receipt.async || !receipt.requestId) return receipt;
+        const id = receipt.requestId;
+        requestId = id;
+        _awaitedDownloads.add(id);
+        try {
+            const event = early.get(id)
+                ?? await new Promise<HttpDownloadCompletePayload>((resolve) => { deliver = resolve; });
+            const { requestId: _id, cancelled: _cancelled, ...outcome } = event;
+            return outcome as HttpDownloadResponse;
+        } finally {
+            _awaitedDownloads.delete(id);
+        }
+    } finally {
+        off();
+    }
 }
 
 /**
@@ -363,15 +403,18 @@ export const http = {
     /**
      * Event-driven GET that awaits the `http:response` event. The
      * host may either respond synchronously (`async: false`) or queue
-     * the request and deliver the result via `http:response`. A
-     * client-side timeout (default 35 s, or `opts.timeout + 5000` ms)
-     * guards against the event never arriving.
+     * the request and deliver the result via `http:response`.
+     *
+     * `opts.timeout` applies to each network phase on the host. The whole
+     * request is limited by `opts.signal` when given, and otherwise by a
+     * client-side timeout of `opts.timeout + 5000` ms (35 s by default).
+     * Aborting the signal or reaching the client timeout cancels the host
+     * request and rejects, with the signal's reason or with an `Error`.
      *
      * Unlike the other verbs it resolves with the success branch only.
      * A failure the host reports rejects with an `Error` whose message
      * is the failure's `error`; a failure delivered by `http:response`
-     * also carries that payload as the error's `response`. The client
-     * timeout rejects as well, after aborting the host request.
+     * also carries that payload as the error's `response`.
      */
     request: httpRequest,
 };
@@ -380,77 +423,81 @@ export const http = {
 type HttpResponseEvent = HttpResponse & { requestId: string };
 
 /**
- * Wraps a verb-specific invoke into a Promise that resolves on the
- * first `http:response` event whose `requestId` matches the dispatched
- * call. Cleans up the listener and the client-side watchdog on every
- * exit path so concurrent calls cannot leak.
- *
- * `clientTimeoutMs` should be slightly larger than the host-side
- * timeout in `payload.timeout`; defaults to 35 s.
+ * Sends `http.get` and resolves with the first `http:response` event whose
+ * `requestId` matches the receipt. Aborting `signal`, or `clientTimeoutMs`
+ * elapsing after the receipt, cancels the host request and rejects. The
+ * listener and the timer are removed on every exit path so concurrent calls
+ * cannot leak.
  */
 function _httpRequest(
     payload: HttpGetParams,
-    clientTimeoutMs = 35000,
+    signal?: AbortSignal,
+    clientTimeoutMs?: number,
 ): Promise<HttpGetSuccess> {
     return new Promise<HttpGetSuccess>((resolve, reject) => {
-        let timerId: ReturnType<typeof setTimeout> | null = null;
+        if (signal?.aborted) {
+            reject(signal.reason);
+            return;
+        }
+        let requestId: string | undefined;
+        let settled = false;
         let off: (() => void) | null = null;
+        let timerId: ReturnType<typeof setTimeout> | undefined;
 
-        const cleanup = (): void => {
-            if (timerId !== null) {
-                clearTimeout(timerId);
-                timerId = null;
-            }
-            if (off !== null) {
-                off();
-                off = null;
-            }
+        const abortHost = (): void => {
+            if (requestId === undefined) return;
+            call('http.abort', { requestId }).catch(() => {
+                /* swallow abort errors */
+            });
         };
+        const settle = (outcome: () => void): void => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timerId);
+            off?.();
+            off = null;
+            signal?.removeEventListener('abort', onAbort);
+            outcome();
+        };
+        const onAbort = (): void => {
+            abortHost();
+            settle(() => reject(signal?.reason));
+        };
+        signal?.addEventListener('abort', onAbort);
 
         call('http.get', payload)
             .then((init) => {
                 if (init.success === false) {
-                    cleanup();
-                    reject(new Error(init.error || 'HTTP request failed'));
+                    settle(() => reject(new Error(init.error || 'HTTP request failed')));
                     return;
                 }
                 // Synchronous path: host already returned the full response.
                 if (!init.async) {
-                    cleanup();
-                    resolve(init);
+                    settle(() => resolve(init));
                     return;
                 }
-
-                const requestId = init.requestId;
-                if (!requestId) {
-                    cleanup();
-                    reject(
-                        new Error(
-                            'HTTP async response missing requestId (host contract violation).',
-                        ),
-                    );
+                if (!init.requestId) {
+                    settle(() => reject(new Error('HTTP async response missing requestId (host contract violation).')));
                     return;
                 }
-
-                timerId = setTimeout(() => {
-                    cleanup();
-                    call('http.abort', { requestId })
-                        .catch(() => {
-                            /* swallow abort errors */
-                        });
-                    reject(
-                        new Error(
+                requestId = init.requestId;
+                // The signal fired while the receipt was on its way.
+                if (settled) {
+                    abortHost();
+                    return;
+                }
+                if (clientTimeoutMs !== undefined) {
+                    timerId = setTimeout(() => {
+                        abortHost();
+                        settle(() => reject(new Error(
                             `HTTP request timeout (clientTimeout=${clientTimeoutMs}ms, requestId=${requestId})`,
-                        ),
-                    );
-                }, clientTimeoutMs);
-
-                off = subscribe(
-                    'http:response',
-                    (raw: unknown) => {
-                        const data = raw as HttpResponseEvent | undefined;
-                        if (!data || data.requestId !== requestId) return;
-                        cleanup();
+                        )));
+                    }, clientTimeoutMs);
+                }
+                off = subscribe('http:response', (raw: unknown) => {
+                    const data = raw as HttpResponseEvent | undefined;
+                    if (!data || data.requestId !== requestId) return;
+                    settle(() => {
                         if (data.success) {
                             resolve(data);
                         } else {
@@ -459,12 +506,9 @@ function _httpRequest(
                             err.response = data;
                             reject(err);
                         }
-                    },
-                );
+                    });
+                });
             })
-            .catch((err) => {
-                cleanup();
-                reject(err);
-            });
+            .catch((err) => settle(() => reject(err)));
     });
 }

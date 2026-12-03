@@ -24,6 +24,7 @@ import type {
     LibraryGetAllParams,
     LibraryGetArtistsParams,
     LibraryGetChangesParams,
+    LibraryGetListTracksParams,
     LibraryGetRecentlyAddedParams,
     LibrarySearchParams,
 } from '../../types/generated/params.js';
@@ -256,6 +257,64 @@ export const library = {
             paths,
             ...(playlist != null ? playlistTarget(playlist) : {}),
         }),
+
+    // ── Host-held lists ─────────────────────────────────────────────────
+    /**
+     * Keep the tracks matching `query` as a list in the host, ordered by the
+     * Title Formatting expression `sort` (omitted, library order), and resolve
+     * with its `listId` and `total`. Read the list with
+     * {@link library.getListTracks} and add it to a playlist with
+     * {@link library.addListToPlaylist}, so paths never travel back to the
+     * host. The list belongs to the calling document and is gone once the
+     * document navigates; a document holds at most 16 lists.
+     * @experimental
+     */
+    createList: (query: string, sort?: string) =>
+        call('library.createList', {
+            query,
+            ...(sort != null ? { sort } : {}),
+        }),
+
+    /**
+     * Read one page of a list from {@link library.createList}. Rows have the
+     * shape of {@link library.search} rows; `index` is the position in the
+     * list.
+     * @experimental
+     */
+    getListTracks: (
+        listId: string,
+        options?: Omit<LibraryGetListTracksParams, 'listId'>,
+    ) =>
+        call('library.getListTracks', {
+            listId,
+            ...options,
+        }),
+
+    /**
+     * Append tracks of a list from {@link library.createList} to a playlist,
+     * by default the active one. `indices` are positions in the list, added in
+     * that order and allowed to repeat; omitted, the whole list is added in
+     * list order.
+     * @experimental
+     */
+    addListToPlaylist: (
+        listId: string,
+        indices?: number[],
+        playlist?: PlaylistRef,
+    ) =>
+        call('library.addListToPlaylist', {
+            listId,
+            ...(indices != null ? { indices } : {}),
+            ...(playlist != null ? playlistTarget(playlist) : {}),
+        }),
+
+    /**
+     * Release a list from {@link library.createList}. A `listId` the calling
+     * document does not hold is ignored.
+     * @experimental
+     */
+    releaseList: (listId: string) =>
+        call('library.releaseList', { listId }),
 
     // ── Roots / typed tree ──────────────────────────────────────────────
     /** Report the library's root folders. */

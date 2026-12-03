@@ -56,9 +56,6 @@ export function parseHandleId(handleId: unknown): SmpHandleId {
 
 /**
  * Strip the `|subsong:N` suffix from a handle-id (no-op on plain paths).
- *
- * Convenience helper used by `selection.set` / `metadata.read`-style
- * APIs that only accept a raw filesystem path.
  */
 export function stripSubsongSuffix(pathOrHandleId: unknown): string {
     return parseHandleId(pathOrHandleId).path;

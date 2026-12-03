@@ -268,6 +268,26 @@ export interface AudioGenerateFullWaveformParams {
 }
 
 /**
+ * Parameters for `audio.getAudioStreams`.
+ * List the audio streams of a file and mark the default one and the one foobar2000 decodes. A file whose input offers no stream information returns an empty list. Unrelated to `subscribeStream`, which delivers live PCM.
+ * @experimental
+ */
+export interface AudioGetAudioStreamsParams {
+    /** File path; a `|subsong:N` suffix is ignored. */
+    path: string;
+}
+
+/**
+ * Parameters for `audio.getAudioStreamSelection`.
+ * Report which audio stream of a file foobar2000 decodes, without reading the file again once `getAudioStreams` or `setAudioStream` has seen the path. Suited to polling.
+ * @experimental
+ */
+export interface AudioGetAudioStreamSelectionParams {
+    /** File path; a `|subsong:N` suffix is ignored. */
+    path: string;
+}
+
+/**
  * Parameters for `audio.getOutputInfo`.
  * Report foobar2000's volume.
  */
@@ -324,7 +344,7 @@ export type AudioGetSpectrumDebugStateParams = Record<string, never>;
 
 /**
  * Parameters for `audio.getStreamInfo`.
- * Report the format of the playing track.
+ * Report the format of the playing track. For a file with several audio streams this is the selected stream, which changes with `setAudioStream` while the audio keeps coming from the old stream until the track is reopened.
  */
 export type AudioGetStreamInfoParams = Record<string, never>;
 
@@ -357,6 +377,23 @@ export interface AudioGetWaveformParams {
  * Report whether foobar2000 provides an active visualization stream (required by `subscribeSpectrum` and `getWaveform`).
  */
 export type AudioIsVisualizationAvailableParams = Record<string, never>;
+
+/**
+ * Parameters for `audio.setAudioStream`.
+ * Store the audio stream foobar2000 decodes for a file, as the user's preference that the built-in stream selector shares. The stream changes when the file is opened again: the playing track keeps its current stream, so by default the host restarts it at the current position when it is this file and the selection changed. Fails with `NOT_SUPPORTED` when the file has no selectable streams.
+ * @experimental
+ */
+export interface AudioSetAudioStreamParams {
+    /** File path; a `|subsong:N` suffix is ignored. */
+    path: string;
+    /** Index of the stream to decode; omit to clear the preference and use the default stream. An index beyond the stream count fails with `INVALID_PARAMS`. */
+    index?: number;
+    /**
+     * Restart the playing track at its current position when it is this file and the selected stream changed. With `false` the new stream applies the next time the file is opened.
+     * @default true
+     */
+    restart?: boolean;
+}
 
 /**
  * Parameters for `audio.setChannelMode`.
@@ -653,7 +690,7 @@ export interface ConfigSetActiveDspPresetParams {
 
 /**
  * Parameters for `config.setAdvancedConfigValue`.
- * Write one Advanced preferences entry. The value has to suit the entry: a boolean for a `checkbox` or `radio` entry; a string or a number for an `integer` or `string` entry, where a number is stored as its decimal text (an `integer` entry drops the fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind cannot be written.
+ * Write one Advanced preferences entry. The value has to suit the entry: a boolean for a `checkbox` or `radio` entry; a string or a number for an `integer` or `string` entry, where a number is stored as its decimal text (an `integer` entry drops the fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind cannot be written. This component's security entries, which allow requests to the local network, invalid TLS certificates and insecure HTTP, can only be changed in Preferences; writing one fails with `PERMISSION_DENIED`.
  */
 export interface ConfigSetAdvancedConfigValueParams {
     /** Entry GUID rendered as `{...}`. */
@@ -1346,7 +1383,7 @@ export interface HttpDeleteParams {
      */
     timeout?: number;
     /**
-     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in.
+     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds.
      * @default true
      */
     async?: boolean;
@@ -1374,7 +1411,7 @@ export interface HttpDeleteParams {
 export interface HttpDownloadParams {
     /** URL to download; only `http` and `https` are allowed. */
     url: string;
-    /** File to write; path variables are expanded and missing folders are created. An existing file is replaced. */
+    /** File to write; path variables are expanded and missing folders are created. The download is written to `<saveTo>.part` and replaces an existing file only when it completes, so a failed download leaves the existing file unchanged. */
     saveTo: string;
     /** Custom request headers. `User-Agent` overrides the host default on the initial request. A header whose name or value contains a line break is dropped. Custom headers are omitted after a redirect, including `User-Agent`, so redirected requests use the host default. */
     headers?: Record<string, string>;
@@ -1384,7 +1421,7 @@ export interface HttpDownloadParams {
      */
     timeout?: number;
     /**
-     * Return a receipt at once and deliver the outcome as `http:downloadComplete`; `false` blocks until the file is written.
+     * Return a receipt at once and deliver the outcome as `http:downloadComplete`; `false` blocks until the file is written, and `fb2k.invoke()` stops waiting for it after 30 seconds, so pass `true` for a download that can take longer.
      * @default false
      */
     async?: boolean;
@@ -1415,7 +1452,7 @@ export interface HttpGetParams {
      */
     timeout?: number;
     /**
-     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in.
+     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds.
      * @default true
      */
     async?: boolean;
@@ -1451,7 +1488,7 @@ export interface HttpHeadParams {
      */
     timeout?: number;
     /**
-     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in.
+     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds.
      * @default true
      */
     async?: boolean;
@@ -1484,7 +1521,7 @@ export interface HttpPatchParams {
      */
     timeout?: number;
     /**
-     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in.
+     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds.
      * @default true
      */
     async?: boolean;
@@ -1522,7 +1559,7 @@ export interface HttpPostParams {
      */
     timeout?: number;
     /**
-     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in.
+     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds.
      * @default true
      */
     async?: boolean;
@@ -1560,7 +1597,7 @@ export interface HttpPutParams {
      */
     timeout?: number;
     /**
-     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in.
+     * Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds.
      * @default true
      */
     async?: boolean;
@@ -2030,6 +2067,22 @@ export interface KeyboardUnregisterHotkeyParams {
 }
 
 /**
+ * Parameters for `library.addListToPlaylist`.
+ * Append tracks of a list from `library.createList` to a playlist. The target, the lock check and the undo point follow `library.addToPlaylist`. The tracks are not checked against the library again. An `indices` entry that is not a position in the list fails with `INVALID_PARAMS` and `details.param` `indices`, and nothing is added. `listId` fails as in `library.getListTracks`.
+ * @experimental
+ */
+export interface LibraryAddListToPlaylistParams {
+    /** The list, as returned by `library.createList`. */
+    listId: string;
+    /** Positions in the list to add, in this order; a position may repeat. Omitted, every track in list order. */
+    indices?: number[];
+    /** Index of the target playlist, as for `library.addToPlaylist`; omitted, the active playlist. */
+    playlist?: number;
+    /** Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. */
+    playlistGuid?: string;
+}
+
+/**
  * Parameters for `library.addToPlaylist`.
  * Append tracks to a playlist by path. A path does not have to be in the library, and a file that does not exist is added all the same. A locked playlist fails with `LOCKED` and nothing is added.
  */
@@ -2081,6 +2134,21 @@ export interface LibraryBrowseTreeParams {
      * @default false
      */
     recursiveFiles?: boolean;
+}
+
+/**
+ * Parameters for `library.createList`.
+ * Keep the tracks matching a foobar2000 query as a list in the host and return its `listId`. `query` and `sort` follow `library.query`. Read the list with `library.getListTracks` and add it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host. The list is a snapshot: later library changes do not alter it. It belongs to the calling document, which loses all its lists when it starts navigating, even if that navigation is then cancelled. A document holds at most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
+ * @experimental
+ */
+export interface LibraryCreateListParams {
+    /** foobar2000 query expression, as for `library.query`. */
+    query: string;
+    /**
+     * Title Formatting expression that orders the list, as for `library.query`; empty keeps library order.
+     * @default ""
+     */
+    sort?: string;
 }
 
 /**
@@ -2291,6 +2359,28 @@ export interface LibraryGetFieldValuesParams {
 export type LibraryGetGenresParams = Record<string, never>;
 
 /**
+ * Parameters for `library.getListTracks`.
+ * One page of a list from `library.createList`, in list order. The result has the shape of `library.search`, and `fields` follows `library.query`. A track removed from the library after the list was created keeps its row. A `listId` that the calling document does not hold, because it never existed, was released or belongs to another document, fails with `NOT_FOUND` and `details.param` `listId`.
+ * @experimental
+ */
+export interface LibraryGetListTracksParams {
+    /** The list, as returned by `library.createList`. */
+    listId: string;
+    /**
+     * Tracks to skip.
+     * @default 0
+     */
+    offset?: number;
+    /**
+     * Most rows to return.
+     * @default 100
+     */
+    limit?: number;
+    /** Keys each row carries, as for `library.query`. */
+    fields?: string[];
+}
+
+/**
  * Parameters for `library.getRandomTracks`.
  * Tracks drawn at random from the whole library without repeats, a new draw on every call. A disabled or empty library succeeds with no tracks.
  */
@@ -2386,6 +2476,16 @@ export interface LibraryQueryParams {
  * Same as `library.rescan`.
  */
 export type LibraryRefreshParams = Record<string, never>;
+
+/**
+ * Parameters for `library.releaseList`.
+ * Release a list from `library.createList`. Succeeds without effect when the calling document holds no list with this `listId`.
+ * @experimental
+ */
+export interface LibraryReleaseListParams {
+    /** The list, as returned by `library.createList`. */
+    listId: string;
+}
 
 /**
  * Parameters for `library.rescan`.
@@ -3274,7 +3374,7 @@ export interface PlaylistClearParams {
 
 /**
  * Parameters for `playlist.convertToAutoplaylist`.
- * Turn an existing playlist into an autoplaylist; its tracks are replaced by the query results. Fails with `OPERATION_FAILED` when foobar2000 refuses, for instance because the playlist is already an autoplaylist.
+ * Turn an existing playlist into an autoplaylist; its tracks are replaced by the query results. Fails with `OPERATION_FAILED` when foobar2000 refuses, for instance because the playlist is already an autoplaylist. A query that foobar2000 cannot parse empties the playlist, and the call still succeeds.
  */
 export interface PlaylistConvertToAutoplaylistParams {
     /** Index of the playlist to convert; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3284,7 +3384,7 @@ export interface PlaylistConvertToAutoplaylistParams {
     /** Library query that selects the tracks, in foobar2000's query syntax. */
     query: string;
     /**
-     * Title Formatting pattern to sort the results by; empty, library order.
+     * Title Formatting pattern to sort the results by. When set, it overrides a `SORT BY` clause in `query`. When empty, the results follow that clause, or library order if there is none. For descending order, write `SORT DESCENDING BY <pattern>` in `query` and leave this empty.
      * @default ""
      */
     sort?: string;
@@ -3311,7 +3411,7 @@ export interface PlaylistCreateParams {
 
 /**
  * Parameters for `playlist.createAutoplaylist`.
- * Create a playlist that foobar2000 fills from a library query and keeps up to date. An autoplaylist foobar2000 refuses to set up fails with `OPERATION_FAILED`, and the new playlist is removed again.
+ * Create a playlist that foobar2000 fills from a library query and keeps up to date. An autoplaylist foobar2000 refuses to set up fails with `OPERATION_FAILED`, and the new playlist is removed again. A query that foobar2000 cannot parse gives an empty playlist, and the call still succeeds.
  */
 export interface PlaylistCreateAutoplaylistParams {
     /**
@@ -3322,7 +3422,7 @@ export interface PlaylistCreateAutoplaylistParams {
     /** Library query that selects the tracks, in foobar2000's query syntax. */
     query: string;
     /**
-     * Title Formatting pattern to sort the results by; empty, library order.
+     * Title Formatting pattern to sort the results by. When set, it overrides a `SORT BY` clause in `query`. When empty, the results follow that clause, or library order if there is none. For descending order, write `SORT DESCENDING BY <pattern>` in `query` and leave this empty.
      * @default ""
      */
     sort?: string;
@@ -4643,7 +4743,7 @@ export interface TrayCreateParams {
 
 /**
  * Parameters for `tray.destroy`.
- * Remove the tray icon, cancel pending clicks and reset the click action to `event`. A main window hidden to the tray is shown again, since nothing else could bring it back.
+ * Remove the tray icon, cancel pending clicks and restore the default action of every icon gesture (see `setClickAction`). A main window hidden to the tray is shown again, since nothing else could bring it back.
  */
 export type TrayDestroyParams = Record<string, never>;
 
@@ -4670,11 +4770,16 @@ export interface TrayRemoveMenuItemsParams {
 
 /**
  * Parameters for `tray.setClickAction`.
- * Set the process-wide left-click action, even before `create`. `event` is the default and emits the existing click events. `toggleMainWindow` hides a visible, non-minimized standalone main window, or shows, restores and requests focus otherwise, without page execution or the old click events. A double-click performs one toggle. Pending clicks are cancelled on every setter call; the latest successful caller wins. Shell recreation preserves this setting; `destroy` resets it. Fails with `PANEL_MODE_UNSUPPORTED` in panels. Remove legacy click handlers that issue window commands before enabling native actions; already queued page events cannot be recalled. The OS may refuse foreground activation.
+ * Set the process-wide action of one icon gesture, even before `create`; `gesture` defaults to `click`, the left click. `event` is the default and emits the existing click events. `toggleMainWindow` hides a visible, non-minimized standalone main window, or shows, restores and requests focus otherwise; `showMainWindow` only shows, restores and requests focus. The playback actions are those of `TrayMenuItem.playbackAction`. Native actions run without page execution and without the old click events. Pending clicks are cancelled on every setter call; the latest successful caller wins. Shell recreation preserves the settings; `destroy` resets every gesture. Fails with `PANEL_MODE_UNSUPPORTED` in panels. Remove legacy click handlers that issue window commands before enabling native actions; already queued page events cannot be recalled. The OS may refuse foreground activation.
  */
 export interface TraySetClickActionParams {
-    /** `event` sends clicks to pages; `toggleMainWindow` executes once natively per gesture. */
-    action: "event" | "toggleMainWindow";
+    /** The action of the gesture. Every gesture accepts `toggleMainWindow`, `showMainWindow` and the playback actions. `click` also accepts `event`; `doubleClick` accepts `event` and `followClick`, its default, which runs the click action once (or sends `tray:doubleClick` while the click action is `event`); `middleClick` accepts `none`, its default. A native `click` action runs after the system double-click interval, so that a double click can replace it. Any other combination fails with `INVALID_PARAMS`. */
+    action: "event" | "followClick" | "none" | "toggleMainWindow" | "showMainWindow" | "play-pause" | "previous" | "next" | "stop" | "toggle-mute" | "volume-up" | "volume-down";
+    /**
+     * The icon gesture: the left click, the left double click or the middle click.
+     * @default "click"
+     */
+    gesture?: "click" | "doubleClick" | "middleClick";
 }
 
 /**
@@ -4688,7 +4793,7 @@ export interface TraySetCloseToTrayParams {
 
 /**
  * Parameters for `tray.setContextMenu`.
- * Replace the user rows of one menu zone (`config.customPosition`, default `top`); the other zones are left as they are. Nothing is stored when any row is rejected or the resource limits are exceeded. An ordinary row reports its click through `tray:menuItemClicked`; the built-in playback and system rows, and rows declaring `playbackAction`, run natively and do not. To replace every zone at once, use `setMenuZones`.
+ * Replace the user rows of one menu zone (`config.customPosition`, default `top`); the other zones are left as they are. Nothing is stored when any row is rejected or the resource limits are exceeded. An ordinary row reports its click through `tray:menuItemClicked`; the built-in playback and system rows, and rows declaring `playbackAction`, `playbackOrder` or `bind`, run natively and do not. To replace every zone at once, use `setMenuZones`.
  */
 export interface TraySetContextMenuParams {
     /** The rows of the zone. */
@@ -4778,10 +4883,27 @@ export interface TrayShowBalloonParams {
 }
 
 /**
+ * Parameters for `ui.getModules`.
+ * List the registered user interface modules, such as the Default User Interface, Columns UI and this plugin.
+ * @experimental
+ */
+export type UiGetModulesParams = Record<string, never>;
+
+/**
  * Parameters for `ui.hideNotification`.
  * Hide the balloon shown by `showNotification`; nothing to do when none was shown.
  */
 export type UiHideNotificationParams = Record<string, never>;
+
+/**
+ * Parameters for `ui.setModule`.
+ * Make `guid` the user interface module that foobar2000 loads at startup, then restart foobar2000; the response is sent before the restart. Selecting the module that is already selected changes nothing and returns `restarting: false`. Fails without changing anything with `INVALID_PARAMS` for a malformed GUID, `NOT_FOUND` when no registered module has it, and `NOT_SUPPORTED` when the host cannot read foobar2000's module setting. Fails with `OPERATION_FAILED` when foobar2000 does not run the restart; the module then loads at the next start.
+ * @experimental
+ */
+export interface UiSetModuleParams {
+    /** GUID of a registered module, as listed by `getModules`. */
+    guid: string;
+}
 
 /**
  * Parameters for `ui.showContextMenu`.
@@ -4890,6 +5012,21 @@ export interface UiShowToastParams {
  * Report where the host loaded the calling WebView's page from: the development server, a URL, a template folder, or the built-in "Frontend not found" page. The host records this when it submits the navigation; a page that later navigates elsewhere by itself is still reported by that record. Fails with `NOT_FOUND` when the caller is not a WebView of this plugin or the host has not loaded a page into it.
  */
 export type WebviewGetSourceParams = Record<string, never>;
+
+/**
+ * Parameters for `webview.getTemplates`.
+ * List the templates that `setTemplate` accepts and name the global active template.
+ */
+export type WebviewGetTemplatesParams = Record<string, never>;
+
+/**
+ * Parameters for `webview.setTemplate`.
+ * Make `name` the global active template, then reload the main window, the background window and the panels that follow the global template. Panels and popups with their own template or URL keep their page. The reload starts after the response is sent, so the calling page receives it. A window that shows the development server's page keeps it. Fails with `NOT_FOUND` when no template folder named `name` holds a non-empty `index.html`.
+ */
+export interface WebviewSetTemplateParams {
+    /** Template folder name, as listed in `templates`. */
+    name: string;
+}
 
 /**
  * Parameters for `window.blur`.
@@ -5458,12 +5595,12 @@ export interface WindowSetDarkModeParams {
 
 /**
  * Parameters for `window.setDevServerConfig`.
- * Change the development server settings; omitted keys keep their value. They are used the next time a page loads. The response reports both settings as stored.
+ * Change the development server settings; omitted keys keep their value. They are used the next time a page loads. The response reports both settings as stored. A page can only set a loopback address; the Preferences page accepts any address.
  */
 export interface WindowSetDevServerConfigParams {
     /** Whether pages load from the development server. */
     useDevServer?: boolean;
-    /** Address of the development server, such as `http://localhost:5173`; stored as given. */
+    /** Address of the development server, such as `http://localhost:5173`; stored as given. Only an `http` or `https` URL on a loopback host (`localhost`, `127.x.x.x` or `[::1]`) or an empty string is accepted; any other value fails with `PERMISSION_DENIED` and changes neither setting. */
     devServerUrl?: string;
 }
 
@@ -5801,6 +5938,10 @@ export interface ApiParamsMap {
     /** @experimental */
     "audio.decodePcm": AudioDecodePcmParams;
     "audio.generateFullWaveform": AudioGenerateFullWaveformParams;
+    /** @experimental */
+    "audio.getAudioStreams": AudioGetAudioStreamsParams;
+    /** @experimental */
+    "audio.getAudioStreamSelection": AudioGetAudioStreamSelectionParams;
     "audio.getOutputInfo": AudioGetOutputInfoParams;
     /** @experimental */
     "audio.getPcmDebugState": AudioGetPcmDebugStateParams;
@@ -5809,6 +5950,8 @@ export interface ApiParamsMap {
     "audio.getStreamInfo": AudioGetStreamInfoParams;
     "audio.getWaveform": AudioGetWaveformParams;
     "audio.isVisualizationAvailable": AudioIsVisualizationAvailableParams;
+    /** @experimental */
+    "audio.setAudioStream": AudioSetAudioStreamParams;
     "audio.setChannelMode": AudioSetChannelModeParams;
     "audio.subscribeSpectrum": AudioSubscribeSpectrumParams;
     /** @experimental */
@@ -5957,9 +6100,13 @@ export interface ApiParamsMap {
     "keyboard.registerShortcut": KeyboardRegisterShortcutParams;
     "keyboard.setReservedKeys": KeyboardSetReservedKeysParams;
     "keyboard.unregisterHotkey": KeyboardUnregisterHotkeyParams;
+    /** @experimental */
+    "library.addListToPlaylist": LibraryAddListToPlaylistParams;
     "library.addToPlaylist": LibraryAddToPlaylistParams;
     "library.browseDirectory": LibraryBrowseDirectoryParams;
     "library.browseTree": LibraryBrowseTreeParams;
+    /** @experimental */
+    "library.createList": LibraryCreateListParams;
     "library.getAlbums": LibraryGetAlbumsParams;
     "library.getAlbumTracks": LibraryGetAlbumTracksParams;
     "library.getAll": LibraryGetAllParams;
@@ -5972,6 +6119,8 @@ export interface ApiParamsMap {
     "library.getCount": LibraryGetCountParams;
     "library.getFieldValues": LibraryGetFieldValuesParams;
     "library.getGenres": LibraryGetGenresParams;
+    /** @experimental */
+    "library.getListTracks": LibraryGetListTracksParams;
     "library.getRandomTracks": LibraryGetRandomTracksParams;
     "library.getRecentlyAdded": LibraryGetRecentlyAddedParams;
     "library.getRoots": LibraryGetRootsParams;
@@ -5982,6 +6131,8 @@ export interface ApiParamsMap {
     "library.isEnabled": LibraryIsEnabledParams;
     "library.query": LibraryQueryParams;
     "library.refresh": LibraryRefreshParams;
+    /** @experimental */
+    "library.releaseList": LibraryReleaseListParams;
     "library.rescan": LibraryRescanParams;
     "library.search": LibrarySearchParams;
     "log.clear": LogClearParams;
@@ -6189,12 +6340,18 @@ export interface ApiParamsMap {
     "tray.setMinimizeToTray": TraySetMinimizeToTrayParams;
     "tray.setTooltip": TraySetTooltipParams;
     "tray.showBalloon": TrayShowBalloonParams;
+    /** @experimental */
+    "ui.getModules": UiGetModulesParams;
     "ui.hideNotification": UiHideNotificationParams;
+    /** @experimental */
+    "ui.setModule": UiSetModuleParams;
     "ui.showContextMenu": UiShowContextMenuParams;
     "ui.showCustomMenu": UiShowCustomMenuParams;
     "ui.showNotification": UiShowNotificationParams;
     "ui.showToast": UiShowToastParams;
     "webview.getSource": WebviewGetSourceParams;
+    "webview.getTemplates": WebviewGetTemplatesParams;
+    "webview.setTemplate": WebviewSetTemplateParams;
     "window.blur": WindowBlurParams;
     "window.broadcast": WindowBroadcastParams;
     "window.cancelClose": WindowCancelCloseParams;

@@ -56,6 +56,18 @@ describe('tray.setContextMenu layoutMode', () => {
         expect(native.invoke).toHaveBeenCalledWith('tray.setClickAction', { action: 'event' });
     });
 
+    it('forwards the gesture only when given', async () => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true });
+        vi.stubGlobal('window', { fb2k: native });
+        const { tray } = await import('./tray.js');
+        await tray.setClickAction('play-pause', 'middleClick');
+        expect(native.invoke).toHaveBeenCalledWith('tray.setClickAction', {
+            action: 'play-pause',
+            gesture: 'middleClick',
+        });
+    });
+
     it('forwards layoutMode zones without rewriting defaults', async () => {
         const native = makeNative();
         native.invoke.mockResolvedValue({ success: true });

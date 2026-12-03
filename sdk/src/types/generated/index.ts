@@ -40,6 +40,8 @@ import type {
     AudioCancelFullWaveformParams,
     AudioDecodePcmParams,
     AudioGenerateFullWaveformParams,
+    AudioGetAudioStreamsParams,
+    AudioGetAudioStreamSelectionParams,
     AudioGetOutputInfoParams,
     AudioGetPcmDebugStateParams,
     AudioGetSpectrumParams,
@@ -47,6 +49,7 @@ import type {
     AudioGetStreamInfoParams,
     AudioGetWaveformParams,
     AudioIsVisualizationAvailableParams,
+    AudioSetAudioStreamParams,
     AudioSetChannelModeParams,
     AudioSubscribeSpectrumParams,
     AudioSubscribeStreamParams,
@@ -175,9 +178,11 @@ import type {
     KeyboardRegisterShortcutParams,
     KeyboardSetReservedKeysParams,
     KeyboardUnregisterHotkeyParams,
+    LibraryAddListToPlaylistParams,
     LibraryAddToPlaylistParams,
     LibraryBrowseDirectoryParams,
     LibraryBrowseTreeParams,
+    LibraryCreateListParams,
     LibraryGetAlbumsParams,
     LibraryGetAlbumTracksParams,
     LibraryGetAllParams,
@@ -190,6 +195,7 @@ import type {
     LibraryGetCountParams,
     LibraryGetFieldValuesParams,
     LibraryGetGenresParams,
+    LibraryGetListTracksParams,
     LibraryGetRandomTracksParams,
     LibraryGetRecentlyAddedParams,
     LibraryGetRootsParams,
@@ -200,6 +206,7 @@ import type {
     LibraryIsEnabledParams,
     LibraryQueryParams,
     LibraryRefreshParams,
+    LibraryReleaseListParams,
     LibraryRescanParams,
     LibrarySearchParams,
     LogClearParams,
@@ -405,12 +412,16 @@ import type {
     TraySetMinimizeToTrayParams,
     TraySetTooltipParams,
     TrayShowBalloonParams,
+    UiGetModulesParams,
     UiHideNotificationParams,
+    UiSetModuleParams,
     UiShowContextMenuParams,
     UiShowCustomMenuParams,
     UiShowNotificationParams,
     UiShowToastParams,
     WebviewGetSourceParams,
+    WebviewGetTemplatesParams,
+    WebviewSetTemplateParams,
     WindowBlurParams,
     WindowBroadcastParams,
     WindowCancelCloseParams,
@@ -513,6 +524,8 @@ import type {
     AudioCancelFullWaveformResponse,
     AudioDecodePcmResponse,
     AudioGenerateFullWaveformResponse,
+    AudioGetAudioStreamsResponse,
+    AudioGetAudioStreamSelectionResponse,
     AudioGetOutputInfoResponse,
     AudioGetPcmDebugStateResponse,
     AudioGetSpectrumResponse,
@@ -520,6 +533,7 @@ import type {
     AudioGetStreamInfoResponse,
     AudioGetWaveformResponse,
     AudioIsVisualizationAvailableResponse,
+    AudioSetAudioStreamResponse,
     AudioSetChannelModeResponse,
     AudioSubscribeSpectrumResponse,
     AudioSubscribeStreamResponse,
@@ -648,9 +662,11 @@ import type {
     KeyboardRegisterShortcutResponse,
     KeyboardSetReservedKeysResponse,
     KeyboardUnregisterHotkeyResponse,
+    LibraryAddListToPlaylistResponse,
     LibraryAddToPlaylistResponse,
     LibraryBrowseDirectoryResponse,
     LibraryBrowseTreeResponse,
+    LibraryCreateListResponse,
     LibraryGetAlbumsResponse,
     LibraryGetAlbumTracksResponse,
     LibraryGetAllResponse,
@@ -663,6 +679,7 @@ import type {
     LibraryGetCountResponse,
     LibraryGetFieldValuesResponse,
     LibraryGetGenresResponse,
+    LibraryGetListTracksResponse,
     LibraryGetRandomTracksResponse,
     LibraryGetRecentlyAddedResponse,
     LibraryGetRootsResponse,
@@ -673,6 +690,7 @@ import type {
     LibraryIsEnabledResponse,
     LibraryQueryResponse,
     LibraryRefreshResponse,
+    LibraryReleaseListResponse,
     LibraryRescanResponse,
     LibrarySearchResponse,
     LogClearResponse,
@@ -878,12 +896,16 @@ import type {
     TraySetMinimizeToTrayResponse,
     TraySetTooltipResponse,
     TrayShowBalloonResponse,
+    UiGetModulesResponse,
     UiHideNotificationResponse,
+    UiSetModuleResponse,
     UiShowContextMenuResponse,
     UiShowCustomMenuResponse,
     UiShowNotificationResponse,
     UiShowToastResponse,
     WebviewGetSourceResponse,
+    WebviewGetTemplatesResponse,
+    WebviewSetTemplateResponse,
     WindowBlurResponse,
     WindowBroadcastResponse,
     WindowCancelCloseResponse,
@@ -988,6 +1010,10 @@ export interface ApiMethodMap {
     /** @experimental */
     "audio.decodePcm": [AudioDecodePcmParams, AudioDecodePcmResponse];
     "audio.generateFullWaveform": [AudioGenerateFullWaveformParams, AudioGenerateFullWaveformResponse];
+    /** @experimental */
+    "audio.getAudioStreams": [AudioGetAudioStreamsParams, AudioGetAudioStreamsResponse];
+    /** @experimental */
+    "audio.getAudioStreamSelection": [AudioGetAudioStreamSelectionParams, AudioGetAudioStreamSelectionResponse];
     "audio.getOutputInfo": [AudioGetOutputInfoParams, AudioGetOutputInfoResponse];
     /** @experimental */
     "audio.getPcmDebugState": [AudioGetPcmDebugStateParams, AudioGetPcmDebugStateResponse];
@@ -996,6 +1022,8 @@ export interface ApiMethodMap {
     "audio.getStreamInfo": [AudioGetStreamInfoParams, AudioGetStreamInfoResponse];
     "audio.getWaveform": [AudioGetWaveformParams, AudioGetWaveformResponse];
     "audio.isVisualizationAvailable": [AudioIsVisualizationAvailableParams, AudioIsVisualizationAvailableResponse];
+    /** @experimental */
+    "audio.setAudioStream": [AudioSetAudioStreamParams, AudioSetAudioStreamResponse];
     "audio.setChannelMode": [AudioSetChannelModeParams, AudioSetChannelModeResponse];
     "audio.subscribeSpectrum": [AudioSubscribeSpectrumParams, AudioSubscribeSpectrumResponse];
     /** @experimental */
@@ -1144,9 +1172,13 @@ export interface ApiMethodMap {
     "keyboard.registerShortcut": [KeyboardRegisterShortcutParams, KeyboardRegisterShortcutResponse];
     "keyboard.setReservedKeys": [KeyboardSetReservedKeysParams, KeyboardSetReservedKeysResponse];
     "keyboard.unregisterHotkey": [KeyboardUnregisterHotkeyParams, KeyboardUnregisterHotkeyResponse];
+    /** @experimental */
+    "library.addListToPlaylist": [LibraryAddListToPlaylistParams, LibraryAddListToPlaylistResponse];
     "library.addToPlaylist": [LibraryAddToPlaylistParams, LibraryAddToPlaylistResponse];
     "library.browseDirectory": [LibraryBrowseDirectoryParams, LibraryBrowseDirectoryResponse];
     "library.browseTree": [LibraryBrowseTreeParams, LibraryBrowseTreeResponse];
+    /** @experimental */
+    "library.createList": [LibraryCreateListParams, LibraryCreateListResponse];
     "library.getAlbums": [LibraryGetAlbumsParams, LibraryGetAlbumsResponse];
     "library.getAlbumTracks": [LibraryGetAlbumTracksParams, LibraryGetAlbumTracksResponse];
     "library.getAll": [LibraryGetAllParams, LibraryGetAllResponse];
@@ -1159,6 +1191,8 @@ export interface ApiMethodMap {
     "library.getCount": [LibraryGetCountParams, LibraryGetCountResponse];
     "library.getFieldValues": [LibraryGetFieldValuesParams, LibraryGetFieldValuesResponse];
     "library.getGenres": [LibraryGetGenresParams, LibraryGetGenresResponse];
+    /** @experimental */
+    "library.getListTracks": [LibraryGetListTracksParams, LibraryGetListTracksResponse];
     "library.getRandomTracks": [LibraryGetRandomTracksParams, LibraryGetRandomTracksResponse];
     "library.getRecentlyAdded": [LibraryGetRecentlyAddedParams, LibraryGetRecentlyAddedResponse];
     "library.getRoots": [LibraryGetRootsParams, LibraryGetRootsResponse];
@@ -1169,6 +1203,8 @@ export interface ApiMethodMap {
     "library.isEnabled": [LibraryIsEnabledParams, LibraryIsEnabledResponse];
     "library.query": [LibraryQueryParams, LibraryQueryResponse];
     "library.refresh": [LibraryRefreshParams, LibraryRefreshResponse];
+    /** @experimental */
+    "library.releaseList": [LibraryReleaseListParams, LibraryReleaseListResponse];
     "library.rescan": [LibraryRescanParams, LibraryRescanResponse];
     "library.search": [LibrarySearchParams, LibrarySearchResponse];
     "log.clear": [LogClearParams, LogClearResponse];
@@ -1376,12 +1412,18 @@ export interface ApiMethodMap {
     "tray.setMinimizeToTray": [TraySetMinimizeToTrayParams, TraySetMinimizeToTrayResponse];
     "tray.setTooltip": [TraySetTooltipParams, TraySetTooltipResponse];
     "tray.showBalloon": [TrayShowBalloonParams, TrayShowBalloonResponse];
+    /** @experimental */
+    "ui.getModules": [UiGetModulesParams, UiGetModulesResponse];
     "ui.hideNotification": [UiHideNotificationParams, UiHideNotificationResponse];
+    /** @experimental */
+    "ui.setModule": [UiSetModuleParams, UiSetModuleResponse];
     "ui.showContextMenu": [UiShowContextMenuParams, UiShowContextMenuResponse];
     "ui.showCustomMenu": [UiShowCustomMenuParams, UiShowCustomMenuResponse];
     "ui.showNotification": [UiShowNotificationParams, UiShowNotificationResponse];
     "ui.showToast": [UiShowToastParams, UiShowToastResponse];
     "webview.getSource": [WebviewGetSourceParams, WebviewGetSourceResponse];
+    "webview.getTemplates": [WebviewGetTemplatesParams, WebviewGetTemplatesResponse];
+    "webview.setTemplate": [WebviewSetTemplateParams, WebviewSetTemplateResponse];
     "window.blur": [WindowBlurParams, WindowBlurResponse];
     "window.broadcast": [WindowBroadcastParams, WindowBroadcastResponse];
     "window.cancelClose": [WindowCancelCloseParams, WindowCancelCloseResponse];

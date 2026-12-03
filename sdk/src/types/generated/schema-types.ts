@@ -255,6 +255,27 @@ export interface SpectrumDebugTarget {
     event: string;
 }
 
+export interface AudioStreamInfo {
+    /** Zero-based index, the value `setAudioStream` takes. */
+    index: number;
+    /** The input's default stream. */
+    default: boolean;
+    /** The stream foobar2000 decodes: the user's preference, else the default. */
+    selected: boolean;
+    /** Codec name from the stream's `codec` info field. */
+    codec?: string;
+    /** Bitrate in kbps, from the `bitrate` info field. */
+    bitrate?: number;
+    /** Sample rate in Hz, from the `samplerate` info field. */
+    sampleRate?: number;
+    /** Channel count, from the `channels` info field. */
+    channels?: number;
+    /** Language code from the `stream_language` info field, such as `eng`. */
+    language?: string;
+    /** Every info field of the stream as foobar2000 reports it. */
+    info: Record<string, string>;
+}
+
 export interface PcmRuntimeState {
     /** Version of the WebView2 runtime installed on the machine, such as `153.0.4234.48`; empty when it cannot be read. */
     version: string;
@@ -1752,7 +1773,17 @@ export interface TraySegment {
 }
 
 /**
- * One tray menu row. The rich kinds (`nowplaying`, `rating`, `slider`, `segmented`) are fully rendered by the `webview` backend only; the native backend degrades them (a disabled header line, a 1 to 5 stars submenu, a stepped-level submenu, a plain text row).
+ * The appearance of a row in one host state.
+ */
+export interface TrayStateLook {
+    /** Text shown instead of the row's `label`. */
+    label?: string;
+    /** Icon drawn instead of the row's `iconSvg` (`webview` only). */
+    iconSvg?: TrayIconSvg;
+}
+
+/**
+ * One tray menu row. The rich kinds (`nowplaying`, `rating`, `slider`, `segmented`) are fully rendered by the `webview` backend only; the native backend degrades them (a disabled header line, a 1 to `max` stars submenu, a stepped-level submenu, a plain text row).
  */
 export interface TrayMenuItem {
     /** Identifier reported by `tray:menuItemClicked`; omit for separators. The exact ids `_sys_show` and `_sys_exit` are the native show-main-window and exit rows, which keep the caller's label and skip the matching built-in injection. */
@@ -1786,20 +1817,32 @@ export interface TrayMenuItem {
     title?: string;
     /** `nowplaying` second line, usually artist or album. */
     subtitle?: string;
-    /** Current value: stars `0` to `5` for `rating`, a value within `min` to `max` for `slider` (clamped), the selected index for `segmented`. Reported back only for those kinds. */
+    /** Current value: stars `0` to `max` for `rating`, a value within `min` to `max` for `slider` (clamped), the selected index for `segmented`. Reported back only for those kinds. */
     value?: number;
     /** `slider` range minimum; swapped with `max` when larger. */
     min?: number;
-    /** `slider` range maximum. */
+    /** `slider` range maximum, or the number of `rating` stars: `1` to `10`, `5` when omitted. A star count outside that range fails the whole call. */
     max?: number;
+    /** `slider` step for the mouse wheel and the arrow keys; a twentieth of the range when omitted, and the whole range when larger. The native backend offers the stops `min`, `min + step`, … up to `max` when there are at most 21 of them, and five stops otherwise. Giving it on another kind fails the whole call. */
+    step?: number;
     /** `slider` axis (`webview` only); horizontal when omitted. Vertical puts `min` at the bottom. */
     orientation?: "horizontal" | "vertical";
     /** `segmented` options, one row of mutually exclusive choices; `value` is the selected index. Picking one reports `{ id, value }` and keeps the menu open. */
     segments?: TraySegment[];
     /** Child rows of a `submenu` row. */
     submenu?: TrayMenuItem[];
-    /** A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended (minimized, hidden to the tray, session locked). Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. */
-    playbackAction?: "play-pause" | "previous" | "next" | "stop";
+    /** A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended (minimized, hidden to the tray, session locked). Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. */
+    playbackAction?: "play-pause" | "previous" | "next" | "stop" | "toggle-mute" | "volume-up" | "volume-down";
+    /** A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. */
+    playbackOrder?: "default" | "repeat-playlist" | "repeat-track" | "random" | "shuffle-tracks" | "shuffle-albums" | "shuffle-folders";
+    /** Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. */
+    hostState?: "playback" | "mute" | "playbackOrder";
+    /** Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. */
+    states?: Record<string, TrayStateLook>;
+    /** `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu opens and sets the volume natively on every change, without `tray:menuItemClicked`. The range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is disabled while the output device uses its own volume control. */
+    bind?: "volume";
+    /** How a bound volume slider maps its position `p` (0 to 100) to decibels; position `0` is always muted (−100 dB). `linear` (the default): 20·log10(p / 100), the scale of `playback.setVolume`. `db`: p − 100. `perceptual`: 50·log10(0.0099·p + 0.01). Giving it without `bind` fails the whole call. */
+    volumeScale?: "linear" | "db" | "perceptual";
 }
 
 /**
@@ -1857,6 +1900,15 @@ export interface UiMenuItem {
     shortcut?: string;
     /** Child rows; a row with this key opens a submenu instead of being picked. */
     submenu?: UiMenuItem[];
+}
+
+export interface UiModule {
+    /** Module GUID in braces, the value `setModule` takes. */
+    guid: string;
+    /** Name the module reports. */
+    name: string;
+    /** Whether foobar2000 loads this module at startup. Every entry is `false` when the host cannot read foobar2000's module setting. */
+    current: boolean;
 }
 
 /**

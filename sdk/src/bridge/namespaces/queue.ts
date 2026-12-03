@@ -50,9 +50,11 @@ export const queue = {
     add: (opts: QueueAddParams) =>
         call('queue.add', opts),
     /**
-     * Add the given paths to the play queue. Each path/URL is capped at
-     * 2048 chars; over-length items are silently skipped and counted in
-     * `invalidCount`.
+     * Queue tracks by path. The paths are first appended to a playlist, by
+     * default the dedicated `[WebView Queue]` playlist, which is created when
+     * missing. Paths longer than 2048 characters and paths that resolve to
+     * nothing are dropped and counted in `invalidCount`; when none resolves,
+     * the call fails with `NOT_FOUND`.
      */
     addPaths: (paths: string[], opts?: Omit<QueueAddPathsParams, 'paths'>) =>
         call('queue.addPaths', {

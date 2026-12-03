@@ -5,9 +5,6 @@ import type { Track } from '../types/generated/schema-types.js';
 /**
  * `<fb-track-text>` — generic single-field track-text display.
  *
- * One configurable component covers what previously required separate
- * `<fb-title>` / `<fb-artist>` / `<fb-album>` elements.
- *
  * Attributes (observed):
  * - `field`: `Track` property name (default `'title'`).
  * - `tf`: title-formatting expression. When present overrides `field`.

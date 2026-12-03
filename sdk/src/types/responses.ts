@@ -86,7 +86,7 @@ import type { WindowInfo } from './generated/schema-types.js';
 /** Discrete playback engine states. */
 export type PlaybackStateValue = 'stopped' | 'playing' | 'paused';
 
-/** Playback order modes recognised by `playlist.setPlaybackOrder`. */
+/** Playback order names that `playback.setPlaybackOrder` accepts. */
 export type PlaybackOrder =
     | 'default'
     | 'repeat-playlist'
@@ -1117,6 +1117,13 @@ export interface HttpRequestOptions extends Omit<HttpGetParams, 'url'> {
      * becomes vulnerable to MITM.
      */
     insecureTls?: boolean;
+    /**
+     * Used by `http.request` only; the other verbs ignore it. Limits the
+     * whole request in place of the client-side timeout of `timeout + 5000`
+     * ms. Aborting the signal cancels the request on the host and rejects
+     * with the signal's reason; `AbortSignal.timeout(ms)` sets a deadline.
+     */
+    signal?: AbortSignal;
     /** @deprecated Has no effect; use `insecureTls` to accept invalid certificates. */
     verifyTls?: boolean;
     /** @deprecated Has no effect; use `async: false`. */
@@ -1228,7 +1235,7 @@ export type MenuPopupItem = {
     subtitle?: string;
     /**
      * Current value of a rich value control. `type: 'rating'` → integer stars
-     * `0..5`; `type: 'slider'` → integer within `[min, max]`;
+     * `0..max`; `type: 'slider'` → integer within `[min, max]`;
      * `type: 'segmented'` → zero-based index of the selected segment. Changes
      * are reported through `menu:valueChanged` as `{ menuId, itemId, value }`
      * without closing the menu, so the page owns what a value means.
@@ -1236,8 +1243,17 @@ export type MenuPopupItem = {
     value?: number;
     /** `type: 'slider'` range minimum (default `0`). */
     min?: number;
-    /** `type: 'slider'` range maximum (default `100`). */
+    /**
+     * `type: 'slider'` range maximum (default `100`). For `type: 'rating'`, the
+     * number of stars: an integer from `1` to `10`; any other value draws `5`.
+     */
     max?: number;
+    /**
+     * `type: 'slider'` step for the mouse wheel and the arrow keys, capped at
+     * the range. A value that is not a positive integer uses a twentieth of the
+     * range.
+     */
+    step?: number;
     /**
      * `type: 'slider'` axis only (`'horizontal'` | `'vertical'`). Default when
      * omitted: `'horizontal'`. Only the exact value `'vertical'` is vertical;

@@ -15,9 +15,6 @@ export type ShellSpawnOptions = Omit<ShellSpawnParams, 'executable'>;
 
 /**
  * `shell` — OS-level integration namespace.
- *
- * Note: `spawn` short-circuits with `{ success: false }` when an empty
- * `cwd` string is passed.
  */
 export const shell = {
     /** Reveal a file or folder in Windows Explorer, selecting it. */
@@ -41,7 +38,11 @@ export const shell = {
             command,
             ...options,
         }),
-    /** Start a process from an executable and an argument list. */
+    /**
+     * Start a process from an executable and an argument list. A `cwd` of only
+     * whitespace resolves with an `INVALID_PARAMS` failure without calling the
+     * host; an empty `cwd` inherits foobar2000's working directory.
+     */
     spawn: (
         executable: string,
         options?: Omit<ShellSpawnParams, 'executable'>,

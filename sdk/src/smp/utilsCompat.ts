@@ -81,7 +81,7 @@ export function FormatDuration(seconds: unknown): string {
     return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
 }
 
-/** Format a byte count using binary IEC units (KiB/MiB/...). */
+/** Format a byte count in 1024-based steps labelled `B`, `KB`, `MB`, `GB` and `TB`; two decimals above `B`. */
 export function FormatFileSize(bytes: unknown): string {
     const b = Number(bytes) || 0;
     if (b < 0) return '0 B';
@@ -545,9 +545,8 @@ export function CheckFont(name: unknown): boolean {
 /**
  * Aggregate `utils` namespace object exported as a side-effect value.
  *
- * `Version` is exposed via a getter so consumers that read it via
- * `Object.defineProperty(utils, 'Version', { get })` see the same
- * shape (the test harness reads it directly).
+ * `Version` is the version of this compatibility namespace, `'1.0.0'`,
+ * not the SDK's or Spider Monkey Panel's.
  *
  * `__smpUtilsCompat: true` is the idempotency marker checked at
  * install time. Re-loads (e.g. from a hot-reload session) skip the

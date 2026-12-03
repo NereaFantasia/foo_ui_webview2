@@ -51,6 +51,7 @@ export const PARAM_SHAPE_TYPES: { readonly [name: string]: ParamShape } = {
             "value": null,
             "min": null,
             "max": null,
+            "step": null,
             "orientation": null,
             "segments": {
                 "keys": {
@@ -69,7 +70,12 @@ export const PARAM_SHAPE_TYPES: { readonly [name: string]: ParamShape } = {
                 }
             },
             "submenu": "TrayMenuItem",
-            "playbackAction": null
+            "playbackAction": null,
+            "playbackOrder": null,
+            "hostState": null,
+            "states": null,
+            "bind": null,
+            "volumeScale": null
         }
     },
     "UiMenuItem": {
@@ -241,6 +247,22 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "path"
         ]
     },
+    "audio.getAudioStreams": {
+        "keys": {
+            "path": null
+        },
+        "required": [
+            "path"
+        ]
+    },
+    "audio.getAudioStreamSelection": {
+        "keys": {
+            "path": null
+        },
+        "required": [
+            "path"
+        ]
+    },
     "audio.getOutputInfo": {
         "keys": {}
     },
@@ -274,6 +296,16 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     },
     "audio.isVisualizationAvailable": {
         "keys": {}
+    },
+    "audio.setAudioStream": {
+        "keys": {
+            "path": null,
+            "index": null,
+            "restart": null
+        },
+        "required": [
+            "path"
+        ]
     },
     "audio.setChannelMode": {
         "keys": {
@@ -1326,6 +1358,17 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "key": null
         }
     },
+    "library.addListToPlaylist": {
+        "keys": {
+            "listId": null,
+            "indices": null,
+            "playlist": null,
+            "playlistGuid": null
+        },
+        "required": [
+            "listId"
+        ]
+    },
     "library.addToPlaylist": {
         "keys": {
             "paths": null,
@@ -1351,6 +1394,15 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         },
         "required": [
             "rootId"
+        ]
+    },
+    "library.createList": {
+        "keys": {
+            "query": null,
+            "sort": null
+        },
+        "required": [
+            "query"
         ]
     },
     "library.getAlbums": {
@@ -1441,6 +1493,17 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     "library.getGenres": {
         "keys": {}
     },
+    "library.getListTracks": {
+        "keys": {
+            "listId": null,
+            "offset": null,
+            "limit": null,
+            "fields": null
+        },
+        "required": [
+            "listId"
+        ]
+    },
     "library.getRandomTracks": {
         "keys": {
             "count": null
@@ -1489,6 +1552,14 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     },
     "library.refresh": {
         "keys": {}
+    },
+    "library.releaseList": {
+        "keys": {
+            "listId": null
+        },
+        "required": [
+            "listId"
+        ]
     },
     "library.rescan": {
         "keys": {}
@@ -2850,6 +2921,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "value": null,
                     "min": null,
                     "max": null,
+                    "step": null,
                     "orientation": null,
                     "segments": {
                         "keys": {
@@ -2868,7 +2940,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                         }
                     },
                     "submenu": "TrayMenuItem",
-                    "playbackAction": null
+                    "playbackAction": null,
+                    "playbackOrder": null,
+                    "hostState": null,
+                    "states": null,
+                    "bind": null,
+                    "volumeScale": null
                 }
             },
             "position": null
@@ -2907,7 +2984,8 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     },
     "tray.setClickAction": {
         "keys": {
-            "action": null
+            "action": null,
+            "gesture": null
         },
         "required": [
             "action"
@@ -2948,6 +3026,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "value": null,
                     "min": null,
                     "max": null,
+                    "step": null,
                     "orientation": null,
                     "segments": {
                         "keys": {
@@ -2966,7 +3045,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                         }
                     },
                     "submenu": "TrayMenuItem",
-                    "playbackAction": null
+                    "playbackAction": null,
+                    "playbackOrder": null,
+                    "hostState": null,
+                    "states": null,
+                    "bind": null,
+                    "volumeScale": null
                 }
             },
             "config": {
@@ -3031,6 +3115,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "value": null,
                     "min": null,
                     "max": null,
+                    "step": null,
                     "orientation": null,
                     "segments": {
                         "keys": {
@@ -3049,7 +3134,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                         }
                     },
                     "submenu": "TrayMenuItem",
-                    "playbackAction": null
+                    "playbackAction": null,
+                    "playbackOrder": null,
+                    "hostState": null,
+                    "states": null,
+                    "bind": null,
+                    "volumeScale": null
                 }
             },
             "playback": {
@@ -3077,6 +3167,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "value": null,
                     "min": null,
                     "max": null,
+                    "step": null,
                     "orientation": null,
                     "segments": {
                         "keys": {
@@ -3095,7 +3186,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                         }
                     },
                     "submenu": "TrayMenuItem",
-                    "playbackAction": null
+                    "playbackAction": null,
+                    "playbackOrder": null,
+                    "hostState": null,
+                    "states": null,
+                    "bind": null,
+                    "volumeScale": null
                 }
             },
             "bottom": {
@@ -3123,6 +3219,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "value": null,
                     "min": null,
                     "max": null,
+                    "step": null,
                     "orientation": null,
                     "segments": {
                         "keys": {
@@ -3141,7 +3238,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                         }
                     },
                     "submenu": "TrayMenuItem",
-                    "playbackAction": null
+                    "playbackAction": null,
+                    "playbackOrder": null,
+                    "hostState": null,
+                    "states": null,
+                    "bind": null,
+                    "volumeScale": null
                 }
             },
             "config": {
@@ -3181,8 +3283,19 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "icon": null
         }
     },
+    "ui.getModules": {
+        "keys": {}
+    },
     "ui.hideNotification": {
         "keys": {}
+    },
+    "ui.setModule": {
+        "keys": {
+            "guid": null
+        },
+        "required": [
+            "guid"
+        ]
     },
     "ui.showContextMenu": {
         "keys": {
@@ -3234,6 +3347,17 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     },
     "webview.getSource": {
         "keys": {}
+    },
+    "webview.getTemplates": {
+        "keys": {}
+    },
+    "webview.setTemplate": {
+        "keys": {
+            "name": null
+        },
+        "required": [
+            "name"
+        ]
     },
     "window.blur": {
         "keys": {}

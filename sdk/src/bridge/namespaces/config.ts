@@ -85,7 +85,9 @@ export const config = {
      * Write one Advanced preferences entry: a boolean for a checkbox or
      * radio entry, a string or a number for a string or integer entry.
      * A value of the wrong kind resolves with an `INVALID_PARAMS` failure
-     * envelope.
+     * envelope. The host's security entries, such as local network access,
+     * can only be changed in Preferences and resolve with
+     * `PERMISSION_DENIED`.
      */
     setAdvancedConfigValue: (guid: string, value: JsonValue) =>
         call(

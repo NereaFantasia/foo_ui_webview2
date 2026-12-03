@@ -12,7 +12,7 @@ import type { JsonValue } from '../json.js';
 
 import type { ApiFailure } from '../responses.js';
 
-import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ContainerAttachment, ContainerChapter, ContainerTrack, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, SpectrumDebugSubscription, SpectrumDebugTarget, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
+import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ContainerAttachment, ContainerChapter, ContainerTrack, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, SpectrumDebugSubscription, SpectrumDebugTarget, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
 
 /**
  * Successful response from `artwork.getAvailableArtwork`.
@@ -413,6 +413,44 @@ export interface AudioGenerateFullWaveformSuccess {
 export type AudioGenerateFullWaveformResponse = AudioGenerateFullWaveformSuccess | ApiFailure;
 
 /**
+ * Successful response from `audio.getAudioStreams`.
+ * @experimental
+ */
+export interface AudioGetAudioStreamsSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** The requested path. */
+    path: string;
+    /** The streams in index order; empty when the file's input offers no stream information. */
+    streams: AudioStreamInfo[];
+}
+
+/**
+ * Response from `audio.getAudioStreams`: `AudioGetAudioStreamsSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioGetAudioStreamsResponse = AudioGetAudioStreamsSuccess | ApiFailure;
+
+/**
+ * Successful response from `audio.getAudioStreamSelection`.
+ * @experimental
+ */
+export interface AudioGetAudioStreamSelectionSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** The requested path. */
+    path: string;
+    /** Index of the stream foobar2000 decodes; `null` when the file's input offers no stream information. */
+    selectedIndex: number | null;
+}
+
+/**
+ * Response from `audio.getAudioStreamSelection`: `AudioGetAudioStreamSelectionSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioGetAudioStreamSelectionResponse = AudioGetAudioStreamSelectionSuccess | ApiFailure;
+
+/**
  * Successful response from `audio.getOutputInfo`.
  */
 export interface AudioGetOutputInfoSuccess {
@@ -626,6 +664,27 @@ export interface AudioIsVisualizationAvailableSuccess {
  * Response from `audio.isVisualizationAvailable`: `AudioIsVisualizationAvailableSuccess`, or `ApiFailure` when the call failed.
  */
 export type AudioIsVisualizationAvailableResponse = AudioIsVisualizationAvailableSuccess | ApiFailure;
+
+/**
+ * Successful response from `audio.setAudioStream`.
+ * @experimental
+ */
+export interface AudioSetAudioStreamSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** The requested path. */
+    path: string;
+    /** Index of the stream foobar2000 decodes after the change. */
+    selectedIndex: number;
+    /** The playing track was restarted. */
+    restarted: boolean;
+}
+
+/**
+ * Response from `audio.setAudioStream`: `AudioSetAudioStreamSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioSetAudioStreamResponse = AudioSetAudioStreamSuccess | ApiFailure;
 
 /**
  * Successful response from `audio.setChannelMode`.
@@ -3023,6 +3082,23 @@ export interface KeyboardUnregisterHotkeySuccess {
 export type KeyboardUnregisterHotkeyResponse = KeyboardUnregisterHotkeySuccess | ApiFailure;
 
 /**
+ * Successful response from `library.addListToPlaylist`.
+ * @experimental
+ */
+export interface LibraryAddListToPlaylistSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Tracks added; 0 when the list is empty. */
+    added: number;
+}
+
+/**
+ * Response from `library.addListToPlaylist`: `LibraryAddListToPlaylistSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type LibraryAddListToPlaylistResponse = LibraryAddListToPlaylistSuccess | ApiFailure;
+
+/**
  * Successful response from `library.addToPlaylist`.
  */
 export interface LibraryAddToPlaylistSuccess {
@@ -3080,6 +3156,25 @@ export interface LibraryBrowseTreeSuccess {
  * Response from `library.browseTree`: `LibraryBrowseTreeSuccess`, or `ApiFailure` when the call failed.
  */
 export type LibraryBrowseTreeResponse = LibraryBrowseTreeSuccess | ApiFailure;
+
+/**
+ * Successful response from `library.createList`.
+ * @experimental
+ */
+export interface LibraryCreateListSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Names the list in later calls; 32 lowercase hexadecimal digits. */
+    listId: string;
+    /** Tracks in the list; 0 when nothing matches. */
+    total: number;
+}
+
+/**
+ * Response from `library.createList`: `LibraryCreateListSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type LibraryCreateListResponse = LibraryCreateListSuccess | ApiFailure;
 
 /**
  * Successful response from `library.getAlbums`.
@@ -3380,6 +3475,31 @@ export interface LibraryGetGenresSuccess {
 export type LibraryGetGenresResponse = LibraryGetGenresSuccess | ApiFailure;
 
 /**
+ * Successful response from `library.getListTracks`.
+ * @experimental
+ */
+export interface LibraryGetListTracksSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** This page of the list; `index` is the position in the list. Each row carries the `fields` asked for; `albumId` is omitted when unavailable. */
+    tracks: LibraryTrackPartial[];
+    /** Tracks in the list. */
+    total: number;
+    /** The `offset` applied. */
+    offset: number;
+    /** The `limit` applied. */
+    limit: number;
+    /** Whether tracks remain after this page. */
+    hasMore: boolean;
+}
+
+/**
+ * Response from `library.getListTracks`: `LibraryGetListTracksSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type LibraryGetListTracksResponse = LibraryGetListTracksSuccess | ApiFailure;
+
+/**
  * Successful response from `library.getRandomTracks`.
  */
 export interface LibraryGetRandomTracksSuccess {
@@ -3570,6 +3690,21 @@ export interface LibraryRefreshSuccess {
  * Response from `library.refresh`: `LibraryRefreshSuccess`, or `ApiFailure` when the call failed.
  */
 export type LibraryRefreshResponse = LibraryRefreshSuccess | ApiFailure;
+
+/**
+ * Successful response from `library.releaseList`.
+ * @experimental
+ */
+export interface LibraryReleaseListSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+}
+
+/**
+ * Response from `library.releaseList`: `LibraryReleaseListSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type LibraryReleaseListResponse = LibraryReleaseListSuccess | ApiFailure;
 
 /**
  * Successful response from `library.rescan`.
@@ -7241,6 +7376,23 @@ export interface TrayShowBalloonSuccess {
 export type TrayShowBalloonResponse = TrayShowBalloonSuccess | ApiFailure;
 
 /**
+ * Successful response from `ui.getModules`.
+ * @experimental
+ */
+export interface UiGetModulesSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Registered modules, in the order foobar2000 lists them. */
+    modules: UiModule[];
+}
+
+/**
+ * Response from `ui.getModules`: `UiGetModulesSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type UiGetModulesResponse = UiGetModulesSuccess | ApiFailure;
+
+/**
  * Successful response from `ui.hideNotification`.
  */
 export interface UiHideNotificationSuccess {
@@ -7252,6 +7404,23 @@ export interface UiHideNotificationSuccess {
  * Response from `ui.hideNotification`: `UiHideNotificationSuccess`, or `ApiFailure` when the call failed.
  */
 export type UiHideNotificationResponse = UiHideNotificationSuccess | ApiFailure;
+
+/**
+ * Successful response from `ui.setModule`.
+ * @experimental
+ */
+export interface UiSetModuleSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** `false` when the module was already selected and nothing changed. */
+    restarting: boolean;
+}
+
+/**
+ * Response from `ui.setModule`: `UiSetModuleSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type UiSetModuleResponse = UiSetModuleSuccess | ApiFailure;
 
 /**
  * Successful response from `ui.showContextMenu`.
@@ -7333,6 +7502,36 @@ export interface WebviewGetSourceSuccess {
  * Response from `webview.getSource`: `WebviewGetSourceSuccess`, or `ApiFailure` when the call failed.
  */
 export type WebviewGetSourceResponse = WebviewGetSourceSuccess | ApiFailure;
+
+/**
+ * Successful response from `webview.getTemplates`.
+ */
+export interface WebviewGetTemplatesSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Template folders that hold a non-empty `index.html`. */
+    templates: string[];
+    /** The global active template as configured now. A template that cannot be loaded is missing from `templates`. */
+    activeTemplateName: string;
+}
+
+/**
+ * Response from `webview.getTemplates`: `WebviewGetTemplatesSuccess`, or `ApiFailure` when the call failed.
+ */
+export type WebviewGetTemplatesResponse = WebviewGetTemplatesSuccess | ApiFailure;
+
+/**
+ * Successful response from `webview.setTemplate`.
+ */
+export interface WebviewSetTemplateSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+}
+
+/**
+ * Response from `webview.setTemplate`: `WebviewSetTemplateSuccess`, or `ApiFailure` when the call failed.
+ */
+export type WebviewSetTemplateResponse = WebviewSetTemplateSuccess | ApiFailure;
 
 /**
  * Successful response from `window.blur`.
@@ -8664,6 +8863,10 @@ export interface ApiResponseMap {
     /** @experimental */
     "audio.decodePcm": AudioDecodePcmResponse;
     "audio.generateFullWaveform": AudioGenerateFullWaveformResponse;
+    /** @experimental */
+    "audio.getAudioStreams": AudioGetAudioStreamsResponse;
+    /** @experimental */
+    "audio.getAudioStreamSelection": AudioGetAudioStreamSelectionResponse;
     "audio.getOutputInfo": AudioGetOutputInfoResponse;
     /** @experimental */
     "audio.getPcmDebugState": AudioGetPcmDebugStateResponse;
@@ -8672,6 +8875,8 @@ export interface ApiResponseMap {
     "audio.getStreamInfo": AudioGetStreamInfoResponse;
     "audio.getWaveform": AudioGetWaveformResponse;
     "audio.isVisualizationAvailable": AudioIsVisualizationAvailableResponse;
+    /** @experimental */
+    "audio.setAudioStream": AudioSetAudioStreamResponse;
     "audio.setChannelMode": AudioSetChannelModeResponse;
     "audio.subscribeSpectrum": AudioSubscribeSpectrumResponse;
     /** @experimental */
@@ -8820,9 +9025,13 @@ export interface ApiResponseMap {
     "keyboard.registerShortcut": KeyboardRegisterShortcutResponse;
     "keyboard.setReservedKeys": KeyboardSetReservedKeysResponse;
     "keyboard.unregisterHotkey": KeyboardUnregisterHotkeyResponse;
+    /** @experimental */
+    "library.addListToPlaylist": LibraryAddListToPlaylistResponse;
     "library.addToPlaylist": LibraryAddToPlaylistResponse;
     "library.browseDirectory": LibraryBrowseDirectoryResponse;
     "library.browseTree": LibraryBrowseTreeResponse;
+    /** @experimental */
+    "library.createList": LibraryCreateListResponse;
     "library.getAlbums": LibraryGetAlbumsResponse;
     "library.getAlbumTracks": LibraryGetAlbumTracksResponse;
     "library.getAll": LibraryGetAllResponse;
@@ -8835,6 +9044,8 @@ export interface ApiResponseMap {
     "library.getCount": LibraryGetCountResponse;
     "library.getFieldValues": LibraryGetFieldValuesResponse;
     "library.getGenres": LibraryGetGenresResponse;
+    /** @experimental */
+    "library.getListTracks": LibraryGetListTracksResponse;
     "library.getRandomTracks": LibraryGetRandomTracksResponse;
     "library.getRecentlyAdded": LibraryGetRecentlyAddedResponse;
     "library.getRoots": LibraryGetRootsResponse;
@@ -8845,6 +9056,8 @@ export interface ApiResponseMap {
     "library.isEnabled": LibraryIsEnabledResponse;
     "library.query": LibraryQueryResponse;
     "library.refresh": LibraryRefreshResponse;
+    /** @experimental */
+    "library.releaseList": LibraryReleaseListResponse;
     "library.rescan": LibraryRescanResponse;
     "library.search": LibrarySearchResponse;
     "log.clear": LogClearResponse;
@@ -9052,12 +9265,18 @@ export interface ApiResponseMap {
     "tray.setMinimizeToTray": TraySetMinimizeToTrayResponse;
     "tray.setTooltip": TraySetTooltipResponse;
     "tray.showBalloon": TrayShowBalloonResponse;
+    /** @experimental */
+    "ui.getModules": UiGetModulesResponse;
     "ui.hideNotification": UiHideNotificationResponse;
+    /** @experimental */
+    "ui.setModule": UiSetModuleResponse;
     "ui.showContextMenu": UiShowContextMenuResponse;
     "ui.showCustomMenu": UiShowCustomMenuResponse;
     "ui.showNotification": UiShowNotificationResponse;
     "ui.showToast": UiShowToastResponse;
     "webview.getSource": WebviewGetSourceResponse;
+    "webview.getTemplates": WebviewGetTemplatesResponse;
+    "webview.setTemplate": WebviewSetTemplateResponse;
     "window.blur": WindowBlurResponse;
     "window.broadcast": WindowBroadcastResponse;
     "window.cancelClose": WindowCancelCloseResponse;

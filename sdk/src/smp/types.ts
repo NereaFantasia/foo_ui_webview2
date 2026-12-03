@@ -5,11 +5,11 @@ import type { PlaylistInfo, TrackInfo } from '../types/responses.js';
 import type { FbMetadbHandleList } from './classes/FbMetadbHandleList.js';
 
 /**
- * `foo-webview-sdk/smp` — Spider Monkey Panel compatibility types.
+ * Spider Monkey Panel compatibility types.
  *
  * Public type definitions for the SMP compatibility layer. Consumers
  * porting Spider Monkey Panel scripts can rely on these types when
- * they import from `foo-webview-sdk/smp`.
+ * they import from `foo-webview-sdk/smp-compat`.
  *
  * Sub-modules:
  *
@@ -91,10 +91,10 @@ export type SmpEventName =
     | 'on_focus';
 
 /**
- * SMP callback signature accepted by {@link SmpCompatApi.onSMP}.
+ * SMP callback signature accepted by `fb.onSMP`.
  *
- * Argument count and shape vary per event — the parameter adapter
- * inside `smp-compat.ts` decides what to pass through. Keeping it
+ * Argument count and shape vary per event — the adapter for the event in
+ * `SMP_PARAM_ADAPTERS` decides what to pass through. Keeping it
  * untyped on purpose; per-event narrowing belongs to consumer code.
  */
 export type SmpEventCallback = (...args: unknown[]) => void;
@@ -143,8 +143,8 @@ export type SmpHandleLike =
 /**
  * Mutable cache backing the SMP synchronous property surface.
  *
- * Updated by event subscriptions inside `smp-compat.ts` and by the
- * initial `_populateCache()` bootstrap. Consumers access via
+ * Updated by the bootstrap's event subscriptions and by `populateCache`,
+ * which runs at startup and on `smp.refreshCache()`. Consumers access via
  * `window.smp.cache.*`.
  */
 export interface SmpCompatCache {
@@ -177,10 +177,11 @@ export interface SmpCompatCache {
 
 /**
  * Public surface installed onto `window.smp` by the SMP compatibility
- * IIFE bundle. Matches the Spider Monkey Panel contract one-to-one.
+ * IIFE bundle. Spider Monkey Panel has no such object; it belongs to this
+ * compatibility layer.
  */
 export interface SmpCompatApi {
-    /** Resolves once the bootstrap has populated the cache. */
+    /** Resolves with `true` once the initial cache population finishes, also when it failed. */
     ready: Promise<boolean>;
 
     /** Reactive-ish cache of synchronous playback / playlist state. */
@@ -201,7 +202,10 @@ export interface SmpCompatApi {
     /** Drop the `|subsong:N` suffix from a handle id (no-op on plain paths). */
     stripSubsongSuffix(pathOrHandleId: string): string;
 
-    /** Refresh the entire cache (playback + playlists + paths). */
+    /**
+     * Read the playback, playlist and setting fields of the cache again. The
+     * paths and the version read at startup stay as they are.
+     */
     refreshCache(): Promise<void>;
 
     /** Detach every event subscription wired by the bootstrap. */

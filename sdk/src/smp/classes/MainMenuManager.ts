@@ -101,8 +101,6 @@ export class MainMenuManager {
         // exception the caller cannot attribute.
         if (typeof mapped !== 'string' || mapped.length === 0) return false;
 
-        // Spelled out as literal keys rather than spread so the payload
-        // shape stays statically readable at the call site.
         const { command, subGuid } = splitMenuAddress(mapped);
         const res = successOf(await inv('menu.runMainMenuCommand', {
             command,

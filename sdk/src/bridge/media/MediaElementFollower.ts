@@ -45,12 +45,13 @@ const containerOf = (path: string): string => path.replace(/\|subsong:\d+$/, '')
 
 /**
  * Keep a muted media element on foobar2000's timeline using PlaybackClock.
- * Every 100 ms, drift up to 50 ms leaves time unchanged, drift below 250 ms
- * adjusts playbackRate within 0.95–1.05, and larger drift or a seek aligns time.
- * A track change pauses the element until the next setSource call. Selecting the
- * same file again, with or without another `|subsong:N` suffix, keeps a loaded
- * resource and only moves to the new timelineOffset; another file or null replaces
- * it. Without that call the element stays paused on its last frame.
+ * Every 100 ms during playback, drift up to 50 ms leaves time unchanged, drift
+ * below 250 ms adjusts playbackRate within 0.95–1.05, and larger drift or a seek
+ * aligns time. While the host is paused or stopped, only drift of 50 ms or more
+ * or a seek aligns time. A track change pauses the element until the next
+ * setSource call. Selecting the same file again, with or without another
+ * `|subsong:N` suffix, keeps a loaded resource and only moves to the new
+ * timelineOffset; another file or null replaces it. Without that call the element stays paused on its last frame.
  * Network errors renew the URL at most twice per explicit setSource call.
  * The element must have no srcObject or source children. Do not change its
  * source externally while following. preload is set to 'metadata'.
@@ -70,9 +71,11 @@ export class MediaElementFollower {
     private playAttempt = 0;
     private path: string | null = null;
     private container: string | null = null;
+    private issuing: Promise<void> | null = null;
     private timelineOffset = 0;
     private renewals = 0;
     private disposed = false;
+    private suspended = false;
     private clockReady = false;
     private metadataReady = false;
     private refreshing = true;
@@ -108,7 +111,9 @@ export class MediaElementFollower {
             }
             // A pending refresh blocks synchronize(), but pause/stop must still take effect now.
             if (this.refreshing && change.state !== 'playing') this.pause();
-            this.synchronize(change.reason === 'seek' || change.reason === 'resync' || change.reason === 'state');
+            // Only a position jump forces a seek. The host reports the state on every new
+            // track, and a seek there freezes the frame while the media decodes again.
+            this.synchronize(change.reason === 'seek' || change.reason === 'resync');
         }));
         if (typeof document !== 'undefined') {
             const page = document;
@@ -142,7 +147,8 @@ export class MediaElementFollower {
      * Resolves after assignment, before metadata or playback. A superseded call
      * resolves without changing the new source; a current host failure rejects.
      * The same file as the current resource, ignoring a `|subsong:N` suffix, keeps
-     * that resource unless it failed, and resolves at once. A new call resets the
+     * that resource unless it failed. Such a call settles with the URL request still
+     * pending for that file, or resolves at once if there is none. A new call resets the
      * network retry budget. Decode errors and exhausted retries require an explicit
      * new call; resync alone cannot repair the source.
      * @throws Error if disposed, or ApiCallError for a host failure envelope.
@@ -159,12 +165,14 @@ export class MediaElementFollower {
         this.playBlocked = false;
         this.currentError = null;
         if (reuse) {
-            this.synchronize(true);
-            return;
+            // The next chapter continues from the current frame. A jump to any other chapter
+            // exceeds the drift limit and still seeks.
+            this.synchronize(false);
+            return this.issuing ?? undefined;
         }
         this.terminal = false;
         this.clearSource();
-        if (path !== null) await this.issue(path, this.generation);
+        if (path !== null) await this.request(path);
     }
 
     /**
@@ -191,6 +199,30 @@ export class MediaElementFollower {
             this.playBlocked = false;
         }
         this.synchronize(true);
+    }
+
+    /**
+     * Pause the element and stop following until resume, for example while it is
+     * hidden. The source and its buffered data stay loaded; setSource(null) releases
+     * them instead. Track changes and setSource still apply but do not start playback.
+     * @throws Error if disposed.
+     */
+    suspend(): void {
+        this.assertActive();
+        this.suspended = true;
+        this.pause();
+    }
+
+    /**
+     * Follow the clock again after suspend. Drift is corrected as during playback,
+     * so after a short suspension the element catches up without seeking.
+     * @throws Error if disposed.
+     */
+    resume(): void {
+        this.assertActive();
+        if (!this.suspended) return;
+        this.suspended = false;
+        this.synchronize(false);
     }
 
     /**
@@ -238,10 +270,21 @@ export class MediaElementFollower {
         // Keep refreshing set until that read finishes, or the new source could play stale time.
         this.metadataReady = false;
         this.container = null;
+        this.issuing = null;
         for (const unsubscribe of this.sourceUnsubscribers.splice(0)) unsubscribe();
         this.pause();
         this.element.removeAttribute('src');
         this.element.load();
+    }
+
+    private request(path: string): Promise<void> {
+        const issuing = this.issue(path, this.generation);
+        this.issuing = issuing;
+        const settle = (): void => {
+            if (this.issuing === issuing) this.issuing = null;
+        };
+        issuing.then(settle, settle);
+        return issuing;
     }
 
     private async issue(path: string, generation: number): Promise<void> {
@@ -291,25 +334,29 @@ export class MediaElementFollower {
             const path = this.path;
             this.renewals += 1;
             this.clearSource();
-            void this.issue(path, this.generation).catch(() => {});
+            void this.request(path).catch(() => {});
             return;
         }
         this.fail(new Error(error.message || `Media playback failed (code ${error.code})`));
     }
 
     private synchronize(hard: boolean): void {
-        if (this.disposed || this.terminal || !this.path || !this.clockReady || !this.metadataReady || this.refreshing) return;
+        if (this.disposed || this.suspended || this.terminal || !this.path || !this.clockReady || !this.metadataReady || this.refreshing) return;
         const rawTarget = this.timelineOffset + (this.clock.state === 'stopped' ? 0 : this.clock.position() + this.offset);
         const duration = this.element.duration;
         const target = Math.max(0, Number.isFinite(duration) ? Math.min(rawTarget, duration) : rawTarget);
         const shouldPlay = this.clock.state === 'playing' && rawTarget >= 0 && (!Number.isFinite(duration) || rawTarget < duration);
         if (!shouldPlay) this.pause();
         const drift = target - this.element.currentTime;
+        // Assigning currentTime seeks even to the same position and drops readyState to
+        // HAVE_METADATA until the frame is ready again, so a paused element tolerates the
+        // same small drift as a playing one instead of seeking on every tick.
+        const limit = shouldPlay ? LARGE_DRIFT_SECONDS : SMALL_DRIFT_SECONDS;
         try {
-            if (hard || !shouldPlay || Math.abs(drift) >= LARGE_DRIFT_SECONDS) {
+            if (hard || Math.abs(drift) >= limit) {
                 this.element.currentTime = target;
                 this.element.playbackRate = 1;
-            } else {
+            } else if (shouldPlay) {
                 this.element.playbackRate = Math.abs(drift) <= SMALL_DRIFT_SECONDS
                     ? 1 : Math.min(1.05, Math.max(0.95, 1 + drift * 0.5));
             }

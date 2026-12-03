@@ -314,6 +314,34 @@ export const audio = {
     getStreamInfo: () =>
         call('audio.getStreamInfo'),
     /**
+     * List the audio streams of a file and mark the default one and the one
+     * foobar2000 decodes. Resolves an empty `streams` list for a file whose
+     * input offers no stream information. Unrelated to {@link audio.subscribeStream},
+     * which delivers live PCM.
+     * @experimental
+     */
+    getAudioStreams: (path: string) =>
+        call('audio.getAudioStreams', { path }),
+    /**
+     * Report which audio stream of a file foobar2000 decodes. Once
+     * `getAudioStreams` or `setAudioStream` has seen the path the file is not
+     * read again, which suits polling.
+     * @experimental
+     */
+    getAudioStreamSelection: (path: string) =>
+        call('audio.getAudioStreamSelection', { path }),
+    /**
+     * Store the audio stream foobar2000 decodes for a file, as the preference
+     * the built-in stream selector shares. Omit `index` to use the default
+     * stream again. The stream changes when the file is opened again, so the
+     * host restarts the playing track at its current position when it is this
+     * file and the selection changed; pass `restart: false` to skip that. A
+     * file without selectable streams fails with `NOT_SUPPORTED`.
+     * @experimental
+     */
+    setAudioStream: (path: string, index?: number, options?: { restart?: boolean }) =>
+        call('audio.setAudioStream', { path, ...(index === undefined ? {} : { index }), ...options }),
+    /**
      * Read the track's `BPM` tag; the host does not detect tempo. Resolves
      * `success: false` with `code: 'NOT_FOUND'` when the tag is missing or is
      * not a number between 0 and 500 (exclusive).

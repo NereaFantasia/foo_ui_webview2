@@ -238,7 +238,7 @@ function resolveMenuAddress(
  *   `ExecuteByID`. Items offering no such identifier stay unmapped.
  * - Stops once `state.limit` is hit (when set).
  *
- * Pure function: never mutates the input `items`.
+ * Leaves `items` untouched; advances `state.nextId` and fills `state.idMap`.
  */
 export function buildMenuItems(
     items: SmpRawMenuItem[] | undefined,
@@ -305,9 +305,9 @@ export function buildMenuItems(
 }
 
 /**
- * Aggregate `smpUtils` namespace object exported as a side-effect
- * value. The SMP bootstrap installs this onto `window.smpUtils` so
- * `<script>`-tag consumers see the same shape as the SMP runtime.
+ * Aggregate `smpUtils` namespace object. The SMP bootstrap installs it as
+ * `window.smpUtils` for `<script>`-tag consumers; Spider Monkey Panel has no
+ * such namespace.
  */
 export const smpUtils = {
     getInvoke,
