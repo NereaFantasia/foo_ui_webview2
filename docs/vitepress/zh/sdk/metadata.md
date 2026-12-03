@@ -182,6 +182,8 @@ const raw = await fb.metadata.readRaw('E:\\Music\\album.flac', {
 
 ### probeBatchAsync(paths, options?)
 
+签名：`fb.metadata.probeBatchAsync(paths: string[], options?: Omit<MetadataProbeBatchAsyncParams, 'paths'>): Promise<MetadataProbeBatchAsyncResponse>`
+
 立即返回 `{ success, operationId, totalCount }`。结果通过 `metadata:probeProgress` 分批到达，最后必有且仅有一次 `metadata:probeComplete`。
 
 | 参数 | 类型 | 必填 | 说明 |
@@ -223,6 +225,8 @@ const receipt = await fb.metadata.probeBatchAsync(droppedPaths, {
 ```
 
 ### cancelProbe(operationId)
+
+签名：`fb.metadata.cancelProbe(operationId: string): Promise<MetadataCancelProbeResponse>`
 
 ```javascript
 const res = await fb.metadata.cancelProbe(receipt.operationId);
@@ -275,6 +279,8 @@ await fb.metadata.embedArtworkFromDataUrl(
 
 ### embedArtwork(path, options?)
 
+签名：`fb.metadata.embedArtwork(path: string, options: Omit<MetadataEmbedArtworkParams, 'path' | 'target'> & { target?: string | string[] }): Promise<MetadataEmbedArtworkResponse>`
+
 `fb.metadata.embedArtwork()` 可将图片写入音频文件、写为同目录图片，或同时写入两个目标。`MetadataEmbedArtworkParams` 包含 `imageData`、`type`、`filename` 与 `target`。`target` 也可以传单个字符串，SDK 会把它包成单元素数组再发送。
 
 `imageData` 只接受裸 Base64 payload，不能包含 `data:image/...;base64,`
@@ -302,6 +308,8 @@ const result = await fb.metadata.embedArtwork(
 ```
 
 ### removeEmbeddedArt(path, options?)
+
+签名：`fb.metadata.removeEmbeddedArt(path: string, options?: Omit<MetadataRemoveEmbeddedArtParams, 'path'>): Promise<MetadataRemoveEmbeddedArtResponse>`
 
 `fb.metadata.removeEmbeddedArt()` 接受 `type` 与 `removeAll` 参数。省略 `type` 或设置 `removeAll: true` 时将移除所有嵌入图片。成功响应包含 `removedTypes`：全量删除时返回 `['all']`，否则列出已移除的具体封面类型。若当前音频文件格式不支持专辑封面编辑，调用返回 `NOT_SUPPORTED`。
 

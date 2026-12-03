@@ -4,6 +4,8 @@
 
 ## getAll()
 
+签名：`fb.playlist.getAll(): Promise<PlaylistGetAllResponse>`
+
 获取所有播放列表，返回 `{ playlists, count }`，`playlists` 是按播放列表顺序排列的 `PlaylistInfo[]`；失败时返回失败信封。
 
 ```javascript
@@ -28,6 +30,10 @@ if (target) await fb.library.addToPlaylist(['E:\\Music\\song.flac'], target.guid
 
 ## getActive() / setActive(index)
 
+签名：`fb.playlist.getActive(): Promise<PlaylistGetActiveResponse>`
+
+签名：`fb.playlist.setActive(index: PlaylistRef): Promise<PlaylistSetActiveResponse>`
+
 获取/设置当前活动播放列表。`getActive()` 返回 `PlaylistGetActiveResponse`：没有活动播放列表时 `found` 为 `false`，其余字段不出现。
 
 ```javascript
@@ -40,6 +46,8 @@ await fb.playlist.setActive(1);
 ```
 
 ## getTracks(index, start, count)
+
+签名：`fb.playlist.getTracks(playlist: PlaylistRef, start?: number, count?: number, formats?: Record<string, string>, fields?: string[]): Promise<PlaylistGetTracksResponse>`
 
 获取播放列表中的曲目（分页）。
 
@@ -65,9 +73,13 @@ console.log(`${page.tracks.length} / ${page.total}`);
 
 ## getTracksPage(index, start, count, formats?, fields?)
 
+签名：`fb.playlist.getTracksPage(index: PlaylistRef, start?: number, count?: number, formats?: Record<string, string>, fields?: string[]): Promise<PlaylistGetTracksResponse>`
+
 已弃用：与 `getTracks()` 是同一个调用，返回同样的分页响应。请改用 `getTracks()`。
 
 ## getGroupRuns(patterns, index?)
+
+签名：`fb.playlist.getGroupRuns(patterns: string[], index?: PlaylistRef): Promise<PlaylistGetGroupRunsResponse>`
 
 按顺序计算播放列表的分组区间，仅返回分组游程边界与统计元数据（不包含具体曲目行）。
 
@@ -98,6 +110,10 @@ const { runs, total } = res;
 
 ## getMatchingRows(query, index?) / getTracksAt(index, rows, formats?, fields?)
 
+签名：`fb.playlist.getMatchingRows(query: string, index?: PlaylistRef): Promise<PlaylistGetMatchingRowsResponse>`
+
+签名：`fb.playlist.getTracksAt(index: PlaylistRef, rows: readonly number[], formats?: Record<string, string>, fields?: string[]): Promise<PlaylistGetTracksAtResponse>`
+
 筛选大型播放列表采用两步操作：先由 `getMatchingRows()` 执行查询并返回匹配行号索引列表（`{ playlist, playlistGuid, total, items, count }`，`items` 为升序行号），再由 `getTracksAt()` 批量读取指定行号的曲目行数据。`getTracksAt()` 按传入顺序返回行对象（格式与 `getTracks()` 相同），超出有效范围的行号自动忽略，返回行均附带 `index`。
 
 ```javascript
@@ -116,6 +132,8 @@ if (hits.success === false) {
 
 ## playTrack(playlistIndex, trackIndex, options?)
 
+签名：`fb.playlist.playTrack(playlistIndex: PlaylistRef, trackIndex: number, options?: Omit<PlaylistPlayTrackParams, 'playlist' | 'playlistGuid' | 'index'>): Promise<PlaylistPlayTrackResponse>`
+
 播放指定曲目。返回 `{success}`。
 
 | 参数 | 类型 | 说明 |
@@ -132,6 +150,8 @@ await fb.playlist.playTrack(0, 0, { muted: true }); // 播放但静音
 
 ## add(index, paths)
 
+签名：`fb.playlist.add(index: PlaylistRef, paths: string[]): Promise<PlaylistAddPathsResponse>`
+
 添加文件到播放列表。返回 `{success, playlist, requestedPaths, addedCount, countBefore, totalCount}`。
 
 | 参数 | 类型 | 说明 |
@@ -147,6 +167,8 @@ console.log(`添加了 ${r.addedCount} 首`);
 
 ## removeTracks(index, indices)
 
+签名：`fb.playlist.removeTracks(playlist: PlaylistRef, indices: number[], expectedVersion?: string): Promise<PlaylistRemoveTracksResponse>`
+
 从播放列表移除指定索引的曲目。返回 `{success}`。
 
 | 参数 | 类型 | 说明 |
@@ -160,6 +182,8 @@ await fb.playlist.removeTracks(0, [0, 2, 5]);
 
 ## getPlaying()
 
+签名：`fb.playlist.getPlaying(): Promise<PlaylistGetPlayingResponse>`
+
 获取当前正在播放的播放列表。返回结构同 `getActive()`，没有正在播放的列表时 `found` 为 `false`。
 
 ```javascript
@@ -167,6 +191,8 @@ const playing = await fb.playlist.getPlaying();
 ```
 
 ## getCount(index)
+
+签名：`fb.playlist.getCount(index: PlaylistRef): Promise<PlaylistGetTrackCountResponse>`
 
 获取第 `index` 个播放列表的曲目数，返回 `{count}`；列表不存在时 `count` 为 0。它调用宿主的 `playlist.getTrackCount`。宿主的 `playlist.getCount` 返回的是播放列表的个数，在 SDK 里对应 [`getPlaylistCount()`](#getplaylistcount)。
 
@@ -177,6 +203,8 @@ console.log(r.count);
 ```
 
 ## create(name?)
+
+签名：`fb.playlist.create(name: string, options?: Omit<PlaylistCreateParams, 'name'>): Promise<PlaylistCreateResponse>`
 
 创建新播放列表。返回 `{success, index}`。
 
@@ -192,6 +220,10 @@ console.log(`新播放列表索引: ${r.index}`);
 
 ## remove(index) / clear(index)
 
+签名：`fb.playlist.remove(index: PlaylistRef): Promise<PlaylistRemoveResponse>`
+
+签名：`fb.playlist.clear(index: PlaylistRef): Promise<PlaylistClearResponse>`
+
 删除播放列表 / 清空曲目。返回 `{success}`。
 
 ```javascript
@@ -201,6 +233,8 @@ await fb.playlist.clear(0);  // 清空但保留列表
 
 ## rename(index, name)
 
+签名：`fb.playlist.rename(index: PlaylistRef, name: string): Promise<PlaylistRenameResponse>`
+
 重命名播放列表。返回 `PlaylistRenameResponse`；列表上的锁拒绝新名字时以 `LOCKED` 失败。
 
 ```javascript
@@ -208,6 +242,8 @@ await fb.playlist.rename(0, 'Favorites');
 ```
 
 ## duplicate(index, name?)
+
+签名：`fb.playlist.duplicate(index: PlaylistRef, name?: string): Promise<PlaylistDuplicateResponse>`
 
 复制播放列表。返回 `{success, index, sourcePlaylist, newPlaylist, name, trackCount}`。当 `name` 省略或为空串时，新播放列表名称以原名称附加 ` (Copy)` 后缀命名。
 
@@ -218,6 +254,10 @@ console.log(`复制到索引 ${r.newPlaylist}`);
 ```
 
 ## addAsync(index, paths) / addSequential(index, paths)
+
+签名：`fb.playlist.addAsync(index: PlaylistRef, paths: string[]): Promise<PlaylistAddPathsAsyncResponse>`
+
+签名：`fb.playlist.addSequential(index: PlaylistRef, paths: string[]): Promise<PlaylistAddPathsSequentialResponse>`
 
 异步添加文件（不阻塞 UI）/ 顺序添加（保证文件顺序）。返回 `{success, addedCount}`。
 
@@ -232,6 +272,8 @@ await fb.playlist.addSequential(0, paths); // 保证文件顺序
 ```
 
 ## addHandles(index, handles)
+
+签名：`fb.playlist.addHandles(index: PlaylistRef, handles: PlaylistHandleRef[]): Promise<PlaylistAddHandlesResponse>`
 
 精确添加轨道，不自动展开 CUE。
 
@@ -248,6 +290,8 @@ await fb.playlist.addHandles(0, [
 ```
 
 ## insertTracks(index, insertIndex, handles)
+
+签名：`fb.playlist.insertTracks(playlist: PlaylistRef, insertIndex: number, handles: PlaylistHandleRef[], expectedVersion?: string): Promise<PlaylistInsertTracksResponse>`
 
 在 `insertIndex` 行之前插入轨道，超出最后一行时追加到末尾。返回 `PlaylistInsertTracksResponse`。
 
@@ -273,6 +317,10 @@ await fb.playlist.removeSelectedTracks(0);
 
 ## getFocused(index) / setFocused(index, trackIndex)
 
+签名：`fb.playlist.getFocused(index: PlaylistRef): Promise<PlaylistGetFocusedTrackResponse>`
+
+签名：`fb.playlist.setFocused(playlist: PlaylistRef, trackIndex: number, expectedVersion?: string): Promise<PlaylistSetFocusedTrackResponse>`
+
 获取或设置焦点曲目（光标位置）。`getFocused` 返回 `{playlist, index}`，播放列表无焦点或列表不存在时 `index` 为 `-1`；`setFocused` 传入负数 `trackIndex` 可清除当前播放列表的焦点光标。
 
 ```javascript
@@ -283,6 +331,10 @@ await fb.playlist.setFocused(0, 10);
 ```
 
 ## getSelection(index) / getSelectedTracks(index)
+
+签名：`fb.playlist.getSelection(index: PlaylistRef): Promise<PlaylistGetSelectionResponse>`
+
+签名：`fb.playlist.getSelectedTracks(index: PlaylistRef): Promise<PlaylistGetSelectedTracksResponse>`
 
 获取选中曲目索引/详细信息。
 
@@ -297,6 +349,12 @@ console.log(selected.tracks.length);
 ```
 
 ## setSelection(index, indices, clearOthers?) / selectAll(index) / deselectAll(index)
+
+签名：`fb.playlist.setSelection(playlist: PlaylistRef, indices: number[], clearOthers?: boolean, expectedVersion?: string): Promise<PlaylistSetSelectionResponse>`
+
+签名：`fb.playlist.selectAll(index: PlaylistRef): Promise<PlaylistSelectAllResponse>`
+
+签名：`fb.playlist.deselectAll(index: PlaylistRef): Promise<PlaylistDeselectAllResponse>`
 
 设置/全选/取消选中。返回 `{success}`。
 
@@ -314,6 +372,8 @@ await fb.playlist.deselectAll(0);
 
 ## moveTracks(index, indices, delta)
 
+签名：`fb.playlist.moveTracks(playlist: PlaylistRef, indices: number[], delta: number, expectedVersion?: string): Promise<PlaylistMoveTracksResponse>`
+
 移动曲目。返回 `{success}`。
 
 | 参数 | 类型 | 说明 |
@@ -328,6 +388,8 @@ await fb.playlist.moveTracks(0, [5, 6], -2); // 向上 2 位
 ```
 
 ## sort(index, pattern, descending?, selectedOnly?)
+
+签名：`fb.playlist.sort(index: PlaylistRef, pattern: string, descending?: boolean, selectedOnly?: boolean): Promise<PlaylistSortResponse>`
 
 按 Title Formatting 模式排序。返回 `{success}`。
 
@@ -345,6 +407,12 @@ await fb.playlist.sort(0, '%date%', true); // 按日期降序
 
 ## reorder(index, order) / shuffle(index) / reverse(index)
 
+签名：`fb.playlist.reorder(playlist: PlaylistRef, order: number[], expectedVersion?: string): Promise<PlaylistReorderResponse>`
+
+签名：`fb.playlist.shuffle(index: PlaylistRef): Promise<PlaylistShuffleResponse>`
+
+签名：`fb.playlist.reverse(index: PlaylistRef): Promise<PlaylistReverseResponse>`
+
 自定义顺序 / 随机打乱 / 反转。返回 `{success}`。
 
 ```javascript
@@ -354,6 +422,10 @@ await fb.playlist.reverse(0);
 ```
 
 ## undo(index) / redo(index)
+
+签名：`fb.playlist.undo(index: PlaylistRef): Promise<PlaylistUndoResponse>`
+
+签名：`fb.playlist.redo(index: PlaylistRef): Promise<PlaylistRedoResponse>`
 
 撤销/重做播放列表操作。返回 `{success}`。
 
@@ -366,6 +438,8 @@ await fb.playlist.redo(0);
 
 ### isAutoplaylist(index)
 
+签名：`fb.playlist.isAutoplaylist(index: PlaylistRef): Promise<PlaylistIsAutoplaylistResponse>`
+
 检查是否为智能播放列表。返回 `{isAutoplaylist}`。
 
 ```javascript
@@ -376,13 +450,15 @@ if (r.isAutoplaylist) console.log('这是智能播放列表');
 
 ### createAutoplaylist(name, query, sort?, keepSorted?)
 
-创建智能播放列表。返回 `{success, index, playlist, name, query}`。
+签名：`fb.playlist.createAutoplaylist(name: string, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistCreateAutoplaylistResponse>`
+
+创建智能播放列表。返回 `{success, index, playlist, name, query}`。foobar2000 无法解析的查询会得到空列表，调用仍然成功。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
 | name | string | 播放列表名称 |
 | query | string | 搜索查询表达式 |
-| sort | string | 排序模式（可选） |
+| sort | string | 排序模式（可选）。非空时取代 `query` 里的 `SORT BY` 子句。要降序，在 `query` 里写 `SORT DESCENDING BY`，并省略 `sort` |
 | keepSorted | boolean | 是否保持排序（默认 false） |
 
 ```javascript
@@ -395,6 +471,8 @@ await fb.playlist.createAutoplaylist(
 ```
 
 ### getAutoplaylistInfo(index)
+
+签名：`fb.playlist.getAutoplaylistInfo(index: PlaylistRef): Promise<PlaylistGetAutoplaylistInfoResponse>`
 
 读取智能播放列表状态和编辑器能力，不打开 UI。成功响应始终带 `editorAvailability` 和 `editorAvailabilityReason`，普通列表也一样：
 
@@ -523,6 +601,8 @@ void openEditor('{12345678-1111-2222-3031-323334353637}').catch(console.error);
 
 ### convertToAutoplaylist(index, query, sort?, keepSorted?)
 
+签名：`fb.playlist.convertToAutoplaylist(index: PlaylistRef, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistConvertToAutoplaylistResponse>`
+
 将普通播放列表转换为智能播放列表。参数同 `createAutoplaylist`。返回 `{success}`。
 
 ```javascript
@@ -541,6 +621,10 @@ await fb.playlist.removeAutoplaylist(0);
 
 ## isLocked(index) / getLockInfo(index)
 
+签名：`fb.playlist.isLocked(index: PlaylistRef): Promise<PlaylistIsLockedResponse>`
+
+签名：`fb.playlist.getLockInfo(index: PlaylistRef): Promise<PlaylistGetLockInfoResponse>`
+
 获取播放列表锁定状态。
 
 ```javascript
@@ -549,6 +633,8 @@ const info = await fb.playlist.getLockInfo(0);   // {playlist, isLocked}
 ```
 
 ## replaceAllAndPlay(options)
+
+签名：`fb.playlist.replaceAllAndPlay(options: PlaylistReplaceAllAndPlayParams): Promise<PlaylistReplaceAllAndPlayResponse>`
 
 清空播放列表，按传入顺序加入 `paths`，把它设为活动列表，再播放或聚焦 `playIndex`。返回值与失败情形见 [`playlist.replaceAllAndPlay`](../api/playlist.md#playlist-replaceallandplay)。
 
@@ -569,6 +655,8 @@ await fb.playlist.replaceAllAndPlay({
 ```
 
 ## reorderPlaylists(order)
+
+签名：`fb.playlist.reorderPlaylists(order: readonly number[] | readonly string[]): Promise<PlaylistReorderPlaylistsResponse>`
 
 重新排序播放列表。`order` 指定新的排列顺序，所有播放列表必须且仅能出现一次：可全量传入当前物理索引，或全量传入 `getAll()` 获取的 `guid`。传入索引时按宿主处理请求时的实时清单解析，若并发增删可能导致目标播放列表错位；使用 GUID 则精确锁定目标播放列表，引用不存在的 GUID 时以 `NOT_FOUND` 失败。
 

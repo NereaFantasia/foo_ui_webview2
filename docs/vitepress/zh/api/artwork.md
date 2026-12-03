@@ -21,7 +21,7 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型默认 `"front"`。 |
+| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型。默认 `"front"`。 |
 | `maxSize` | `integer` | 否 | 图片缩放的最长边像素上限；省略或传 `0` 时保持原始尺寸 |
 
 **返回值**
@@ -49,8 +49,8 @@ if (result.available) document.getElementById('cover').src = result.dataUrl;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径不能为空。 |
-| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型默认 `"front"`。 |
+| `path` | `string` | 是 | 目标曲目路径。不能为空。 |
+| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型。默认 `"front"`。 |
 | `maxSize` | `integer` | 否 | 图片缩放的最长边像素上限；省略或传 `0` 时保持原始尺寸 |
 
 **返回值**
@@ -91,7 +91,7 @@ function getCoverUrl(trackPath, maxSize = 300) {
 | `items[].path` | `string` | 是 | 目标曲目路径 |
 | `items[].type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 该项请求的图片类型；省略时沿用整批的 `type` 参数 |
 | `items[].maxSize` | `integer` | 否 | 该项缩放的最长边像素上限；省略时沿用整批的 `maxSize` 参数 |
-| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 未单独指定类型的条目所使用的全局默认图片类型默认 `"front"`。 |
+| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 未单独指定类型的条目所使用的全局默认图片类型。默认 `"front"`。 |
 | `maxSize` | `integer` | 否 | 未单独指定尺寸的条目所使用的全局最长边像素上限；省略或传 `0` 时保持原始尺寸 |
 
 **返回值**
@@ -160,7 +160,7 @@ if (artwork.available) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型默认 `"front"`。 |
+| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型。默认 `"front"`。 |
 
 **返回值**
 
@@ -197,8 +197,8 @@ const { available, dataUrl, source } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径（支持本地路径、`file://` 或附带 `\|subsong:N` 后缀）不能为空。 |
-| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型默认 `"front"`。 |
+| `path` | `string` | 是 | 目标曲目路径（支持本地路径、`file://` 或附带 `\|subsong:N` 后缀）。不能为空。 |
+| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型。默认 `"front"`。 |
 
 **返回值**
 
@@ -229,8 +229,8 @@ const { available, dataUrl, source } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径（支持本地路径、`file://` 或附带 `\|subsong:N` 后缀）不能为空。 |
-| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型默认 `"front"`。 |
+| `path` | `string` | 是 | 目标曲目路径（支持本地路径、`file://` 或附带 `\|subsong:N` 后缀）。不能为空。 |
+| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型。默认 `"front"`。 |
 
 **返回值**
 
@@ -267,10 +267,10 @@ const { available, dataUrl, source } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `playlist` | `integer` | 否 | 目标播放列表序号；传入负数表示活动播放列表；超出范围以 `INVALID_INDEX` 失败默认 `-1`。 |
+| `playlist` | `integer` | 否 | 目标播放列表序号；传入负数表示活动播放列表；超出范围以 `INVALID_INDEX` 失败。默认 `-1`。 |
 | `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
-| `index` | `integer` | 否 | 目标行号索引；传入负数表示首行默认 `-1`。 |
-| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型默认 `"front"`。 |
+| `index` | `integer` | 否 | 目标行号索引；传入负数表示首行。默认 `-1`。 |
+| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型。默认 `"front"`。 |
 
 **返回值**
 
@@ -313,7 +313,7 @@ const { available, dataUrl, source } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 待批量读取的曲目路径列表；自动剥离 `\|subsong:N` 后缀不能为空。 |
+| `path` | `string` | 是 | 待批量读取的曲目路径列表；自动剥离 `\|subsong:N` 后缀。不能为空。 |
 
 **返回值**
 
@@ -335,7 +335,7 @@ const { available, dataUrl, source } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `directory` | `string` | 是 | 待扫描的目标目录路径不能为空。 |
+| `directory` | `string` | 是 | 待扫描的目标目录路径。不能为空。 |
 
 **返回值**
 
@@ -412,7 +412,7 @@ const { available, dataUrl, source } = res;
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `paths` | `string[]` | 是 | 待批量读取的曲目路径列表；自动剥离 `\|subsong:N` 后缀 |
-| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 整批读取的统一图片类型默认 `"front"`。 |
+| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 整批读取的统一图片类型。默认 `"front"`。 |
 
 **返回值**
 
@@ -445,6 +445,8 @@ const result = await fb2k.invoke('artwork.getFb2kUrlByPathBatch', { paths, type:
 - 有效的 artwork `type` 为 `front`（也可用 `cover_front`）、`back`（也可用 `cover_back`）、`disc`、`icon` 和 `artist`。省略 `type` 时使用 `front`；未知值会返回 `INVALID_PARAMS`。
 - `artwork.getByPath` 和 `artwork.getForTrack` 接受原生路径、`file://` 路径和 `path|subsong:N`。它们拒绝 `file-relative://`，因为 extractor 没有播放列表上下文；此类条目请用 `artwork.getByPlaylistItem`。
 - 直接读取封面会返回 `data:image/...` URL。`artwork.getFb2kUrl` 及其路径变体则在 `dataUrl` 字段返回 `fb2k://artwork/` URL。仅当 `maxSize` 大于 `0` 时才应用缩放。
+- WebView 可能把已加载的封面保留最多一天，同一地址再次使用时不经宿主直接显示，所以这期间被替换的封面可能仍显示旧图。要重新加载，给地址加一个自己的查询参数，如 `&v=2`，并在封面改变时更换参数值，例如收到 [`metadata:writeComplete`](./events.md#metadata-writecomplete) 之后。宿主只读取 `path`、`type` 与 `maxSize`，忽略其他参数。
+- 封面响应带有 `ETag`。读取封面所用的文件改变大小或修改时间时，`ETag` 随之改变。其他源的脚本也能读取它。自行存储封面的页面可以把它放进 `If-None-Match` 发回；与当前 `ETag` 相同时，宿主返回 `304 Not Modified`。
 - `artwork.getFb2kUrlByPathBatch` 必须提供一个名为 `paths` 或 `items` 的数组。数组条目可以是字符串，或含有 `path` 成员的对象；它没有顶层 `path` 参数。返回 `{ success, artworks }`，每个输入条目对应一个 `available` 或 `error` 结果。
 - `artwork.getAvailableArtwork` 会报告嵌入项和 `folder:cover.jpg` 等外部来源标签。它通过 `album_art_extractor` 打开文件；未找到封面以 `available: false` 表示，不一定是错误。
 - `artwork.getFolderImages` 读取目录中的 `.jpg`、`.jpeg`、`.png`、`.gif`、`.bmp` 和 `.webp` 文件；`directory` 参数按 `MediaRead` 级别检查，媒体库监视目录下的文件夹即使 `Read` 不放行也能读取。

@@ -11,8 +11,8 @@
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `view` | `'artist' \| 'album' \| 'genre'` | `'artist'` | 分组浏览视图模式（observed 与 reflected） |
-| `sort` | string | `'name'` | 组件传递的排序字段（observed） |
-| `filter` | string | `''` | 组件传递的过滤条件字符串（observed） |
+| `sort` | string | `'name'` | 组件保存该值（observed），树的内容不受它影响 |
+| `filter` | string | `''` | 组件保存该值（observed），树的内容不受它影响 |
 | `item-count` | string | — | 只读反映顶级条目总数 |
 
 **CSS Parts:** `container`, `header`, `node`, `child`, `node-toggle`, `node-label`, `node-count`, `node-children`

@@ -18,7 +18,7 @@
 - 宿主自身生成的受保护页面（如内置页面、菜单浮层）
 - 宿主主动导航加载的目标来源：开发服务器；面板配置的目标 URL（须位于本机或已在面板配置中明确授权）；弹窗加载的 `http://` 或 `https://` 页面（前提是打开弹窗的父页面已信任该来源）
 
-本机地址限定为 `localhost`、`127.x.x.x` 与 `[::1]`。开发服务器来源完全受信任；受信任页面可通过 `window.setDevServerConfig` 更新开发服务器配置（下次加载页面时生效）。
+本机地址限定为 `localhost`、`127.x.x.x` 与 `[::1]`。开发服务器来源完全受信任。受信任页面可通过 `window.setDevServerConfig` 更新开发服务器配置，但只能设为本机地址，下次加载页面时生效；其他地址只能在首选项中填写。
 
 页面地址按协议（scheme）、主机（host）与端口（port）结构化比对，绝不采用模糊纯文本匹配。携带凭据信息的地址（例如 `https://foo-ui-webview2.local:1@example.com/`）实际归属于 `example.com`，不属于受信来源。`file://` 协议页面一律不受信任。
 
@@ -74,6 +74,8 @@ SSRF 安全防护机制默认拒绝访问以下地址与私有网段：
 
 ::: tip 启用内网访问
 **Preferences → Advanced → Tools → WebView UI → Allow local network access**
+
+页面无法修改这一设置与无效证书设置，对它们调用 `config.setAdvancedConfigValue` 以 `PERMISSION_DENIED` 失败。
 :::
 
 ## DevTools

@@ -11,9 +11,9 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `event` | `string` | 是 | 接收方订阅的事件名不能为空。 |
+| `event` | `string` | 是 | 接收方订阅的事件名。不能为空。 |
 | `payload` | `any` | 否 | 作为 payload 送达的业务数据（不传或为 null 时发送空对象 {}） |
-| `excludeSelf` | `boolean` | 否 | 是否排除当前调用方窗口默认 `false`。 |
+| `excludeSelf` | `boolean` | 否 | 是否排除当前调用方窗口。默认 `false`。 |
 
 **返回值**
 
@@ -38,8 +38,8 @@ await fb2k.invoke('event.emit', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `event` | `string` | 是 | 接收方订阅的事件名不能为空。 |
-| `targetWindowId` | `string` | 是 | 目标窗口标识（例如 main 或端口报告的 windowId）不能为空。 |
+| `event` | `string` | 是 | 接收方订阅的事件名。不能为空。 |
+| `targetWindowId` | `string` | 是 | 目标窗口标识（例如 main 或端口报告的 windowId）。不能为空。 |
 | `payload` | `any` | 否 | 作为 payload 送达的业务数据（不传或为 null 时发送空对象 {}） |
 
 **返回值**

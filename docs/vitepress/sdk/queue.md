@@ -4,6 +4,8 @@
 
 ## setContents(items)
 
+Signature: `fb.queue.setContents(items: QueueContentRef[], expectedVersion?: string): Promise<QueueSetContentsResponse>`
+
 Replaces the entire queue with an ordered list of `QueueContentRef` entries — `{ queueIndex }` to keep/reorder an existing queue slot, or `{ playlist, item }` to add a playlist track.
 
 | Parameter | Type | Description |
@@ -20,6 +22,8 @@ await fb.queue.setContents([{ queueIndex: 2 }, { queueIndex: 0 }, { queueIndex: 
 ```
 
 ## insertNext(entries, position?)
+
+Signature: `fb.queue.insertNext(entries: Array<string | QueueListRef>, position?: number, expectedVersion?: string): Promise<QueueInsertNextResponse>`
 
 Inserts tracks so they play next, ahead of everything already queued. Each entry is a file path (`string`) or a playlist position (`QueueListRef`, `{ playlist, item }`); a track already in the queue is moved to `position` instead of being queued a second time.
 
@@ -42,6 +46,8 @@ await fb.queue.insertNext([{ playlist: 0, item: 12 }]);
 
 ## playNow(index?)
 
+Signature: `fb.queue.playNow(index?: number, expectedVersion?: string): Promise<QueuePlayNowResponse>`
+
 Plays the queue entry at `index` immediately, moving it to the front of the queue first if it is not already there. Defaults to `index: 0`, the current queue head.
 
 | Parameter | Type | Description |
@@ -56,6 +62,8 @@ await fb.queue.playNow(2); // promote and play the 3rd entry
 ```
 
 ## remove(target)
+
+Signature: `fb.queue.remove(target: number | NonNullable<QueueRemoveParams['indices']>, expectedVersion?: string): Promise<QueueRemoveResponse>`
 
 Removes queue entries: pass a single number to remove by `index`, or an array of numbers to remove multiple entries by `indices` in one call.
 

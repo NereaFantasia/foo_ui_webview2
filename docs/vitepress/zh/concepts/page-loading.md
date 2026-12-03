@@ -1,6 +1,6 @@
 # 页面从哪里加载
 
-窗口或面板打开时，组件要决定加载哪个页面。了解这个顺序，就能明白为什么窗口显示的是旧主题、内置测试页，或是 “Frontend not found” 页面。
+窗口或面板打开时，组件要决定加载哪个页面。了解这个顺序，就能明白为什么窗口显示的是旧主题、内置引导页，或是 “Frontend not found” 页面。
 
 ## 模板
 
@@ -30,7 +30,7 @@
 4. **全局活动模板**：偏好设置指定的全局模板目录内存在 `index.html` 时加载该模板。
 5. **组件分发目录**：组件安装目录中的 `foo_ui_webview2_resources\dist` 存在 `index.html` 时加载；目录为空或缺少入口文件则自动跳过。
 6. **默认模板**：`<profile>\webview-ui\default\` 目录下存在 `index.html` 时加载。
-7. **内置回退页面**：上述路径均未匹配时，主窗口与后台窗口加载内置 API 测试页；面板则呈现 “Frontend not found. Please install a template.” 缺省提示。
+7. **内置回退页面**：上述路径均未匹配时，主窗口与后台窗口加载内置引导页，页面上有打开模板文件夹、下载默认主题与打开首选项的入口；面板则呈现 “Frontend not found. Please install a template.” 缺省提示。
 
 由 `window.createPopup` 创建的弹出窗口遵循独立的解析规则：直接从当前生效模板目录（或开发服务器）加载指定页面（如 `<page>.html`），并在查询参数中注入 `windowId`；若开发服务器不可达则回退至本地模板对应文件；所有模板文件夹都没有 `index.html` 时，显示 “Frontend not found” 页面。
 

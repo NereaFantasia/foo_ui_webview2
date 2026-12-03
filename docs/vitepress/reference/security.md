@@ -18,7 +18,7 @@ A page can call the host and receive its events only while the top-level page is
 - a page the host wrote itself, such as the built-in page and the menu overlay;
 - on an origin the host navigated this window or panel to: the development server; a panel's configured URL, when it is on this computer or that site is allowed in the panel configuration; or the `http://` or `https://` URL of a popup whose opener already trusted that origin.
 
-On this computer means `localhost`, a `127.x.x.x` address or `[::1]`. The development server's origin is trusted in full, and a trusted page can change the development server settings with `window.setDevServerConfig`; the change applies the next time a page loads.
+On this computer means `localhost`, a `127.x.x.x` address or `[::1]`. The development server's origin is trusted in full. A trusted page can change the development server settings with `window.setDevServerConfig`, but only to an address on this computer; the change applies the next time a page loads. Any other address can only be entered in Preferences.
 
 Addresses are compared by scheme, host and port after parsing, never as text. A URL that carries a user name or password, such as `https://foo-ui-webview2.local:1@example.com/`, is a page on `example.com` and is not trusted. `file://` pages are never trusted.
 
@@ -74,6 +74,8 @@ SSRF protections reject:
 
 ::: tip Enabling local-network access
 **Preferences → Advanced → Tools → WebView UI → Allow local network access**
+
+Pages cannot change this setting or the invalid-certificate setting: `config.setAdvancedConfigValue` fails with `PERMISSION_DENIED` for them.
 :::
 
 ## DevTools

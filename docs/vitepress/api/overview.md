@@ -3,12 +3,12 @@
 The methods a page calls with `fb2k.invoke('namespace.method', params)`, by namespace. Events are listed in [Events API](./events.md). The SDK wraps these methods as `fb.*`; see [SDK namespaces](../sdk/namespaces.md).
 
 <!-- api-schema:begin index:namespaces -->
-471 methods in 42 namespaces.
+482 methods in 42 namespaces.
 
 | Namespace | Methods | Documented on |
 | --- | ---: | --- |
 | `artwork` | 13 | [Artwork API](./artwork.md) |
-| `audio` | 17 | [Audio API](./audio.md) |
+| `audio` | 20 | [Audio API](./audio.md) |
 | `clipboard` | 4 | [Clipboard API](./clipboard.md) |
 | `config` | 29 | [Config API](./config.md) |
 | `console` | 3 | [Console API](./console.md) |
@@ -23,7 +23,7 @@ The methods a page calls with `fb2k.invoke('namespace.method', params)`, by name
 | `jitQueue` | 8 | [JIT Queue API](./jit-queue.md) |
 | `jitSession` | 17 | [JIT Session API](./jit-session.md) |
 | `keyboard` | 5 | [Keyboard API](./keyboard.md) |
-| `library` | 27 | [Library API](./library.md) |
+| `library` | 31 | [Library API](./library.md) |
 | `log` | 3 | [Log API](./log.md) |
 | `lyrics` | 3 | [Lyrics API](./lyrics.md) |
 | `media` | 2 | [Media API](./media.md) |
@@ -46,8 +46,8 @@ The methods a page calls with `fb2k.invoke('namespace.method', params)`, by name
 | `taskbar` | 5 | [Taskbar API](./taskbar.md) |
 | `titleformat` | 5 | [Titleformat API](./titleformat.md) |
 | `tray` | 16 | [Tray API](./tray.md) |
-| `ui` | 5 | [UI API](./ui.md) |
-| `webview` | 1 | [WebView API](./webview.md) |
+| `ui` | 7 | [UI API](./ui.md) |
+| `webview` | 3 | [WebView API](./webview.md) |
 | `window` | 82 | [Window API](./window.md) |
 <!-- api-schema:end -->
 

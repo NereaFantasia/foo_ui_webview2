@@ -1331,12 +1331,12 @@ await fb2k.invoke('window.setDarkMode', { enabled: true });
 ### window.setDevServerConfig
 
 <!-- api-schema:begin window.setDevServerConfig -->
-Change the development server settings; omitted keys keep their value. They are used the next time a page loads. The response reports both settings as stored.
+Change the development server settings; omitted keys keep their value. They are used the next time a page loads. The response reports both settings as stored. A page can only set a loopback address; the Preferences page accepts any address.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `useDevServer` | `boolean` | No | Whether pages load from the development server. |
-| `devServerUrl` | `string` | No | Address of the development server, such as `http://localhost:5173`; stored as given. |
+| `devServerUrl` | `string` | No | Address of the development server, such as `http://localhost:5173`; stored as given. Only an `http` or `https` URL on a loopback host (`localhost`, `127.x.x.x` or `[::1]`) or an empty string is accepted; any other value fails with `PERMISSION_DENIED` and changes neither setting. |
 
 **Returns**
 

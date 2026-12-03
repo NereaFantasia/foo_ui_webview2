@@ -147,7 +147,7 @@ When **Enable CDP remote debugging** is on, the companion option **Keep WebView 
 | Tools act on the wrong window (for example the tray menu overlay) | Several page targets share port 9222 | Set `FB2K_CDP_TARGET_URL` (for example `foo-ui-webview2.local`) |
 
 ::: tip Target pinning
-Popups, DUI/CUI panels, and the tray menu overlay are separate CDP page targets on the same port. The client prefers targets with a concrete URL — the tray overlay and the built-in test page both report `about:blank` — and warns on stderr when several candidates exist. Set `FB2K_CDP_TARGET_URL` to pin one deterministically; a filter that matches nothing fails with the candidate list rather than binding to an arbitrary page.
+Popups, DUI/CUI panels, and the tray menu overlay are separate CDP page targets on the same port. The client prefers targets with a concrete URL — the tray overlay and the built-in onboarding page both report `about:blank` — and warns on stderr when several candidates exist. Set `FB2K_CDP_TARGET_URL` to pin one deterministically; a filter that matches nothing fails with the candidate list rather than binding to an arbitrary page.
 :::
 
 ## Pairing with Chrome DevTools MCP

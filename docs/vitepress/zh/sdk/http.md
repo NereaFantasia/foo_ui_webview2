@@ -69,7 +69,7 @@ console.log(res.status, res.contentLength);
 
 签名：`fb.http.request(url: string, options?: HttpRequestOptions): Promise<HttpGetSuccess | HttpBinarySuccess>`
 
-发起事件驱动的 GET 请求，等到对应的 `http:response` 事件到达后兑现；宿主同步返回的应答同样可以处理。客户端超时时间默认为 35 秒；若指定了 `options.timeout`，则客户端超时时间自动设置为 `options.timeout + 5000` 毫秒。SDK 在每条完成路径上都会移除事件监听并清除超时计时。
+发起事件驱动的 GET 请求，等到对应的 `http:response` 事件到达后兑现；宿主同步返回的应答同样可以处理。`options.timeout` 只限制宿主上每个网络阶段的时长。整个请求由客户端超时限制，时长为 `options.timeout` 加 5000 毫秒，默认 35 秒。要自行设定这个上限，传 `options.signal`，例如为大响应或慢响应传 `AbortSignal.timeout(300000)`：此时不再使用客户端超时，信号触发时 SDK 取消宿主上的请求，并以信号的原因拒绝（2.3.0+）。SDK 在每条完成路径上都会移除事件监听并清除超时。
 
 与其他方法不同，`request()` 仅在收到成功响应时 resolve，发生错误时一律 reject：若宿主同步返回错误，则抛出以 `error` 为消息的 `Error`；若通过 `http:response` 事件接收到失败，则将完整载荷附加在错误对象的 `response` 属性上；客户端看门狗超时同样触发 reject。
 
@@ -86,7 +86,7 @@ try {
 
 签名：`fb.http.download(url: string, saveTo: string, options?: HttpDownloadOptions): Promise<HttpDownloadResponse>`
 
-将 URL 下载到本地路径。默认以 60 秒宿主超时同步执行；传入 `{ async: true }` 时，完成结果通过 `http:downloadComplete` 发出，并用 `requestId` 关联。
+将 URL 下载到本地路径。不传 `async` 时，文件写完后 Promise 以 `status`、`bytesWritten`、`path` resolve，失败时以失败信封 resolve，不受下载时长限制（2.3.0+）。传入 `{ async: true }` 时立即返回回执，完成结果通过 `http:downloadComplete` 发出，并用 `requestId` 关联。传入 `{ async: false }` 时调用在文件写完后才返回，页面最多等待 30 秒。
 
 ```javascript
 const receipt = await fb.http.download(
@@ -118,7 +118,7 @@ if (receipt.requestId) {
 
 签名：`fb.http.disableDefaultDownloadLogger(): void`
 
-移除模块级默认日志器；该日志器会通过 `console.warn` 报告未取消的 `http:downloadComplete` 失败。此操作可重复调用。
+移除模块级默认日志器；该日志器会通过 `console.warn` 报告未取消的 `http:downloadComplete` 失败。不传 `async` 的下载不经它报告，失败由返回的 Promise 给出。此操作可重复调用。
 
 ```javascript
 fb.http.disableDefaultDownloadLogger();
@@ -137,6 +137,7 @@ fb.on('http:downloadComplete', (e) => {
 | `redirect` | `'follow' \| 'error' \| 'manual'` | 重定向策略，默认 `follow` |
 | `responseType` | `'text' \| 'base64' \| 'arraybuffer' \| 'binary'` | 响应体的解码方式 |
 | `insecureTls` | `boolean` | 请求跳过无效证书检查，宿主的高级设置也允许时才生效 |
+| `signal` | `AbortSignal` | 仅 `request()` 使用：代替客户端超时，限制整个请求的时长（2.3.0+） |
 
 `arraybuffer` 与 `binary` 由 SDK 将宿主传回的 Base64 响应体解码为 `ArrayBuffer`。携带凭据或个人数据的请求请勿启用 `insecureTls`。已弃用的 `verifyTls`、`sync` 选项，以及 `download()` 的 `requestId` 选项均已失效且不再传递给宿主。
 

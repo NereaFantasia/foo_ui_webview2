@@ -59,7 +59,7 @@ Invalid requests or unknown methods are rejected by BridgeCore before a handler 
 
 ### Timeouts
 
-`fb2k.invoke()` waits up to 30 seconds for a response, then rejects with an `Error` whose `code` is `TIMEOUT`. The host may still be executing the operation or may have already completed it; late responses are dropped, so callers should treat the outcome as unknown. See [operation results](./bridge.md#operation-results).
+`fb2k.invoke()` waits up to 30 seconds for a response, then rejects with an `Error` whose `code` is `TIMEOUT`. The host may still be executing the operation or may have already completed it; late responses are dropped, so callers should treat the outcome as unknown. A call that opens a modal dialog or a menu waits until it closes. See [operation results](./bridge.md#operation-results).
 
 ## Standard error codes (`ApiErrorCode`)
 

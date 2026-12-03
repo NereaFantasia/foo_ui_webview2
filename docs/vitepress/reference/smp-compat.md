@@ -277,7 +277,7 @@ await window.smp.ready;
 
 ### smp.refreshCache()
 
-Force a full cache refresh after missed events.
+Read the playback, playlist and setting fields of the cache again, for example after missed events. The paths and the version read at startup stay as they are.
 
 ```javascript
 await smp.refreshCache();

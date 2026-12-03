@@ -185,6 +185,8 @@ const result = await fb.menu.showNativePopup({ mode: 'selection' });
 
 ### fb.menu.popup(items, position?, options?)
 
+签名：`fb.menu.popup(items: MenuPopupItem[], position?: MenuPopupPosition, options?: MenuPopupOptions): Promise<string | null>`
+
 推荐入口：弹出自绘菜单并等待用户选择。选中返回所选项的 `id`，被取消（外点击 / Esc / 其他原因）时返回 `null`。事件按菜单 id 匹配，多个调用不会互相串扰。
 
 ```javascript
@@ -208,6 +210,8 @@ if (id) console.log('selected', id);
 富控件的值变更走 `menu:valueChanged` 且**不关闭菜单**，因此该 Promise 会一直挂起，直到选中普通项或菜单被取消。菜单里含 rating / slider / segmented 行时，请另行订阅该事件。
 
 ### fb.menu.show(items, position?, options?)
+
+签名：`fb.menu.show(items: MenuPopupItem[], position?: MenuPopupPosition, options?: MenuPopupOptions): Promise<MenuShowResponse>`
 
 底层方法：仅弹出菜单并返回 `{ success, menuId }`；用户选择通过 `menu:select` / `menu:dismiss` 事件回传。
 
@@ -294,6 +298,8 @@ acrylic 需要 Windows 11 22H2 或更新版本。Windows 10 上背景会降级�
 
 ### fb.menu.close(reason?)
 
+签名：`fb.menu.close(reason?: string): Promise<MenuCloseResponse>`
+
 主动关闭当前自绘菜单。
 
 ```javascript
@@ -313,8 +319,9 @@ await fb.menu.close('api');
 | `cover` | `string` | `'nowplaying'` 封面：data URL、`http(s)` URL，或按 JPEG 解码的裸 base64 |
 | `title` | `string` | `'nowplaying'` 主行，缺省回退到 `label` |
 | `subtitle` | `string` | `'nowplaying'` 次行 |
-| `value` | `number` | 当前值：`'rating'` 为 `0..5` 星，`'slider'` 为 `[min, max]` 内的整数，`'segmented'` 为选中段的从 0 起索引 |
-| `min` / `max` | `number` | `'slider'` 范围，默认 `0` 与 `100` |
+| `value` | `number` | 当前值：`'rating'` 为 `0..max` 星，`'slider'` 为 `[min, max]` 内的整数，`'segmented'` 为选中段的从 0 起索引 |
+| `min` / `max` | `number` | `'slider'` 范围，默认 `0` 与 `100`。用于 `'rating'` 时 `max` 是星的个数，取 `1` 至 `10`，其他值按 `5` 绘制 |
+| `step` | `number` | `'slider'` 的滚轮与方向键步长，超过量程时按量程处理；默认为量程的二十分之一 |
 | `orientation` | `'horizontal' \| 'vertical'` | `'slider'` 轴向，默认水平 |
 | `segments` | `{ label?, iconSvg?, enabled? }[]` | `'segmented'` 的各段，渲染为一行互斥单选 |
 | `submenu` | `MenuPopupItem[]` | 子菜单，渲染右展开箭头 |
@@ -323,7 +330,7 @@ await fb.menu.close('api');
 
 `'rating'` / `'slider'` / `'segmented'` 是值控件：改变其值会以 `{ menuId, itemId, value }` 经 `menu:valueChanged` 回报，并**保持菜单打开**——索引到业务含义由前端决定，可以在菜单仍显示时就更新 foobar2000。`'nowplaying'` 卡片则属于普通选择：与任意普通行一样经 `menu:select` 回报并关闭菜单。
 
-除点击与方向键外，在值控件行上滚动鼠标滚轮也能调值（向上滚 = 增大）：每个滚轮事件走一步，`'rating'` 一步一星，`'slider'` 一步为量程的二十分之一，`'segmented'` 一步跳到下一个启用段。该行必须处于启用状态，`min` 与 `max` 相等的滑块则永远不动。当**另一行**正处于编辑态时，滚轮不生效，改为滚动菜单。
+除点击与方向键外，在值控件行上滚动鼠标滚轮也能调值（向上滚 = 增大）：每个滚轮事件走一步，`'rating'` 一步一星，`'slider'` 一步为 `step`（默认为量程的二十分之一），`'segmented'` 一步跳到下一个启用段。该行必须处于启用状态，`min` 与 `max` 相等的滑块则永远不动。当**另一行**正处于编辑态时，滚轮不生效，改为滚动菜单。
 
 `iconSvg` 由 `DOMParser` 解析，只把白名单内的图形元素与属性克隆进实时文档，因此不存在裸标记注入。非法或超限图标被静默丢弃，该行照常绘制、只是没有图标。
 

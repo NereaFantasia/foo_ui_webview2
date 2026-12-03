@@ -11,8 +11,8 @@ Tree browser for artist, album, and genre groupings, supporting Ctrl/Cmd togglin
 | Attribute | Type | Default | Description |
 | --- | --- | --- | --- |
 | `view` | `'artist' \| 'album' \| 'genre'` | `'artist'` | Grouping view (observed and reflected) |
-| `sort` | string | `'name'` | Sort value passed through by the component (observed) |
-| `filter` | string | `''` | Filter value passed through by the component (observed) |
+| `sort` | string | `'name'` | Stored by the component (observed); it does not change the tree |
+| `filter` | string | `''` | Stored by the component (observed); it does not change the tree |
 | `item-count` | string | — | Read-only top-level item count |
 
 **CSS Parts:** `container`, `header`, `node`, `child`, `node-toggle`, `node-label`, `node-count`, `node-children`

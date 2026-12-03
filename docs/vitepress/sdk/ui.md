@@ -1,12 +1,14 @@
 # `fb.ui` window management
 
-`fb.ui` is the SDK facade over the native `window.*` APIs plus `ui.showContextMenu`, and covers window management. Methods return promises and act on the calling window unless their entry says otherwise.
+`fb.ui` is the SDK facade over the native `window.*` APIs plus `ui.showContextMenu`, `ui.getModules` and `ui.setModule`. It covers window management and switching the user interface module. Methods return promises and act on the calling window unless their entry says otherwise.
 
 `isFullscreen`, `isResizable`, `getMinSize` / `setMinSize`, `getMaxSize` / `setMaxSize`, `setResizable`, `setDarkMode`, `setFrameless`, and fullscreen methods support an optional `windowId` parameter targeting `main` or a specific popup window; omitted, they default to the calling window.
 
 ## Basic window controls
 
 ### minimize()
+
+Signature: `fb.ui.minimize(): Promise<WindowMinimizeResponse>`
 
 Minimizes the window.
 
@@ -16,6 +18,8 @@ await fb.ui.minimize();
 
 ### maximize()
 
+Signature: `fb.ui.maximize(): Promise<WindowMaximizeResponse>`
+
 Maximizes the window.
 
 ```javascript
@@ -23,6 +27,8 @@ await fb.ui.maximize();
 ```
 
 ### restore()
+
+Signature: `fb.ui.restore(): Promise<WindowRestoreResponse>`
 
 Restores the window from minimized or maximized.
 
@@ -32,6 +38,8 @@ await fb.ui.restore();
 
 ### close()
 
+Signature: `fb.ui.close(): Promise<WindowCloseResponse>`
+
 Closes the window.
 
 ```javascript
@@ -39,6 +47,8 @@ await fb.ui.close();
 ```
 
 ### toggleMaximize()
+
+Signature: `fb.ui.toggleMaximize(): Promise<WindowToggleMaximizeResponse>`
 
 Maximizes the window, or restores it when it is maximized. Resolves with `maximized`: whether the window is maximized once the request takes effect.
 
@@ -50,6 +60,8 @@ const { maximized } = res;
 
 ### setTitle(title)
 
+Signature: `fb.ui.setTitle(title: string): Promise<WindowSetTitleResponse>`
+
 Sets the window title.
 
 ```javascript
@@ -58,6 +70,8 @@ await fb.ui.setTitle('Now Playing: Let It Be');
 
 ### reload()
 
+Signature: `fb.ui.reload(): Promise<WindowReloadResponse>`
+
 Reloads the page. Useful while developing.
 
 ```javascript
@@ -65,6 +79,8 @@ await fb.ui.reload();
 ```
 
 ### startDrag()
+
+Signature: `fb.ui.startDrag(): Promise<WindowStartDragResponse>`
 
 Starts dragging the window, for a custom titlebar. Call it from a `mousedown` handler.
 
@@ -94,6 +110,8 @@ document.getElementById('resize-grip')?.addEventListener('mousedown', () => {
 
 ### getState()
 
+Signature: `fb.ui.getState(): Promise<WindowGetStateResponse>`
+
 Gets the full window state.
 
 ```javascript
@@ -103,11 +121,15 @@ const state = await fb.ui.getState();
 
 ### isMaximized()
 
+Signature: `fb.ui.isMaximized(): Promise<WindowIsMaximizedResponse>`
+
 ```javascript
 const r = await fb.ui.isMaximized(); // {success: true, maximized: true, isMaximized: true}
 ```
 
 ### isMinimized()
+
+Signature: `fb.ui.isMinimized(): Promise<WindowIsMinimizedResponse>`
 
 ```javascript
 const r = await fb.ui.isMinimized(); // {success: true, minimized: false}
@@ -115,17 +137,23 @@ const r = await fb.ui.isMinimized(); // {success: true, minimized: false}
 
 ### isFullscreen()
 
+Signature: `fb.ui.isFullscreen(windowId?: string): Promise<WindowIsFullscreenResponse>`
+
 ```javascript
 const r = await fb.ui.isFullscreen(); // {success: true, fullscreen: false, isFullscreen: false, windowId: 'main'}
 ```
 
 ### isAlwaysOnTop()
 
+Signature: `fb.ui.isAlwaysOnTop(): Promise<WindowIsAlwaysOnTopResponse>`
+
 ```javascript
 const r = await fb.ui.isAlwaysOnTop(); // {success: true, enabled: false, isAlwaysOnTop: false}
 ```
 
 ### isResizable()
+
+Signature: `fb.ui.isResizable(windowId?: string): Promise<WindowIsResizableResponse>`
 
 ```javascript
 const r = await fb.ui.isResizable(); // {success: true, resizable: true, windowId: 'main'}
@@ -159,6 +187,8 @@ const { mode } = res;
 
 ### setPosition(x, y)
 
+Signature: `fb.ui.setPosition(x: number, y: number): Promise<WindowSetPositionResponse>`
+
 Sets the window position.
 
 ```javascript
@@ -166,6 +196,8 @@ await fb.ui.setPosition(100, 100);
 ```
 
 ### setSize(width, height)
+
+Signature: `fb.ui.setSize(width: number, height: number): Promise<WindowSetSizeResponse>`
 
 Sets the window size.
 
@@ -186,6 +218,8 @@ const { x, y, width, height } = res;
 ```
 
 ### setBounds(opts)
+
+Signature: `fb.ui.setBounds(opts: WindowSetBoundsParams): Promise<WindowSetBoundsResponse>`
 
 Sets the window position and dimensions in one call. The wrapper sends only `x`, `y`, `width`, and `height`, so an object returned by `getBounds()` can be modified and passed back as is.
 
@@ -218,6 +252,10 @@ const { hasSavedBounds } = res;
 ## Size constraints
 
 ### setMinSize(width, height) / getMinSize()
+
+Signature: `fb.ui.setMinSize(width: number, height: number, windowId?: string): Promise<WindowSetMinSizeResponse>`
+
+Signature: `fb.ui.getMinSize(windowId?: string): Promise<WindowGetMinSizeResponse>`
 
 Sets or gets the minimum window size.
 
@@ -264,6 +302,8 @@ await fb.ui.setResizable(false);
 
 ### setAlwaysOnTop(enabled)
 
+Signature: `fb.ui.setAlwaysOnTop(enabled: boolean): Promise<WindowSetAlwaysOnTopResponse>`
+
 Keeps the window above other windows, or stops doing so.
 
 ```javascript
@@ -306,6 +346,8 @@ await fb.ui.exitFullscreen();
 ```
 
 ### setFullscreen(enabled)
+
+Signature: `fb.ui.setFullscreen(enabled: boolean, windowId?: string): Promise<WindowSetFullscreenResponse>`
 
 Sets the fullscreen state.
 
@@ -351,6 +393,8 @@ await fb.ui.flash({ enabled: false }); // Stop flashing
 
 ### flashTaskbar(count?)
 
+Signature: `fb.ui.flashTaskbar(count?: number): Promise<WindowFlashTaskbarResponse>`
+
 Flashes the taskbar button. The optional `count` sets how many times.
 
 ```javascript
@@ -390,9 +434,43 @@ Signature: `fb.ui.showContextMenu(x?: number, y?: number): Promise<UiShowContext
 await fb.ui.showContextMenu();
 ```
 
+## User interface module
+
+### getModules()
+
+Experimental API; it may change in future releases.
+
+Lists the registered user interface modules. `current` marks the module foobar2000 loads at startup; every entry is `false` when the host cannot read that setting.
+
+Signature: `fb.ui.getModules(): Promise<UiGetModulesResponse>`
+
+```javascript
+const res = await fb.ui.getModules();
+if (res.success === false) throw new Error(res.error);
+const current = res.modules.find((m) => m.current);
+```
+
+### setModule(guid)
+
+Experimental API; it may change in future releases.
+
+Makes `guid` the user interface module foobar2000 loads at startup, then restarts foobar2000. Resolves with `restarting: false` when the module was already selected. The restart closes the page. See [`ui.setModule`](../api/ui.md#ui-setmodule) for the failure codes.
+
+Signature: `fb.ui.setModule(guid: string): Promise<UiSetModuleResponse>`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `guid` | `string` | Yes | Module GUID from `getModules` |
+
+```javascript
+await fb.ui.setModule('{6EBCE8DE-A55C-4E09-9EFE-A8B6A66D69FD}'); // Default User Interface
+```
+
 ## DPI and zoom
 
 ### getDpiScale()
+
+Signature: `fb.ui.getDpiScale(): Promise<WindowGetDpiScaleResponse>`
 
 Gets the DPI scaling.
 
@@ -403,6 +481,12 @@ const { dpi, scale } = res;
 ```
 
 ### setZoom(zoom) / getZoom() / resetZoom()
+
+Signature: `fb.ui.setZoom(zoom: number): Promise<WindowSetZoomResponse>`
+
+Signature: `fb.ui.getZoom(): Promise<WindowGetZoomResponse>`
+
+Signature: `fb.ui.resetZoom(): Promise<WindowResetZoomResponse>`
 
 Sets, gets or resets the page zoom.
 
@@ -430,6 +514,10 @@ await fb.ui.setZoomForDpi();
 
 ### setMica(opts) / setMicaEffect(opts)
 
+Signature: `fb.ui.setMica(opts?: WindowSetMicaParams): Promise<WindowSetMicaResponse>`
+
+Signature: `fb.ui.setMicaEffect(opts?: WindowSetMicaEffectParams): Promise<WindowSetMicaEffectResponse>`
+
 Turns on the Mica backdrop.
 
 ```javascript
@@ -438,6 +526,8 @@ await fb.ui.setMicaEffect({ variant: 'mica-alt' });
 ```
 
 ### setAcrylic(opts)
+
+Signature: `fb.ui.setAcrylic(opts: WindowSetAcrylicParams): Promise<WindowSetAcrylicResponse>`
 
 Turns on the acrylic backdrop.
 
@@ -460,6 +550,8 @@ await fb.ui.setBlur({ enabled: true });
 ```
 
 ### setDarkMode(enabled)
+
+Signature: `fb.ui.setDarkMode(enabled: boolean, windowId?: string): Promise<WindowSetDarkModeResponse>`
 
 Sets dark mode.
 
@@ -516,6 +608,10 @@ const { mode } = res;
 
 ### getTitlebarHeight() / setTitlebarHeight(height)
 
+Signature: `fb.ui.getTitlebarHeight(): Promise<WindowGetTitlebarHeightResponse>`
+
+Signature: `fb.ui.setTitlebarHeight(height: number): Promise<WindowSetTitlebarHeightResponse>`
+
 Gets or sets the custom titlebar height.
 
 ```javascript
@@ -548,6 +644,10 @@ const titlebar = await fb.ui.getTitlebarInfo();
 ```
 
 ### setDragRegions(regions) / clearDragRegions()
+
+Signature: `fb.ui.setDragRegions(regions: WindowRegion[]): Promise<WindowSetDragRegionsResponse>`
+
+Signature: `fb.ui.clearDragRegions(): Promise<WindowClearDragRegionsResponse>`
 
 Sets or clears the drag regions, for the custom titlebar of a frameless window. `regions` is a `WindowRegion[]`; each entry is `{ x?, y?, width?, height? }` in CSS pixels of the page. A rectangle with any other key is refused.
 
@@ -615,6 +715,8 @@ await fb.ui.setFrameless(true);
 `fb.ui` wraps the whole multi-window API, so there is no need to call the native `window.*` methods.
 
 ### createPopup(opts)
+
+Signature: `fb.ui.createPopup(opts: WindowCreatePopupOptions): Promise<WindowCreatePopupResponse>`
 
 Creates a popup window. Each popup operates with an independent BridgeCore and WebView2 instance. The options type `WindowCreatePopupOptions` provides strongly-typed configurations for `profile`, `behavior`, and `backdropPolicy`, resolving with `WindowCreatePopupResponse` (`{ windowId }`).
 
@@ -736,6 +838,8 @@ Gets or sets a popup's behavior. Popups only; when `getPopupBehavior` omits `win
 
 Signature: `fb.ui.getPopupBehavior(windowId?: string): Promise<WindowGetPopupBehaviorResponse>`
 
+Signature: `fb.ui.setPopupBehavior(opts: WindowSetPopupBehaviorOptions): Promise<WindowSetPopupBehaviorResponse>`
+
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `windowId` | `string` | No | Popup window ID; omitted, the calling popup |
@@ -755,6 +859,8 @@ await fb.ui.setPopupBehavior({
 Gets or sets a window's backdrop policy. `getBackdropPolicy` resolves with the `windowId`, the overrides that were set (`backdropPolicy`) and the policy in effect (`resolvedBackdropPolicy`).
 
 Signature: `fb.ui.getBackdropPolicy(windowId?: string): Promise<WindowGetBackdropPolicyResponse>`
+
+Signature: `fb.ui.setBackdropPolicy(opts: WindowBackdropPolicyPatch & { windowId?: string }): Promise<WindowSetBackdropPolicyResponse>`
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -824,6 +930,8 @@ await fb.ui.clearClickThroughExcludeRegions();
 
 ### sendMessage(targetWindowId, message)
 
+Signature: `fb.ui.sendMessage(targetWindowId: string, message: JsonValue): Promise<WindowSendMessageResponse>`
+
 Sends a message to one window. `message` can be any JSON value except a top-level `null`.
 
 ```javascript
@@ -831,6 +939,8 @@ await fb.ui.sendMessage('main', { type: 'theme-changed', dark: true });
 ```
 
 ### broadcast(message)
+
+Signature: `fb.ui.broadcast(message: JsonValue): Promise<WindowBroadcastResponse>`
 
 Broadcasts a message to every window except the caller.
 
@@ -841,6 +951,10 @@ await fb.ui.broadcast({ type: 'config-updated' });
 Directed and broadcast messages arrive through `window:message` with the payload `{ sourceWindowId, message }`.
 
 ### cancelClose() / confirmClose()
+
+Signature: `fb.ui.cancelClose(): Promise<WindowCancelCloseResponse>`
+
+Signature: `fb.ui.confirmClose(): Promise<WindowConfirmCloseResponse>`
 
 Confirms or cancels a close asynchronously. Call them from a `window:beforeClose` handler. Only a popup created with `beforeClose: true` gets that event. It stays open until its page calls one of the two, and closes anyway after 3 seconds without either.
 

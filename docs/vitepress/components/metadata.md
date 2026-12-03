@@ -55,7 +55,7 @@ el.addEventListener('fb-search-result', e => {
 
 ## `<fb-console>` {#fb-console}
 
-foobar2000 console viewer. It polls for updates and escapes every rendered log line.
+Viewer for the component log file `webview_ui.log`, which holds the lines pages write with [`fb.log.write`](../sdk/log.md); it does not show the foobar2000 console. It polls for updates and escapes every rendered log line.
 
 ```html
 <fb-console></fb-console>

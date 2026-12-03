@@ -13,7 +13,7 @@
 
 宿主信任从该地址加载的页面，因此 `fb2k.invoke()` 和 SDK 在开发服务器页面中均可正常调用。受信任域依据协议（Scheme）、主机名（Host）与端口号（Port）进行精确匹配：运行在其他端口的页面，或配置为 `localhost` 但实际使用 `127.0.0.1` 访问的页面，均无法调用宿主 API。详见[哪些页面能调用 API](/zh/reference/security#哪些页面能调用-api)。
 
-前端页面或构建脚本亦可通过 `fb.ui.setDevServerConfig({ useDevServer, devServerUrl })`（底层宿主端点 `window.setDevServerConfig`）以编程方式调整上述两项配置。配置将被持久化保存，并在下一次重新加载页面时生效。
+前端页面或构建脚本亦可通过 `fb.ui.setDevServerConfig({ useDevServer, devServerUrl })`（底层宿主端点 `window.setDevServerConfig`）以编程方式调整上述两项配置。配置将被持久化保存，并在下一次重新加载页面时生效。页面只能设置主机为 `localhost`、`127.x.x.x` 或 `[::1]` 的地址，其他地址以 `PERMISSION_DENIED` 失败，须在首选项页面填写。
 
 ## 页面未更新仍显示旧模板的排查 {#出现的还是原来的主题}
 

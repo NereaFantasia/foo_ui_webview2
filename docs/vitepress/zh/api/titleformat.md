@@ -11,8 +11,8 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 否 | 待求值的曲目路径（支持 \|subsong:N 后缀指定子曲目；省略时针对正在播放的曲目求值并填充 %playback_time% 与流媒体标题等动态字段，若当前未处于播放状态则以 NO_ACTIVE_ITEM 失败）不能为空。 |
-| `pattern` | `string` | 是 | Titleformat 格式化表达式（例如 %artist% - %title%）不能为空。 |
+| `path` | `string` | 否 | 待求值的曲目路径（支持 \|subsong:N 后缀指定子曲目；省略时针对正在播放的曲目求值并填充 %playback_time% 与流媒体标题等动态字段，若当前未处于播放状态则以 NO_ACTIVE_ITEM 失败）。不能为空。 |
+| `pattern` | `string` | 是 | Titleformat 格式化表达式（例如 %artist% - %title%）。不能为空。 |
 
 **返回值**
 
@@ -42,7 +42,7 @@ console.log(r.result);
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 待求值的曲目路径（支持 \|subsong:N 后缀指定子曲目）不能为空。 |
+| `path` | `string` | 是 | 待求值的曲目路径（支持 \|subsong:N 后缀指定子曲目）。不能为空。 |
 | `fields` | `Record<string, string>` | 是 | 输出字段名到 Titleformat 表达式的键值映射字典（例如 { "year": "$year(%date%)" }） |
 
 **返回值**
@@ -79,7 +79,7 @@ const r = await fb2k.invoke('titleformat.evalFields', {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `paths` | `string[]` | 是 | 待求值的曲目路径列表（支持 \|subsong:N 后缀指定子曲目） |
-| `pattern` | `string` | 是 | 应用于列表中每个路径的 Titleformat 表达式不能为空。 |
+| `pattern` | `string` | 是 | 应用于列表中每个路径的 Titleformat 表达式。不能为空。 |
 
 **返回值**
 

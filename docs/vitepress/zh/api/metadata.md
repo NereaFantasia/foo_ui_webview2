@@ -24,8 +24,8 @@ CUE、ISO 镜像与多轨文件均表现为一个文件路径包含多首曲目�
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目不能为空。 |
-| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略默认 `-1`。 |
+| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目。不能为空。 |
+| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略。默认 `-1`。 |
 
 **返回值**
 
@@ -58,8 +58,8 @@ CUE、ISO 镜像与多轨文件均表现为一个文件路径包含多首曲目�
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目不能为空。 |
-| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略默认 `-1`。 |
+| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目。不能为空。 |
+| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略。默认 `-1`。 |
 
 **返回值**
 
@@ -97,8 +97,8 @@ console.log(raw.tags.TITLE, raw.source); // "file"
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目不能为空。 |
-| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略默认 `-1`。 |
+| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目。不能为空。 |
+| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略。默认 `-1`。 |
 
 **返回值**
 
@@ -166,8 +166,8 @@ batch.results.forEach(r => {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 是 | 待异步探测的路径列表，按传入顺序逐条上报；支持 `\|subsong:N` 后缀（不支持 `#N` 语法以避免误切文件名）；开始前预检全部路径，任一受拒整次调用以 `PERMISSION_DENIED` 失败不能为空。 |
-| `includeTags` | `boolean` | 否 | 是否为每条成功结果附带扁平元数据字段；设为 `false` 时仅返回音频技术参数默认 `true`。 |
+| `paths` | `string[]` | 是 | 待异步探测的路径列表，按传入顺序逐条上报；支持 `\|subsong:N` 后缀（不支持 `#N` 语法以避免误切文件名）；开始前预检全部路径，任一受拒整次调用以 `PERMISSION_DENIED` 失败。不能为空。 |
+| `includeTags` | `boolean` | 否 | 是否为每条成功结果附带扁平元数据字段；设为 `false` 时仅返回音频技术参数。默认 `true`。 |
 
 **返回值**
 
@@ -196,7 +196,7 @@ const receipt = await fb2k.invoke('metadata.probeBatchAsync', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `operationId` | `string` | 是 | 对应 `metadata.probeBatchAsync` 返回的操作标识符 `operationId`不能为空。 |
+| `operationId` | `string` | 是 | 对应 `metadata.probeBatchAsync` 返回的操作标识符 `operationId`。不能为空。 |
 
 **返回值**
 
@@ -226,9 +226,9 @@ const { cancelled } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目。不能为空。 |
 | `tags` | `Record<string, any>` | 是 | 待写入或修改的标签字典（键名不区分大小写自动转为大写）；传入 `null`、空字符串或空数组表示删除该标签；非空字符串数组全量替换该标签的所有取值并保留原序与空白（不按逗号或分号拆分）；数组元素必须为非空且不含 NUL 字符的字符串；标量数字转为十进制文本；布尔值与对象自动忽略；最终写入效果以完成事件为准 |
-| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略默认 `-1`。 |
+| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略。默认 `-1`。 |
 
 **返回值**
 
@@ -272,9 +272,9 @@ await fb2k.invoke('metadata.write', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目。不能为空。 |
 | `tags` | `string[]` | 是 | 待删除的标签名称数组（自动转为大写比对）；传入空数组不执行删除且直接返回成功 |
-| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略默认 `-1`。 |
+| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略。默认 `-1`。 |
 
 **返回值**
 
@@ -313,9 +313,9 @@ await fb2k.invoke('metadata.removeTag', {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `items` | `MetadataWriteBatchItem[]` | 是 | 待批量排入的写入条目列表；条目结构非法以 `INVALID_PARAMS` 失败；开始前预检全部路径，任一路径受拒整次调用以 `PERMISSION_DENIED` 失败；空列表返回空成功 |
-| `items[].path` | `string` | 是 | 目标曲目路径不能为空。 |
+| `items[].path` | `string` | 是 | 目标曲目路径。不能为空。 |
 | `items[].tags` | `any` | 否 | 待写入或修改的标签字典；缺失或非对象时在 `errors` 中报告 `Missing tags` 而不拒绝整批任务 |
-| `items[].cueIndex` | `integer` | 否 | 显式指定的子曲目序号；负数忽略默认 `-1`。 |
+| `items[].cueIndex` | `integer` | 否 | 显式指定的子曲目序号；负数忽略。默认 `-1`。 |
 
 **返回值**
 
@@ -348,10 +348,10 @@ await fb2k.invoke('metadata.writeBatch', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径；`embedded` 目标写入该文件（须格式支持），`file` 目标写入所在目录并剥离 `\|subsong:N` 后缀（同 CUE 曲目共享单张图）不能为空。 |
-| `imageData` | `string` | 是 | 待内嵌图片的裸 Base64 字符串（不带 Data URL 前缀与 `base64:` 标记）；非字母表字符自动忽略并在首个 `=` 处终止解码；无有效字节时以 `INVALID_PARAMS` 失败不能为空。 |
-| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待内嵌的图片类型默认 `"front"`。 |
-| `target` | `string[]` | 否 | 写入目标位置数组：`embedded`（写入音频内嵌标签）、`file`（音频同目录下外置图片，正面图命名为 `cover`，扩展名由字节解析）或 `all`（两处均写）；省略时默认 `["embedded"]`，非法值以 `INVALID_PARAMS` 失败不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径；`embedded` 目标写入该文件（须格式支持），`file` 目标写入所在目录并剥离 `\|subsong:N` 后缀（同 CUE 曲目共享单张图）。不能为空。 |
+| `imageData` | `string` | 是 | 待内嵌图片的裸 Base64 字符串（不带 Data URL 前缀与 `base64:` 标记）；非字母表字符自动忽略并在首个 `=` 处终止解码；无有效字节时以 `INVALID_PARAMS` 失败。不能为空。 |
+| `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待内嵌的图片类型。默认 `"front"`。 |
+| `target` | `string[]` | 否 | 写入目标位置数组：`embedded`（写入音频内嵌标签）、`file`（音频同目录下外置图片，正面图命名为 `cover`，扩展名由字节解析）或 `all`（两处均写）；省略时默认 `["embedded"]`，非法值以 `INVALID_PARAMS` 失败。不能为空。 |
 | `filename` | `string` | 否 | `file` 目标指定的自定义文件名（原样使用不补扩展名）；必须为不含路径分隔符或穿越序列的纯文件名 |
 
 **返回值**
@@ -402,9 +402,9 @@ await fb2k.invoke('metadata.embedArtwork', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径（音频格式须受专辑封面编辑器支持）不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径（音频格式须受专辑封面编辑器支持）。不能为空。 |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待删除的图片类型；省略时默认删除所有内嵌图片 |
-| `removeAll` | `boolean` | 否 | 是否全量删除所有内嵌图片（优先级高于 `type`）默认 `false`。 |
+| `removeAll` | `boolean` | 否 | 是否全量删除所有内嵌图片（优先级高于 `type`）。默认 `false`。 |
 
 **返回值**
 
@@ -425,9 +425,9 @@ await fb2k.invoke('metadata.embedArtwork', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目。不能为空。 |
 | `tags` | `string[]` | 是 | 待删除的标签名称数组（自动转为大写比对）；传入空数组不执行删除且直接返回成功 |
-| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略默认 `-1`。 |
+| `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略。默认 `-1`。 |
 
 **返回值**
 

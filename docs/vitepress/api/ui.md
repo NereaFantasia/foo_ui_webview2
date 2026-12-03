@@ -4,6 +4,33 @@ The `ui` namespace provides methods for displaying native popup menus, balloon n
 
 ## ui
 
+### ui.getModules
+
+<!-- api-schema:begin ui.getModules -->
+Experimental API; it may change in future releases.
+
+List the registered user interface modules, such as the Default User Interface, Columns UI and this plugin.
+
+This method takes no parameters.
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `modules` | `UiModule[]` | Registered modules, in the order foobar2000 lists them. |
+| `modules[].guid` | `string` | Module GUID in braces, the value `setModule` takes. |
+| `modules[].name` | `string` | Name the module reports. |
+| `modules[].current` | `boolean` | Whether foobar2000 loads this module at startup. Every entry is `false` when the host cannot read foobar2000's module setting. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+const result = await fb2k.invoke('ui.getModules');
+if (result.success === false) throw new Error(result.error);
+const current = result.modules.find((m) => m.current);
+```
+
 ### ui.hideNotification
 
 <!-- api-schema:begin ui.hideNotification -->
@@ -20,6 +47,33 @@ This method takes no parameters.
 const result = await fb2k.invoke('ui.hideNotification');
 ```
 
+### ui.setModule
+
+<!-- api-schema:begin ui.setModule -->
+Experimental API; it may change in future releases.
+
+Make `guid` the user interface module that foobar2000 loads at startup, then restart foobar2000; the response is sent before the restart. Selecting the module that is already selected changes nothing and returns `restarting: false`. Fails without changing anything with `INVALID_PARAMS` for a malformed GUID, `NOT_FOUND` when no registered module has it, and `NOT_SUPPORTED` when the host cannot read foobar2000's module setting. Fails with `OPERATION_FAILED` when foobar2000 does not run the restart; the module then loads at the next start.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `guid` | `string` | Yes | GUID of a registered module, as listed by `getModules`. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `restarting` | `boolean` | `false` when the module was already selected and nothing changed. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+The restart closes the page. To switch back to this plugin, use View > WebView2 UI > User interface module, which other user interface modules also show in their menu bar, or the foobar2000 preferences.
+
+```js
+// Default User Interface
+await fb2k.invoke('ui.setModule', { guid: '{6EBCE8DE-A55C-4E09-9EFE-A8B6A66D69FD}' });
+```
+
 ### ui.showContextMenu
 
 <!-- api-schema:begin ui.showContextMenu -->
@@ -34,6 +88,16 @@ Open the main window's own context menu. Coordinates that are omitted, not posit
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
+
+A right-click that the page does not handle opens this menu as well: a script the host adds to every page listens for `contextmenu` on `document` and calls this method unless the event was canceled with `preventDefault()`. To keep the menu out of an area, call `preventDefault()` on an element in that area or in the capture phase. A bubble-phase listener on `window` runs after the host's script and has no effect.
+
+```js
+// No native menu when right-clicking the playlist area
+document.getElementById('playlist')?.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// No native menu anywhere on the page; the page's own contextmenu handlers still run
+document.addEventListener('contextmenu', (e) => e.preventDefault(), { capture: true });
+```
 
 ```js
 // Omit x and y to open at the current cursor position

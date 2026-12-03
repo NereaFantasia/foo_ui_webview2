@@ -596,7 +596,7 @@ await fb2k.invoke('playlist.playTrack', { playlist: 0, index: 0, deferred: true 
 | --- | --- | --- | --- |
 | `playlist` | `integer` | 否 | 播放列表的索引；省略时为活动播放列表。超出最后一个播放列表的索引以 `INVALID_INDEX` 失败；省略且没有活动播放列表时以 `NO_ACTIVE_ITEM` 失败。不小于 `0`。 |
 | `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
-| `items` | `integer[]` | 否 | 待移动的目标行索引数组；指定时先覆盖当前选中项再执行位移，省略或为空数组时直接移动当前选中的行每一项不小于 `0`。 |
+| `items` | `integer[]` | 否 | 待移动的目标行索引数组；指定时先覆盖当前选中项再执行位移，省略或为空数组时直接移动当前选中的行。每一项不小于 `0`。 |
 | `delta` | `integer` | 是 | 移动的位置数：负数向上，正数向下。 |
 | `expectedVersion` | `string` | 否 | 预期内容版本，用于乐观并发控制。版本不匹配时不执行变更并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本）。省略时不校验。 |
 
@@ -736,14 +736,14 @@ await fb2k.invoke('playlist.addPathsSequential', { paths: ['C:\\Music\\a.flac', 
 ### playlist.convertToAutoplaylist
 
 <!-- api-schema:begin playlist.convertToAutoplaylist -->
-把已有的播放列表变成自动播放列表，曲目换成查询结果。foobar2000 拒绝时（例如它已是自动播放列表）以 `OPERATION_FAILED` 失败。
+把已有的播放列表变成自动播放列表，曲目换成查询结果。foobar2000 拒绝时（例如它已是自动播放列表）以 `OPERATION_FAILED` 失败。foobar2000 无法解析的查询会清空列表，调用仍然成功。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `playlist` | `integer` | 否 | 要转换的播放列表的索引；省略时为活动播放列表。超出最后一个播放列表的索引以 `INVALID_INDEX` 失败；省略且没有活动播放列表时以 `NO_ACTIVE_ITEM` 失败。不小于 `0`。 |
 | `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
 | `query` | `string` | 是 | 选出曲目的媒体库查询，使用 foobar2000 的查询语法。不能为空。 |
-| `sort` | `string` | 否 | 结果的排序依据，Title Formatting 模式；为空时按媒体库顺序。默认 `""`。 |
+| `sort` | `string` | 否 | 结果的排序依据，Title Formatting 模式。非空时取代 `query` 里的 `SORT BY` 子句。为空时按该子句排序，没有子句时按媒体库顺序。要降序，在 `query` 里写 `SORT DESCENDING BY <模式>`，本字段留空。默认 `""`。 |
 | `keepSorted` | `boolean` | 否 | 让播放列表始终按 `sort` 排序：设置后用户不能手动调整曲目顺序。默认 `false`。 |
 
 **返回值**
@@ -764,13 +764,13 @@ await fb2k.invoke('playlist.convertToAutoplaylist', { playlist: 0, query: '%genr
 ### playlist.createAutoplaylist
 
 <!-- api-schema:begin playlist.createAutoplaylist -->
-新建一个由 foobar2000 按媒体库查询填充并保持更新的播放列表。foobar2000 拒绝建立自动播放列表时以 `OPERATION_FAILED` 失败，新建的列表随之删除。
+新建一个由 foobar2000 按媒体库查询填充并保持更新的播放列表。foobar2000 拒绝建立自动播放列表时以 `OPERATION_FAILED` 失败，新建的列表随之删除。foobar2000 无法解析的查询会得到空列表，调用仍然成功。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `name` | `string` | 否 | 新播放列表的名称。默认 `"New Autoplaylist"`。 |
 | `query` | `string` | 是 | 选出曲目的媒体库查询，使用 foobar2000 的查询语法。不能为空。 |
-| `sort` | `string` | 否 | 结果的排序依据，Title Formatting 模式；为空时按媒体库顺序。默认 `""`。 |
+| `sort` | `string` | 否 | 结果的排序依据，Title Formatting 模式。非空时取代 `query` 里的 `SORT BY` 子句。为空时按该子句排序，没有子句时按媒体库顺序。要降序，在 `query` 里写 `SORT DESCENDING BY <模式>`，本字段留空。默认 `""`。 |
 | `keepSorted` | `boolean` | 否 | 让播放列表始终按 `sort` 排序：设置后用户不能手动调整曲目顺序。默认 `false`。 |
 
 **返回值**

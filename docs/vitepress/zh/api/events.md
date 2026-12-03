@@ -166,6 +166,21 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 | `mode` | `integer` | 变化后的音源模式：`0` 无，`1` 音轨，`2` 专辑，`3` 按播放顺序。 |
 <!-- api-schema:end -->
 
+### audio:audioStreamChanged
+
+<!-- api-schema:begin event:audio:audioStreamChanged -->
+`audio.setAudioStream` 改变了某个文件选中的音频流。其他写入者（如自带流选择器）的改动以该文件曲目的 `metadb:changed` 送达页面。
+
+发给所有窗口。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `path` | `string` | 文件路径，同传给 `audio.setAudioStream` 的路径。 |
+| `selectedIndex` | `integer` | 变化后 foobar2000 解码的流的序号。 |
+<!-- api-schema:end -->
+
 ### audio:spectrum
 
 <!-- api-schema:begin event:audio:spectrum -->
@@ -380,7 +395,7 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 | `requestId` | `string` | 请求回执中分配的唯一标识符 requestId |
 | `success` | `boolean` | 是否成功接收到 HTTP 响应（接收到 404 等 HTTP 错误状态码亦视为网络请求成功） |
 | `status` | `integer` | HTTP 状态码（请求成功时为服务端返回的状态码；仅当 redirect: "error" 拒绝重定向时作为失败原因提供重定向状态码） |
-| `headers` | `Record<string, string>` | 响应头键值对（键名转为小写；存在重复响应头时以最后出现的数值为准；请求成功时提供） |
+| `headers` | `Record<string, string>` | 响应头键值对（键名保持服务器给出的大小写；存在重复响应头时以最后出现的数值为准；请求成功时提供） |
 | `body` | `string` | 响应体内容（依据 responseType 格式化为纯文本或 Base64 编码字符串；http.head 恒为空字符串；请求成功时提供） |
 | `responseType` | `"text" \| "base64"` | 响应体内容的编码格式（text 或 base64；请求成功时提供） |
 | `contentLength` | `integer` | 数值形式的 Content-Length 响应头（仅在 http.head 请求成功且服务端返回合法数字时提供） |
@@ -1555,7 +1570,7 @@ foobar2000 默认界面（Default UI）配色或深浅色模式发生变更时�
 ### tray:menuItemClicked
 
 <!-- api-schema:begin event:tray:menuItemClicked -->
-自定义托盘菜单项被点击或内嵌富控件值发生变更时广播（内置播放/系统项及声明了 playbackAction 的项由宿主原生直接执行而不派发此事件；在 render: 'webview' 模式下富控件每次变更均会实时派发且菜单保持展开，在默认 native 模式下每次点击后菜单自动关闭、滑块离散为五档、分段项降级为普通项且不携带 value）
+自定义托盘菜单项被点击或内嵌富控件值发生变更时广播（内置播放/系统项及声明了 playbackAction、playbackOrder 或 bind 的项由宿主原生直接执行而不派发此事件；在 render: 'webview' 模式下富控件每次变更均会实时派发且菜单保持展开，在默认 native 模式下每次点击后菜单自动关闭、滑块离散为若干档（见 step）、分段项降级为普通项且不携带 value）
 
 发给所有窗口。
 
@@ -1564,7 +1579,7 @@ foobar2000 默认界面（Default UI）配色或深浅色模式发生变更时�
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `string` | 被触发菜单项的唯一标识符 id（无 id 的项为空字符串） |
-| `value` | `integer` | 富控件的最新数值（rating 返回 0 至 5 星，0 表示清除评分；slider 返回 min 至 max 范围内的整数；segmented 返回当前选中分段的索引；普通菜单项不附带该字段） |
+| `value` | `integer` | 富控件的最新数值（rating 返回 0 至 max 星，0 表示清除评分；slider 返回 min 至 max 范围内的整数；segmented 返回当前选中分段的索引；普通菜单项不附带该字段） |
 <!-- api-schema:end -->
 
 ## ui 事件

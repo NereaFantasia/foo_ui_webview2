@@ -182,6 +182,8 @@ const raw = await fb.metadata.readRaw('E:\\Music\\album.flac', {
 
 ### probeBatchAsync(paths, options?)
 
+Signature: `fb.metadata.probeBatchAsync(paths: string[], options?: Omit<MetadataProbeBatchAsyncParams, 'paths'>): Promise<MetadataProbeBatchAsyncResponse>`
+
 Returns immediately with `{ success, operationId, totalCount }`. Results arrive on `metadata:probeProgress`, followed by exactly one `metadata:probeComplete`.
 
 | Parameter | Type | Required | Description |
@@ -223,6 +225,8 @@ const receipt = await fb.metadata.probeBatchAsync(droppedPaths, {
 ```
 
 ### cancelProbe(operationId)
+
+Signature: `fb.metadata.cancelProbe(operationId: string): Promise<MetadataCancelProbeResponse>`
 
 ```javascript
 const res = await fb.metadata.cancelProbe(receipt.operationId);
@@ -276,6 +280,8 @@ await fb.metadata.embedArtworkFromDataUrl(
 
 ### embedArtwork(path, options?)
 
+Signature: `fb.metadata.embedArtwork(path: string, options: Omit<MetadataEmbedArtworkParams, 'path' | 'target'> & { target?: string | string[] }): Promise<MetadataEmbedArtworkResponse>`
+
 `fb.metadata.embedArtwork()` writes an image into the file, to a sibling image file, or to both destinations. `MetadataEmbedArtworkParams` includes `imageData`, `type`, `filename`, and `target`. `target` also accepts a single string, which the SDK sends as a one-element array.
 
 `imageData` is the raw Base64 payload only. It must not contain a
@@ -304,6 +310,8 @@ const result = await fb.metadata.embedArtwork(
 ```
 
 ### removeEmbeddedArt(path, options?)
+
+Signature: `fb.metadata.removeEmbeddedArt(path: string, options?: Omit<MetadataRemoveEmbeddedArtParams, 'path'>): Promise<MetadataRemoveEmbeddedArtResponse>`
 
 `fb.metadata.removeEmbeddedArt()` accepts `type` and `removeAll` parameters. Omitting `type` or specifying `removeAll: true` removes all embedded pictures. Successful responses include `removedTypes`: returning `['all']` when removing all pictures, or listing the specific removed picture types. Audio file formats unsupported by the album art editor fail with `NOT_SUPPORTED`.
 

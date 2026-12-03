@@ -15,3 +15,25 @@ if (res.source === 'activeTemplate' && res.templateName !== res.activeTemplateNa
 	console.log(`重新加载后会从 ${res.templateName} 换到 ${res.activeTemplateName}`);
 }
 ```
+
+## getTemplates()
+
+签名：`fb.webview.getTemplates(): Promise<WebviewGetTemplatesResponse>`
+
+列出含非空 `index.html` 的模板文件夹，即 `setTemplate` 接受的名称，并以 `activeTemplateName` 报告全局活动模板。
+
+```javascript
+const res = await fb.webview.getTemplates();
+if (res.success === false) throw new Error(res.error);
+console.log(res.activeTemplateName, res.templates);
+```
+
+## setTemplate(name)
+
+签名：`fb.webview.setTemplate(name: string): Promise<WebviewSetTemplateResponse>`
+
+将 `name` 设为全局活动模板，然后重新加载主窗口、后台窗口与跟随全局模板的面板。发起调用的页面跟随全局模板时，在 Promise 完成之后重新加载。正在显示开发服务器页面的窗口保留该页面。名为 `name` 的模板文件夹不存在或不含非空 `index.html` 时以 `code: 'NOT_FOUND'` 失败。
+
+```javascript
+await fb.webview.setTemplate('default');
+```

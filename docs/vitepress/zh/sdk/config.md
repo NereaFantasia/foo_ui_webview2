@@ -2,6 +2,8 @@
 
 ## get(key, defaultValue?)
 
+签名：`fb.config.get(key: string, defaultValue?: ConfigGetParams['default']): Promise<ConfigGetResponse>`
+
 获取配置值。返回 `{success, key, value, found}`。
 
 | 参数 | 类型 | 说明 |
@@ -25,6 +27,8 @@ console.log(layout.value);   // 键不存在时为 { columns: 3 }
 
 ## set(key, value)
 
+签名：`fb.config.set(key: string, value: JsonValue): Promise<ConfigSetResponse>`
+
 设置配置值（持久化存储）。
 
 ```javascript
@@ -34,6 +38,8 @@ await fb.config.set('volume', 0.8);
 
 ## remove(key)
 
+签名：`fb.config.remove(key: string): Promise<ConfigRemoveResponse>`
+
 删除配置项。
 
 ```javascript
@@ -41,6 +47,8 @@ await fb.config.remove('theme');
 ```
 
 ## getAll()
+
+签名：`fb.config.getAll(): Promise<ConfigGetAllResponse>`
 
 读取所有配置项。返回 `{ items, configs, count }`：`items` 为键值映射表，`configs` 为向后兼容别名，`count` 为键总数。存储读取失败时返回 `OPERATION_FAILED`。
 
@@ -51,6 +59,8 @@ for (const [key, value] of Object.entries(res.items)) console.log(key, value);
 ```
 
 ## export()
+
+签名：`fb.config.export(): Promise<ConfigExportResponse>`
 
 读取所有配置项并返回对象映射与序列化 JSON 文本。返回 `{ data, json, count }`：`data` 等同于 `getAll()` 的 `items` 映射，`json` 为 `data` 序列化后的紧凑 JSON 文本。存储读取失败时返回 `OPERATION_FAILED`。
 
@@ -64,6 +74,8 @@ await navigator.clipboard.writeText(res.json);
 
 ### getVersionInfo()
 
+签名：`fb.config.getVersionInfo(): Promise<ConfigGetVersionInfoResponse>`
+
 获取 foobar2000 版本信息。返回 `{version, versionFull, is64bit, isPortable, plugin, profilePath}`。
 
 ```javascript
@@ -73,6 +85,8 @@ console.log(ver.versionFull, ver.is64bit ? 'x64' : 'x86');
 ```
 
 ### getComponents()
+
+签名：`fb.config.getComponents(): Promise<ConfigGetComponentsResponse>`
 
 获取已加载的组件列表。返回 `{ components, count }`，`components` 为 `[{name, version, fileName}, ...]`；失败时返回失败信封。
 
@@ -86,9 +100,13 @@ console.log(res.components.length);
 
 ### getOutputDevices()
 
+签名：`fb.config.getOutputDevices(): Promise<ConfigGetOutputDevicesResponse>`
+
 获取可用输出设备列表。返回 `{ devices, count }`，每个设备为 `{name, outputId, deviceId, isCurrent}`。
 
 ### getOutputConfig()
+
+签名：`fb.config.getOutputConfig(): Promise<ConfigGetOutputConfigResponse>`
 
 获取当前生效的输出配置 `OutputConfig`：`outputId` 与 `deviceId`（GUID 字符串）、`bufferLength`（秒）、`bitDepth`（位深度）、`useDither`、`useFades`，以及可选的 `outputName`、`deviceName`。若未安装对应 `outputId` 的输出插件则省略 `outputName`；若插件未为设备命名则省略 `deviceName`。
 
@@ -100,9 +118,13 @@ console.log(out.deviceName ?? out.deviceId, `${out.bufferLength * 1000} ms`);
 
 ### setOutputDevice(outputId, deviceId)
 
+签名：`fb.config.setOutputDevice(outputId: string, deviceId: string): Promise<ConfigSetOutputDeviceResponse>`
+
 设置输出设备。返回 `{success}`。
 
 ### setOutputBuffer(ms)
+
+签名：`fb.config.setOutputBuffer(ms: number | ConfigSetOutputBufferParams): Promise<ConfigSetOutputBufferResponse>`
 
 设置输出缓冲区大小。传入数字时解析为毫秒。对象参数形式接受 `milliseconds` 或原生的 `bufferLength`（秒）；若两者同时传入，宿主优先采用 `milliseconds`。解析后的有效取值范围为 `0.05` 至 `2.0` 秒。返回 `{success}`。
 
@@ -119,17 +141,25 @@ await fb.config.setOutputBuffer(1000); // 毫秒
 
 ### getAdvancedConfig()
 
+签名：`fb.config.getAdvancedConfig(parentGuid?: string): Promise<ConfigGetAdvancedConfigResponse>`
+
 获取所有高级配置项。返回 `{ entries, count }`，`entries` 为 `[{guid, name, type, value, defaultValue?, children?}, ...]`。
 
 ### getAdvancedConfigValue(guid)
+
+签名：`fb.config.getAdvancedConfigValue(guid: string): Promise<ConfigGetAdvancedConfigValueResponse>`
 
 获取指定高级配置值。返回 `{guid, value, type}`。
 
 ### setAdvancedConfigValue(guid, value)
 
+签名：`fb.config.setAdvancedConfigValue(guid: string, value: JsonValue): Promise<ConfigSetAdvancedConfigValueResponse>`
+
 设置高级配置值。返回 `{success}`。
 
 ### resetAdvancedConfig(guid)
+
+签名：`fb.config.resetAdvancedConfig(guid: string): Promise<ConfigResetAdvancedConfigResponse>`
 
 重置高级配置项为默认值。返回 `{success}`。
 
@@ -144,9 +174,13 @@ await fb.config.resetAdvancedConfig('{some-guid}');
 
 ### getPreferencesPages()
 
+签名：`fb.config.getPreferencesPages(): Promise<ConfigGetPreferencesPagesResponse>`
+
 列出 foobar2000 的全部首选项页面与分支。返回 `{ pages, count }`，其中 `pages` 为 `PreferencesPage[]` 数组，首部列出所有常规页面，尾部列出所有分支。每个条目包含 `name`、`guid`、`parentGuid`（所属上级页面或分支的 GUID）与 `sortPriority`（数值越小排序越靠前，`0` 表示按名称排序）；分支条目额外包含 `isBranch: true`。
 
 ### getPreferencesStandardGuids()
+
+签名：`fb.config.getPreferencesStandardGuids(): Promise<ConfigGetPreferencesStandardGuidsResponse>`
 
 获取 foobar2000 标准首选项页面的内置 GUID 集合（包含 17 个预置键，如 `root`、`core`、`display`、`playback`、`output`、`mediaLibrary`、`advanced`、`tools`、`dsp`、`keyboardShortcuts`）。顶层页面的 `parentGuid` 对应其中之一。
 
@@ -163,13 +197,19 @@ const displayPages = pagesRes.pages.filter((p) => p.parentGuid === std.display);
 
 ### getLibraryStatus()
 
+签名：`fb.config.getLibraryStatus(): Promise<ConfigGetLibraryStatusResponse>`
+
 报告媒体库状态 `LibraryStatus`：`enabled`（至少配置了一个媒体库文件夹）、`initialized`（是否已载入完成，宿主无法判断时为 `true`）与 `itemCount`。`itemCount` 在每次调用时遍历整个媒体库计数，大库上不宜频繁调用。
 
 ### getLibraryFilePatterns()
 
+签名：`fb.config.getLibraryFilePatterns(): Promise<ConfigGetLibraryFilePatternsResponse>`
+
 获取 foobar2000 针对新转码、复制或移动文件的路径归档规则。返回可选的 `tracks`（曲目）与 `images`（封面图片）规则，结构均为 `{ directory, format }`：`directory` 为目标基础目录，`format` 为其下子文件夹与文件名的标题格式化模式。未配置对应规则时字段缺省；两者均未配置时结果仅包含 `success: true`。
 
 ### showLibraryPreferences()
+
+签名：`fb.config.showLibraryPreferences(): Promise<ConfigShowLibraryPreferencesResponse>`
 
 打开 foobar2000 的媒体库首选项页面。
 
@@ -188,13 +228,19 @@ if (!status.enabled) {
 
 ### getDspPresets()
 
+签名：`fb.config.getDspPresets(): Promise<ConfigGetDspPresetsResponse>`
+
 获取所有 DSP 预设列表。返回 `{ presets, count }`，`presets` 为 `[{index, name}, ...]`。
 
 ### getActiveDspPreset()
 
+签名：`fb.config.getActiveDspPreset(): Promise<ConfigGetActiveDspPresetResponse>`
+
 报告当前选中的 DSP 预设。返回 `{ index, name, isActive }`；没有选中或预设不可用时 `index` 与 `name` 为 `null`，`isActive` 为 `false`。
 
 ### setActiveDspPreset(index)
+
+签名：`fb.config.setActiveDspPreset(index: number): Promise<ConfigSetActiveDspPresetResponse>`
 
 按索引激活指定的 DSP 预设，使用该预设完整替换当前的活跃 DSP 链。选中预设后不支持直接恢复为“无预设”状态。
 
@@ -210,13 +256,25 @@ if (active.success && active.isActive) console.log(active.name);
 
 ### getCursorFollowPlayback() / setCursorFollowPlayback(enabled)
 
+签名：`fb.config.getCursorFollowPlayback(): Promise<ConfigGetCursorFollowPlaybackResponse>`
+
+签名：`fb.config.setCursorFollowPlayback(enabled: boolean): Promise<ConfigSetCursorFollowPlaybackResponse>`
+
 读取或设置 foobar2000 的「光标跟随播放」配置。读取方法返回 `{ enabled, value }`（`value` 为 `enabled` 的兼容别名）；设置方法返回写入的 `enabled`。配置项变更时广播 `playback:cursorFollowChanged` 事件并携带 `{ enabled }`。
 
 ### getPlaybackFollowCursor() / setPlaybackFollowCursor(enabled)
 
+签名：`fb.config.getPlaybackFollowCursor(): Promise<ConfigGetPlaybackFollowCursorResponse>`
+
+签名：`fb.config.setPlaybackFollowCursor(enabled: boolean): Promise<ConfigSetPlaybackFollowCursorResponse>`
+
 读取或设置 foobar2000 的「播放跟随光标」配置，返回值结构同上。配置项变更时广播 `playback:followCursorChanged` 事件并携带 `{ enabled }`。
 
 ### getReplaygainMode() / setReplaygainMode(mode)
+
+签名：`fb.config.getReplaygainMode(): Promise<ConfigGetReplaygainModeResponse>`
+
+签名：`fb.config.setReplaygainMode(mode: ReplaygainSourceMode | ReplaygainSourceModeName): Promise<ConfigSetReplaygainModeResponse>`
 
 获取或设置 ReplayGain 模式。读取方法返回数值 `mode` 与兼容别名 `value`。设置方法接受 `0..3` 数值，或 `'none' | 'track' | 'album' | 'byPlaybackOrder' | 'auto'` 字符串枚举（其中 `'auto'` 解析为模式 3）。
 

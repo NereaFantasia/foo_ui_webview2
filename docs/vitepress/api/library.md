@@ -4,6 +4,29 @@ Methods for browsing and searching library tracks, albums, and artists, managing
 
 ## library
 
+### library.addListToPlaylist
+
+<!-- api-schema:begin library.addListToPlaylist -->
+Experimental API; it may change in future releases.
+
+Append tracks of a list from `library.createList` to a playlist. The target, the lock check and the undo point follow `library.addToPlaylist`. The tracks are not checked against the library again. An `indices` entry that is not a position in the list fails with `INVALID_PARAMS` and `details.param` `indices`, and nothing is added. `listId` fails as in `library.getListTracks`.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `listId` | `string` | Yes | The list, as returned by `library.createList`. |
+| `indices` | `integer[]` | No | Positions in the list to add, in this order; a position may repeat. Omitted, every track in list order. Must not be empty. Each item: at least `0`. |
+| `playlist` | `integer` | No | Index of the target playlist, as for `library.addToPlaylist`; omitted, the active playlist. At least `0`. |
+| `playlistGuid` | `string` | No | Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `added` | `integer` | Tracks added; 0 when the list is empty. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
 ### library.addToPlaylist
 
 <!-- api-schema:begin library.addToPlaylist -->
@@ -140,6 +163,28 @@ const withFiles = await fb2k.invoke('library.browseTree', {
     includeFiles: true
 });
 ```
+
+### library.createList
+
+<!-- api-schema:begin library.createList -->
+Experimental API; it may change in future releases.
+
+Keep the tracks matching a foobar2000 query as a list in the host and return its `listId`. `query` and `sort` follow `library.query`. Read the list with `library.getListTracks` and add it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host. The list is a snapshot: later library changes do not alter it. It belongs to the calling document, which loses all its lists when it starts navigating, even if that navigation is then cancelled. A document holds at most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `query` | `string` | Yes | foobar2000 query expression, as for `library.query`. Must not be empty. |
+| `sort` | `string` | No | Title Formatting expression that orders the list, as for `library.query`; empty keeps library order. Default: `""`. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `listId` | `string` | Names the list in later calls; 32 lowercase hexadecimal digits. |
+| `total` | `integer` | Tracks in the list; 0 when nothing matches. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
 
 ### library.getAlbumTracks
 
@@ -670,6 +715,56 @@ This method takes no parameters.
 const result = await fb2k.invoke('library.getGenres');
 ```
 
+### library.getListTracks
+
+<!-- api-schema:begin library.getListTracks -->
+Experimental API; it may change in future releases.
+
+One page of a list from `library.createList`, in list order. The result has the shape of `library.search`, and `fields` follows `library.query`. A track removed from the library after the list was created keeps its row. A `listId` that the calling document does not hold, because it never existed, was released or belongs to another document, fails with `NOT_FOUND` and `details.param` `listId`.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `listId` | `string` | Yes | The list, as returned by `library.createList`. |
+| `offset` | `integer` | No | Tracks to skip. At least `0`. Default: `0`. |
+| `limit` | `integer` | No | Most rows to return. At least `0`. Default: `100`. |
+| `fields` | `string[]` | No | Keys each row carries, as for `library.query`. Must not be empty. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `tracks` | `LibraryTrackPartial[]` | This page of the list; `index` is the position in the list. Each row carries the `fields` asked for; `albumId` is omitted when unavailable. |
+| `tracks[].handle` | `string` | Cross-endpoint unique track identifier: formatted as `absolutePath`, appended with `\|subsong:N` when `subsong` is non-zero. The same track yields the same handle from every method. Differs from standard filesystem paths; endpoints document whether handle identifiers are accepted in place of paths. |
+| `tracks[].path` | `string` | Path as foobar2000 stores it: `file://` for a local file, `file-relative://` for a path stored relative to the foobar2000 folder (a portable install), or a remote URL. No subsong suffix. |
+| `tracks[].absolutePath` | `string` | Native filesystem path without the subsong suffix; the same as `path` for a remote URL. |
+| `tracks[].subsong` | `integer` | Subsong identifier the decoder assigns inside the file, not necessarily a sequence number; `0` for a whole file and for a remote stream. |
+| `tracks[].title` | `string` | First TITLE value; empty when untagged. |
+| `tracks[].artist` | `string` | Every ARTIST value joined with `", "`; empty when untagged. |
+| `tracks[].artists` | `string[]` | Every ARTIST value in tag order; empty when untagged. |
+| `tracks[].album` | `string` | First ALBUM value; empty when untagged. |
+| `tracks[].albumId` | `string` | Opaque album identity when its original name or album artist contains invalid UTF-8. Use this instead of the display names to match an album row; absent for ordinary names. |
+| `tracks[].albumArtist` | `string` | Every ALBUM ARTIST value joined with `", "`; empty when untagged. |
+| `tracks[].albumArtists` | `string[]` | All ALBUM ARTIST values in tag order (`albumArtists.join(", ")` equals `albumArtist`); empty array when untagged. In `library.getAlbums`, a track that has an `album` is filed under the name `album` and the album artist `albumArtists[0]` (falling back to `artists[0]`, or `""` when both are empty); those are the `name` and `albumArtist` of that album's row. When `albumId` is present, match by `albumId` instead of display names to avoid collision from character replacement. |
+| `tracks[].genre` | `string` | Every GENRE value joined with `", "`; empty when untagged. |
+| `tracks[].date` | `string` | First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. |
+| `tracks[].trackNumber` | `integer` | TRACKNUMBER read as an integer; `0` when absent or not a number. |
+| `tracks[].discNumber` | `integer` | DISCNUMBER read as an integer; `0` when absent or not a number. |
+| `tracks[].duration` | `number` | Length in seconds; `0` when unknown. |
+| `tracks[].fileSize` | `integer` | File size in bytes; `-1` when unknown, as for a remote stream. |
+| `tracks[].bitrate` | `integer` | Average bitrate in kbit/s; `0` when unknown. |
+| `tracks[].sampleRate` | `integer` | Sample rate in Hz; `0` when unknown. |
+| `tracks[].channels` | `integer` | Channel count; `0` when unknown. |
+| `tracks[].codec` | `string` | Codec name as the decoder reports it, such as `FLAC` or `MP3`; empty when unknown. |
+| `tracks[].rating` | `integer` | Rating value from 0 to 5. Prefers the `%rating%` statistic (foo_playcount) if within 1..5; otherwise falls back to the RATING tag clamped to 0..5; `0` if neither is present. |
+| `tracks[].index` | `integer` | Row number; the list the row is in says what it counts. |
+| `total` | `integer` | Tracks in the list. |
+| `offset` | `integer` | The `offset` applied. |
+| `limit` | `integer` | The `limit` applied. |
+| `hasMore` | `boolean` | Whether tracks remain after this page. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
 ### library.getRandomTracks
 
 <!-- api-schema:begin library.getRandomTracks -->
@@ -995,6 +1090,22 @@ This method takes no parameters.
 const result = await fb2k.invoke('library.refresh');
 ```
 
+### library.releaseList
+
+<!-- api-schema:begin library.releaseList -->
+Experimental API; it may change in future releases.
+
+Release a list from `library.createList`. Succeeds without effect when the calling document holds no list with this `listId`.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `listId` | `string` | Yes | The list, as returned by `library.createList`. |
+
+**Returns**
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
 ### library.rescan
 
 <!-- api-schema:begin library.rescan -->
@@ -1153,6 +1264,44 @@ Scenarios not tracked by revisions:
   change notifications; changes appear only after a startup check or calling `library.rescan`.
 - Abnormal terminations: `epoch` changes on abnormal exit, causing the next call to return
   `resync: true`.
+
+## Adding many tracks to a playlist
+
+To put the result of a library query into a playlist, keep the result in the host with
+`library.createList` and add it with `library.addListToPlaylist`. The page does not send paths
+back, and the host does not check each path again. Paths that did not come from a host query, such
+as files the user picked or dropped, still go through `library.addToPlaylist`.
+
+The list follows `sort`. When the page shows the tracks in another order, pass that order as
+`indices`, the positions of the rows in the list:
+
+- A table in descending order: all positions in reverse.
+- Selected rows, a window around the clicked row, or a shuffled sample: the positions of those rows.
+- A table the page regroups itself: read the handles with `library.getListTracks` and look up each
+  row's position by its handle.
+
+```js @ts-nocheck
+async function sendQuery(query, sort, playlistGuid, descending = false) {
+    const made = await fb2k.invoke('library.createList', { query, sort });
+    if (made.success === false) return made;
+    try {
+        const indices = descending && made.total > 0
+            ? Array.from({ length: made.total }, (_, i) => made.total - 1 - i)
+            : undefined;
+        return await fb2k.invoke('library.addListToPlaylist', { listId: made.listId, indices, playlistGuid });
+    } finally {
+        await fb2k.invoke('library.releaseList', { listId: made.listId });
+    }
+}
+```
+
+- The list is a snapshot taken at creation, and the library may have changed since the page drew
+  its table. Before acting on one position, for example to start playback there, read its handle
+  with `library.getListTracks` and compare.
+- Release a list when done. A document holds at most 16 lists and loses all of them when it
+  navigates, so do not keep a `listId` across navigations; on `NOT_FOUND`, create the list again.
+- A host without these methods rejects the call with `METHOD_NOT_FOUND`. Fall back to
+  `library.query` followed by `library.addToPlaylist`.
 
 ## Field projection
 

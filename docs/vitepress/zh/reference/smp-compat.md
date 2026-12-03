@@ -275,12 +275,12 @@ unsub(); // 取消订阅
 ### smp.ready
 
 ```javascript
-await window.smp.ready; // 等待兼容层初始化完成（缓存填充 + 包装器加载）
+await window.smp.ready; // 等待初始缓存填充结束，填充失败时同样会完成
 ```
 
 ### smp.refreshCache()
 
-全量刷新缓存（播放状态 + 播放列表 + 配置），返回 Promise。用于在事件丢失后强制同步缓存。
+重新读取缓存中的播放状态、播放列表与设置字段，返回 Promise，例如在事件丢失后使用。启动时读取的路径与版本保持不变。
 
 ```javascript
 await smp.refreshCache();

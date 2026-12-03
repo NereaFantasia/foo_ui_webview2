@@ -4,6 +4,8 @@
 
 ## setContents(items)
 
+签名：`fb.queue.setContents(items: QueueContentRef[], expectedVersion?: string): Promise<QueueSetContentsResponse>`
+
 用一份有序的 `QueueContentRef` 列表替换整个队列——`{ queueIndex }` 保留/重排一个已在队列中的槽位，`{ playlist, item }` 添加一个尚未入队的播放列表曲目。
 
 | 参数 | 类型 | 说明 |
@@ -20,6 +22,8 @@ await fb.queue.setContents([{ queueIndex: 2 }, { queueIndex: 0 }, { queueIndex: 
 ```
 
 ## insertNext(entries, position?)
+
+签名：`fb.queue.insertNext(entries: Array<string | QueueListRef>, position?: number, expectedVersion?: string): Promise<QueueInsertNextResponse>`
 
 插入曲目使其成为下一首播放，插入到当前队列所有曲目之前。每个条目是文件路径（`string`）或播放列表位置（`QueueListRef`，即 `{ playlist, item }`）；已在队列中的曲目会被移动到 `position`，而不是重复入队。
 
@@ -42,6 +46,8 @@ await fb.queue.insertNext([{ playlist: 0, item: 12 }]);
 
 ## playNow(index?)
 
+签名：`fb.queue.playNow(index?: number, expectedVersion?: string): Promise<QueuePlayNowResponse>`
+
 立即播放队列中 `index` 处的曲目；若该曲目尚不在队首，会先将其移到队首。默认 `index: 0`，即当前队首。
 
 | 参数 | 类型 | 说明 |
@@ -56,6 +62,8 @@ await fb.queue.playNow(2); // 移到队首并播放第 3 项
 ```
 
 ## remove(target)
+
+签名：`fb.queue.remove(target: number | NonNullable<QueueRemoveParams['indices']>, expectedVersion?: string): Promise<QueueRemoveResponse>`
 
 从待播队列中移除条目：传入单个数字时按 `index` 指定单项；传入数字数组时按 `indices` 批量移除。
 

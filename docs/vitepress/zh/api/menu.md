@@ -13,7 +13,7 @@ SDK 定义的地址见[常用命令 GUID](../sdk/menu.md#standard-command-guids)
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `command` | `string` | 是 | 目标命令标识：支持 GUID（如 `{11213A01-...}`）、叶子命令名称或斜杠分隔的完整菜单路径（推荐优先使用 GUID 形式以规避宿主语言差异）不能为空。 |
+| `command` | `string` | 是 | 目标命令标识：支持 GUID（如 `{11213A01-...}`）、叶子命令名称或斜杠分隔的完整菜单路径（推荐优先使用 GUID 形式以规避宿主语言差异）。不能为空。 |
 | `subGuid` | `string` | 否 | 目标动态子命令的 GUID 标识符（仅在 command 传入 GUID 形式时生效，空字符串等同缺省） |
 
 **返回值**
@@ -68,7 +68,7 @@ async function runChosenDynamicMainCommand(node) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `command` | `string` | 是 | 目标命令标识：支持 GUID 标识符或命令名称不能为空。 |
+| `command` | `string` | 是 | 目标命令标识：支持 GUID 标识符或命令名称。不能为空。 |
 | `subGuid` | `string` | 否 | 目标动态子项的 GUID 标识符（如指定评分星级或格式转换预设；未提供时默认作用于父容器而不触发动作，空字符串等同缺省） |
 
 **返回值**
@@ -108,10 +108,10 @@ async function runChosenDynamicContextCommand(node) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `root` | `string` | 否 | 需定向提取的子菜单标签或斜杠层级路径（缺省时返回整棵主菜单树；若未匹配到目标子菜单则回退返回整棵菜单树且标记 `rootMatched` 为 false）默认 `""`。 |
-| `locale` | `string` | 否 | `displayLabel` 显示标签的目标区域代码（`auto` 保留宿主原始标签，以 `zh` 或 `en` 开头时自动翻译常见菜单命令）默认 `"auto"`。 |
-| `i18n` | `boolean` | 否 | 是否启用菜单标签本地化翻译（设置为 false 时关闭翻译）默认 `true`。 |
-| `withAvailability` | `boolean` | 否 | 是否在各子菜单节点中附加命令数量与可用性统计信息 `availability`默认 `true`。 |
+| `root` | `string` | 否 | 需定向提取的子菜单标签或斜杠层级路径（缺省时返回整棵主菜单树；若未匹配到目标子菜单则回退返回整棵菜单树且标记 `rootMatched` 为 false）。默认 `""`。 |
+| `locale` | `string` | 否 | `displayLabel` 显示标签的目标区域代码（`auto` 保留宿主原始标签，以 `zh` 或 `en` 开头时自动翻译常见菜单命令）。默认 `"auto"`。 |
+| `i18n` | `boolean` | 否 | 是否启用菜单标签本地化翻译（设置为 false 时关闭翻译）。默认 `true`。 |
+| `withAvailability` | `boolean` | 否 | 是否在各子菜单节点中附加命令数量与可用性统计信息 `availability`。默认 `true`。 |
 
 **返回值**
 
@@ -168,10 +168,10 @@ async function runChosenDynamicContextCommand(node) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `mode` | `string` | 否 | 菜单目标曲目解析模式：`handles`（显式传入曲目）、`playlist`（活动播放列表全量曲目）、`nowPlaying`（当前播放曲目）、`selection`（活动播放列表选中项）；传入 `auto` 或其他值时按 handles -> nowPlaying -> selection -> playlist 优先级自动选择首个可用目标；若显式指定 `handles` 但无有效曲目句柄，任何模式（含 auto）均以 `INVALID_PARAMS` 失败且不回退；若指定 `nowPlaying` 但未在播放，或指定 `selection` 但无选中项，均以 `NO_ACTIVE_ITEM` 失败默认 `"auto"`。 |
-| `locale` | `string` | 否 | `displayLabel` 显示标签的目标区域代码（`auto` 保留宿主原始标签，以 `zh` 或 `en` 开头时自动翻译常见菜单命令）默认 `"auto"`。 |
-| `i18n` | `boolean` | 否 | 是否启用菜单标签本地化翻译（设置为 false 时关闭翻译）默认 `true`。 |
-| `withAvailability` | `boolean` | 否 | 是否在各子菜单节点中附加命令数量与可用性统计信息 `availability`默认 `true`。 |
+| `mode` | `string` | 否 | 菜单目标曲目解析模式：`handles`（显式传入曲目）、`playlist`（活动播放列表全量曲目）、`nowPlaying`（当前播放曲目）、`selection`（活动播放列表选中项）；传入 `auto` 或其他值时按 handles -> nowPlaying -> selection -> playlist 优先级自动选择首个可用目标；若显式指定 `handles` 但无有效曲目句柄，任何模式（含 auto）均以 `INVALID_PARAMS` 失败且不回退；若指定 `nowPlaying` 但未在播放，或指定 `selection` 但无选中项，均以 `NO_ACTIVE_ITEM` 失败。默认 `"auto"`。 |
+| `locale` | `string` | 否 | `displayLabel` 显示标签的目标区域代码（`auto` 保留宿主原始标签，以 `zh` 或 `en` 开头时自动翻译常见菜单命令）。默认 `"auto"`。 |
+| `i18n` | `boolean` | 否 | 是否启用菜单标签本地化翻译（设置为 false 时关闭翻译）。默认 `true`。 |
+| `withAvailability` | `boolean` | 否 | 是否在各子菜单节点中附加命令数量与可用性统计信息 `availability`。默认 `true`。 |
 | `handles` | `any[]` | 否 | 供 `mode: "handles"` 及 `auto` 使用的目标曲目列表（数组项支持文件路径字符串如带 `\|subsong:N` 后缀，或 `{ path, subsong }` 对象；受安全策略拦截的路径或非法类型条目自动忽略；因物理路径需执行磁盘检查，宿主已有曲目推荐优先使用 `selection`、`playlist` 或 `nowPlaying`） |
 
 **返回值**
@@ -226,11 +226,11 @@ async function runChosenDynamicContextCommand(node) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `integer` | 是 | 目标右键菜单节点的 `commandId` 索引取值 `0` 到 `4294967295`（含端点）。 |
-| `mode` | `string` | 否 | 获取菜单树时所使用的具体 `mode` 参数（禁止传入 auto，须沿用解析后的实际模式）默认 `"auto"`。 |
+| `id` | `integer` | 是 | 目标右键菜单节点的 `commandId` 索引。取值 `0` 到 `4294967295`（含端点）。 |
+| `mode` | `string` | 否 | 获取菜单树时所使用的具体 `mode` 参数（禁止传入 auto，须沿用解析后的实际模式）。默认 `"auto"`。 |
 | `handles` | `any[]` | 否 | 获取菜单树时传入的 `handles` 曲目列表 |
-| `expectPath` | `string` | 否 | 预期执行节点的层级路径 `path`（须与 `expectTarget` 搭配使用；指定 `id` 的菜单项必须完全匹配该路径且整棵树中不得存在重名路径）不能为空。 |
-| `expectTarget` | `string` | 否 | 预期目标曲目指纹凭据 `targetKey`（须与 `expectPath` 搭配使用；当前重新解析出的曲目指纹必须与之严格相等）不能为空。 |
+| `expectPath` | `string` | 否 | 预期执行节点的层级路径 `path`（须与 `expectTarget` 搭配使用；指定 `id` 的菜单项必须完全匹配该路径且整棵树中不得存在重名路径）。不能为空。 |
+| `expectTarget` | `string` | 否 | 预期目标曲目指纹凭据 `targetKey`（须与 `expectPath` 搭配使用；当前重新解析出的曲目指纹必须与之严格相等）。不能为空。 |
 
 **返回值**
 
@@ -259,7 +259,7 @@ await fb2k.invoke('menu.runContextCommandById', { id: item.commandId, mode: 'now
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `mode` | `string` | 否 | 弹出原生菜单的目标曲目模式（取值同 `menu.getContextMenu`）默认 `"auto"`。 |
+| `mode` | `string` | 否 | 弹出原生菜单的目标曲目模式（取值同 `menu.getContextMenu`）。默认 `"auto"`。 |
 | `handles` | `any[]` | 否 | 供 `mode: "handles"` 及 `auto` 使用的目标曲目列表（定义同 `menu.getContextMenu`） |
 | `x` | `integer` | 否 | 兼容保留参数（无实际效果，原生菜单总在当前鼠标光标位置弹出） |
 | `y` | `integer` | 否 | 兼容保留参数（无实际效果，原生菜单总在当前鼠标光标位置弹出） |
@@ -301,7 +301,7 @@ await fb2k.invoke('menu.showNativePopup', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `reason` | `string` | 否 | 菜单关闭原因文本（将在随后的 `menu:dismiss` 事件中携带）默认 `"api"`。 |
+| `reason` | `string` | 否 | 菜单关闭原因文本（将在随后的 `menu:dismiss` 事件中携带）。默认 `"api"`。 |
 
 **返回值**
 

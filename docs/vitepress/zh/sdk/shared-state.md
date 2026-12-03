@@ -53,6 +53,8 @@ await fb.sharedState.set('playlist:active-filter', 'favorites', false, 60_000);
 
 ## get()
 
+签名：`fb.sharedState.get(key: string): Promise<StateGetResponse>`
+
 `fb.sharedState.get(key: string): Promise<StateGetResponse>` 读取一个值。
 
 ```javascript

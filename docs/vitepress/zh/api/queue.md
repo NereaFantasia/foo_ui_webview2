@@ -11,9 +11,9 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 是 | 待追加的文件路径或 URL 列表，单项可附加 `\|subsong:N` 后缀；超过 2048 字符的条目将被丢弃并计入 `invalidCount`不能为空。 |
-| `useQueuePlaylist` | `boolean` | 否 | 是否追加至专用的 `[WebView Queue]` 播放列表（不存在则自动创建）；设为 `false` 时使用 `playlist` 或当前活动列表默认 `true`。 |
-| `playlist` | `integer` | 否 | 目标播放列表索引；仅在 `useQueuePlaylist: false` 时读取；越界以 `INVALID_INDEX` 失败，缺省且无活动列表时以 `NO_ACTIVE_ITEM` 失败不小于 `0`。 |
+| `paths` | `string[]` | 是 | 待追加的文件路径或 URL 列表，单项可附加 `\|subsong:N` 后缀；超过 2048 字符的条目将被丢弃并计入 `invalidCount`。不能为空。 |
+| `useQueuePlaylist` | `boolean` | 否 | 是否追加至专用的 `[WebView Queue]` 播放列表（不存在则自动创建）；设为 `false` 时使用 `playlist` 或当前活动列表。默认 `true`。 |
+| `playlist` | `integer` | 否 | 目标播放列表索引；仅在 `useQueuePlaylist: false` 时读取；越界以 `INVALID_INDEX` 失败，缺省且无活动列表时以 `NO_ACTIVE_ITEM` 失败。不小于 `0`。 |
 | `playlistGuid` | `string` | 否 | 目标播放列表的唯一标识 `guid`；仅在 `useQueuePlaylist: false` 时读取 |
 
 **返回值**
@@ -44,10 +44,10 @@ await fb2k.invoke('queue.addPaths', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `playlist` | `integer` | 否 | 索引所引用的来源播放列表；省略时默认操作活动播放列表；越界以 `INVALID_INDEX` 失败，缺省且无活动列表时以 `NO_ACTIVE_ITEM` 失败不小于 `0`。 |
+| `playlist` | `integer` | 否 | 索引所引用的来源播放列表；省略时默认操作活动播放列表；越界以 `INVALID_INDEX` 失败，缺省且无活动列表时以 `NO_ACTIVE_ITEM` 失败。不小于 `0`。 |
 | `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
-| `tracks` | `integer[]` | 否 | 待入队的播放列表行号数组，按传入顺序排列；优先级高于 `track`每一项不小于 `0`。 |
-| `track` | `integer` | 否 | 待入队的单个播放列表行号；仅在未提供 `tracks` 时生效不小于 `0`。 |
+| `tracks` | `integer[]` | 否 | 待入队的播放列表行号数组，按传入顺序排列；优先级高于 `track`。每一项不小于 `0`。 |
+| `track` | `integer` | 否 | 待入队的单个播放列表行号；仅在未提供 `tracks` 时生效。不小于 `0`。 |
 | `expectedPlaylistVersion` | `string` | 否 | 播放列表预期内容版本号；仅在行所属播放列表的版本与此匹配时执行变更，版本冲突时不修改并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本），省略时不校验 |
 
 **返回值**
@@ -108,8 +108,8 @@ await fb2k.invoke('queue.add', { tracks: [0, 1, 2], playlist: 0 });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `index` | `integer` | 否 | 待移除的单条队列位置索引；优先级高于 `indices`不小于 `0`。 |
-| `indices` | `integer[]` | 否 | 待批量移除的队列位置索引数组；仅在未提供 `index` 时读取每一项不小于 `0`。 |
+| `index` | `integer` | 否 | 待移除的单条队列位置索引；优先级高于 `indices`。不小于 `0`。 |
+| `indices` | `integer[]` | 否 | 待批量移除的队列位置索引数组；仅在未提供 `index` 时读取。每一项不小于 `0`。 |
 | `expectedVersion` | `string` | 否 | 预期内容版本，用于乐观并发控制。版本不匹配时不执行变更并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本）。省略时不校验。 |
 
 **返回值**
@@ -202,7 +202,7 @@ console.log(`队列中有 ${result.count} 项`);
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `index` | `integer` | 是 | 待提升至队首的队列条目位置索引；`0` 已在队首，传入将直接拒绝不小于 `0`。 |
+| `index` | `integer` | 是 | 待提升至队首的队列条目位置索引；`0` 已在队首，传入将直接拒绝。不小于 `0`。 |
 | `expectedVersion` | `string` | 否 | 预期内容版本，用于乐观并发控制。版本不匹配时不执行变更并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本）。省略时不校验。 |
 
 **返回值**
@@ -231,10 +231,10 @@ await fb2k.invoke('queue.moveToTop', { index: 3 });
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `items` | `QueueContentRef[]` | 是 | 新的队列条目有序列表；最多支持 `max(256, 当前队列长度)` 项，超出上限以 `INVALID_PARAMS` 失败 |
-| `items[].queueIndex` | `integer` | 否 | 现有待播队列中待保留条目的位置索引不小于 `0`。 |
-| `items[].playlist` | `integer` | 否 | 待引入曲目所在的来源播放列表索引；须与 `item` 同时提供不小于 `0`。 |
+| `items[].queueIndex` | `integer` | 否 | 现有待播队列中待保留条目的位置索引。不小于 `0`。 |
+| `items[].playlist` | `integer` | 否 | 待引入曲目所在的来源播放列表索引；须与 `item` 同时提供。不小于 `0`。 |
 | `items[].playlistGuid` | `string` | 否 | 待引入曲目所在播放列表的 `guid`；须与 `item` 同时提供 |
-| `items[].item` | `integer` | 否 | 待引入曲目在目标播放列表中的行号索引；须与 `playlist` 或 `playlistGuid` 同时提供不小于 `0`。 |
+| `items[].item` | `integer` | 否 | 待引入曲目在目标播放列表中的行号索引；须与 `playlist` 或 `playlistGuid` 同时提供。不小于 `0`。 |
 | `items[].expectedPlaylistVersion` | `string` | 否 | 目标播放列表预期内容版本号；仅在引入播放列表行时有效，与 `queueIndex` 一同传入时以 `INVALID_PARAMS` 失败 |
 | `expectedVersion` | `string` | 否 | 预期内容版本，用于乐观并发控制。版本不匹配时不执行变更并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本）。省略时不校验。 |
 
@@ -274,11 +274,11 @@ await fb2k.invoke('queue.setContents', { items: [] });
 | --- | --- | --- | --- |
 | `paths` | `string[]` | 否 | 待插入的文件路径或 URL 列表，可附加 `\|subsong:N` 后缀；由此入队的条目不携带播放列表位置信息 |
 | `items` | `QueueListRef[]` | 否 | 待插入的播放列表行引用列表；由此入队的条目附带列表位置且播放游标会跟随；最多支持 `max(256, 当前队列长度)` 项 |
-| `items[].playlist` | `integer` | 否 | 目标播放列表的索引序号；与 `playlistGuid` 二选一传入不小于 `0`。 |
+| `items[].playlist` | `integer` | 否 | 目标播放列表的索引序号；与 `playlistGuid` 二选一传入。不小于 `0`。 |
 | `items[].playlistGuid` | `string` | 否 | 目标播放列表的唯一标识 `guid`，替代易变序号 |
-| `items[].item` | `integer` | 是 | 目标播放列表中的行号索引不小于 `0`。 |
+| `items[].item` | `integer` | 是 | 目标播放列表中的行号索引。不小于 `0`。 |
 | `items[].expectedPlaylistVersion` | `string` | 否 | 播放列表预期内容版本号；仅在行所属播放列表的版本与此匹配时执行变更，版本冲突时不修改并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本），省略时不校验 |
-| `position` | `integer` | 否 | 插入的目标队列位置（按移出既有移动条目后的队列计算）；`0` 表示队首不小于 `0`。默认 `0`。 |
+| `position` | `integer` | 否 | 插入的目标队列位置（按移出既有移动条目后的队列计算）；`0` 表示队首。不小于 `0`。默认 `0`。 |
 | `expectedVersion` | `string` | 否 | 预期内容版本，用于乐观并发控制。版本不匹配时不执行变更并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本）。省略时不校验。 |
 
 **返回值**
@@ -328,7 +328,7 @@ await fb2k.invoke('queue.insertNext', { items: [{ playlist: 0, item: 12 }] });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `index` | `integer` | 否 | 待起播的队列条目位置索引不小于 `0`。默认 `0`。 |
+| `index` | `integer` | 否 | 待起播的队列条目位置索引。不小于 `0`。默认 `0`。 |
 | `expectedVersion` | `string` | 否 | 预期内容版本，用于乐观并发控制。版本不匹配时不执行变更并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本）。省略时不校验。 |
 
 **返回值**

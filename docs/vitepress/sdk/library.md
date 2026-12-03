@@ -4,6 +4,8 @@
 
 ## search(query, limit?)
 
+Signature: `fb.library.search(query: string, limit?: number, options?: Omit<LibrarySearchParams, 'query' | 'limit'>): Promise<LibrarySearchResponse>`
+
 Searches the media library and returns a `LibrarySearchResponse`.
 
 | Parameter | Type | Description |
@@ -29,6 +31,8 @@ const narrow = await fb.library.search('artist HAS Beatles', 500, {
 
 ## getAlbums(limit?)
 
+Signature: `fb.library.getAlbums(limit?: number | LibraryGetAlbumsParams): Promise<LibraryGetAlbumsResponse>`
+
 Returns album aggregates. Pass either a numeric limit or a `LibraryGetAlbumsParams` object.
 
 ```javascript
@@ -37,6 +41,8 @@ const albums = await fb.library.getAlbums(50);
 ```
 
 ## getArtists(limit?)
+
+Signature: `fb.library.getArtists(limit?: number, options?: Omit<LibraryGetArtistsParams, 'limit'>): Promise<LibraryGetArtistsResponse>`
 
 Returns artist aggregates.
 
@@ -63,6 +69,8 @@ const albumsByArtist = new Map(items.map((a) => [a.name, a.albums]));
 
 ## getStats()
 
+Signature: `fb.library.getStats(): Promise<LibraryGetStatsResponse>`
+
 Returns aggregate statistics such as `totalTracks`, `totalAlbums`, `totalArtists`, `totalDuration`, and `totalSize`.
 
 > `totalArtists` counts credited artists — a track tagged with several artists contributes to each of them — so it matches the entry count of `getArtists()`.
@@ -75,6 +83,8 @@ console.log(`${stats.totalTracks} tracks, ${stats.totalDuration} seconds`);
 
 ## getGenres()
 
+Signature: `fb.library.getGenres(): Promise<LibraryGetGenresResponse>`
+
 Returns `{ success, genres: [{ name, trackCount }] }`.
 
 > Every value of a multi-value `genre` gets its own entry, and `trackCount` is a participation count: a track tagged with several genres is counted under each of them.
@@ -86,6 +96,8 @@ const r = await fb.library.getGenres();
 
 ## getStatus()
 
+Signature: `fb.library.getStatus(): Promise<LibraryGetStatusResponse>`
+
 Returns media-library state, including `initialized` and optional `enabled`, `scanning`, `itemCount`, and `count` fields.
 
 ```javascript
@@ -96,6 +108,8 @@ if (s.initialized) console.log('The library is initialized');
 
 ## getCount()
 
+Signature: `fb.library.getCount(): Promise<LibraryGetCountResponse>`
+
 Returns the media-library item count as `{ count }`.
 
 ```javascript
@@ -105,6 +119,8 @@ const { count } = res;
 ```
 
 ## getAll(start, count, opts?)
+
+Signature: `fb.library.getAll(start?: number, count?: number, opts?: Pick<LibraryGetAllParams, 'useCache' | 'asyncResult'> & { timeout?: number }): Promise<LibraryPagedTracksResponse | ApiFailure>`
 
 Fetches paged library tracks as `LibraryPagedTracksResponse`, whose rows are `LibraryTrack` objects (containing shared track fields and the library `index`). When the host constructs a full-library list on a background worker thread, the SDK automatically listens for the matching `library:getAllResult` event and resolves to the same consistent structure. Both list construction failures and timeouts resolve with `OPERATION_FAILED` envelopes rather than rejecting; `details.requestId` identifies the request, and timeouts carry `details.timeoutMs`.
 
@@ -138,6 +154,8 @@ if (all.success === false) {
 
 ## enumerateTracks(options?)
 
+Signature: `fb.library.enumerateTracks(options?: LibraryEnumerateTracksOptions): AsyncGenerator<LibraryEnumerateTracksPage, LibraryEnumerateTracksSummary, void>`
+
 This high-level async generator pages through the library and supports `pageSize`, `start`, `useCache`, `signal`, and `onProgress`.
 
 ```javascript
@@ -158,6 +176,8 @@ await fb.library.refresh();
 
 ## getByPath(path)
 
+Signature: `fb.library.getByPath(path: string): Promise<LibraryGetByPathResponse>`
+
 Looks up a library item by path. Metadata fields are returned at the top level when `found` is true.
 
 ```javascript
@@ -170,6 +190,8 @@ if (r.found) console.log(r.title, r.artist);
 
 ## getChanges(params?)
 
+Signature: `fb.library.getChanges(params?: LibraryGetChangesParams): Promise<LibraryGetChangesResponse>`
+
 Returns the library `epoch`, `revision`, and handles changed after `since` for local incremental sync. When parameters are omitted or no longer match the host log, returns `resync: true` with full handles. Fails with `OPERATION_PENDING` while the library is still loading at startup. See [Keeping a local copy](../api/library.md#keeping-a-local-copy).
 
 ```javascript @ts-nocheck
@@ -180,6 +202,8 @@ const changed = r.resync ? [] : r.changed;
 
 ## getTracks(handles, fields?)
 
+Signature: `fb.library.getTracks(handles: string[], fields?: string[]): Promise<LibraryGetTracksResponse>`
+
 Returns library track rows for up to 5000 handles in the given order. Handles not in the library (or when disabled) are reported in `missing`. Optional `fields` restricts returned keys, as in `query()`. Each handle is resolved on the main thread, so use this for small sets of changed rows; to rebuild the whole copy, page through `search()` as described in [Keeping a local copy](../api/library.md#keeping-a-local-copy).
 
 ```javascript @ts-nocheck
@@ -189,6 +213,8 @@ console.log(r.tracks.length, r.missing.length);
 ```
 
 ## getRoots()
+
+Signature: `fb.library.getRoots(): Promise<LibraryGetRootsResponse>`
 
 Returns resolved media-library roots.
 
@@ -221,6 +247,8 @@ for (const root of roots) {
 Only items that resolve to stable local absolute paths contribute roots. Protocol-backed items such as `http://`, `file-relative://`, and `unpack://` contribute to `skippedTracks`. The first call builds the index; later calls may use the cache, which is invalidated by library changes or `invalidateCache()`.
 
 ## browseTree(params)
+
+Signature: `fb.library.browseTree(params: LibraryBrowseTreeParams): Promise<LibraryBrowseTreeResponse>`
 
 Browses the typed directory tree using `rootId` and optional `pathId`. Call `getRoots()` first to obtain a valid root ID.
 
@@ -261,6 +289,8 @@ An empty `rootId` fails with `INVALID_PARAMS`; an unknown `rootId` (`"Unknown ro
 
 ## enumerateTree(options)
 
+Signature: `fb.library.enumerateTree(options: LibraryEnumerateTreeOptions): AsyncGenerator<LibraryTreeBatch, LibraryEnumerateTreeSummary, void>`
+
 Root-aware async generator that performs breadth-first or depth-first traversal through `browseTree()`.
 
 ```javascript
@@ -299,6 +329,8 @@ Each yielded batch corresponds to a `browseTree({ recursiveFiles: false })` call
 
 ## browseDirectory(path, includeFiles?)
 
+Signature: `fb.library.browseDirectory(path: string, includeFiles?: boolean): Promise<LibraryBrowseDirectoryResponse>`
+
 > Deprecated legacy projection API. Prefer `getRoots()`, `browseTree()`, and `enumerateTree()`.
 
 Returns legacy directory strings and optional track rows.
@@ -310,6 +342,8 @@ const root = await fb.library.browseDirectory('', false);
 ```
 
 ## enumerateDirectories(options?)
+
+Signature: `fb.library.enumerateDirectories(options?: LibraryEnumerateDirectoriesOptions): AsyncGenerator<LibraryDirectoryBatch, LibraryEnumerateDirectoriesSummary, void>`
 
 > Deprecated legacy async generator built on `browseDirectory()`. Use the typed root APIs for real roots.
 
@@ -323,6 +357,8 @@ for await (const node of fb.library.enumerateDirectories({ rootPath: '', strateg
 
 ## getAlbumTracks(album, albumArtist)
 
+Signature: `fb.library.getAlbumTracks(album: string, albumArtist: string, options?: Pick<LibraryGetAlbumTracksParams, 'albumId'>): Promise<LibraryGetAlbumTracksResponse>`
+
 Returns the tracks of an album from `getAlbums`, sorted by disc number, track number, and original library order. Pass the album's `name` and `albumArtist` unchanged, and provide `{ albumId: album.albumId }` as the third argument when available. Without `albumId`, names are compared byte for byte; with an ID, the host resolves tracks by unique identity to prevent name collisions. `total` matches the album's `trackCount`. The row's `artist` is a different key and cannot replace `albumArtist`. If the album artist is empty, pass `albumArtist: ""`. The host caches grouping results until the library changes, avoiding redundant rescans. Empty or malformed identifiers fail with `INVALID_PARAMS` rather than falling back to name matching.
 
 ```javascript
@@ -335,6 +371,8 @@ if (album) {
 
 ## getFieldValues(field, limit?, separator?)
 
+Signature: `fb.library.getFieldValues(field: string, limit?: number, separator?: string): Promise<LibraryGetFieldValuesResponse>`
+
 Returns distinct values and track counts for a metadata field. `enumerateFieldValues(field, options?)` is a semantic alias that accepts `{ limit?, separator? }`.
 
 ```javascript
@@ -343,6 +381,8 @@ const moreYears = await fb.library.enumerateFieldValues('date', { limit: 50 });
 ```
 
 ## query(query, sort?, limit?, fields?)
+
+Signature: `fb.library.query(query: string, sort?: string, limit?: number, fields?: string[]): Promise<LibraryQueryResponse>`
 
 Runs a foobar2000 query with an optional Title Formatting sort expression. Sorting is applied before `limit` truncation, and `total` reports the untruncated hit count.
 
@@ -430,6 +470,60 @@ Appends tracks to a playlist by file path. Target paths need not exist in the li
 
 ```javascript
 await fb.library.addToPlaylist(['E:\\Music\\song.flac'], 0);
+```
+
+## createList(query, sort?)
+
+Signature: `fb.library.createList(query: string, sort?: string): Promise<LibraryCreateListResponse>`
+
+Experimental API; it may change in future releases.
+
+Keeps the tracks matching `query` as a list in the host and resolves with its `listId` and `total`. `sort` is a Title Formatting expression; omitted, the list keeps library order. Together with `addListToPlaylist()` it sends many tracks to a playlist without passing their paths back to the host. The list is a snapshot taken at creation. It belongs to the calling document, which loses its lists when it navigates; a document holds at most 16, and creating another releases the one used least recently.
+
+```javascript
+const created = await fb.library.createList('genre HAS rock', '%album% | %tracknumber%');
+if (created.success === false) throw new Error(created.error);
+const { listId, total } = created;
+// The whole list in reverse order, appended to the active playlist
+const reversed = Array.from({ length: total }, (_, i) => total - 1 - i);
+await fb.library.addListToPlaylist(listId, reversed);
+await fb.library.releaseList(listId);
+```
+
+## getListTracks(listId, options?)
+
+Signature: `fb.library.getListTracks(listId: string, options?: Omit<LibraryGetListTracksParams, 'listId'>): Promise<LibraryGetListTracksResponse>`
+
+Experimental API; it may change in future releases.
+
+Reads one page of a list from `createList()`. Rows have the shape of `search()` rows, and `index` is the position in the list. `options` takes `offset`, `limit` (default 100) and `fields`, as for `query()`. A `listId` the calling document does not hold fails with `NOT_FOUND`.
+
+```javascript @ts-nocheck
+const page = await fb.library.getListTracks(listId, { offset: 100, limit: 100, fields: ['handle', 'title'] });
+```
+
+## addListToPlaylist(listId, indices?, playlist?)
+
+Signature: `fb.library.addListToPlaylist(listId: string, indices?: number[], playlist?: PlaylistRef): Promise<LibraryAddListToPlaylistResponse>`
+
+Experimental API; it may change in future releases.
+
+Appends tracks of a list from `createList()` to a playlist, by default the active one. `indices` are positions in the list, added in that order and allowed to repeat; omitted, the whole list is added in list order. A position outside the list fails with `INVALID_PARAMS` and nothing is added. The target playlist and the lock check follow `addToPlaylist()`.
+
+```javascript @ts-nocheck
+await fb.library.addListToPlaylist(listId, [0, 2, 5], 0);
+```
+
+## releaseList(listId)
+
+Signature: `fb.library.releaseList(listId: string): Promise<LibraryReleaseListResponse>`
+
+Experimental API; it may change in future releases.
+
+Releases a list from `createList()`. A `listId` the calling document does not hold is ignored.
+
+```javascript @ts-nocheck
+await fb.library.releaseList(listId);
 ```
 
 ## getArtistAlbums(artist, limit?, options?)

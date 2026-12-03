@@ -59,7 +59,7 @@ foo_ui_webview2 的所有 API 在失败时遵循统一的错误信封结构。
 
 ### 超时
 
-`fb2k.invoke()` 等待响应的最长时间为 30 秒，超时将以 `code` 为 `TIMEOUT` 的 `Error` 拒绝。此时宿主可能仍在执行该操作或已执行完毕，迟延到达的响应将被丢弃，调用方应将操作结果视为状态未知。详见[操作结果](./bridge.md#operation-results)。
+`fb2k.invoke()` 等待响应的最长时间为 30 秒，超时将以 `code` 为 `TIMEOUT` 的 `Error` 拒绝。此时宿主可能仍在执行该操作或已执行完毕，迟延到达的响应将被丢弃，调用方应将操作结果视为状态未知。弹出模态对话框或菜单的调用会一直等到它关闭。详见[操作结果](./bridge.md#operation-results)。
 
 ## 标准错误码 (ApiErrorCode)
 

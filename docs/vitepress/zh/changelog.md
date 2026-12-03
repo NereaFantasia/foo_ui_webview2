@@ -1,5 +1,95 @@
 # 更新日志
 
+## v2.3.0 (未发布)
+
+### 新功能
+
+#### 音频
+- **读取并切换多音频流文件的音频流**：[`audio.getAudioStreams`](./api/audio.md#audio-getaudiostreams) 列出文件的音频流及其序号、编码、码率与语言，并标出默认流和选中的流。[`audio.getAudioStreamSelection`](./api/audio.md#audio-getaudiostreamselection) 只读选中的流，适合轮询。[`audio.setAudioStream`](./api/audio.md#audio-setaudiostream) 把选择写入与 foobar2000 自带流选择器共用的偏好。流在文件重新打开时才换，所以宿主会在当前位置重启正在播放的曲目；传 `restart: false` 可以不重启。[`audio:audioStreamChanged`](./api/events.md#audio-audiostreamchanged) 通知经 `audio.setAudioStream` 做的改动；别处的改动以 `metadb:changed` 送达页面。这些接口是实验性的。
+
+#### 模板与界面模块
+- **页面可以切换全局模板**：[`webview.getTemplates`](./api/webview.md#webview-gettemplates) 列出可加载的模板，[`webview.setTemplate`](./api/webview.md#webview-settemplate) 把其中一个设为全局活动模板，并重新加载跟随全局模板的窗口与面板。发起调用的页面先收到应答，再重新加载。
+- **切换 foobar2000 的界面模块**：[`ui.getModules`](./api/ui.md#ui-getmodules) 列出已注册的界面模块，如默认界面与 Columns UI；[`ui.setModule`](./api/ui.md#ui-setmodule) 把其中一个设为 foobar2000 加载的界面模块并重启 foobar2000。这两个接口是实验性的。
+- **两者都有菜单入口**：foobar2000 主菜单的“视图 > WebView2 UI”新增“模板”与“界面模块”子菜单。其他界面模块的菜单栏里同样有这两项，用户可以从那里切回本插件。切换界面模块时，foobar2000 重启前会先请用户确认。
+
+#### 主题安装
+- **没有可加载的主题时，主窗口显示内置引导页，可以直接安装主题**：把主题的 `.zip` 文件或文件夹拖入窗口，或在页面上选取，主题即复制到模板文件夹、设为全局活动模板并立即加载。页面上还有打开模板文件夹、下载默认主题与打开首选项的入口。它取代了此前显示在这里的 API 测试页。详见[从内置引导页安装](./how-to/install-theme.md#从内置引导页安装)。
+
+#### 媒体库
+- **按查询把大量曲目加入播放列表，无需传回路径**：[`library.createList`](./api/library.md#library-createlist) 把符合查询的曲目存为宿主持有的列表，返回 `listId`。[`library.addListToPlaylist`](./api/library.md#library-addlisttoplaylist) 按列表中的位置把曲目加入播放列表，可以整份加入，也可以按反转、截取或重排后的次序加入。[`library.getListTracks`](./api/library.md#library-getlisttracks) 分页读取列表，[`library.releaseList`](./api/library.md#library-releaselist) 释放列表。路径无需经页面往返，宿主也不逐条校验路径。这些接口是实验性的。
+
+#### 托盘与菜单
+- **滑块可设步长，评分可设星数**：`slider` 行接受 `step`，即鼠标滚轮每格或方向键每按一次的变化量，缺省为量程的二十分之一。`rating` 行的 `max` 设定星的个数，取 1 至 10。两者对托盘菜单与 [`fb.menu.show()`](./sdk/menu.md#菜单项-menupopupitem) 都生效。原生托盘菜单的滑块按 `step` 分档，档数超过 21 时仍分五档。
+- **托盘菜单项可跟随宿主状态**：带 `hostState` 与 `states` 的行按当前的播放状态、静音状态或播放顺序显示对应的标签与图标。带 `playbackOrder` 的叶子项切换到该播放顺序，该顺序生效时显示勾选。带 `bind: 'volume'` 的滑块显示并设置播放音量，`volumeScale` 决定滑块位置与分贝的换算方式。`playbackAction` 还接受 `toggle-mute`、`volume-up` 与 `volume-down`。插件在每次打开菜单时填写这些行，并直接执行它们，所以页面挂起时（例如窗口隐藏到托盘时）这些行仍是最新状态，也照常工作。详见[跟随宿主状态的菜单项](./sdk/tray.md#跟随宿主状态的菜单项)。
+- **托盘图标的单击、双击与中键可分别指定动作**：[`tray.setClickAction`](./api/tray.md#tray-setclickaction) 接受 `gesture`，取 `click`、`doubleClick` 或 `middleClick`。除 `toggleMainWindow` 外，还接受只显示并聚焦主窗口、从不隐藏它的 `showMainWindow`，以及 `playbackAction` 的各个播放动作。这些动作由插件直接执行。双击缺省执行一次单击动作，中键缺省不执行任何动作。
+
+#### HTTP
+- **[`fb.http.request()`](./sdk/http.md#request-url-options) 接受 `signal`，用来限制整个请求的时长**：它代替缺省的 `timeout` 加 5 秒上限。`timeout` 只限制每个网络阶段，所以大响应或慢响应可能超出缺省上限，这时可以传 `AbortSignal.timeout(300000)` 等信号。信号触发时，宿主上的请求随之取消。
+
+#### 本地媒体
+- **[`MediaElementFollower`](./sdk/media.md#跟随播放) 可以停止跟随而不释放源**：`suspend()` 暂停元素并停止跟随，适合在视图隐藏时使用。源和已缓冲的数据都保留，`resume()` 从这里继续；短暂挂起后元素靠调速追上，不必跳转。以前只能用 `dispose()` 停下跟随器，视图再次显示时要重新加载并缓冲文件。
+
+### 变更
+
+#### 安全
+- **页面不能再修改高级首选项中的安全设置**：本插件允许访问本地网络、允许无效 TLS 证书与允许不安全 HTTP 的三个条目，经 [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) 写入时以 `PERMISSION_DENIED` 失败。否则注入页面的脚本可以关掉这些防护。请在 Preferences → Advanced → Tools → WebView UI 中修改。读取与重置照常。
+- **页面只能把开发服务器设为本机地址**：[`window.setDevServerConfig`](./api/window.md#window-setdevserverconfig) 只接受主机为 `localhost`、`127.x.x.x` 或 `[::1]` 的 `devServerUrl`，或空字符串。开发服务器上的页面拥有完整的 API，所以其他地址以 `PERMISSION_DENIED` 失败，两项设置都不变。首选项的开发者页面仍可填写任意地址。
+
+#### 界面语言
+- **组件语言的“自动”改为跟随 Windows 界面语言**：此前跟随 foobar2000 的显示语言。英文版 Windows 上运行汉化版 foobar2000 时，组件界面改为显示英文，需要中文时可在首选项的“组件语言”中选择“中文”。foobar2000 与其他组件提供的菜单命令仍使用它们各自的语言。
+- **内置的“未找到前端页面”提示页提供中文**。
+
+#### HTTP
+- **不传 `async` 的 [`fb.http.download()`](./sdk/http.md#download-url-saveto-options) 会一直等到文件写完**：此前它让宿主阻塞到文件写完，而 `fb2k.invoke()` 30 秒后就不再等待，下载仍在继续。现在改为异步下载，文件写完后以相同的结果 resolve，期间不阻塞 foobar2000。这类下载因此也会发出 `http:downloadComplete`，监听该事件的页面同样会收到它们。需要阻塞下载时传 `async: false`。
+- **同时超过 10 个的请求改为排队**：以前直接失败。最多 64 个请求排队，[`http.abort`](./api/http.md#http-abort) 能立即结束排队中的请求。已有 64 个在排队时，新请求以 `OPERATION_FAILED` 失败。
+- **`async: false` 的请求不再卡住 foobar2000**：请求改在工作线程执行，返回值与失败方式不变。
+- **下载失败时原文件保持不变**：[`http.download`](./api/http.md#http-download) 先写入 `<saveTo>.part`，下载完成后才替换目标文件。
+- **默认 User-Agent 带上插件版本号**：由 `foo_ui_webview2/1.0 (WinHTTP)` 改为 `foo_ui_webview2/<版本号> (WinHTTP)`。
+- **窗口行为轨迹不再记录请求内容**：`http.*` 调用只记录 URL 的协议、主机与端口，不记录请求头与请求体。
+- **拒绝更多本机地址**：`0.x.x.x`、组播与保留的 IPv4 地址，以及 NAT64、6to4 形式的 IPv6 地址中的私有 IPv4 地址，与其他本地网络目标一样被拒绝，除非允许了本地网络访问。
+
+### 修复
+
+#### 右键菜单
+- **主窗口右键菜单与 foobar2000 主菜单一致**：[`ui.showContextMenu`](./api/ui.md#ui-showcontextmenu) 打开的菜单原先只列出一组固定的命令。现在它包含与 foobar2000 主菜单相同的命令，含其他组件注册的命令，并显示勾选与灰显状态。弹出菜单时按住 Shift，还会显示 foobar2000 默认隐藏的命令。“重新加载界面”从“视图”移到菜单底部，与“开发者工具”相邻。
+
+#### 面板
+- **面板的透明区域显示所在容器的背景**：2.2.0 中，面板所在的容器自绘背景（如渐变或图片）时，页面没有绘制背景的区域显示为纯色。面板现在向容器取该位置的背景；容器不提供背景时，仍使用宿主的背景色，与 2.2.0 相同。
+
+#### 窗口背景效果
+- **重启后 Acrylic 背景效果不再偶尔缺失**：默认窗口背景效果选 Acrylic 时，主窗口启动后有时没有该效果。现在窗口在显示后会重新应用背景效果，从托盘第一次显示时也是如此。
+
+#### 模板
+- **切换模板时，回退到本地模板的窗口会重新加载**：此前勾选 `使用开发服务器（HMR 热重载）` 时，切换全局模板只修改设置。无法连接开发服务器而显示本地模板的窗口，要到 foobar2000 重启后才换成新模板。这类窗口现在按新模板重新加载。正在显示开发服务器页面的窗口保留该页面。
+
+#### 首选项
+- **本插件首选项页面的滚动条跟随深色模式**：此前 foobar2000 使用深色模式时，这些页面的滚动条仍为浅色。
+
+#### 封面
+- **替换后的封面文件会重新读取**：宿主比对封面所用文件的大小与修改时间，判断缩放副本与 `ETag` 是否过期，但对本地文件一直取不到这两项。所以磁盘上的封面被替换后，仍返回旧图，直到 foobar2000 重启或宿主把它移出缓存。页面重新加载这类封面的方法见[使用说明](./api/artwork.md#使用说明)。
+- **读取缓慢的封面不再阻塞其后的封面**：封面地址此前逐个处理，一个位于不可达网络共享上的封面会延误其余所有封面。网络共享、映射网络盘上的封面与仅在云端的封面现在在单独的队列里排队。
+- **其他源的脚本可以读取封面的 `ETag`**：自行存储封面的页面可以把它放进 `If-None-Match` 发回，封面未变时收到 `304 Not Modified`。
+- **未找到的封面不再随时间占用更多内存**：宿主把每个未找到的封面记录 30 秒，用来跳过重复查找，但此前只有同一封面再次被请求时才会删除这条记录。
+
+#### 桥接调用
+- **对话框打开超过 30 秒时，用户的选择不再丢失**：此前 `fb2k.invoke()` 在 30 秒后以 `TIMEOUT` 拒绝调用，对话框关闭后到达的应答被丢弃。弹出模态对话框或菜单的调用，如 [`dialog.openFile`](./api/dialog.md#dialog-openfile)，现在会一直等到它关闭。详见[操作结果](./reference/bridge.md#operation-results)。
+- **格式错误的调用立即失败**：`method` 不是字符串、或 `params` 不是对象的调用，如 `fb2k.invoke('playback.getState', [1])`，此前收不到应答，30 秒后以 `TIMEOUT` 拒绝。现在以 `INVALID_REQUEST` 或 `INVALID_PARAMS` 失败。
+
+#### HTTP
+- `Location` 为相对地址的重定向可以跟随，以前以 `Invalid URL` 失败。
+- 响应或下载比 `Content-Length` 短时以 `OPERATION_FAILED` 失败，以前按成功返回。
+- [`http.abort`](./api/http.md#http-abort) 在任何阶段都能取消请求，包括连接中与等待响应时。
+- 服务器以小写发送头名时，也会返回 `contentLength`。
+- 控制台日志只记录请求的协议、主机与端口，不记录可能带有令牌的路径与查询串。
+
+#### 音频
+- **最后一个频谱订阅移除后，新订阅立即出帧**：以前移除最后一个订阅会关闭可视化流，新建的流没有历史，攒满一整窗才出第一帧；`fftSize` 为 65536、采样率 44.1 kHz 时约 1.5 秒。现在可视化流保持打开，页面可以在频谱隐藏时退订、显示时重新订阅。没有订阅期间发生过 seek 或换曲时，第一帧仍要等攒满一窗。
+
+#### 本地媒体
+- **[`MediaElementFollower`](./sdk/media.md#章节子曲目) 在同一文件的相邻章节之间不再定格画面**：播放进入下一章节时，跟随器跳转到该章节的起点，宿主随后报告播放状态时又跳转一次。元素通常已经在那个位置，但每次跳转都要从关键帧重新解码，画面因此短暂定格。现在画面从当前帧继续，250 ms 以内的误差与播放过程中一样，靠调整播放速度追齐。从暂停恢复播放时同样如此。跳到其他章节或 seek 时仍立即对齐。
+- **foobar2000 暂停或停止时，[`MediaElementFollower`](./sdk/media.md#跟随播放) 不再每 100 ms 跳转一次**：每次跳转都会让元素的 `readyState` 降到 `HAVE_METADATA`，直到画面重新就绪，依据 `readyState` 判断的页面可能把已加载的视频当成仍在加载。现在只有元素与宿主位置相差 50 ms 及以上，或宿主 seek 时，元素才会跳转。
+- **同一文件的地址仍在签发时，再次调用 `setSource` 会随那次请求一起完成**：以前会立即完成，此时元素还没有源，那次请求失败时也不会拒绝。
+
 ## v2.2.0 (2026-11-11)
 
 ### 新功能

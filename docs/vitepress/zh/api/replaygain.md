@@ -92,8 +92,8 @@ await fb2k.invoke('replaygain.setMode', { sourceMode: 'album', processingMode: '
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `withRg` | `number` | 否 | 带 ReplayGain 标签曲目的预增益目标值（单位 dB）取值 `-24` 到 `24`（含端点）。 |
-| `withoutRg` | `number` | 否 | 不带 ReplayGain 标签曲目的预增益目标值（单位 dB）取值 `-24` 到 `24`（含端点）。 |
+| `withRg` | `number` | 否 | 带 ReplayGain 标签曲目的预增益目标值（单位 dB）。取值 `-24` 到 `24`（含端点）。 |
+| `withoutRg` | `number` | 否 | 不带 ReplayGain 标签曲目的预增益目标值（单位 dB）。取值 `-24` 到 `24`（含端点）。 |
 
 **返回值**
 
@@ -170,7 +170,7 @@ await fb2k.invoke('replaygain.setPreamp', { withRg: 3.0, withoutRg: -3.0 });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 是 | 待清除 ReplayGain 信息的曲目路径列表（支持 \|subsong:N 后缀指定子曲目；缺省后缀时指首个音轨）不能为空。 |
+| `paths` | `string[]` | 是 | 待清除 ReplayGain 信息的曲目路径列表（支持 \|subsong:N 后缀指定子曲目；缺省后缀时指首个音轨）。不能为空。 |
 
 **返回值**
 
@@ -188,8 +188,8 @@ await fb2k.invoke('replaygain.setPreamp', { withRg: 3.0, withoutRg: -3.0 });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 是 | 待扫描 ReplayGain 的曲目路径列表（支持 \|subsong:N 后缀指定子曲目；缺省后缀时指首个音轨）不能为空。 |
-| `mode` | `"track" \| "album"` | 否 | 扫描模式（track 为逐文件扫描独立音轨增益；album 为将传入文件整体作为单张专辑扫描）默认 `"track"`。 |
+| `paths` | `string[]` | 是 | 待扫描 ReplayGain 的曲目路径列表（支持 \|subsong:N 后缀指定子曲目；缺省后缀时指首个音轨）。不能为空。 |
+| `mode` | `"track" \| "album"` | 否 | 扫描模式（track 为逐文件扫描独立音轨增益；album 为将传入文件整体作为单张专辑扫描）。默认 `"track"`。 |
 
 **返回值**
 

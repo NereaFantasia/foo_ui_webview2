@@ -50,7 +50,7 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答不能为空。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答。不能为空。 |
 
 **返回值**
 
@@ -95,7 +95,7 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要读取的会话不能为空。 |
+| `sessionId` | `string` | 是 | 要读取的会话。不能为空。 |
 
 **返回值**
 
@@ -144,10 +144,10 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要认领的会话不能为空。 |
+| `sessionId` | `string` | 是 | 要认领的会话。不能为空。 |
 | `mode` | `"resume" \| "handover"` | 是 | 在控制窗口里重载后用 `resume`，其他页面用 `handover` |
-| `expectedOwnerEpoch` | `integer` | 否 | 要接管的 `ownerEpoch`；`handover` 时必填不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答不能为空。 |
+| `expectedOwnerEpoch` | `integer` | 否 | 要接管的 `ownerEpoch`；`handover` 时必填。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答。不能为空。 |
 
 **返回值**
 
@@ -169,13 +169,13 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要操作的会话不能为空。 |
-| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌不能为空。 |
-| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次不能为空。 |
-| `entryId` | `string` | 是 | 调用方给这次出现的标识；同一资源重复入队时使用不同的标识不能为空。 |
-| `title` | `string` | 否 | 显示标题默认 `""`。 |
-| `location` | `string` | 是 | 要播放的资源：文件路径或 `file://` URL、表示单个子曲目的 `path\|subsong:N`，或 `http(s)://` 流。展开出多于一首曲目的播放列表文件会使操作失败，CUE 地址必须明确指定子曲目。最多 2048 字符不能为空。 |
+| `sessionId` | `string` | 是 | 要操作的会话。不能为空。 |
+| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌。不能为空。 |
+| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次。不能为空。 |
+| `entryId` | `string` | 是 | 调用方给这次出现的标识；同一资源重复入队时使用不同的标识。不能为空。 |
+| `title` | `string` | 否 | 显示标题。默认 `""`。 |
+| `location` | `string` | 是 | 要播放的资源：文件路径或 `file://` URL、表示单个子曲目的 `path\|subsong:N`，或 `http(s)://` 流。展开出多于一首曲目的播放列表文件会使操作失败，CUE 地址必须明确指定子曲目。最多 2048 字符。不能为空。 |
 | `expiresAt` | `number` | 否 | 资源地址的失效时刻，Unix 毫秒；只做记录 |
 
 **返回值**
@@ -198,16 +198,16 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要操作的会话不能为空。 |
-| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌不能为空。 |
-| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次不能为空。 |
-| `afterAttemptId` | `string` | 是 | 命令所针对的当前尝试不能为空。 |
+| `sessionId` | `string` | 是 | 要操作的会话。不能为空。 |
+| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌。不能为空。 |
+| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次。不能为空。 |
+| `afterAttemptId` | `string` | 是 | 命令所针对的当前尝试。不能为空。 |
 | `entryId` | `string` | 否 | 下一条的标识；不传即撤销下一条 |
 | `title` | `string` | 否 | 显示标题 |
 | `location` | `string` | 否 | 下一条的资源，写法同 `jitSession.play`；传 `entryId` 时必填 |
 | `expiresAt` | `number` | 否 | 资源地址的失效时刻，Unix 毫秒；只做记录 |
-| `endOfQueue` | `boolean` | 否 | 声明之后没有更多条目。不能与 `entryId` 同时使用默认 `false`。 |
+| `endOfQueue` | `boolean` | 否 | 声明之后没有更多条目。不能与 `entryId` 同时使用。默认 `false`。 |
 
 **返回值**
 
@@ -228,11 +228,11 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要操作的会话不能为空。 |
-| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌不能为空。 |
-| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次不能为空。 |
-| `attemptId` | `string` | 是 | 要结束的当前尝试不能为空。 |
+| `sessionId` | `string` | 是 | 要操作的会话。不能为空。 |
+| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌。不能为空。 |
+| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次。不能为空。 |
+| `attemptId` | `string` | 是 | 要结束的当前尝试。不能为空。 |
 
 **返回值**
 
@@ -253,10 +253,10 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要操作的会话不能为空。 |
-| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌不能为空。 |
-| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次不能为空。 |
+| `sessionId` | `string` | 是 | 要操作的会话。不能为空。 |
+| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌。不能为空。 |
+| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次。不能为空。 |
 
 **返回值**
 
@@ -276,8 +276,8 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 操作所属的会话不能为空。 |
-| `operationId` | `string` | 是 | 要读取的操作不能为空。 |
+| `sessionId` | `string` | 是 | 操作所属的会话。不能为空。 |
+| `operationId` | `string` | 是 | 要读取的操作。不能为空。 |
 
 **返回值**
 
@@ -303,10 +303,10 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要操作的会话不能为空。 |
-| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌不能为空。 |
-| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次不能为空。 |
+| `sessionId` | `string` | 是 | 要操作的会话。不能为空。 |
+| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌。不能为空。 |
+| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次。不能为空。 |
 | `nativeDisposition` | `"restore" \| "detach"` | 否 | 如何处理已接纳的原生上下文：`restore`（默认）把剩余的出现交还原生队列并接着播放来源；`detach` 不动原生队列与播放列表，出现仍可读取。只用于接纳了原生播放的会话 |
 
 **返回值**
@@ -323,10 +323,10 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要操作的会话不能为空。 |
-| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌不能为空。 |
-| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次不能为空。 |
+| `sessionId` | `string` | 是 | 要操作的会话。不能为空。 |
+| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌。不能为空。 |
+| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次。不能为空。 |
 
 **返回值**
 
@@ -360,12 +360,12 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 上下文所属的会话不能为空。 |
-| `contextId` | `string` | 是 | 要读取的上下文不能为空。 |
-| `expectedContextRevision` | `integer` | 是 | 页面所依据的 `contextRevision`不小于 `0`。 |
+| `sessionId` | `string` | 是 | 上下文所属的会话。不能为空。 |
+| `contextId` | `string` | 是 | 要读取的上下文。不能为空。 |
+| `expectedContextRevision` | `integer` | 是 | 页面所依据的 `contextRevision`。不小于 `0`。 |
 | `collection` | `"manual" \| "source"` | 是 | `manual` 读取队列出现，`source` 读取播放列表的行 |
-| `offset` | `integer` | 是 | 第一项：`manual` 为出现序号，`source` 为播放列表的行不小于 `0`。 |
-| `limit` | `integer` | 是 | 每页项数取值 `1` 到 `128`（含端点）。 |
+| `offset` | `integer` | 是 | 第一项：`manual` 为出现序号，`source` 为播放列表的行。不小于 `0`。 |
+| `limit` | `integer` | 是 | 每页项数。取值 `1` 到 `128`（含端点）。 |
 
 **返回值**
 
@@ -413,13 +413,13 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要操作的会话不能为空。 |
-| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌不能为空。 |
-| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次不能为空。 |
-| `contextId` | `string` | 是 | `jitSession.prepareAdoption` 返回的上下文不能为空。 |
-| `snapshotToken` | `string` | 是 | 与之一同返回的快照令牌不能为空。 |
-| `currentEntryId` | `string` | 是 | 调用方给正在播放的曲目的条目标识不能为空。 |
+| `sessionId` | `string` | 是 | 要操作的会话。不能为空。 |
+| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌。不能为空。 |
+| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次。不能为空。 |
+| `contextId` | `string` | 是 | `jitSession.prepareAdoption` 返回的上下文。不能为空。 |
+| `snapshotToken` | `string` | 是 | 与之一同返回的快照令牌。不能为空。 |
+| `currentEntryId` | `string` | 是 | 调用方给正在播放的曲目的条目标识。不能为空。 |
 
 **返回值**
 
@@ -442,13 +442,13 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要操作的会话不能为空。 |
-| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌不能为空。 |
-| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次不能为空。 |
-| `contextId` | `string` | 是 | 已接纳的上下文不能为空。 |
-| `nativeRef` | `string` | 是 | 从 `jitSession.getNativeContext` 读到的 `nativeRef`不能为空。 |
-| `entryId` | `string` | 是 | 调用方给这个条目的标识不能为空。 |
+| `sessionId` | `string` | 是 | 要操作的会话。不能为空。 |
+| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌。不能为空。 |
+| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次。不能为空。 |
+| `contextId` | `string` | 是 | 已接纳的上下文。不能为空。 |
+| `nativeRef` | `string` | 是 | 从 `jitSession.getNativeContext` 读到的 `nativeRef`。不能为空。 |
+| `entryId` | `string` | 是 | 调用方给这个条目的标识。不能为空。 |
 | `title` | `string` | 否 | 显示标题；不传时用曲目的标题标签 |
 
 **返回值**
@@ -471,14 +471,14 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要操作的会话不能为空。 |
-| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌不能为空。 |
-| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次不能为空。 |
-| `contextId` | `string` | 是 | 已接纳的上下文不能为空。 |
-| `afterAttemptId` | `string` | 是 | 命令所针对的当前尝试不能为空。 |
-| `nativeRef` | `string` | 是 | 从 `jitSession.getNativeContext` 读到的 `nativeRef`不能为空。 |
-| `entryId` | `string` | 是 | 调用方给这个条目的标识不能为空。 |
+| `sessionId` | `string` | 是 | 要操作的会话。不能为空。 |
+| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌。不能为空。 |
+| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次。不能为空。 |
+| `contextId` | `string` | 是 | 已接纳的上下文。不能为空。 |
+| `afterAttemptId` | `string` | 是 | 命令所针对的当前尝试。不能为空。 |
+| `nativeRef` | `string` | 是 | 从 `jitSession.getNativeContext` 读到的 `nativeRef`。不能为空。 |
+| `entryId` | `string` | 是 | 调用方给这个条目的标识。不能为空。 |
 | `title` | `string` | 否 | 显示标题；不传时用曲目的标题标签 |
 
 **返回值**
@@ -500,12 +500,12 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sessionId` | `string` | 是 | 要操作的会话不能为空。 |
-| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌不能为空。 |
-| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`不小于 `0`。 |
-| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次不能为空。 |
-| `contextId` | `string` | 是 | 已接纳的上下文不能为空。 |
-| `expectedContextRevision` | `integer` | 是 | 命令所依据的 `contextRevision`不小于 `0`。 |
+| `sessionId` | `string` | 是 | 要操作的会话。不能为空。 |
+| `controlToken` | `string` | 是 | 来自 `jitSession.create` 或 `jitSession.claimControl` 的控制令牌。不能为空。 |
+| `expectedRevision` | `integer` | 是 | 命令所依据的 `revision`。不小于 `0`。 |
+| `requestId` | `string` | 是 | 调用方选定的键，重试时返回第一次的应答而不是再执行一次。不能为空。 |
+| `contextId` | `string` | 是 | 已接纳的上下文。不能为空。 |
+| `expectedContextRevision` | `integer` | 是 | 命令所依据的 `contextRevision`。不小于 `0`。 |
 | `remainingOccurrenceIds` | `string[]` | 是 | 要保留的出现，按交还的顺序 |
 
 **返回值**

@@ -1,6 +1,6 @@
 # How a page is found
 
-When a window or panel opens, the component decides which page to load. Knowing the order explains why a window shows an older theme, a built-in test page, or the "Frontend not found" page.
+When a window or panel opens, the component decides which page to load. Knowing the order explains why a window shows an older theme, the built-in onboarding page, or the "Frontend not found" page.
 
 ## Templates
 
@@ -30,7 +30,7 @@ The main window, background window, and UI panels evaluate candidates in sequenc
 4. **Global active template**: Loads the globally configured active template when its directory contains `index.html`.
 5. **Component distribution directory**: Loads `foo_ui_webview2_resources\dist` in the component directory when `index.html` exists; skipped if empty or missing the entry point.
 6. **Default template**: Loads `<profile>\webview-ui\default\` when it contains `index.html`.
-7. **Built-in fallback page**: When no candidate matches, the main and background windows load the built-in API test page, while panels display "Frontend not found. Please install a template."
+7. **Built-in fallback page**: When no candidate matches, the main and background windows load the built-in onboarding page, which links to the template folder, the default theme download and the preferences, while panels display "Frontend not found. Please install a template."
 
 Popups opened via `window.createPopup` follow independent resolution rules: they load the specified page file (such as `<page>.html`) directly from the active template (or development server), appending `windowId` to query parameters. If the development server is unreachable, popups fall back to the local template file; when no template folder has an `index.html`, they show the "Frontend not found" page.
 

@@ -89,7 +89,7 @@ foo_ui_webview2 提供 **36 个无样式 Web Components**（Custom Elements）�
 | --- | --- |
 | [`<fb-properties-panel>`](./metadata#fb-properties-panel) | 只读曲目详细属性查看面板 |
 | [`<fb-search-bar>`](./metadata#fb-search-bar) | 媒体库搜索输入框 |
-| [`<fb-console>`](./metadata#fb-console) | foobar2000 控制台查看器 |
+| [`<fb-console>`](./metadata#fb-console) | 组件日志查看器 |
 
 ### I. 媒体库（2 个）
 

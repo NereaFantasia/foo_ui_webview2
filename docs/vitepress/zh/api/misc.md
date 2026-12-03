@@ -112,7 +112,7 @@ await fb2k.invoke('misc.showPreferences');
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `query` | `string` | 否 | 预填入搜索框的查询表达式（传入空字符串或省略时展示空白搜索框）默认 `""`。 |
+| `query` | `string` | 否 | 预填入搜索框的查询表达式（传入空字符串或省略时展示空白搜索框）。默认 `""`。 |
 
 **返回值**
 
@@ -130,8 +130,8 @@ await fb2k.invoke('misc.showPreferences');
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `message` | `string` | 是 | 提示对话框的正文内容不能为空。 |
-| `title` | `string` | 否 | 提示对话框的标题栏文本默认 `"Message"`。 |
+| `message` | `string` | 是 | 提示对话框的正文内容。不能为空。 |
+| `title` | `string` | 否 | 提示对话框的标题栏文本。默认 `"Message"`。 |
 
 **返回值**
 

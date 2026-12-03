@@ -166,6 +166,21 @@ Sent to every window.
 | `mode` | `integer` | The source mode after the change: `0` none, `1` track, `2` album, `3` by playback order. |
 <!-- api-schema:end -->
 
+### audio:audioStreamChanged
+
+<!-- api-schema:begin event:audio:audioStreamChanged -->
+`audio.setAudioStream` changed the selected audio stream of a file. A change made by another writer, such as the built-in stream selector, reaches pages as `metadb:changed` for the file's tracks.
+
+Sent to every window.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `path` | `string` | Path of the file, as given to `audio.setAudioStream`. |
+| `selectedIndex` | `integer` | Index of the stream foobar2000 decodes after the change. |
+<!-- api-schema:end -->
+
 ### audio:spectrum
 
 <!-- api-schema:begin event:audio:spectrum -->
@@ -1555,7 +1570,7 @@ Sent to every window.
 ### tray:menuItemClicked
 
 <!-- api-schema:begin event:tray:menuItemClicked -->
-A row of the tray menu was chosen, or a rich control in it changed value. The built-in playback and system rows, and rows that declare `playbackAction`, run natively and send nothing. With `render: 'webview'` a rich control reports every change and the menu stays open; the default native menu closes on each pick, offers a slider as five stops and shows a segmented row as an ordinary row, which reports no `value`.
+A row of the tray menu was chosen, or a rich control in it changed value. The built-in playback and system rows, and rows that declare `playbackAction`, `playbackOrder` or `bind`, run natively and send nothing. With `render: 'webview'` a rich control reports every change and the menu stays open; the default native menu closes on each pick, offers a slider as stops (see `step`) and shows a segmented row as an ordinary row, which reports no `value`.
 
 Sent to every window.
 
@@ -1564,7 +1579,7 @@ Sent to every window.
 | Field | Type | Description |
 | --- | --- | --- |
 | `id` | `string` | The row's `id`; `""` for a row without one. |
-| `value` | `integer` | The new value of a rich control: stars `0` to `5` for `rating` (`0` clears), a value within `min` to `max` for `slider`, the index of the chosen segment for `segmented`. Absent for other rows. |
+| `value` | `integer` | The new value of a rich control: stars `0` to `max` for `rating` (`0` clears), a value within `min` to `max` for `slider`, the index of the chosen segment for `segmented`. Absent for other rows. |
 <!-- api-schema:end -->
 
 ## ui events

@@ -15,11 +15,11 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 否 | 目标曲目路径（支持使用 `\|subsong:N` 后缀指定子曲目）；省略时默认查询当前正在播放的曲目（保留其子曲目标识），未处于播放状态时以 `NO_ACTIVE_ITEM` 失败不能为空。 |
+| `path` | `string` | 否 | 目标曲目路径（支持使用 `\|subsong:N` 后缀指定子曲目）；省略时默认查询当前正在播放的曲目（保留其子曲目标识），未处于播放状态时以 `NO_ACTIVE_ITEM` 失败。不能为空。 |
 | `filename` | `string` | 否 | 音频同目录下的精确外挂文件名（包含扩展名）；非空时覆盖全部自动候选并忽略 `format`（`source` 与 `type` 过滤规则仍生效），空字符串代表启用自动查找；必须为合法的单个 Windows 文件名（禁止包含路径分隔符、设备保留名或尾随句点空格），非法格式以 `INVALID_PARAMS` 失败 |
-| `source` | `"embedded" \| "file" \| "any"` | 否 | 歌词检索来源范围：`embedded`（仅内嵌标签）、`file`（仅外挂文件）或 `any`（按先内嵌后外挂顺序均检索）默认 `"any"`。 |
-| `type` | `"synced" \| "unsynced" \| "any"` | 否 | 歌词时间戳类型过滤：`synced`（仅带 LRC 时间戳的同步歌词）、`unsynced`（仅无时间戳歌词）或 `any`（不作过滤）默认 `"any"`。 |
-| `format` | `"lrc" \| "txt" \| "any"` | 否 | 自动查找外挂文件时匹配的扩展名（`any` 时优先遍历 `.lrc` 候选再匹配 `.txt` 候选；仅在自动查找生效，显式指定非空 `filename` 时忽略本参数）默认 `"any"`。 |
+| `source` | `"embedded" \| "file" \| "any"` | 否 | 歌词检索来源范围：`embedded`（仅内嵌标签）、`file`（仅外挂文件）或 `any`（按先内嵌后外挂顺序均检索）。默认 `"any"`。 |
+| `type` | `"synced" \| "unsynced" \| "any"` | 否 | 歌词时间戳类型过滤：`synced`（仅带 LRC 时间戳的同步歌词）、`unsynced`（仅无时间戳歌词）或 `any`（不作过滤）。默认 `"any"`。 |
+| `format` | `"lrc" \| "txt" \| "any"` | 否 | 自动查找外挂文件时匹配的扩展名（`any` 时优先遍历 `.lrc` 候选再匹配 `.txt` 候选；仅在自动查找生效，显式指定非空 `filename` 时忽略本参数）。默认 `"any"`。 |
 
 **返回值**
 
@@ -70,7 +70,7 @@ const syncedOnly = await fb.lyrics.get(undefined, { type: 'synced' });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径（支持使用 `\|subsong:N` 后缀指定子曲目）不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径（支持使用 `\|subsong:N` 后缀指定子曲目）。不能为空。 |
 | `filename` | `string` | 否 | 音频同目录下的精确外挂文件名（包含扩展名，非空时覆盖自动文件候选，仍检查内嵌标签，空字符串代表自动查找；文件名校验规则同 `lyrics.get`，非法格式以 `INVALID_PARAMS` 失败） |
 
 **返回值**
@@ -105,12 +105,12 @@ const check = await fb.lyrics.exists('C:\\Music\\song.flac');
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 歌词所归属的目标曲目路径（支持使用 `\|subsong:N` 后缀指定子曲目）不能为空。 |
-| `lyrics` | `string` | 是 | 待保存的完整歌词文本内容不能为空。 |
-| `target` | `string[]` | 否 | 保存目标位置数组：`file`（音频同目录下的外挂文件）、`embedded`（音频文件内嵌标签）或 `all`（两处均写）；指定多项时分别写入各处（省略时默认 `["file"]`，传入非法值以 `INVALID_PARAMS` 失败）不能为空。 |
+| `path` | `string` | 是 | 歌词所归属的目标曲目路径（支持使用 `\|subsong:N` 后缀指定子曲目）。不能为空。 |
+| `lyrics` | `string` | 是 | 待保存的完整歌词文本内容。不能为空。 |
+| `target` | `string[]` | 否 | 保存目标位置数组：`file`（音频同目录下的外挂文件）、`embedded`（音频文件内嵌标签）或 `all`（两处均写）；指定多项时分别写入各处（省略时默认 `["file"]`，传入非法值以 `INVALID_PARAMS` 失败）。不能为空。 |
 | `filename` | `string` | 否 | `file` 目标写入的精确文件名（包含扩展名；非空时覆盖自动推导名称并忽略 `format`，空字符串代表采用默认命名；文件名校验规则同 `lyrics.get`，非法格式以 `INVALID_PARAMS` 失败） |
-| `tagName` | `string` | 否 | `embedded` 目标写入的元数据标签名称（写入时自动转为大写键名）默认 `"LYRICS"`。 |
-| `format` | `"lrc" \| "txt"` | 否 | 自动推导外挂文件名时使用的文件扩展名（显式指定非空 `filename` 时忽略本参数）默认 `"lrc"`。 |
+| `tagName` | `string` | 否 | `embedded` 目标写入的元数据标签名称（写入时自动转为大写键名）。默认 `"LYRICS"`。 |
+| `format` | `"lrc" \| "txt"` | 否 | 自动推导外挂文件名时使用的文件扩展名（显式指定非空 `filename` 时忽略本参数）。默认 `"lrc"`。 |
 
 **返回值**
 

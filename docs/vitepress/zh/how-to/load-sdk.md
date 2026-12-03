@@ -15,6 +15,8 @@
 npm install foo-webview-sdk
 ```
 
+无法访问 npm 仓库时，从发布页面下载 `foo-webview-sdk-<version>.tgz`，再安装这个文件，例如 `npm install ./foo-webview-sdk-2.3.0.tgz`。它与 npm 上发布的包相同，2.3.0 起每个版本的发布页面都附有它。
+
 在前端源码中导入并注册。`registerComponents()` 负责注册 `fb-*` 自定义元素，并将其绑定至当前 SDK 实例：
 
 ```js
@@ -31,7 +33,7 @@ await fb.player.play();
 
 ## 在无构建（纯 HTML/JS）环境中引入
 
-从依赖包（`node_modules/foo-webview-sdk/dist/`）中复制预编译全局构建产物至模板目录，通过 `<script>` 标签引入（优先加载 Bridge）：
+从依赖包（`node_modules/foo-webview-sdk/dist/`，或发布页面上的 `.tgz` 解压后的 `package/dist/`）中复制预编译全局构建产物至模板目录，通过 `<script>` 标签引入（优先加载 Bridge）：
 
 ```html
 <!-- 路径相对于 index.html；此处将分发脚本放置于 ./sdk/ 目录下 -->

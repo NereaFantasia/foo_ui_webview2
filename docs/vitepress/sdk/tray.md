@@ -49,7 +49,7 @@ const result = await fb.tray.create();
 
 Signature: `fb.tray.destroy(): Promise<TrayDestroyResponse>`
 
-Removes the tray icon, cancels pending clicks and resets the click action to `event`.
+Removes the tray icon, cancels pending clicks and restores the default action of every icon gesture.
 
 ```javascript
 const result = await fb.tray.destroy();
@@ -193,7 +193,7 @@ Signature: `fb.tray.setTooltip(tooltip: string): Promise<TraySetTooltipResponse>
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `tooltip` | `string` | Yes | Tooltip text, up to 128 characters |
+| `tooltip` | `string` | Yes | Tooltip text; text beyond 127 UTF-16 code units is cut off. An empty string clears it. |
 
 Returns the `tray.setTooltip` result.
 
@@ -264,6 +264,42 @@ await fb.tray.setContextMenu(items, {
 - `data-item-token` is an internal single-show identity — **not** a public CSS contract.
 - This is an opt-in capability, not a claim of “full compatibility” with every historical theme selector.
 
+## Rows that follow host state
+
+The page is suspended while the window is hidden to the tray, so a menu it sent earlier can be out of date when the user right-clicks the icon. Rows that use the fields below are filled by the plugin each time the menu opens and run natively; they do not send `tray:menuItemClicked`.
+
+- `hostState` with `states`: the row takes the `label` and `iconSvg` of the current playback, mute or playback-order state. The `webview` backend also writes the state name to `data-state`, so CSS can style it.
+- `playbackOrder`: a leaf that activates that order; the plugin checks the leaf of the active order.
+- `bind: 'volume'` on a slider: the plugin fills the current volume and sets it on every change. `volumeScale` picks the position-to-decibel mapping, and `step` the wheel and arrow-key step.
+- `playbackAction` also accepts `'toggle-mute'`, `'volume-up'` and `'volume-down'`.
+
+```ts
+const play = { viewBox: '0 0 24 24', content: '<path d="M8 5v14l11-7z"/>' };
+const pause = { viewBox: '0 0 24 24', content: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' };
+
+await fb.tray.setMenuZones({
+  playback: [
+    {
+      id: 'playPause', label: 'Play', iconSvg: play, playbackAction: 'play-pause',
+      hostState: 'playback', states: { playing: { label: 'Pause', iconSvg: pause } },
+    },
+  ],
+  bottom: [
+    { id: 'volume', type: 'slider', label: 'Volume', bind: 'volume', volumeScale: 'perceptual', step: 1 },
+    {
+      id: 'order', type: 'submenu', label: 'Playback order', hostState: 'playbackOrder',
+      states: { random: { label: 'Random' } },
+      submenu: [
+        { id: 'order-default', label: 'Default', playbackOrder: 'default' },
+        { id: 'order-random', label: 'Random', playbackOrder: 'random' },
+      ],
+    },
+  ],
+}, { render: 'webview', showPlaybackControls: false });
+```
+
+Older plugin versions reject these keys, and the whole call fails with `INVALID_PARAMS`.
+
 ## Slider orientation & accessibility
 
 `TrayMenuItem.orientation` is **slider-only** (`'horizontal' | 'vertical'`). Default when omitted: horizontal. The SDK passes the field through as supplied and does **not** inject a default.
@@ -303,13 +339,15 @@ await fb.tray.setContextMenu([
 - Default enter/exit animations honor `prefers-reduced-motion: reduce` (disable transform/transition). Custom CSS should do the same; this is **not** in protected CSS and does not change the hide protocol / `closeAnimationMs`.
 - Native backend ignores `orientation` (stepped submenu degrade). Older runtimes ignore the key and keep horizontal interaction.
 
-## setClickAction(action)
+## setClickAction(action, gesture?)
 
-Signature: `fb.tray.setClickAction(action: TraySetClickActionParams['action']): Promise<TraySetClickActionResponse>`
+Signature: `fb.tray.setClickAction(action: TraySetClickActionParams['action'], gesture?: TraySetClickActionParams['gesture']): Promise<TraySetClickActionResponse>`
 
 The default `event` action preserves click and double-click events. `toggleMainWindow` uses native window state: it hides a visible, non-minimized standalone main window, otherwise shows, restores and requests focus. A double-click toggles once. Placement, maximized state and always-on-top are preserved, including while the page is suspended. Windows may still refuse foreground activation.
 
-This setting is process-wide and can precede `create()`. The latest successful caller wins; even a repeated setter cancels pending clicks. Repeated creation and Explorer recreation preserve it; `destroy()` resets it to `event`. Panel mode returns `PANEL_MODE_UNSUPPORTED`.
+`gesture` selects which gesture the action applies to: `'click'` (the default, the left click), `'doubleClick'` or `'middleClick'`. Every gesture accepts `toggleMainWindow`, `showMainWindow` (show, restore and focus without ever hiding) and the playback actions of `playbackAction`. A double click defaults to `followClick`, which runs the click action once; a middle click defaults to `none`. A native click action runs after the system double-click interval, so that a double click can replace it.
+
+This setting is process-wide and can precede `create()`. The latest successful caller wins; even a repeated setter cancels pending clicks. Repeated creation and Explorer recreation preserve it; `destroy()` restores the default of every gesture. Panel mode returns `PANEL_MODE_UNSUPPORTED`.
 
 Native mode emits neither `tray:click` nor `tray:doubleClick`; right-click menu events are unchanged. Remove window commands from legacy click handlers during initialization before switching modes. Already queued page events cannot be recalled; avoid switching during a user gesture.
 
@@ -317,5 +355,6 @@ Check for `tray.setClickAction` in `fb.system.listApis()` to discover host suppo
 
 ```typescript
 await fb.tray.setClickAction('toggleMainWindow');
+await fb.tray.setClickAction('play-pause', 'middleClick');
 await fb.tray.create();
 ```

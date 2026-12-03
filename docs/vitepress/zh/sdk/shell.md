@@ -2,6 +2,8 @@
 
 ## showInExplorer(path)
 
+签名：`fb.shell.showInExplorer(path: string): Promise<ShellShowInExplorerResponse>`
+
 在资源管理器中显示文件。
 
 ```javascript
@@ -9,6 +11,8 @@ await fb.shell.showInExplorer('E:\\Music\\song.flac');
 ```
 
 ## openWith(path)
+
+签名：`fb.shell.openWith(path: string): Promise<ShellOpenWithResponse>`
 
 用系统默认程序打开文件。
 
@@ -22,6 +26,8 @@ await fb.shell.openWith('E:\\Music\\cover.jpg');
 
 ## openExternal(url)
 
+签名：`fb.shell.openExternal(url: string): Promise<ShellOpenExternalResponse>`
+
 用默认浏览器打开 URL。
 
 ```javascript
@@ -29,6 +35,8 @@ await fb.shell.openExternal('https://www.foobar2000.org');
 ```
 
 ## exec(command, options?)
+
+签名：`fb.shell.exec(command: string, options?: Omit<ShellExecParams, 'command'>): Promise<ShellExecResponse>`
 
 执行系统命令。
 
@@ -46,6 +54,8 @@ await fb.shell.exec('notepad', { args: ['E:\\notes.txt'] });
 ```
 
 ## spawn(executable, options?)
+
+签名：`fb.shell.spawn(executable: string, options?: Omit<ShellSpawnParams, 'executable'>): Promise<ShellSpawnResponse>`
 
 结构化启动进程（推荐用于启动 Node 服务）。
 

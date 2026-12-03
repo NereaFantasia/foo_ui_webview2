@@ -149,7 +149,7 @@ MCP Server 启动
 | 工具作用在错误窗口（如托盘菜单 overlay） | 多个 page target 共享 9222 端口 | 设置 `FB2K_CDP_TARGET_URL`（如 `foo-ui-webview2.local`） |
 
 ::: tip 固定 target
-弹窗、DUI/CUI 面板与托盘菜单 overlay 是同端口下彼此独立的 CDP page target。客户端优先选择有具体 URL 的 target——托盘 overlay 与内置测试页都显示为 `about:blank`——多候选时向 stderr 告警。用 `FB2K_CDP_TARGET_URL` 可以锁定到唯一 target；过滤无匹配会报错并列出候选，而不是绑到任意页面。
+弹窗、DUI/CUI 面板与托盘菜单 overlay 是同端口下彼此独立的 CDP page target。客户端优先选择有具体 URL 的 target——托盘 overlay 与内置引导页都显示为 `about:blank`——多候选时向 stderr 告警。用 `FB2K_CDP_TARGET_URL` 可以锁定到唯一 target；过滤无匹配会报错并列出候选，而不是绑到任意页面。
 :::
 
 ## 与 Chrome DevTools MCP 配合

@@ -2,6 +2,8 @@
 
 ## listApis()
 
+Signature: `fb.system.listApis(includeInternal?: boolean, includeExternal?: boolean): Promise<SystemListAvailableApisResponse>`
+
 Lists available APIs. Optional booleans control inclusion of internal and external registrations. Resolves with `{ apis }`, a `SystemApiInfo[]` rather than a string array, or with a failure envelope.
 
 ```javascript
@@ -11,6 +13,8 @@ if (res.success === false) throw new Error(res.error);
 ```
 
 ## getApiStats()
+
+Signature: `fb.system.getApiStats(): Promise<SystemGetApiStatsResponse>`
 
 Returns API registration statistics as `SystemGetApiStatsResponse` (`SystemApiStatsResponse` remains as an alias).
 
@@ -22,6 +26,8 @@ console.log(stats.totalApis, stats.byNamespace.playback);
 
 ## getApisByNamespace(namespace)
 
+Signature: `fb.system.getApisByNamespace(namespace: string): Promise<SystemGetApisByNamespaceResponse>`
+
 Resolves with `{ apis }`, the `SystemApiInfo[]` of a namespace; empty for an unknown namespace.
 
 ```javascript
@@ -30,6 +36,8 @@ const res = await fb.system.getApisByNamespace('playback');
 
 ## searchApis(query)
 
+Signature: `fb.system.searchApis(query: string): Promise<SystemSearchApisResponse>`
+
 Searches registered API metadata and resolves with `{ apis }`, a `SystemApiInfo[]`.
 
 ```javascript
@@ -37,6 +45,8 @@ const res = await fb.system.searchApis('volume');
 ```
 
 ## getRegisteredPlugins()
+
+Signature: `fb.system.getRegisteredPlugins(): Promise<SystemGetRegisteredPluginsResponse>`
 
 Lists the external plugins that registered methods with the bridge. Resolves with `{ plugins }`, a `SystemPluginInfo[]`; each entry has `name`, `namespace` (unique among plugins), `version`, `author`, `description`, `apis` (full method names) and `apiCount` (the length of `apis`).
 
@@ -48,6 +58,8 @@ for (const p of res.plugins) console.log(`${p.namespace} ${p.version}: ${p.apiCo
 
 ## isPluginRegistered(namespace)
 
+Signature: `fb.system.isPluginRegistered(namespace: string): Promise<SystemIsPluginRegisteredResponse>`
+
 Checks whether an external plugin namespace is registered.
 
 ```javascript
@@ -57,6 +69,12 @@ if (r.registered) { /* ... */ }
 ```
 
 ## getTheme() / getDPI() / getLocale()
+
+Signature: `fb.system.getTheme(): Promise<SystemGetThemeResponse>`
+
+Signature: `fb.system.getDPI(): Promise<SystemGetDPIResponse>`
+
+Signature: `fb.system.getLocale(): Promise<SystemGetLocaleResponse>`
 
 `getTheme()` returns the system theme as `{ darkMode, isDark, accentColor, transparency }` and `getDPI()` returns `{ dpi, scale }`. `getLocale()` returns the Windows user locale as `{ locale, language, country }`: `locale` is a tag such as `en-US`, and `en-US` when Windows does not report one; `language` and `country` are the localized language and country or region names, empty when unavailable.
 

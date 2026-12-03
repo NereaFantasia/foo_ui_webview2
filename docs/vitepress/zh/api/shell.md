@@ -11,7 +11,7 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 待在资源管理器中定位的文件或文件夹路径不能为空。 |
+| `path` | `string` | 是 | 待在资源管理器中定位的文件或文件夹路径。不能为空。 |
 
 **返回值**
 
@@ -29,7 +29,7 @@ await fb2k.invoke('shell.showInExplorer', { path: 'C:\\Music\\song.flac' });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `url` | `string` | 是 | 待打开的外部链接，仅允许 `http://`、`https://` 或 `mailto:` 协议，其他协议以 `INVALID_PARAMS` 失败不能为空。 |
+| `url` | `string` | 是 | 待打开的外部链接，仅允许 `http://`、`https://` 或 `mailto:` 协议，其他协议以 `INVALID_PARAMS` 失败。不能为空。 |
 
 **返回值**
 
@@ -47,10 +47,10 @@ await fb2k.invoke('shell.openExternal', { url: 'https://www.foobar2000.org' });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `command` | `string` | 是 | 待执行的命令行字符串，按原样传入执行不能为空。 |
+| `command` | `string` | 是 | 待执行的命令行字符串，按原样传入执行。不能为空。 |
 | `args` | `string[]` | 否 | 追加至命令行末尾的参数列表，各参数会自动添加双引号转义 |
 | `cwd` | `string` | 否 | 子进程工作目录；缺省或为空时继承 foobar2000 主进程工作目录 |
-| `hidden` | `boolean` | 否 | 是否以隐藏窗口模式启动子进程默认 `true`。 |
+| `hidden` | `boolean` | 否 | 是否以隐藏窗口模式启动子进程。默认 `true`。 |
 
 **返回值**
 
@@ -84,11 +84,11 @@ await fb2k.invoke('shell.exec', { command: 'curl http://example.com' });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `executable` | `string` | 是 | 待启动的可执行文件名（从系统 PATH 环境变量解析）或绝对路径，首尾空白符与引号会自动剔除不能为空。 |
+| `executable` | `string` | 是 | 待启动的可执行文件名（从系统 PATH 环境变量解析）或绝对路径，首尾空白符与引号会自动剔除。不能为空。 |
 | `args` | `string[]` | 否 | 传递给子进程的参数数组，各参数会自动添加双引号转义 |
 | `cwd` | `string` | 否 | 子进程工作目录，目录必须已存在；缺省或为空时继承 foobar2000 主进程工作目录 |
-| `hidden` | `boolean` | 否 | 是否以隐藏窗口模式启动子进程默认 `true`。 |
-| `waitForExitMs` | `integer` | 否 | 等待子进程提前退出的超时毫秒数；设为 `0` 时进程启动后立即返回不小于 `0`。默认 `0`。 |
+| `hidden` | `boolean` | 否 | 是否以隐藏窗口模式启动子进程。默认 `true`。 |
+| `waitForExitMs` | `integer` | 否 | 等待子进程提前退出的超时毫秒数；设为 `0` 时进程启动后立即返回。不小于 `0`。默认 `0`。 |
 
 **返回值**
 
@@ -127,7 +127,7 @@ if (result.success === false) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 待通过系统关联程序打开的文件路径不能为空。 |
+| `path` | `string` | 是 | 待通过系统关联程序打开的文件路径。不能为空。 |
 
 **返回值**
 

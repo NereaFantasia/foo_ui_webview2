@@ -17,8 +17,8 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 要读取的文件路径不能为空。 |
-| `encoding` | `string` | 否 | 字符编码；仅当取值为 `"binary"` 时按原始字节读取并编码为 Base64；其他任何取值均按文本读取默认 `"utf-8"`。 |
+| `path` | `string` | 是 | 要读取的文件路径。不能为空。 |
+| `encoding` | `string` | 否 | 字符编码；仅当取值为 `"binary"` 时按原始字节读取并编码为 Base64；其他任何取值均按文本读取。默认 `"utf-8"`。 |
 
 **返回值**
 
@@ -54,11 +54,11 @@ console.log(bin.encoding); // "base64"
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 要写入的文件路径；父目录不存在时会自动创建不能为空。 |
-| `content` | `string` | 否 | 待写入的内容；未设置 `append` 时空字符串会清空文件；当 `encoding: "binary"` 且内容以 `base64:` 开头时，宿主将解码为字节后写入（跳过 Base64 字母表以外字符，遇首个 `=` 停止解码）；其他任何取值（含裸 Base64 与 Data URL）均按原样文本写入默认 `""`。 |
-| `encoding` | `string` | 否 | 字符编码；仅当取值为 `"binary"` 时进入二进制写入模式并解码以 `base64:` 开头的 `content`；其他任何取值均按文本写入默认 `"utf-8"`。 |
-| `append` | `boolean` | 否 | 是否追加到文件末尾，为 `false` 时替换原有内容默认 `false`。 |
-| `atomic` | `boolean` | 否 | 是否启用原子写入；开启时先在目标同目录下写入临时文件并落盘，再通过原子重命名替换目标，确保读取方只能读到完整的新内容或旧内容；若替换失败（如目标文件被其他程序占用），调用将失败且目标保留原内容；临时文件命名为 `.~<进程号>-<序号>.tmp`，路径长度同样受 259 字符限制；不可与 `append` 同时使用，两者同时传入时以 `INVALID_PARAMS` 失败默认 `false`。 |
+| `path` | `string` | 是 | 要写入的文件路径；父目录不存在时会自动创建。不能为空。 |
+| `content` | `string` | 否 | 待写入的内容；未设置 `append` 时空字符串会清空文件；当 `encoding: "binary"` 且内容以 `base64:` 开头时，宿主将解码为字节后写入（跳过 Base64 字母表以外字符，遇首个 `=` 停止解码）；其他任何取值（含裸 Base64 与 Data URL）均按原样文本写入。默认 `""`。 |
+| `encoding` | `string` | 否 | 字符编码；仅当取值为 `"binary"` 时进入二进制写入模式并解码以 `base64:` 开头的 `content`；其他任何取值均按文本写入。默认 `"utf-8"`。 |
+| `append` | `boolean` | 否 | 是否追加到文件末尾，为 `false` 时替换原有内容。默认 `false`。 |
+| `atomic` | `boolean` | 否 | 是否启用原子写入；开启时先在目标同目录下写入临时文件并落盘，再通过原子重命名替换目标，确保读取方只能读到完整的新内容或旧内容；若替换失败（如目标文件被其他程序占用），调用将失败且目标保留原内容；临时文件命名为 `.~<进程号>-<序号>.tmp`，路径长度同样受 259 字符限制；不可与 `append` 同时使用，两者同时传入时以 `INVALID_PARAMS` 失败。默认 `false`。 |
 
 **返回值**
 
@@ -102,7 +102,7 @@ await fb2k.invoke('file.write', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 要检查的路径不能为空。 |
+| `path` | `string` | 是 | 要检查的路径。不能为空。 |
 
 **返回值**
 
@@ -128,9 +128,9 @@ const { exists, isFile } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 要列出的目录路径不能为空。 |
-| `pattern` | `string` | 否 | 文件匹配规则，仅过滤文件，目录始终列出；仅支持 `*`、`*.*` 和单个扩展名（如 `*.flac`）；不以 `*.` 开头的模式（如 `song*`、`?.txt`）匹配全部文件；`*.ext` 模式按不区分大小写比对文件名末尾点号起的文本，因此 `*.{flac,mp3}` 无法匹配任何文件，无扩展名文件也无法匹配任何 `*.ext`默认 `"*"`。 |
-| `recursive` | `boolean` | 否 | 是否遍历子目录；开启时条目为完整路径，关闭时仅为名称；遇到无法读取的子目录时调用以 `OPERATION_FAILED` 失败默认 `false`。 |
+| `path` | `string` | 是 | 要列出的目录路径。不能为空。 |
+| `pattern` | `string` | 否 | 文件匹配规则，仅过滤文件，目录始终列出；仅支持 `*`、`*.*` 和单个扩展名（如 `*.flac`）；不以 `*.` 开头的模式（如 `song*`、`?.txt`）匹配全部文件；`*.ext` 模式按不区分大小写比对文件名末尾点号起的文本，因此 `*.{flac,mp3}` 无法匹配任何文件，无扩展名文件也无法匹配任何 `*.ext`。默认 `"*"`。 |
+| `recursive` | `boolean` | 否 | 是否遍历子目录；开启时条目为完整路径，关闭时仅为名称；遇到无法读取的子目录时调用以 `OPERATION_FAILED` 失败。默认 `false`。 |
 
 **返回值**
 
@@ -161,8 +161,8 @@ const { files } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 要删除的文件或目录路径不能为空。 |
-| `moveToTrash` | `boolean` | 否 | 是否移入回收站；为 `false` 时永久删除，且无法删除非空目录默认 `true`。 |
+| `path` | `string` | 是 | 要删除的文件或目录路径。不能为空。 |
+| `moveToTrash` | `boolean` | 否 | 是否移入回收站；为 `false` 时永久删除，且无法删除非空目录。默认 `true`。 |
 
 **返回值**
 
@@ -184,7 +184,7 @@ await fb2k.invoke('file.delete', { path: '%temp%\\cache.tmp', moveToTrash: false
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 要创建的目录路径不能为空。 |
+| `path` | `string` | 是 | 要创建的目录路径。不能为空。 |
 
 **返回值**
 
@@ -203,9 +203,9 @@ await fb2k.invoke('file.delete', { path: '%temp%\\cache.tmp', moveToTrash: false
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `source` | `string` | 是 | 要复制的源文件或目录；若为目录则连同其下全部内容递归复制不能为空。 |
-| `destination` | `string` | 是 | 目标路径；其父目录必须已经存在不能为空。 |
-| `overwrite` | `boolean` | 否 | 是否替换目标处已存在的文件；为 `false` 时保留已有文件不动且调用仍然成功默认 `false`。 |
+| `source` | `string` | 是 | 要复制的源文件或目录；若为目录则连同其下全部内容递归复制。不能为空。 |
+| `destination` | `string` | 是 | 目标路径；其父目录必须已经存在。不能为空。 |
+| `overwrite` | `boolean` | 否 | 是否替换目标处已存在的文件；为 `false` 时保留已有文件不动且调用仍然成功。默认 `false`。 |
 
 **返回值**
 
@@ -231,8 +231,8 @@ await fb2k.invoke('file.copy', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `source` | `string` | 是 | 要移动的文件或目录路径不能为空。 |
-| `destination` | `string` | 是 | 目标路径；该处已有的同名文件会被替换；若将文件移到已存在的目录上，或父目录不存在，调用均会失败不能为空。 |
+| `source` | `string` | 是 | 要移动的文件或目录路径。不能为空。 |
+| `destination` | `string` | 是 | 目标路径；该处已有的同名文件会被替换；若将文件移到已存在的目录上，或父目录不存在，调用均会失败。不能为空。 |
 
 **返回值**
 
@@ -253,8 +253,8 @@ await fb2k.invoke('file.copy', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 要重命名的文件或目录路径不能为空。 |
-| `newName` | `string` | 是 | 新名称，仍位于同一目录；包含 `/` 或 `\` 时以 `INVALID_PARAMS` 失败不能为空。 |
+| `path` | `string` | 是 | 要重命名的文件或目录路径。不能为空。 |
+| `newName` | `string` | 是 | 新名称，仍位于同一目录；包含 `/` 或 `\` 时以 `INVALID_PARAMS` 失败。不能为空。 |
 
 **返回值**
 
@@ -273,7 +273,7 @@ await fb2k.invoke('file.copy', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 要查询信息的文件或目录路径不能为空。 |
+| `path` | `string` | 是 | 要查询信息的文件或目录路径。不能为空。 |
 
 **返回值**
 
@@ -298,10 +298,10 @@ await fb2k.invoke('file.copy', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `items` | `FileOpEntry[]` | 是 | 要复制的条目列表，按此顺序每条上报一个结果；若条目不是仅包含字符串成员 `source` 与 `destination` 的对象，调用以 `INVALID_PARAMS` 失败；开始前逐条校验路径权限（`source` 按读取、`destination` 按写入），任一路径被拒绝（含空字符串）都会导致整次调用以 `PERMISSION_DENIED` 失败且不产生 `operationId`不能为空。 |
-| `items[].source` | `string` | 是 | 要复制或移动的文件或目录路径；在 `file:opProgress` 结果中原样回显且不展开 `%变量%`不能为空。 |
-| `items[].destination` | `string` | 是 | 目标路径；缺失的父目录会被自动创建；若目标指向已存在的目录且 `source` 为文件，则以原文件名存入该目录；结果中同样原样回显不能为空。 |
-| `overwrite` | `boolean` | 否 | 是否替换已存在的目标文件；为 `false` 时将该条记录为 `skipped` 且原因为 `already-exists`；目录复制到已存在的目录时总会并入其中，目录内已存在的同名文件仅在此项开启时才被替换，否则静默跳过且不单独上报默认 `false`。 |
+| `items` | `FileOpEntry[]` | 是 | 要复制的条目列表，按此顺序每条上报一个结果；若条目不是仅包含字符串成员 `source` 与 `destination` 的对象，调用以 `INVALID_PARAMS` 失败；开始前逐条校验路径权限（`source` 按读取、`destination` 按写入），任一路径被拒绝（含空字符串）都会导致整次调用以 `PERMISSION_DENIED` 失败且不产生 `operationId`。不能为空。 |
+| `items[].source` | `string` | 是 | 要复制或移动的文件或目录路径；在 `file:opProgress` 结果中原样回显且不展开 `%变量%`。不能为空。 |
+| `items[].destination` | `string` | 是 | 目标路径；缺失的父目录会被自动创建；若目标指向已存在的目录且 `source` 为文件，则以原文件名存入该目录；结果中同样原样回显。不能为空。 |
+| `overwrite` | `boolean` | 否 | 是否替换已存在的目标文件；为 `false` 时将该条记录为 `skipped` 且原因为 `already-exists`；目录复制到已存在的目录时总会并入其中，目录内已存在的同名文件仅在此项开启时才被替换，否则静默跳过且不单独上报。默认 `false`。 |
 
 **返回值**
 
@@ -330,10 +330,10 @@ const receipt = await fb2k.invoke('file.copyAsync', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `items` | `FileOpEntry[]` | 是 | 要移动的条目列表，按此顺序每条上报一个结果；若条目不是仅包含字符串成员 `source` 与 `destination` 的对象，调用以 `INVALID_PARAMS` 失败；开始前逐条按写入权限校验全部路径（包括 `source`，因为移动会删除源文件），任一路径被拒绝（含空字符串）都会导致整次调用以 `PERMISSION_DENIED` 失败且不产生 `operationId`不能为空。 |
-| `items[].source` | `string` | 是 | 要复制或移动的文件或目录路径；在 `file:opProgress` 结果中原样回显且不展开 `%变量%`不能为空。 |
-| `items[].destination` | `string` | 是 | 目标路径；缺失的父目录会被自动创建；若目标指向已存在的目录且 `source` 为文件，则以原文件名存入该目录；结果中同样原样回显不能为空。 |
-| `overwrite` | `boolean` | 否 | 是否替换已存在的目标文件；为 `false` 时将该条记录为 `skipped` 且原因为 `already-exists`（同步 `file.move` 总是替换）；已存在的目标目录永远不会被替换（Windows 不支持原地替换目录），同卷移动遇到已有同名目录时条目将以 `skipped` 或 `failed` 结束默认 `false`。 |
+| `items` | `FileOpEntry[]` | 是 | 要移动的条目列表，按此顺序每条上报一个结果；若条目不是仅包含字符串成员 `source` 与 `destination` 的对象，调用以 `INVALID_PARAMS` 失败；开始前逐条按写入权限校验全部路径（包括 `source`，因为移动会删除源文件），任一路径被拒绝（含空字符串）都会导致整次调用以 `PERMISSION_DENIED` 失败且不产生 `operationId`。不能为空。 |
+| `items[].source` | `string` | 是 | 要复制或移动的文件或目录路径；在 `file:opProgress` 结果中原样回显且不展开 `%变量%`。不能为空。 |
+| `items[].destination` | `string` | 是 | 目标路径；缺失的父目录会被自动创建；若目标指向已存在的目录且 `source` 为文件，则以原文件名存入该目录；结果中同样原样回显。不能为空。 |
+| `overwrite` | `boolean` | 否 | 是否替换已存在的目标文件；为 `false` 时将该条记录为 `skipped` 且原因为 `already-exists`（同步 `file.move` 总是替换）；已存在的目标目录永远不会被替换（Windows 不支持原地替换目录），同卷移动遇到已有同名目录时条目将以 `skipped` 或 `failed` 结束。默认 `false`。 |
 
 **返回值**
 
@@ -362,8 +362,8 @@ const receipt = await fb2k.invoke('file.moveAsync', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 是 | 要删除的路径列表，按此顺序每条上报一个结果；数组中存在非字符串元素时调用以 `INVALID_PARAMS` 失败；开始前逐条按写入权限校验全部路径，任一路径被拒绝（含空字符串）都会导致整次调用以 `PERMISSION_DENIED` 失败且不产生 `operationId`不能为空。 |
-| `moveToTrash` | `boolean` | 否 | 是否移入回收站；为 `false` 时执行永久删除，且支持递归删除非空目录（同步 `file.delete` 拒绝删除非空目录）默认 `true`。 |
+| `paths` | `string[]` | 是 | 要删除的路径列表，按此顺序每条上报一个结果；数组中存在非字符串元素时调用以 `INVALID_PARAMS` 失败；开始前逐条按写入权限校验全部路径，任一路径被拒绝（含空字符串）都会导致整次调用以 `PERMISSION_DENIED` 失败且不产生 `operationId`。不能为空。 |
+| `moveToTrash` | `boolean` | 否 | 是否移入回收站；为 `false` 时执行永久删除，且支持递归删除非空目录（同步 `file.delete` 拒绝删除非空目录）。默认 `true`。 |
 
 **返回值**
 
@@ -391,7 +391,7 @@ const receipt = await fb2k.invoke('file.deleteAsync', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `operationId` | `string` | 是 | `file.copyAsync`、`file.moveAsync` 或 `file.deleteAsync` 回执里的任务 ID不能为空。 |
+| `operationId` | `string` | 是 | `file.copyAsync`、`file.moveAsync` 或 `file.deleteAsync` 回执里的任务 ID。不能为空。 |
 
 **返回值**
 

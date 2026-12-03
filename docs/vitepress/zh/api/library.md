@@ -110,10 +110,10 @@ const { count } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `offset` | `integer` | 否 | 跳过的曲目偏移量不小于 `0`。默认 `0`。 |
-| `limit` | `integer` | 否 | 最多返回的曲目数量上限不小于 `0`。默认 `100`。 |
-| `useCache` | `boolean` | 否 | 从 `offset: 0` 开始时是否复用全库缓存；无论此项为何值，覆盖全库的起始请求均会被宿主缓存默认 `true`。 |
-| `asyncResult` | `boolean` | 否 | 未命中缓存时是否在后台线程异步构建并通过 `library:getAllResult` 事件投递结果；仅在 `useCache: true` 时生效默认 `false`。 |
+| `offset` | `integer` | 否 | 跳过的曲目偏移量。不小于 `0`。默认 `0`。 |
+| `limit` | `integer` | 否 | 最多返回的曲目数量上限。不小于 `0`。默认 `100`。 |
+| `useCache` | `boolean` | 否 | 从 `offset: 0` 开始时是否复用全库缓存；无论此项为何值，覆盖全库的起始请求均会被宿主缓存。默认 `true`。 |
+| `asyncResult` | `boolean` | 否 | 未命中缓存时是否在后台线程异步构建并通过 `library:getAllResult` 事件投递结果；仅在 `useCache: true` 时生效。默认 `false`。 |
 
 **返回值**
 
@@ -152,7 +152,7 @@ const page2 = await fb2k.invoke('library.getAll', { offset: 50, limit: 50 });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标媒体文件路径；按首个子曲目检索，不支持 `\|subsong:N` 后缀不能为空。 |
+| `path` | `string` | 是 | 目标媒体文件路径；按首个子曲目检索，不支持 `\|subsong:N` 后缀。不能为空。 |
 
 **返回值**
 
@@ -192,14 +192,14 @@ if (result.found) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sort` | `string` | 否 | 排序字段，支持 `name`、`artist`（专辑艺术家）、`year` 或 `trackCount`；传入其他值时默认按名称排序默认 `"name"`。 |
-| `query` | `string` | 否 | 过滤关键词；仅保留名称或艺术家包含该文本的专辑（ASCII 字母不区分大小写），为空字符串时不过滤默认 `""`。 |
-| `offset` | `integer` | 否 | 跳过的专辑偏移量不小于 `0`。默认 `0`。 |
-| `limit` | `integer` | 否 | 本页返回的专辑数量上限不小于 `0`。默认 `100`。 |
-| `includeTracks` | `boolean` | 否 | 是否在每张专辑行中附带曲目列表 `tracks`默认 `false`。 |
-| `includeCover` | `boolean` | 否 | 是否在每张专辑行中附带首曲正面封面 `coverDataUrl`默认 `false`。 |
-| `coverMaxSize` | `integer` | 否 | 内联封面的最大尺寸上限（KiB）；超出上限的封面不附带；`0` 或负数表示不限尺寸默认 `500`。 |
-| `useCache` | `boolean` | 否 | 是否在存在有效缓存时直接复用；为 `false` 时强制重新扫描媒体库，扫描后依然写入缓存默认 `true`。 |
+| `sort` | `string` | 否 | 排序字段，支持 `name`、`artist`（专辑艺术家）、`year` 或 `trackCount`；传入其他值时默认按名称排序。默认 `"name"`。 |
+| `query` | `string` | 否 | 过滤关键词；仅保留名称或艺术家包含该文本的专辑（ASCII 字母不区分大小写），为空字符串时不过滤。默认 `""`。 |
+| `offset` | `integer` | 否 | 跳过的专辑偏移量。不小于 `0`。默认 `0`。 |
+| `limit` | `integer` | 否 | 本页返回的专辑数量上限。不小于 `0`。默认 `100`。 |
+| `includeTracks` | `boolean` | 否 | 是否在每张专辑行中附带曲目列表 `tracks`。默认 `false`。 |
+| `includeCover` | `boolean` | 否 | 是否在每张专辑行中附带首曲正面封面 `coverDataUrl`。默认 `false`。 |
+| `coverMaxSize` | `integer` | 否 | 内联封面的最大尺寸上限（KiB）；超出上限的封面不附带；`0` 或负数表示不限尺寸。默认 `500`。 |
+| `useCache` | `boolean` | 否 | 是否在存在有效缓存时直接复用；为 `false` 时强制重新扫描媒体库，扫描后依然写入缓存。默认 `true`。 |
 
 **返回值**
 
@@ -255,6 +255,28 @@ const recent = await fb2k.invoke('library.getAlbums', { sort: 'year', limit: 20 
 // 搜索专辑
 const results = await fb2k.invoke('library.getAlbums', { query: 'Beatles' });
 ```
+
+### library.createList
+
+<!-- api-schema:begin library.createList -->
+实验性 API，后续版本可能发生变化。
+
+把符合 foobar2000 查询的曲目存为宿主持有的列表，返回 `listId`。`query` 与 `sort` 的规则同 `library.query`。用 `library.getListTracks` 读取列表，用 `library.addListToPlaylist` 把它加入播放列表，路径无需再传回宿主。列表是创建时的快照，之后媒体库的变化不改变它。列表归发起调用的文档所有；文档开始导航时失去全部列表，导航随后被取消也是如此。每个文档至多持有 16 份列表，再创建时释放最久未用的一份。媒体库未启用时以 `LIBRARY_DISABLED` 失败
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `query` | `string` | 是 | foobar2000 查询表达式，规则同 `library.query`。不能为空。 |
+| `sort` | `string` | 否 | 决定列表次序的 Title Formatting 表达式，规则同 `library.query`；为空时保持媒体库顺序。默认 `""`。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `listId` | `string` | 后续调用用来指定这份列表的标识，由 32 位小写十六进制数字组成 |
+| `total` | `integer` | 列表中的曲目数；没有匹配时为 0 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
 
 ### library.getAlbumTracks
 
@@ -327,9 +349,9 @@ if (album) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `sort` | `string` | 否 | 排序规则：`name` 按名称升序，`trackCount` 或 `albumCount` 按曲目数或专辑数降序；传入其他值时保持名称排序默认 `"name"`。 |
-| `limit` | `integer` | 否 | 返回的艺术家数量上限不小于 `0`。默认 `1000`。 |
-| `includeAlbums` | `boolean` | 否 | 是否为每位艺术家附带完整的专辑列表 `albums`默认 `false`。 |
+| `sort` | `string` | 否 | 排序规则：`name` 按名称升序，`trackCount` 或 `albumCount` 按曲目数或专辑数降序；传入其他值时保持名称排序。默认 `"name"`。 |
+| `limit` | `integer` | 否 | 返回的艺术家数量上限。不小于 `0`。默认 `1000`。 |
+| `includeAlbums` | `boolean` | 否 | 是否为每位艺术家附带完整的专辑列表 `albums`。默认 `false`。 |
 
 **返回值**
 
@@ -380,8 +402,8 @@ for (const artist of items) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `artist` | `string` | 否 | 目标艺术家名称，与曲目中的每个 `artist` 标签值逐字节精确比对；为空字符串时返回空列表默认 `""`。 |
-| `limit` | `integer` | 否 | 最多返回的曲目数量上限；按媒体库顺序取前若干首不小于 `0`。默认 `500`。 |
+| `artist` | `string` | 否 | 目标艺术家名称，与曲目中的每个 `artist` 标签值逐字节精确比对；为空字符串时返回空列表。默认 `""`。 |
+| `limit` | `integer` | 否 | 最多返回的曲目数量上限；按媒体库顺序取前若干首。不小于 `0`。默认 `500`。 |
 
 **返回值**
 
@@ -413,10 +435,10 @@ const { items } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `artist` | `string` | 是 | 目标艺术家名称；与曲目中的每个 `artist` 标签值进行逐字节匹配（多位艺术家的非首位名字亦可命中）不能为空。 |
-| `limit` | `integer` | 否 | 返回的专辑数量上限（在归组完成后截断，无 offset 偏移）不小于 `0`。默认 `100`。 |
-| `sort` | `string` | 否 | 排序字段，支持 `name`、`artist`、`year` 或 `trackCount`（规则与 `library.getAlbums` 一致）；其他值默认按名称升序排列默认 `"name"`。 |
-| `match` | `"exact" \| "substring"` | 否 | 匹配规则：`exact` 精确匹配整个标签值，`substring` 包含子串匹配（小写字母忽略大小写，大写字母严格区分）默认 `"exact"`。 |
+| `artist` | `string` | 是 | 目标艺术家名称；与曲目中的每个 `artist` 标签值进行逐字节匹配（多位艺术家的非首位名字亦可命中）。不能为空。 |
+| `limit` | `integer` | 否 | 返回的专辑数量上限（在归组完成后截断，无 offset 偏移）。不小于 `0`。默认 `100`。 |
+| `sort` | `string` | 否 | 排序字段，支持 `name`、`artist`、`year` 或 `trackCount`（规则与 `library.getAlbums` 一致）；其他值默认按名称升序排列。默认 `"name"`。 |
+| `match` | `"exact" \| "substring"` | 否 | 匹配规则：`exact` 精确匹配整个标签值，`substring` 包含子串匹配（小写字母忽略大小写，大写字母严格区分）。默认 `"exact"`。 |
 
 **返回值**
 
@@ -496,6 +518,56 @@ const { genres } = res;
 genres.sort((a, b) => b.trackCount - a.trackCount); // 按曲目数排序
 ```
 
+### library.getListTracks
+
+<!-- api-schema:begin library.getListTracks -->
+实验性 API，后续版本可能发生变化。
+
+分页读取 `library.createList` 创建的列表，按列表次序排列。返回形状同 `library.search`，`fields` 的规则同 `library.query`。列表创建之后移出媒体库的曲目仍照常返回。调用方文档不持有该 `listId` 时（从未创建、已释放或属于其他文档），以 `NOT_FOUND` 失败，`details.param` 为 `listId`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `listId` | `string` | 是 | `library.createList` 返回的列表标识 |
+| `offset` | `integer` | 否 | 跳过的曲目数。不小于 `0`。默认 `0`。 |
+| `limit` | `integer` | 否 | 本页返回的曲目行数上限。不小于 `0`。默认 `100`。 |
+| `fields` | `string[]` | 否 | 每行曲目返回的字段白名单，规则同 `library.query`。不能为空。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `tracks` | `LibraryTrackPartial[]` | 列表的当前一页；`index` 为曲目在列表中的位置；各行仅包含 `fields` 要求的字段，没有 `albumId` 时省略该键 |
+| `tracks[].handle` | `string` | 跨端点曲目唯一标识：格式为 `absolutePath`，`subsong` 非 0 时追加 `\|subsong:N` 后缀。同一首曲目在所有方法中的 handle 相同。因包含后缀故不同于普通文件路径，各路径参数接口均单独说明是否接受此标识 |
+| `tracks[].path` | `string` | foobar2000 存储的路径：本地文件是 `file://`，相对 foobar2000 目录存储的路径（便携安装）是 `file-relative://`，网络流是 URL。不带子曲目后缀。 |
+| `tracks[].absolutePath` | `string` | 不带子曲目后缀的原生文件系统路径；网络流与 `path` 相同。 |
+| `tracks[].subsong` | `integer` | 解码器在文件内分配的子曲目标识，不一定是连续序号；整个文件和网络流都是 `0`。 |
+| `tracks[].title` | `string` | 第一个 TITLE 值；没有标签时为空。 |
+| `tracks[].artist` | `string` | 全部 ARTIST 值用 `", "` 连接；没有标签时为空。 |
+| `tracks[].artists` | `string[]` | 全部 ARTIST 值，按标签顺序；没有标签时为空数组。 |
+| `tracks[].album` | `string` | 第一个 ALBUM 值；没有标签时为空。 |
+| `tracks[].albumId` | `string` | 原始专辑名或专辑艺术家含非法 UTF-8 时提供的不透明身份标识。出现此标识时优先据此匹配专辑行，避免依赖显示名称；标准名称不包含此字段 |
+| `tracks[].albumArtist` | `string` | 全部 ALBUM ARTIST 值用 `", "` 连接；没有标签时为空。 |
+| `tracks[].albumArtists` | `string[]` | 按标签顺序排列的全部 ALBUM ARTIST 值，`albumArtists.join(", ")` 等于 `albumArtist`；无标签时为空数组。`library.getAlbums` 把有 `album` 的曲目归入名为 `album`、专辑艺术家为 `albumArtists[0]` 的专辑（本数组为空时回退至 `artists[0]`，两者都空时为 `""`）；这两个值即该专辑行的 `name` 与 `albumArtist`。存在 `albumId` 时优先按其匹配，避免替换字符导致显示名冲突 |
+| `tracks[].genre` | `string` | 全部 GENRE 值用 `", "` 连接；没有标签时为空。 |
+| `tracks[].date` | `string` | 第一个 DATE 值，按标签原样，如 `2019` 或 `2019-05-01`；没有标签时为空。 |
+| `tracks[].trackNumber` | `integer` | TRACKNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
+| `tracks[].discNumber` | `integer` | DISCNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
+| `tracks[].duration` | `number` | 时长，单位秒；未知时为 `0`。 |
+| `tracks[].fileSize` | `integer` | 文件大小，单位字节；未知（如网络流）时为 `-1`。 |
+| `tracks[].bitrate` | `integer` | 平均码率，单位 kbit/s；未知时为 `0`。 |
+| `tracks[].sampleRate` | `integer` | 采样率，单位 Hz；未知时为 `0`。 |
+| `tracks[].channels` | `integer` | 声道数；未知时为 `0`。 |
+| `tracks[].codec` | `string` | 解码器报告的编码名，如 `FLAC`、`MP3`；未知时为空。 |
+| `tracks[].rating` | `integer` | 评分（0 到 5）。优先读取 1..5 范围内的 `%rating%` 统计字段（foo_playcount）；否则回退至 RATING 标签并钳位到 0..5；两处均未提供时为 0 |
+| `tracks[].index` | `integer` | 当前上下文列表中的行索引序号 |
+| `total` | `integer` | 列表中的曲目总数 |
+| `offset` | `integer` | 实际生效的起始偏移量 |
+| `limit` | `integer` | 实际生效的行数上限 |
+| `hasMore` | `boolean` | 当前页之后是否还有曲目 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
 ### library.getRandomTracks
 
 <!-- api-schema:begin library.getRandomTracks -->
@@ -503,7 +575,7 @@ genres.sort((a, b) => b.trackCount - a.trackCount); // 按曲目数排序
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `count` | `integer` | 否 | 随机抽取的曲目数量上限；最多返回媒体库曲目总数不小于 `0`。默认 `10`。 |
+| `count` | `integer` | 否 | 随机抽取的曲目数量上限；最多返回媒体库曲目总数。不小于 `0`。默认 `10`。 |
 
 **返回值**
 
@@ -530,8 +602,8 @@ const { tracks } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `limit` | `integer` | 否 | 最多返回的曲目数量上限不小于 `0`。默认 `50`。 |
-| `sortBy` | `"added" \| "modified"` | 否 | 排序依据：`added` 按 `%added%` 时间降序（缺失曲目排在最后），`modified` 按文件物理修改时间降序默认 `"added"`。 |
+| `limit` | `integer` | 否 | 最多返回的曲目数量上限。不小于 `0`。默认 `50`。 |
+| `sortBy` | `"added" \| "modified"` | 否 | 排序依据：`added` 按 `%added%` 时间降序（缺失曲目排在最后），`modified` 按文件物理修改时间降序。默认 `"added"`。 |
 
 **返回值**
 
@@ -604,10 +676,10 @@ for (const root of roots) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `rootId` | `string` | 是 | 根目录唯一标识（取自 `library.getRoots` 返回的 `id`，不区分大小写比对）不能为空。 |
-| `pathId` | `string` | 否 | 待浏览的目标文件夹 `pathId`（以 `/` 分隔各级子目录，不支持 `\` 分隔符）；为空字符串时打开根目录默认 `""`。 |
-| `includeFiles` | `boolean` | 否 | 是否在返回数据中附带当前目录下的曲目列表 `files`默认 `false`。 |
-| `recursiveFiles` | `boolean` | 否 | 配合 `includeFiles` 使用，是否递归包含所有层级子目录中的全部曲目默认 `false`。 |
+| `rootId` | `string` | 是 | 根目录唯一标识（取自 `library.getRoots` 返回的 `id`，不区分大小写比对）。不能为空。 |
+| `pathId` | `string` | 否 | 待浏览的目标文件夹 `pathId`（以 `/` 分隔各级子目录，不支持 `\` 分隔符）；为空字符串时打开根目录。默认 `""`。 |
+| `includeFiles` | `boolean` | 否 | 是否在返回数据中附带当前目录下的曲目列表 `files`。默认 `false`。 |
+| `recursiveFiles` | `boolean` | 否 | 配合 `includeFiles` 使用，是否递归包含所有层级子目录中的全部曲目。默认 `false`。 |
 
 **返回值**
 
@@ -666,8 +738,8 @@ const sub = await fb2k.invoke('library.browseTree', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 否 | 路径前缀（ASCII 字母不区分大小写）；为空字符串时匹配全库曲目默认 `""`。 |
-| `includeFiles` | `boolean` | 否 | 是否在返回数据中附带匹配路径下的曲目列表 `files`；默认开启，`path` 为空时将返回全库曲目默认 `true`。 |
+| `path` | `string` | 否 | 路径前缀（ASCII 字母不区分大小写）；为空字符串时匹配全库曲目。默认 `""`。 |
+| `includeFiles` | `boolean` | 否 | 是否在返回数据中附带匹配路径下的曲目列表 `files`；默认开启，`path` 为空时将返回全库曲目。默认 `true`。 |
 
 **返回值**
 
@@ -695,10 +767,10 @@ const root = await fb2k.invoke('library.browseDirectory', { includeFiles: false 
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `query` | `string` | 否 | foobar2000 检索查询表达式；为空字符串时直接返回空列表默认 `""`。 |
-| `offset` | `integer` | 否 | 跳过的匹配曲目偏移量不小于 `0`。默认 `0`。 |
-| `limit` | `integer` | 否 | 本页返回的曲目行数上限不小于 `0`。默认 `100`。 |
-| `fields` | `string[]` | 否 | 每行曲目返回的字段白名单（用法同 `library.query`）不能为空。 |
+| `query` | `string` | 否 | foobar2000 检索查询表达式；为空字符串时直接返回空列表。默认 `""`。 |
+| `offset` | `integer` | 否 | 跳过的匹配曲目偏移量。不小于 `0`。默认 `0`。 |
+| `limit` | `integer` | 否 | 本页返回的曲目行数上限。不小于 `0`。默认 `100`。 |
+| `fields` | `string[]` | 否 | 每行曲目返回的字段白名单（用法同 `library.query`）。不能为空。 |
 
 **返回值**
 
@@ -762,10 +834,10 @@ const albums = await fb2k.invoke('library.search', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `query` | `string` | 是 | foobar2000 检索查询表达式（不支持附带 `SORT BY` 子句）不能为空。 |
-| `sort` | `string` | 否 | 用于在应用 `limit` 截断前进行排序的 Title Formatting 表达式；为空字符串时保持媒体库顺序，语法编译失败时忽略该项默认 `""`。 |
-| `limit` | `integer` | 否 | 最多返回的曲目行数上限；`total` 依然统计全部匹配数不小于 `0`。默认 `100`。 |
-| `fields` | `string[]` | 否 | 每行曲目返回的字段白名单（严格区分大小写）；省略时返回曲目所有字段；传入未知字段名以 `INVALID_PARAMS` 失败（列入 `details.unknownFields`）；无 `albumId` 的曲目即使请求了该键也会自动省略不能为空。 |
+| `query` | `string` | 是 | foobar2000 检索查询表达式（不支持附带 `SORT BY` 子句）。不能为空。 |
+| `sort` | `string` | 否 | 用于在应用 `limit` 截断前进行排序的 Title Formatting 表达式；为空字符串时保持媒体库顺序，语法编译失败时忽略该项。默认 `""`。 |
+| `limit` | `integer` | 否 | 最多返回的曲目行数上限；`total` 依然统计全部匹配数。不小于 `0`。默认 `100`。 |
+| `fields` | `string[]` | 否 | 每行曲目返回的字段白名单（严格区分大小写）；省略时返回曲目所有字段；传入未知字段名以 `INVALID_PARAMS` 失败（列入 `details.unknownFields`）；无 `albumId` 的曲目即使请求了该键也会自动省略。不能为空。 |
 
 **返回值**
 
@@ -834,7 +906,7 @@ const paths = await fb2k.invoke('library.query', {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `epoch` | `string` | 否 | 前端副本建立时的服务周期标识符 `epoch`；省略时直接触发全量同步（`resync: true`） |
-| `since` | `integer` | 否 | 前端副本当前所处的修订版本号 `revision`；省略时直接触发全量同步（`resync: true`）不小于 `0`。 |
+| `since` | `integer` | 否 | 前端副本当前所处的修订版本号 `revision`；省略时直接触发全量同步（`resync: true`）。不小于 `0`。 |
 
 **返回值**
 
@@ -858,7 +930,7 @@ const paths = await fb2k.invoke('library.query', {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `handles` | `string[]` | 是 | 待批量查询的曲目 handle 列表（最多 5000 项） |
-| `fields` | `string[]` | 否 | 每行曲目返回的字段白名单（用法同 `library.query`）不能为空。 |
+| `fields` | `string[]` | 否 | 每行曲目返回的字段白名单（用法同 `library.query`）。不能为空。 |
 
 **返回值**
 
@@ -949,6 +1021,35 @@ async function sync() {
 - 宿主未感知的变更。网络共享或挂载的 WebDAV 盘通常缺少文件变更通知，须待 foobar2000 启动扫描或手动调用 `library.rescan`。
 - 未正常退出时 `epoch` 变更，下次调用将直接返回 `resync: true`。
 
+## 大批量加入播放列表 {#adding-many-tracks-to-a-playlist}
+
+要把媒体库查询的结果放进播放列表，先用 `library.createList` 把结果存在宿主，再用 `library.addListToPlaylist` 加入。页面不必把路径传回宿主，宿主也不再逐条校验路径。不是由宿主查询得到的路径，例如用户选取或拖入的文件，仍用 `library.addToPlaylist`。
+
+列表按 `sort` 排序。页面显示的次序与列表不同时，把显示次序换算成各行在列表中的位置，作为 `indices` 传入：
+
+- 表格按降序显示：全部位置倒序排列。
+- 选中的若干行、点中那一行前后的一段、打乱后随机取的样本：这些行的位置。
+- 页面自行分组重排的表格：用 `library.getListTracks` 读出 handle，再按每行的 handle 查出它的位置。
+
+```js @ts-nocheck
+async function sendQuery(query, sort, playlistGuid, descending = false) {
+    const made = await fb2k.invoke('library.createList', { query, sort });
+    if (made.success === false) return made;
+    try {
+        const indices = descending && made.total > 0
+            ? Array.from({ length: made.total }, (_, i) => made.total - 1 - i)
+            : undefined;
+        return await fb2k.invoke('library.addListToPlaylist', { listId: made.listId, indices, playlistGuid });
+    } finally {
+        await fb2k.invoke('library.releaseList', { listId: made.listId });
+    }
+}
+```
+
+- 列表是创建时的快照，页面画出表格之后媒体库可能已经变化。按某个位置操作之前，例如从那里起播，先用 `library.getListTracks` 读出该位置的 handle 核对。
+- 用完释放列表。每个文档至多持有 16 份列表，文档导航后全部失效，所以不要跨导航保存 `listId`；遇到 `NOT_FOUND` 时重新创建。
+- 没有这几个方法的宿主以 `METHOD_NOT_FOUND` 拒绝调用，此时退回 `library.query` 加 `library.addToPlaylist`。
+
 ## 字段投影 {#field-projection}
 
 `library.query` 与 `library.search` 支持可选参数 `fields`，用来限定每行返回哪些曲目字段。省略 `fields` 或传 `null` 时，每行输出媒体库曲目行的全部键。
@@ -1018,6 +1119,29 @@ const bad = await fb2k.invoke('library.query', {
 
 ## 媒体库操作
 
+### library.addListToPlaylist
+
+<!-- api-schema:begin library.addListToPlaylist -->
+实验性 API，后续版本可能发生变化。
+
+把 `library.createList` 创建的列表中的曲目追加到播放列表。目标列表、锁检查与撤销点的规则同 `library.addToPlaylist`。加入时不再核对曲目是否仍在媒体库中。`indices` 中有序号超出列表范围时，以 `INVALID_PARAMS` 失败，`details.param` 为 `indices`，不加入任何曲目。`listId` 的失败方式同 `library.getListTracks`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `listId` | `string` | 是 | `library.createList` 返回的列表标识 |
+| `indices` | `integer[]` | 否 | 要加入的曲目在列表中的位置，按此次序加入，可以重复；省略时按列表次序加入全部曲目。不能为空。每一项不小于 `0`。 |
+| `playlist` | `integer` | 否 | 目标播放列表的索引，规则同 `library.addToPlaylist`；省略时为活动播放列表。不小于 `0`。 |
+| `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `added` | `integer` | 加入播放列表的曲目数；列表为空时为 0 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
 ### library.addToPlaylist
 
 <!-- api-schema:begin library.addToPlaylist -->
@@ -1025,8 +1149,8 @@ const bad = await fb2k.invoke('library.query', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 是 | 待追加的文件路径列表，按传入顺序依次添加；可附加 `\|subsong:N` 后缀指定子曲目不能为空。 |
-| `playlist` | `integer` | 否 | 目标播放列表的索引序号；省略时默认操作活动播放列表；越界索引以 `INVALID_INDEX` 失败，缺省且无活动列表时以 `NO_ACTIVE_ITEM` 失败不小于 `0`。 |
+| `paths` | `string[]` | 是 | 待追加的文件路径列表，按传入顺序依次添加；可附加 `\|subsong:N` 后缀指定子曲目。不能为空。 |
+| `playlist` | `integer` | 否 | 目标播放列表的索引序号；省略时默认操作活动播放列表；越界索引以 `INVALID_INDEX` 失败，缺省且无活动列表时以 `NO_ACTIVE_ITEM` 失败。不小于 `0`。 |
 | `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
 
 **返回值**
@@ -1045,6 +1169,22 @@ const { tracks } = res;
 const paths = tracks.map(t => t.path);
 await fb2k.invoke('library.addToPlaylist', { paths, playlist: 0 });
 ```
+
+### library.releaseList
+
+<!-- api-schema:begin library.releaseList -->
+实验性 API，后续版本可能发生变化。
+
+释放 `library.createList` 创建的列表。调用方文档不持有该 `listId` 时同样成功，不产生任何效果
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `listId` | `string` | 是 | `library.createList` 返回的列表标识 |
+
+**返回值**
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
 
 ### library.rescan
 
@@ -1141,9 +1281,9 @@ const albums = await fb2k.invoke('library.getAlbums', { useCache: true });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `field` | `string` | 是 | 目标元数据标签名称（如 `genre`）不能为空。 |
-| `separator` | `string` | 否 | 拆分多值标签的分隔符；依此字符串拆分为多个独立取值并去除各段前后空白，为空字符串时不拆分按整值统计默认 `""`。 |
-| `limit` | `integer` | 否 | 最多返回的取值数量上限不小于 `0`。默认 `5000`。 |
+| `field` | `string` | 是 | 目标元数据标签名称（如 `genre`）。不能为空。 |
+| `separator` | `string` | 否 | 拆分多值标签的分隔符；依此字符串拆分为多个独立取值并去除各段前后空白，为空字符串时不拆分按整值统计。默认 `""`。 |
+| `limit` | `integer` | 否 | 最多返回的取值数量上限。不小于 `0`。默认 `5000`。 |
 
 **返回值**
 

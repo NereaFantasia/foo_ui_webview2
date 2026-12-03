@@ -3,12 +3,12 @@
 页面经 `fb2k.invoke('namespace.method', params)` 调用的全部方法，按命名空间列出。事件见[事件 API](./events.md)。SDK 把这些方法封装为 `fb.*`，见 [SDK 命名空间](../sdk/namespaces.md)。
 
 <!-- api-schema:begin index:namespaces -->
-共 471 个方法，分属 42 个命名空间。
+共 482 个方法，分属 42 个命名空间。
 
 | 命名空间 | 方法数 | 所在页面 |
 | --- | ---: | --- |
 | `artwork` | 13 | [Artwork API](./artwork.md) |
-| `audio` | 17 | [Audio 音频 API](./audio.md) |
+| `audio` | 20 | [Audio 音频 API](./audio.md) |
 | `clipboard` | 4 | [Clipboard 剪贴板 API](./clipboard.md) |
 | `config` | 29 | [Config API](./config.md) |
 | `console` | 3 | [Console 控制台 API](./console.md) |
@@ -23,7 +23,7 @@
 | `jitQueue` | 8 | [JIT Queue 即时队列 API](./jit-queue.md) |
 | `jitSession` | 17 | [JIT Session 会话 API](./jit-session.md) |
 | `keyboard` | 5 | [Keyboard 键盘 API](./keyboard.md) |
-| `library` | 27 | [Library API](./library.md) |
+| `library` | 31 | [Library API](./library.md) |
 | `log` | 3 | [Log 日志文件 API](./log.md) |
 | `lyrics` | 3 | [Lyrics 歌词 API](./lyrics.md) |
 | `media` | 2 | [Media 媒体 API](./media.md) |
@@ -46,8 +46,8 @@
 | `taskbar` | 5 | [Taskbar 任务栏 API](./taskbar.md) |
 | `titleformat` | 5 | [Titleformat API](./titleformat.md) |
 | `tray` | 16 | [Tray 托盘 API](./tray.md) |
-| `ui` | 5 | [UI 界面 API](./ui.md) |
-| `webview` | 1 | [WebView API](./webview.md) |
+| `ui` | 7 | [UI 界面 API](./ui.md) |
+| `webview` | 3 | [WebView API](./webview.md) |
 | `window` | 82 | [Window 窗口](./window.md) |
 <!-- api-schema:end -->
 

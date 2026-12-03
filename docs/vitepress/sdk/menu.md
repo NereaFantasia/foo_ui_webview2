@@ -189,6 +189,8 @@ const result = await fb.menu.showNativePopup({ mode: 'selection' });
 
 ### fb.menu.popup(items, position?, options?)
 
+Signature: `fb.menu.popup(items: MenuPopupItem[], position?: MenuPopupPosition, options?: MenuPopupOptions): Promise<string | null>`
+
 Preferred convenience API. It displays a self-drawn menu and waits for a selection. It resolves to the selected item's `id`, or `null` when the menu is dismissed by an outside click, Escape, or another close reason. Events are correlated by menu ID, so overlapping calls do not resolve one another.
 
 ```javascript
@@ -212,6 +214,8 @@ Omit `position` or either coordinate to use the current cursor coordinate for th
 A rich control reports through `menu:valueChanged` without closing the menu, so this promise stays pending until an ordinary row is chosen or the menu is dismissed. Subscribe to that event separately when the menu contains rating, slider, or segmented rows.
 
 ### fb.menu.show(items, position?, options?)
+
+Signature: `fb.menu.show(items: MenuPopupItem[], position?: MenuPopupPosition, options?: MenuPopupOptions): Promise<MenuShowResponse>`
 
 Low-level API. It shows the menu and resolves with `MenuShowResponse`, including `{ success, menuId }` on success. User interaction arrives asynchronously through `menu:select` and `menu:dismiss`.
 
@@ -299,6 +303,8 @@ Acrylic needs Windows 11 22H2 or newer. On Windows 10 the backdrop degrades to w
 
 ### fb.menu.close(reason?)
 
+Signature: `fb.menu.close(reason?: string): Promise<MenuCloseResponse>`
+
 Closes the active self-drawn menu. The facade omits the `reason` field when no reason is supplied.
 
 ```javascript
@@ -318,8 +324,9 @@ await fb.menu.close('api');
 | `cover` | `string` | `'nowplaying'` album art: a data URL, an `http(s)` URL, or raw base64 decoded as JPEG |
 | `title` | `string` | `'nowplaying'` primary line; falls back to `label` |
 | `subtitle` | `string` | `'nowplaying'` secondary line |
-| `value` | `number` | Current value: `'rating'` stars `0..5`, `'slider'` an integer in `[min, max]`, `'segmented'` the zero-based selected index |
-| `min` / `max` | `number` | `'slider'` range; defaults to `0` and `100` |
+| `value` | `number` | Current value: `'rating'` stars `0..max`, `'slider'` an integer in `[min, max]`, `'segmented'` the zero-based selected index |
+| `min` / `max` | `number` | `'slider'` range; defaults to `0` and `100`. For `'rating'`, `max` is the number of stars, `1` to `10`; other values draw `5` |
+| `step` | `number` | `'slider'` step for the mouse wheel and the arrow keys, capped at the range; defaults to a twentieth of the range |
 | `orientation` | `'horizontal' \| 'vertical'` | `'slider'` axis; defaults to horizontal |
 | `segments` | `{ label?, iconSvg?, enabled? }[]` | `'segmented'` options, rendered as one row of mutually exclusive choices |
 | `submenu` | `MenuPopupItem[]` | Nested child items rendered as a flyout |
@@ -328,7 +335,7 @@ await fb.menu.close('api');
 
 `'rating'`, `'slider'`, and `'segmented'` are value controls: changing one reports through `menu:valueChanged` as `{ menuId, itemId, value }` and **keeps the menu open**, so the page decides what a value means and can update foobar2000 while the menu stays on screen. A `'nowplaying'` card is an ordinary selection instead: it reports through `menu:select` and closes the menu, like any normal row.
 
-Besides clicking and the arrow keys, the mouse wheel over a value-control row steps it (scroll up = increase): one step per wheel event, one star for `'rating'`, a twentieth of the range for `'slider'`, and the next enabled segment for `'segmented'`. The row must be enabled, and a slider whose `min` equals its `max` never moves. While a *different* row is in editor mode the wheel is ignored and the menu scrolls instead.
+Besides clicking and the arrow keys, the mouse wheel over a value-control row steps it (scroll up = increase): one step per wheel event, one star for `'rating'`, `step` (by default a twentieth of the range) for `'slider'`, and the next enabled segment for `'segmented'`. The row must be enabled, and a slider whose `min` equals its `max` never moves. While a *different* row is in editor mode the wheel is ignored and the menu scrolls instead.
 
 An `iconSvg` is parsed with `DOMParser` and only an allowlisted set of shape elements and attributes is cloned into the live document, so raw markup injection is not possible. Illegal or oversized icons are dropped silently and the row is drawn without one.
 

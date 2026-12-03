@@ -41,7 +41,7 @@ const result = await fb.tray.create({ tooltip: 'foobar2000' });
 
 签名：`fb.tray.destroy(): Promise<TrayDestroyResponse>`
 
-移除托盘图标，取消待处理点击，并将点击动作重置为 `event`。
+移除托盘图标，取消待处理点击，并将各图标手势的动作恢复为缺省值。
 
 ```javascript
 const result = await fb.tray.destroy();
@@ -149,7 +149,7 @@ const result = await fb.tray.setMinimizeToTray(true);
 
 签名：`fb.tray.setTooltip(tooltip: string): Promise<TraySetTooltipResponse>`
 
-设置托盘提示文字，最多 128 个字符。
+设置托盘提示文字。超出 127 个 UTF-16 码元的部分被截掉，空字符串清除提示。
 
 ```javascript
 const result = await fb.tray.setTooltip('foobar2000');
@@ -218,6 +218,42 @@ await fb.tray.setContextMenu(items, {
 - `data-item-token` 是单次弹出内部使用的身份标识，**不是**对外的 CSS 契约。
 - 这是一项按需启用的能力，不等于承诺“完全兼容”历史主题用过的每一个选择器。
 
+## 跟随宿主状态的菜单项
+
+窗口隐藏到托盘时页面处于挂起状态，页面先前发送的菜单在用户右键图标时可能已经过时。使用下列字段的菜单项由插件在每次打开菜单时填写，并由插件直接执行，不发送 `tray:menuItemClicked`。
+
+- `hostState` 加 `states`：该行按当前的播放状态、静音状态或播放顺序选用对应的 `label` 与 `iconSvg`。`webview` 后端还把状态名写入 `data-state`，可用 CSS 区分样式。
+- `playbackOrder`：用于叶子项，选中时切换到该播放顺序。插件勾选当前生效的顺序所对应的项。
+- 滑块上的 `bind: 'volume'`：插件填入当前音量，每次变更都直接设置音量。`volumeScale` 决定位置与分贝的换算，`step` 决定滚轮与方向键的步长。
+- `playbackAction` 还接受 `'toggle-mute'`、`'volume-up'` 与 `'volume-down'`。
+
+```ts
+const play = { viewBox: '0 0 24 24', content: '<path d="M8 5v14l11-7z"/>' };
+const pause = { viewBox: '0 0 24 24', content: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' };
+
+await fb.tray.setMenuZones({
+  playback: [
+    {
+      id: 'playPause', label: '播放', iconSvg: play, playbackAction: 'play-pause',
+      hostState: 'playback', states: { playing: { label: '暂停', iconSvg: pause } },
+    },
+  ],
+  bottom: [
+    { id: 'volume', type: 'slider', label: '音量', bind: 'volume', volumeScale: 'perceptual', step: 1 },
+    {
+      id: 'order', type: 'submenu', label: '播放顺序', hostState: 'playbackOrder',
+      states: { random: { label: '随机' } },
+      submenu: [
+        { id: 'order-default', label: '默认', playbackOrder: 'default' },
+        { id: 'order-random', label: '随机', playbackOrder: 'random' },
+      ],
+    },
+  ],
+}, { render: 'webview', showPlaybackControls: false });
+```
+
+旧版插件拒收这些键，整次调用以 `INVALID_PARAMS` 失败。
+
 ## 滑块方向与可访问性
 
 `TrayMenuItem.orientation` **只对滑块生效**（`'horizontal' | 'vertical'`），省略时按横向处理。SDK 原样透传这个字段，**不会**替你补默认值。
@@ -257,13 +293,15 @@ await fb.tray.setContextMenu([
 - 默认入退场动画遵循 `prefers-reduced-motion: reduce`（禁用 transform/transition），自定义 CSS 也应照做。这部分**不属于**受保护 CSS，也不改变 hide protocol 与 `closeAnimationMs`。
 - 原生后端忽略 `orientation`（退化为分步子菜单）。旧版运行时会忽略这个键，保持横向交互。
 
-## setClickAction(action)
+## setClickAction(action, gesture?)
 
-签名：`fb.tray.setClickAction(action: TraySetClickActionParams['action']): Promise<TraySetClickActionResponse>`
+签名：`fb.tray.setClickAction(action: TraySetClickActionParams['action'], gesture?: TraySetClickActionParams['gesture']): Promise<TraySetClickActionResponse>`
 
 默认 `event` 保留旧单击／双击事件。`toggleMainWindow` 按原生窗口状态显隐独立主窗口：可见且未最小化时隐藏，否则显示、恢复并请求聚焦。双击只切换一次，保留普通／最大化状态、位置尺寸与置顶设置；页面深挂起时同样可以执行。系统仍可能拒绝前台请求。
 
-这是进程级设置，可先于 `create()` 调用；多个页面最后一次成功设置生效。重复设置也取消待处理点击。重复创建和 Explorer 重建保留模式，`destroy()` 恢复为 `event`。面板模式返回 `PANEL_MODE_UNSUPPORTED`。
+`gesture` 指定动作作用于哪种手势：`'click'`（缺省，左键单击）、`'doubleClick'` 或 `'middleClick'`。三种手势都接受 `toggleMainWindow`、`showMainWindow`（显示、恢复并聚焦，从不隐藏）与 `playbackAction` 的播放动作。双击缺省为 `followClick`，即执行一次单击动作；中键缺省为 `none`。单击的原生动作要等系统双击间隔过后才执行，以便双击取代它。
+
+这是进程级设置，可先于 `create()` 调用；多个页面最后一次成功设置生效。重复设置也取消待处理点击。重复创建和 Explorer 重建保留这些设置，`destroy()` 把各手势恢复为缺省值。面板模式返回 `PANEL_MODE_UNSUPPORTED`。
 
 原生模式不发送旧 `tray:click`／`tray:doubleClick`，右键菜单事件不变。初始化时先移除旧点击处理中的窗口命令；已在页面队列中的事件无法撤回，不应在用户操作图标时切换模式。
 
@@ -271,5 +309,6 @@ await fb.tray.setContextMenu([
 
 ```typescript
 await fb.tray.setClickAction('toggleMainWindow');
+await fb.tray.setClickAction('play-pause', 'middleClick');
 await fb.tray.create();
 ```

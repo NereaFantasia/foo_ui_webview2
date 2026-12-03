@@ -4,6 +4,8 @@ Every method on this page that takes a playlist (`index`, `playlistIndex`) accep
 
 ## getAll()
 
+Signature: `fb.playlist.getAll(): Promise<PlaylistGetAllResponse>`
+
 Resolves with `{ playlists, count }`, every playlist as `PlaylistInfo[]` in playlist order, or with a failure envelope.
 
 ```javascript
@@ -28,6 +30,10 @@ if (target) await fb.library.addToPlaylist(['E:\\Music\\song.flac'], target.guid
 
 ## getActive() / setActive(index)
 
+Signature: `fb.playlist.getActive(): Promise<PlaylistGetActiveResponse>`
+
+Signature: `fb.playlist.setActive(index: PlaylistRef): Promise<PlaylistSetActiveResponse>`
+
 Gets or sets the active playlist. `getActive()` resolves with `PlaylistGetActiveResponse`: `found` is `false`, and the other fields are absent, when there is no active playlist.
 
 ```javascript
@@ -40,6 +46,8 @@ await fb.playlist.setActive(1);
 ```
 
 ## getTracks(index, start, count)
+
+Signature: `fb.playlist.getTracks(playlist: PlaylistRef, start?: number, count?: number, formats?: Record<string, string>, fields?: string[]): Promise<PlaylistGetTracksResponse>`
 
 Fetches a slice of playlist tracks. Resolves with the page object `{ playlist, start, count, total, tracks }`, where `tracks` contains `PlaylistTrackPartial` rows.
 
@@ -63,9 +71,13 @@ Each page payload carries `contentVersion`, as does `getGroupRuns()`. Pages with
 
 ## getTracksPage(index, start, count, formats?, fields?)
 
+Signature: `fb.playlist.getTracksPage(index: PlaylistRef, start?: number, count?: number, formats?: Record<string, string>, fields?: string[]): Promise<PlaylistGetTracksResponse>`
+
 Deprecated: the same call as `getTracks()`, resolving with the same page. Use `getTracks()`.
 
 ## getGroupRuns(patterns, index?)
+
+Signature: `fb.playlist.getGroupRuns(patterns: string[], index?: PlaylistRef): Promise<PlaylistGetGroupRunsResponse>`
 
 Calculates playlist groupings in order, returning boundary positions and counts without track rows.
 
@@ -96,6 +108,10 @@ Malformed `patterns` or expressions that fail to compile resolve with `{ success
 
 ## getMatchingRows(query, index?) / getTracksAt(index, rows, formats?, fields?)
 
+Signature: `fb.playlist.getMatchingRows(query: string, index?: PlaylistRef): Promise<PlaylistGetMatchingRowsResponse>`
+
+Signature: `fb.playlist.getTracksAt(index: PlaylistRef, rows: readonly number[], formats?: Record<string, string>, fields?: string[]): Promise<PlaylistGetTracksAtResponse>`
+
 Filtering large playlists requires two steps: `getMatchingRows()` executes the query and returns matching row indices (`{ playlist, playlistGuid, total, items, count }`, with `items` in ascending order), followed by `getTracksAt()` to fetch row data for selected indices. `getTracksAt()` preserves the input order (matching `getTracks()` row format); out-of-range indices are skipped, and each returned row includes `index`.
 
 ```javascript
@@ -114,6 +130,8 @@ The returned rows represent a point-in-time snapshot. When a `playlist:itemsAdde
 
 ## playTrack(playlistIndex, trackIndex, options?)
 
+Signature: `fb.playlist.playTrack(playlistIndex: PlaylistRef, trackIndex: number, options?: Omit<PlaylistPlayTrackParams, 'playlist' | 'playlistGuid' | 'index'>): Promise<PlaylistPlayTrackResponse>`
+
 Starts a specific playlist item, as double-clicking it does. Resolves with `PlaylistPlayTrackResponse`; a row past the last one fails with `INVALID_INDEX`.
 
 | Parameter | Type | Description |
@@ -128,6 +146,8 @@ await fb.playlist.playTrack(0, 0, { muted: true });
 ```
 
 ## add(index, paths)
+
+Signature: `fb.playlist.add(index: PlaylistRef, paths: string[]): Promise<PlaylistAddPathsResponse>`
 
 Adds paths or URLs to a playlist. Each entry is limited to 2048 characters; longer entries are skipped and counted in `invalidCount`.
 
@@ -144,6 +164,8 @@ console.log(`Added ${r.addedCount} tracks`);
 
 ## removeTracks(index, indices)
 
+Signature: `fb.playlist.removeTracks(playlist: PlaylistRef, indices: number[], expectedVersion?: string): Promise<PlaylistRemoveTracksResponse>`
+
 Removes the specified track indices; indices past the last row, and negative ones, are ignored. Resolves with `PlaylistRemoveTracksResponse`; a locked playlist fails with `LOCKED`.
 
 | Parameter | Type | Description |
@@ -157,6 +179,8 @@ await fb.playlist.removeTracks(0, [0, 2, 5]);
 
 ## getPlaying()
 
+Signature: `fb.playlist.getPlaying(): Promise<PlaylistGetPlayingResponse>`
+
 Resolves with `PlaylistGetPlayingResponse`, the same shape as `getActive()`; `found` is `false` when nothing is playing.
 
 ```javascript
@@ -164,6 +188,8 @@ const playing = await fb.playlist.getPlaying();
 ```
 
 ## getCount(index)
+
+Signature: `fb.playlist.getCount(index: PlaylistRef): Promise<PlaylistGetTrackCountResponse>`
 
 Returns the number of tracks in the playlist at `index` as `{ count }`; `count` is `0` when the playlist does not exist. It calls the host's `playlist.getTrackCount`. The host's `playlist.getCount` returns the number of playlists, which the SDK exposes as [`getPlaylistCount()`](#getplaylistcount).
 
@@ -174,6 +200,8 @@ console.log(r.count);
 ```
 
 ## create(name?)
+
+Signature: `fb.playlist.create(name: string, options?: Omit<PlaylistCreateParams, 'name'>): Promise<PlaylistCreateResponse>`
 
 Creates a playlist and returns `{ index }`. The SDK requires a name; optional native creation fields may be passed as the second argument.
 
@@ -190,6 +218,10 @@ console.log(`New playlist index: ${r.index}`);
 
 ## remove(index) / clear(index)
 
+Signature: `fb.playlist.remove(index: PlaylistRef): Promise<PlaylistRemoveResponse>`
+
+Signature: `fb.playlist.clear(index: PlaylistRef): Promise<PlaylistClearResponse>`
+
 Removes a playlist or clears all of its tracks.
 
 ```javascript
@@ -199,6 +231,8 @@ await fb.playlist.clear(0);  // Keep the playlist, remove its tracks
 
 ## rename(index, name)
 
+Signature: `fb.playlist.rename(index: PlaylistRef, name: string): Promise<PlaylistRenameResponse>`
+
 Renames a playlist. Resolves with `PlaylistRenameResponse`; a lock that refuses the new name fails with `LOCKED`.
 
 ```javascript
@@ -206,6 +240,8 @@ await fb.playlist.rename(0, 'Favorites');
 ```
 
 ## duplicate(index, name?)
+
+Signature: `fb.playlist.duplicate(index: PlaylistRef, name?: string): Promise<PlaylistDuplicateResponse>`
 
 Duplicates a playlist and resolves with `PlaylistDuplicateResponse`, whose `index` is the copy. When `name` is omitted or empty, the new playlist is named with ` (Copy)` appended to the original name.
 
@@ -216,6 +252,10 @@ console.log(`Duplicate index: ${r.index}`);
 ```
 
 ## addAsync(index, paths) / addSequential(index, paths)
+
+Signature: `fb.playlist.addAsync(index: PlaylistRef, paths: string[]): Promise<PlaylistAddPathsAsyncResponse>`
+
+Signature: `fb.playlist.addSequential(index: PlaylistRef, paths: string[]): Promise<PlaylistAddPathsSequentialResponse>`
 
 Adds paths asynchronously or sequentially. The asynchronous form has operation metadata; the sequential form preserves one-by-one insertion order. The 2048-character path/URL limit also applies.
 
@@ -230,6 +270,8 @@ await fb.playlist.addSequential(0, paths); // Preserve insertion order
 ```
 
 ## addHandles(index, handles)
+
+Signature: `fb.playlist.addHandles(index: PlaylistRef, handles: PlaylistHandleRef[]): Promise<PlaylistAddHandlesResponse>`
 
 Adds tracks by reference, without expanding folders or cue sheets. Each `PlaylistHandleRef` is a path with an optional `|subsong:N` suffix, or `{ path, subsong }`. Unusable entries are counted in `invalidCount`; when none is usable the call fails with `NOT_FOUND`.
 
@@ -246,6 +288,8 @@ await fb.playlist.addHandles(0, [
 ```
 
 ## insertTracks(index, insertIndex, handles)
+
+Signature: `fb.playlist.insertTracks(playlist: PlaylistRef, insertIndex: number, handles: PlaylistHandleRef[], expectedVersion?: string): Promise<PlaylistInsertTracksResponse>`
 
 Inserts tracks before row `insertIndex`; past the last row, they are appended. Resolves with `PlaylistInsertTracksResponse`.
 
@@ -271,6 +315,10 @@ await fb.playlist.removeSelectedTracks(0);
 
 ## getFocused(index) / setFocused(index, trackIndex)
 
+Signature: `fb.playlist.getFocused(index: PlaylistRef): Promise<PlaylistGetFocusedTrackResponse>`
+
+Signature: `fb.playlist.setFocused(playlist: PlaylistRef, trackIndex: number, expectedVersion?: string): Promise<PlaylistSetFocusedTrackResponse>`
+
 Gets or sets the focused playlist track (cursor position). `getFocused()` resolves with `{ playlist, index }`, with `index` being `-1` when no track is focused or the playlist does not exist; passing a negative `trackIndex` to `setFocused()` clears the focus cursor.
 
 ```javascript
@@ -281,6 +329,10 @@ await fb.playlist.setFocused(0, 10);
 ```
 
 ## getSelection(index) / getSelectedTracks(index)
+
+Signature: `fb.playlist.getSelection(index: PlaylistRef): Promise<PlaylistGetSelectionResponse>`
+
+Signature: `fb.playlist.getSelectedTracks(index: PlaylistRef): Promise<PlaylistGetSelectedTracksResponse>`
 
 Gets selected indices or selected track details.
 
@@ -295,6 +347,12 @@ console.log(selected.tracks.length);
 ```
 
 ## setSelection(index, indices, clearOthers?) / selectAll(index) / deselectAll(index)
+
+Signature: `fb.playlist.setSelection(playlist: PlaylistRef, indices: number[], clearOthers?: boolean, expectedVersion?: string): Promise<PlaylistSetSelectionResponse>`
+
+Signature: `fb.playlist.selectAll(index: PlaylistRef): Promise<PlaylistSelectAllResponse>`
+
+Signature: `fb.playlist.deselectAll(index: PlaylistRef): Promise<PlaylistDeselectAllResponse>`
 
 Sets, selects all, or clears selection. `setSelection()` ignores indices past the last row and negative ones.
 
@@ -312,6 +370,8 @@ await fb.playlist.deselectAll(0);
 
 ## moveTracks(index, indices, delta)
 
+Signature: `fb.playlist.moveTracks(playlist: PlaylistRef, indices: number[], delta: number, expectedVersion?: string): Promise<PlaylistMoveTracksResponse>`
+
 Moves playlist items by a relative delta. The call first replaces the selection with `indices`, so the caller's own selection is lost; an empty `indices` moves the current selection.
 
 | Parameter | Type | Description |
@@ -326,6 +386,8 @@ await fb.playlist.moveTracks(0, [5, 6], -2); // Up two slots
 ```
 
 ## sort(index, pattern, descending?, selectedOnly?)
+
+Signature: `fb.playlist.sort(index: PlaylistRef, pattern: string, descending?: boolean, selectedOnly?: boolean): Promise<PlaylistSortResponse>`
 
 Sorts tracks using a Title Formatting expression.
 
@@ -343,6 +405,12 @@ await fb.playlist.sort(0, '%date%', true); // Descending by date
 
 ## reorder(index, order) / shuffle(index) / reverse(index)
 
+Signature: `fb.playlist.reorder(playlist: PlaylistRef, order: number[], expectedVersion?: string): Promise<PlaylistReorderResponse>`
+
+Signature: `fb.playlist.shuffle(index: PlaylistRef): Promise<PlaylistShuffleResponse>`
+
+Signature: `fb.playlist.reverse(index: PlaylistRef): Promise<PlaylistReverseResponse>`
+
 Applies an explicit item order, shuffles tracks, or reverses the playlist.
 
 ```javascript
@@ -352,6 +420,10 @@ await fb.playlist.reverse(0);
 ```
 
 ## undo(index) / redo(index)
+
+Signature: `fb.playlist.undo(index: PlaylistRef): Promise<PlaylistUndoResponse>`
+
+Signature: `fb.playlist.redo(index: PlaylistRef): Promise<PlaylistRedoResponse>`
 
 Undoes or redoes a playlist operation.
 
@@ -364,6 +436,8 @@ await fb.playlist.redo(0);
 
 ### isAutoplaylist(index)
 
+Signature: `fb.playlist.isAutoplaylist(index: PlaylistRef): Promise<PlaylistIsAutoplaylistResponse>`
+
 Returns `{ isAutoplaylist }`.
 
 ```javascript
@@ -374,13 +448,15 @@ if (r.isAutoplaylist) console.log('This is an autoplaylist');
 
 ### createAutoplaylist(name, query, sort?, keepSorted?)
 
-Creates an autoplaylist and returns `{ index }`.
+Signature: `fb.playlist.createAutoplaylist(name: string, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistCreateAutoplaylistResponse>`
+
+Creates an autoplaylist and returns `{ index }`. A query that foobar2000 cannot parse gives an empty playlist, and the call still succeeds.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `name` | `string` | Playlist name |
 | `query` | `string` | foobar2000 query expression |
-| `sort` | `string?` | Optional Title Formatting sort expression |
+| `sort` | `string?` | Optional Title Formatting sort expression. When set, it overrides a `SORT BY` clause in `query`. For descending order, write `SORT DESCENDING BY` in `query` and omit `sort` |
 | `keepSorted` | `boolean?` | Keep the list sorted; defaults to `false` |
 
 ```javascript
@@ -393,6 +469,8 @@ await fb.playlist.createAutoplaylist(
 ```
 
 ### getAutoplaylistInfo(index)
+
+Signature: `fb.playlist.getAutoplaylistInfo(index: PlaylistRef): Promise<PlaylistGetAutoplaylistInfoResponse>`
 
 Reads autoplaylist metadata and editor capability without opening UI. Every successful response includes `editorAvailability` and `editorAvailabilityReason`, including ordinary playlists:
 
@@ -521,6 +599,8 @@ Use actual `playlist:itemsAdded`, `playlist:itemsRemoved`, `playlist:itemsReorde
 
 ### convertToAutoplaylist(index, query, sort?, keepSorted?)
 
+Signature: `fb.playlist.convertToAutoplaylist(index: PlaylistRef, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistConvertToAutoplaylistResponse>`
+
 Converts a normal playlist to an autoplaylist. Parameters mirror `createAutoplaylist()` plus the playlist index.
 
 ```javascript
@@ -539,6 +619,10 @@ await fb.playlist.removeAutoplaylist(0);
 
 ## isLocked(index) / getLockInfo(index)
 
+Signature: `fb.playlist.isLocked(index: PlaylistRef): Promise<PlaylistIsLockedResponse>`
+
+Signature: `fb.playlist.getLockInfo(index: PlaylistRef): Promise<PlaylistGetLockInfoResponse>`
+
 Gets playlist lock state or lock details.
 
 ```javascript
@@ -547,6 +631,8 @@ const info = await fb.playlist.getLockInfo(0);   // {playlist, isLocked}
 ```
 
 ## replaceAllAndPlay(options)
+
+Signature: `fb.playlist.replaceAllAndPlay(options: PlaylistReplaceAllAndPlayParams): Promise<PlaylistReplaceAllAndPlayResponse>`
 
 Clears a playlist, adds `paths` in the given order, makes the playlist active and plays or focuses `playIndex`. See [`playlist.replaceAllAndPlay`](../api/playlist.md#playlist-replaceallandplay) for the result and the failure cases.
 
@@ -567,6 +653,8 @@ await fb.playlist.replaceAllAndPlay({
 ```
 
 ## reorderPlaylists(order)
+
+Signature: `fb.playlist.reorderPlaylists(order: readonly number[] | readonly string[]): Promise<PlaylistReorderPlaylistsResponse>`
 
 Reorders all playlists. `order` specifies the new arrangement, where every playlist must appear exactly once: pass either current numeric indices or `guid` identifiers obtained from `getAll()`. Indices are evaluated against the playlist collection at the time of execution, where concurrent insertions or deletions may cause playlist mismatch; using GUIDs guarantees targeting the intended playlists, and referencing a missing GUID fails with `NOT_FOUND`.
 

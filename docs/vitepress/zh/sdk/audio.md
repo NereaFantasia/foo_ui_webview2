@@ -2,6 +2,8 @@
 
 ## subscribeSpectrum(callback, options?)
 
+签名：`fb.audio.subscribeSpectrum(callback: SpectrumCallback | SpectrumBinsCallback, options?: AudioSubscribeSpectrumParams): SpectrumSubscription`
+
 订阅实时频谱数据。自动启动 C++ 频谱采集流，返回取消订阅函数（同时停止采集）。
 
 | 参数 | 类型 | 说明 |
@@ -72,6 +74,8 @@ SDK 的 `fb.audio.subscribeSpectrum()` 自动生成并管理 `subscriptionId`；
 
 ## getSpectrum(options?)
 
+签名：`fb.audio.getSpectrum(options?: AudioGetSpectrumParams): Promise<AudioGetSpectrumResponse>`
+
 单次获取当前频谱数据（轮询模式）。调用前须先通过 `subscribeSpectrum` 启动可视化数据流。返回类型为包含频谱帧数据的 `AudioGetSpectrumResponse`；播放处于暂停或停止状态时返回静音帧，尚未生成数据时返回 `success: false`。若需与显示器刷新率逐帧同步渲染，可在 `requestAnimationFrame` 回调中传入已就绪的 `subscriptionId` 进行轮询，每次只发一个请求，频率不高于目标帧率；详见 [`audio.getSpectrum`](../api/audio.md#audio-getspectrum)。
 
 | 参数 | 类型 | 说明 |
@@ -96,6 +100,8 @@ unsubscribe();
 ```
 
 ## getWaveform(options?)
+
+签名：`fb.audio.getWaveform(pathOrOpts?: string | AudioGetWaveformParams, opts?: AudioGetWaveformParams): Promise<AudioGetWaveformResponse>`
 
 获取当前播放流的短波形片段。需要先调用 `subscribeSpectrum` 启动可视化流。
 
@@ -133,6 +139,8 @@ const { left, right } = res;
 ```
 
 ## generateFullWaveform(path, options?)
+
+签名：`fb.audio.generateFullWaveform(path: string, options?: FullWaveformOptions & { timeout?: number; signal?: AbortSignal }): Promise<FullWaveformResult>`
 
 生成完整文件波形数据，支持后台解码、缓存和异步事件通知。适用于进度条概览、波形卡片和章节预览。
 
@@ -219,6 +227,8 @@ controller.abort();
 
 ## cancelFullWaveform(taskId)
 
+签名：`fb.audio.cancelFullWaveform(taskId: string): Promise<AudioCancelFullWaveformResponse>`
+
 按 `pending` 应答里的 `taskId` 取消一个 `generateFullWaveform` 请求，只认发起请求的调用方。`generateFullWaveform` 在 `signal` 中止和超时时已经自动调用它；手里拿的是 `fb2k.invoke` 返回的 `taskId` 时直接调它。
 
 | 参数 | 类型 | 说明 |
@@ -238,6 +248,8 @@ if (pending.status === 'pending') {
 ```
 
 ## decodePcm(path, options?)
+
+签名：`fb.audio.decodePcm(path: string, options?: DecodePcmOptions): Promise<PcmBuffer>`
 
 实验性 API，后续版本可能发生变化。
 
@@ -297,6 +309,8 @@ try {
 ```
 
 ## cancelDecodePcm(taskId)
+
+签名：`fb.audio.cancelDecodePcm(taskId: string): Promise<AudioCancelDecodePcmResponse>`
 
 实验性 API，后续版本可能发生变化。
 
@@ -398,6 +412,8 @@ const { removed } = res;
 
 ## analyzeBPM(path, options?)
 
+签名：`fb.audio.analyzeBPM(path: string): Promise<AudioAnalyzeBPMResponse>`
+
 读取文件的 `BPM` 标签，宿主不做节拍检测。没有标签、或标签不是 0 到 500 之间（不含两端）的数字时，返回 `success: false` 与 `code: 'NOT_FOUND'`。
 
 | 参数 | 类型 | 说明 |
@@ -414,6 +430,8 @@ if (result.success) {
 
 ## setChannelMode(mode)
 
+签名：`fb.audio.setChannelMode(mode: NonNullable<AudioSetChannelModeParams['mode']>): Promise<AudioSetChannelModeResponse>`
+
 配置可视化流包含的声道分量，作用于频谱帧与 `getWaveform()`，不影响实际音频播放输出。不支持的 `mode` 取值以 `INVALID_PARAMS` 失败。
 
 | 参数 | 类型 | 说明 |
@@ -428,6 +446,8 @@ const { mode } = res;
 
 ## getSpectrumDebugState()
 
+签名：`fb.audio.getSpectrumDebugState(): Promise<AudioGetSpectrumDebugStateResponse>`
+
 获取频谱系统内部调试状态。返回当前订阅列表（每项带 `scale`、`backgroundThrottle` 与频率范围）、分发目标、各订阅请求值中最大的 FFT/FPS/Bands、`framesComputed`、推帧计时线程的状态（`timerRunning`、`beatSource`、`beatIntervalMs`、`beatsCoalesced`）等诊断信息。
 
 ```javascript
@@ -437,6 +457,8 @@ console.log(debug.subscriptions, debug.effectiveFps);
 ```
 
 ## getPcmDebugState()
+
+签名：`fb.audio.getPcmDebugState(): Promise<AudioGetPcmDebugStateResponse>`
 
 实验性 API，后续版本可能发生变化。
 
@@ -471,6 +493,48 @@ console.log(output.volume, output.volumePercent);
 const stream = await fb.audio.getStreamInfo();
 if (stream.success === false) throw new Error(stream.error);
 console.log(stream.channels, stream.sampleRate);
+```
+
+## getAudioStreams()
+
+签名：`fb.audio.getAudioStreams(path: string): Promise<AudioGetAudioStreamsResponse>`
+
+实验性 API，后续版本可能发生变化。
+
+列出文件的音频流，并标出默认流（`default`）和 foobar2000 解码的那一路（`selected`）。输入不提供流信息的文件，`streams` 为空。与交付实时 PCM 的 `subscribeStream()` 无关。
+
+```javascript
+const res = await fb.audio.getAudioStreams('D:\\Video\\movie.mkv');
+if (res.success === false) throw new Error(res.error);
+for (const stream of res.streams) {
+  console.log(stream.index, stream.codec, stream.language, stream.selected);
+}
+```
+
+## getAudioStreamSelection()
+
+签名：`fb.audio.getAudioStreamSelection(path: string): Promise<AudioGetAudioStreamSelectionResponse>`
+
+实验性 API，后续版本可能发生变化。
+
+返回 `selectedIndex`，即 foobar2000 解码的那一路；文件的输入不提供流信息时为 `null`。路径被 `getAudioStreams()` 或 `setAudioStream()` 处理过之后不再读文件，适合轮询。
+
+## setAudioStream()
+
+签名：`fb.audio.setAudioStream(path: string, index?: number, options?: { restart?: boolean }): Promise<AudioSetAudioStreamResponse>`
+
+实验性 API，后续版本可能发生变化。
+
+保存 foobar2000 解码该文件的哪一路音频流，作为与自带流选择器共用的用户偏好。省略 `index` 则改回默认流。`index` 超过流数量时返回 `INVALID_PARAMS`；文件没有可选的流时返回 `NOT_SUPPORTED`。
+
+流在文件重新打开时才换。文件正是正在播放的曲目且选择变了时，宿主在当前位置重启该曲目（`restarted: true`）；传 `restart: false` 则不打断播放，新流在下次打开时生效。
+
+要跟踪选择的变化：通过本方法做的改动，监听 `audio:audioStreamChanged`；别处的改动（如自带流选择器）以该文件曲目的 `metadb:changed` 送达页面，正在播放的曲目另有 `playback:edited`，收到后重新调用 `getAudioStreams()`。
+
+```javascript
+const res = await fb.audio.setAudioStream('D:\\Video\\movie.mkv', 1);
+if (res.success === false) throw new Error(res.error);
+console.log(res.selectedIndex, res.restarted);
 ```
 
 ## isVisualizationAvailable()

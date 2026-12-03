@@ -1,5 +1,95 @@
 # Changelog
 
+## v2.3.0 (Unreleased)
+
+### New features
+
+#### Audio
+- **Read and switch the audio stream of a multi-stream file**: [`audio.getAudioStreams`](./api/audio.md#audio-getaudiostreams) lists the audio streams of a file with their index, codec, bitrate and language, and marks the default stream and the selected one. [`audio.getAudioStreamSelection`](./api/audio.md#audio-getaudiostreamselection) reads the selected stream alone and suits polling. [`audio.setAudioStream`](./api/audio.md#audio-setaudiostream) stores the choice in the preference that foobar2000's own stream selector shares. A stream changes when the file is opened again, so the host restarts the playing track at its current position; pass `restart: false` to skip that. [`audio:audioStreamChanged`](./api/events.md#audio-audiostreamchanged) follows changes made through `audio.setAudioStream`; a change made elsewhere reaches the page as `metadb:changed`. These methods are experimental.
+
+#### Templates and user interface modules
+- **Switch the global template from a page**: [`webview.getTemplates`](./api/webview.md#webview-gettemplates) lists the templates that can be loaded, and [`webview.setTemplate`](./api/webview.md#webview-settemplate) makes one the global active template and reloads the windows and panels that follow it. The calling page receives the response before it reloads.
+- **Switch the foobar2000 user interface module**: [`ui.getModules`](./api/ui.md#ui-getmodules) lists the registered modules, such as the Default User Interface and Columns UI, and [`ui.setModule`](./api/ui.md#ui-setmodule) makes one the module foobar2000 loads and restarts foobar2000. These methods are experimental.
+- **Menu entries for both**: View > WebView2 UI in the foobar2000 main menu gains Template and User interface module submenus. They also appear in the menu bar of other user interface modules, so a user can switch back to this plugin from there. Switching the module asks for confirmation before foobar2000 restarts.
+
+#### Theme installation
+- **With no theme to load, the main window shows a built-in page that installs themes**: drag a theme's `.zip` file or folder onto the window, or pick one on the page, and the theme is copied into the template folder, becomes the global active template and loads at once. The page also links to the template folder, the default theme download and the preferences. It replaces the API test page shown there before. See [Install from the built-in page](./how-to/install-theme.md#install-from-the-built-in-page).
+
+#### Library
+- **Add many tracks to a playlist by query without sending paths back**: [`library.createList`](./api/library.md#library-createlist) keeps the tracks matching a query as a list in the host and returns its `listId`. [`library.addListToPlaylist`](./api/library.md#library-addlisttoplaylist) adds tracks of that list to a playlist by position: the whole list, or a reversed, sliced or reordered selection. [`library.getListTracks`](./api/library.md#library-getlisttracks) reads the list a page at a time, and [`library.releaseList`](./api/library.md#library-releaselist) releases it. Paths do not travel through the page, and the host does not check them one by one. These methods are experimental.
+
+#### Tray and menus
+- **Slider step and star count**: a `slider` row takes `step`, the change per mouse wheel notch or arrow key press, which defaults to a twentieth of the range. On a `rating` row, `max` sets the number of stars, from 1 to 10. Both apply to the tray menu and to [`fb.menu.show()`](./sdk/menu.md#menupopupitem). The native tray menu offers a slider in steps of `step`, or in five stops when that would exceed 21 entries.
+- **Tray rows that follow the host state**: a row with `hostState` and `states` shows the label and icon of the current playback, mute or playback order state. A leaf with `playbackOrder` switches to that order and is checked while the order is active. A slider with `bind: 'volume'` shows and sets the playback volume, and `volumeScale` chooses how its position maps to decibels. `playbackAction` also accepts `toggle-mute`, `volume-up` and `volume-down`. The plugin fills these rows each time the menu opens and runs them natively, so they stay current and keep working while the page is suspended, for example while the window is hidden to the tray. See [Rows that follow host state](./sdk/tray.md#rows-that-follow-host-state).
+- **Separate actions for the click, double click and middle click of the tray icon**: [`tray.setClickAction`](./api/tray.md#tray-setclickaction) takes `gesture`: `click`, `doubleClick` or `middleClick`. Besides `toggleMainWindow`, it accepts `showMainWindow`, which shows and focuses the main window without ever hiding it, and the playback actions of `playbackAction`. These actions run natively. By default a double click runs the click action once, and a middle click does nothing.
+
+#### HTTP
+- **[`fb.http.request()`](./sdk/http.md#request-url-options) accepts `signal` to limit the whole request**: it replaces the default limit of `timeout` plus 5 seconds. Since `timeout` applies to each network phase, a large or slow response can need longer than that default; pass, for example, `AbortSignal.timeout(300000)`. Aborting the signal cancels the request on the host.
+
+#### Local media
+- **[`MediaElementFollower`](./sdk/media.md#following-playback) can stop following without releasing its source**: `suspend()` pauses the element and stops following, for example while a view is hidden. The source and its buffered data stay loaded, and `resume()` continues from there; after a short suspension the element catches up without seeking. Before, `dispose()` was the only way to stop the follower, and showing the view again meant loading and buffering the file again.
+
+### Changes
+
+#### Security
+- **Pages can no longer change the security settings in Advanced Preferences**: [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) fails with `PERMISSION_DENIED` for this plugin's entries that allow local-network requests, invalid TLS certificates and insecure HTTP. A script injected into a page could otherwise turn these protections off. Change them under Preferences → Advanced → Tools → WebView UI. Reading and resetting them work as before.
+- **A page can only set a development server on this computer**: [`window.setDevServerConfig`](./api/window.md#window-setdevserverconfig) accepts a `devServerUrl` on `localhost`, `127.x.x.x` or `[::1]`, or an empty string. Any other address fails with `PERMISSION_DENIED` and changes neither setting, because pages from the development server get the full API. The developer page in Preferences still accepts any address.
+
+#### UI language
+- **Auto in Component language follows the Windows UI language**: it followed foobar2000's display language before. A localized foobar2000 on an English Windows now shows the plugin in English; choose 中文 under Component language in the preferences for Chinese. Menu commands from foobar2000 and other components keep their own language.
+- **The built-in "Frontend not found" page is available in Chinese.**
+
+#### HTTP
+- **[`fb.http.download()`](./sdk/http.md#download-url-saveto-options) without `async` waits for the file however long it takes**: it blocked the host until the file was written, and `fb2k.invoke()` stopped waiting after 30 seconds while the download went on. It now downloads asynchronously and resolves with the same result once the file is written, without blocking foobar2000 meanwhile. These downloads therefore emit `http:downloadComplete` as well, so a page that listens to that event also receives them. Pass `async: false` for a blocking download.
+- **Requests beyond 10 at a time wait in a queue**: they failed at once before. Up to 64 requests wait, and [`http.abort`](./api/http.md#http-abort) ends a waiting request at once. A request that arrives while 64 are waiting fails with `OPERATION_FAILED`.
+- **Requests with `async: false` no longer block foobar2000**: the request runs on a worker thread. The response and the ways it can fail are unchanged.
+- **A failed download leaves the existing file unchanged**: [`http.download`](./api/http.md#http-download) writes to `<saveTo>.part` and replaces the target only when the download completes.
+- **The default User-Agent carries the plugin version**: `foo_ui_webview2/<version> (WinHTTP)` replaces `foo_ui_webview2/1.0 (WinHTTP)`.
+- **The window behavior trace no longer records request contents**: for `http.*` calls it records only the scheme, host and port of the URL, and leaves out the headers and the body.
+- **More local addresses are refused**: `0.x.x.x`, multicast and reserved IPv4 addresses, and private IPv4 addresses inside NAT64 or 6to4 IPv6 addresses, are refused like other local-network destinations unless local network access is allowed.
+
+### Fixed
+
+#### Context menu
+- **The main window's context menu matches the foobar2000 main menu**: the menu that [`ui.showContextMenu`](./api/ui.md#ui-showcontextmenu) opens listed a fixed set of commands. It now holds the same commands as the foobar2000 main menu, including those of other components, with their check marks and disabled states. Holding Shift while the menu opens also shows the commands that foobar2000 hides by default. Reload UI moved from View to the bottom of the menu, next to Developer Tools.
+
+#### Panels
+- **Transparent areas of a panel show the background of the container around it**: in 2.2.0, a panel inside a container that draws its own background, such as a gradient or an image, showed a flat colour where the page draws none. The panel now asks its container for the background at its position. When the container provides none, the host's background colour is used, as in 2.2.0.
+
+#### Window backdrop
+- **The Acrylic backdrop no longer goes missing after a restart**: with Acrylic as the default window backdrop, the main window sometimes started without it. The window now applies the backdrop again once it is visible, including the first time it is shown from the tray.
+
+#### Templates
+- **Switching the template reloads windows that fell back to the local template**: while `Use development server (HMR hot reload)` was checked, switching the global template changed only the setting. A window that showed the local template because the server could not be reached kept the old template until foobar2000 restarted. Such a window now reloads with the new template. A window that shows the development server's page keeps it.
+
+#### Preferences
+- **Scroll bars on the plugin's preference pages follow dark mode**: they stayed light while foobar2000 was in dark mode.
+
+#### Artwork
+- **Replaced cover files are read again**: the host compares the size and modification time of a cover's files to tell whether its scaled copy and `ETag` are current, but it could not read them for local files. A cover replaced on disk therefore kept its old image until foobar2000 restarted or the host dropped it from its cache. To reload such a cover in a page, see the [usage notes](./api/artwork.md#usage-notes).
+- **A slow cover no longer holds up the covers behind it**: cover URLs were served one at a time, so a cover on an unreachable network share delayed every other cover. Covers on network shares, mapped network drives and cloud-only files now wait in a queue of their own.
+- **Scripts on other origins can read a cover's `ETag`**: a page that stores covers itself can send it back in `If-None-Match` and receives `304 Not Modified` while the cover is unchanged.
+- **Covers that were not found no longer take up more memory over time**: the host remembers each one for 30 seconds to skip repeated lookups, but it forgot one only when the same cover was requested again.
+
+#### Bridge calls
+- **A dialog left open for more than 30 seconds no longer loses the choice**: `fb2k.invoke()` rejected the call with `TIMEOUT` after 30 seconds and dropped the answer that came when the dialog closed. A call that opens a modal dialog or a menu, such as [`dialog.openFile`](./api/dialog.md#dialog-openfile), now waits until it closes. See [operation results](./reference/bridge.md#operation-results).
+- **A malformed call fails at once**: a call whose `method` is not a string, or whose `params` is not an object, such as `fb2k.invoke('playback.getState', [1])`, got no answer and was rejected with `TIMEOUT` after 30 seconds. It now fails with `INVALID_REQUEST` or `INVALID_PARAMS`.
+
+#### HTTP
+- A redirect whose `Location` is a relative address is followed; it failed with `Invalid URL`.
+- A response or download shorter than its `Content-Length` fails with `OPERATION_FAILED`; it was reported as successful.
+- [`http.abort`](./api/http.md#http-abort) cancels a request at any stage, including while it connects and while it waits for the response.
+- `contentLength` is reported when the server sends the header name in lowercase.
+- The console log records only the scheme, host and port of a request, not its path and query, which can carry tokens.
+
+#### Audio
+- **A spectrum subscription made after the last one was removed delivers frames at once**: removing the last subscription closed the visualization stream, and the new stream started without history. No frame arrived until it held a full window, about 1.5 s for an `fftSize` of 65536 at 44.1 kHz. The stream now stays open, so a page can unsubscribe while its spectrum is hidden and subscribe again when it is shown. After a seek or a track change while no subscription exists, the first frame still waits for a full window.
+
+#### Local media
+- **[`MediaElementFollower`](./sdk/media.md#chapter-subsongs) no longer freezes the picture between consecutive chapters of a file**: when playback moved on to the next chapter, the follower sought to the chapter's start, and sought again when the host reported the playing state. The element was usually there already, but each seek made it decode again from a keyframe, so the picture froze briefly. The video now continues from the current frame, and an error below 250 ms is corrected through the playback rate, as during playback. The same applies when playback resumes after a pause. Jumping to another chapter and seeking still align at once.
+- **[`MediaElementFollower`](./sdk/media.md#following-playback) no longer seeks every 100 ms while foobar2000 is paused or stopped**: each seek dropped the element's `readyState` to `HAVE_METADATA` until the frame was ready again, so a page that checks `readyState` could treat a loaded video as still loading. The element now moves only when it is 50 ms or more away from the host position, or when the host seeks.
+- **`setSource` for the same file while its URL is still being requested settles with that request**: it resolved at once, before the element had a source, and did not reject when that request failed.
+
 ## v2.2.0 (2026-11-11)
 
 ### New features

@@ -89,7 +89,7 @@ Each entry below summarizes a component, linking to its reference page with attr
 | --- | --- |
 | [`<fb-properties-panel>`](./metadata#fb-properties-panel) | Read-only track properties panel |
 | [`<fb-search-bar>`](./metadata#fb-search-bar) | Media library search input |
-| [`<fb-console>`](./metadata#fb-console) | foobar2000 console viewer |
+| [`<fb-console>`](./metadata#fb-console) | Component log viewer |
 
 ### I. Media Library (2)
 

@@ -740,14 +740,14 @@ await fb2k.invoke('playlist.addPathsSequential', { paths: ['C:\\Music\\a.flac', 
 ### playlist.convertToAutoplaylist
 
 <!-- api-schema:begin playlist.convertToAutoplaylist -->
-Turn an existing playlist into an autoplaylist; its tracks are replaced by the query results. Fails with `OPERATION_FAILED` when foobar2000 refuses, for instance because the playlist is already an autoplaylist.
+Turn an existing playlist into an autoplaylist; its tracks are replaced by the query results. Fails with `OPERATION_FAILED` when foobar2000 refuses, for instance because the playlist is already an autoplaylist. A query that foobar2000 cannot parse empties the playlist, and the call still succeeds.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `playlist` | `integer` | No | Index of the playlist to convert; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. At least `0`. |
 | `playlistGuid` | `string` | No | Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. |
 | `query` | `string` | Yes | Library query that selects the tracks, in foobar2000's query syntax. Must not be empty. |
-| `sort` | `string` | No | Title Formatting pattern to sort the results by; empty, library order. Default: `""`. |
+| `sort` | `string` | No | Title Formatting pattern to sort the results by. When set, it overrides a `SORT BY` clause in `query`. When empty, the results follow that clause, or library order if there is none. For descending order, write `SORT DESCENDING BY <pattern>` in `query` and leave this empty. Default: `""`. |
 | `keepSorted` | `boolean` | No | Keep the playlist sorted by `sort`: when set, the user cannot reorder its tracks. Default: `false`. |
 
 **Returns**
@@ -767,13 +767,13 @@ await fb2k.invoke('playlist.convertToAutoplaylist', { playlist: 0, query: '%genr
 ### playlist.createAutoplaylist
 
 <!-- api-schema:begin playlist.createAutoplaylist -->
-Create a playlist that foobar2000 fills from a library query and keeps up to date. An autoplaylist foobar2000 refuses to set up fails with `OPERATION_FAILED`, and the new playlist is removed again.
+Create a playlist that foobar2000 fills from a library query and keeps up to date. An autoplaylist foobar2000 refuses to set up fails with `OPERATION_FAILED`, and the new playlist is removed again. A query that foobar2000 cannot parse gives an empty playlist, and the call still succeeds.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | `string` | No | Name of the new playlist. Default: `"New Autoplaylist"`. |
 | `query` | `string` | Yes | Library query that selects the tracks, in foobar2000's query syntax. Must not be empty. |
-| `sort` | `string` | No | Title Formatting pattern to sort the results by; empty, library order. Default: `""`. |
+| `sort` | `string` | No | Title Formatting pattern to sort the results by. When set, it overrides a `SORT BY` clause in `query`. When empty, the results follow that clause, or library order if there is none. For descending order, write `SORT DESCENDING BY <pattern>` in `query` and leave this empty. Default: `""`. |
 | `keepSorted` | `boolean` | No | Keep the playlist sorted by `sort`: when set, the user cannot reorder its tracks. Default: `false`. |
 
 **Returns**

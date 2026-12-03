@@ -8,16 +8,16 @@
 - 默认禁止访问内网地址（SSRF 防护），包括 IPv4/IPv6 私有地址
 - **重定向安全**: 每次重定向跳转都会重新检查 SSRF 规则，最多 10 次跳转
 - 单次响应体上限 100MB，单次下载上限 500MB
-- 最大并发异步请求数 10（含异步下载）
+- 最多同时执行 10 个请求（含下载与 `async: false` 的调用），其余请求排队；已有 64 个请求在排队时，新请求以 `OPERATION_FAILED` 失败
 - TLS 连接失败时返回详细诊断信息
-- 可在 foobar2000 高级设置中启用相应选项，允许访问本机与局域网地址
+- 可在 foobar2000 高级设置中启用相应选项，允许访问本机与局域网地址；页面无法修改这一选项
 - 建议仅用于访问可信的外部 API
 
 :::
 
 ## 自定义 User-Agent
 
-传入 `headers: { 'User-Agent': 'MyTheme/1.0' }` 即可标识自己的主题，适用于 GET、POST、PUT、DELETE、PATCH、HEAD 和下载。不指定时，宿主发送 `foo_ui_webview2/1.0 (WinHTTP)`。
+传入 `headers: { 'User-Agent': 'MyTheme/1.0' }` 即可标识自己的主题，适用于 GET、POST、PUT、DELETE、PATCH、HEAD 和下载。不指定时，宿主发送 `foo_ui_webview2/<版本号> (WinHTTP)`，版本号是组件的版本。
 
 自定义请求头仅用于首次请求。重定向后不再携带，`User-Agent` 也恢复为宿主默认值。如果服务要求每次请求都使用你的 User-Agent，应直接请求最终 URL。
 
@@ -85,13 +85,13 @@ const result = await fb2k.invoke('http.get', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）不能为空。 |
+| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）。不能为空。 |
 | `headers` | `Record<string, string>` | 否 | 自定义 HTTP 请求头（User-Agent 可覆盖首次请求的宿主默认值；键名或键值包含换行符的请求头将被直接丢弃；发生重定向后将丢弃全部自定义头并恢复 User-Agent 为宿主默认值） |
-| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）默认 `30000`。 |
-| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应）默认 `true`。 |
-| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）默认 `"follow"`。 |
-| `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | 否 | 响应体数据格式（text 返回纯文本；base64 及其别名 arraybuffer、binary 返回 Base64 编码字符串）默认 `"text"`。 |
-| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）默认 `false`。 |
+| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）。默认 `30000`。 |
+| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应，fb2k.invoke() 最多等待 30 秒）。默认 `true`。 |
+| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）。默认 `"follow"`。 |
+| `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | 否 | 响应体数据格式（text 返回纯文本；base64 及其别名 arraybuffer、binary 返回 Base64 编码字符串）。默认 `"text"`。 |
+| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）。默认 `false`。 |
 
 **返回值**
 
@@ -100,7 +100,7 @@ const result = await fb2k.invoke('http.get', {
 | `requestId` | `string` | 异步请求任务分配的唯一标识符 requestId（仅在异步回执中提供，用于关联 http:response 或传给 http.abort） |
 | `async` | `boolean` | 是否为异步任务回执（异步模式下固定为 true） |
 | `status` | `integer` | HTTP 状态码（仅在同步请求完成时提供） |
-| `headers` | `Record<string, string>` | 响应头键值对（键名转为小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
+| `headers` | `Record<string, string>` | 响应头键值对（键名保持服务器给出的大小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
 | `body` | `string` | 响应体内容（依据 responseType 格式化；仅在同步请求完成时提供） |
 | `responseType` | `"text" \| "base64"` | 响应体内容的编码格式（text 或 base64；仅在同步请求完成时提供） |
 
@@ -114,14 +114,14 @@ const result = await fb2k.invoke('http.get', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）不能为空。 |
+| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）。不能为空。 |
 | `body` | `any` | 否 | 请求体内容（字符串原样发送，对象或数组序列化为 JSON 文本发送，其余类型作为空请求体发送） |
 | `headers` | `Record<string, string>` | 否 | 自定义 HTTP 请求头（User-Agent 可覆盖首次请求的宿主默认值；键名或键值包含换行符的请求头将被直接丢弃；发生重定向后将丢弃全部自定义头并恢复 User-Agent 为宿主默认值） |
-| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）默认 `30000`。 |
-| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应）默认 `true`。 |
-| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）默认 `"follow"`。 |
-| `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | 否 | 响应体数据格式（text 返回纯文本；base64 及其别名 arraybuffer、binary 返回 Base64 编码字符串）默认 `"text"`。 |
-| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）默认 `false`。 |
+| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）。默认 `30000`。 |
+| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应，fb2k.invoke() 最多等待 30 秒）。默认 `true`。 |
+| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）。默认 `"follow"`。 |
+| `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | 否 | 响应体数据格式（text 返回纯文本；base64 及其别名 arraybuffer、binary 返回 Base64 编码字符串）。默认 `"text"`。 |
+| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）。默认 `false`。 |
 
 **返回值**
 
@@ -130,7 +130,7 @@ const result = await fb2k.invoke('http.get', {
 | `requestId` | `string` | 异步请求任务分配的唯一标识符 requestId（仅在异步回执中提供，用于关联 http:response 或传给 http.abort） |
 | `async` | `boolean` | 是否为异步任务回执（异步模式下固定为 true） |
 | `status` | `integer` | HTTP 状态码（仅在同步请求完成时提供） |
-| `headers` | `Record<string, string>` | 响应头键值对（键名转为小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
+| `headers` | `Record<string, string>` | 响应头键值对（键名保持服务器给出的大小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
 | `body` | `string` | 响应体内容（依据 responseType 格式化；仅在同步请求完成时提供） |
 | `responseType` | `"text" \| "base64"` | 响应体内容的编码格式（text 或 base64；仅在同步请求完成时提供） |
 
@@ -144,12 +144,12 @@ const result = await fb2k.invoke('http.get', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）不能为空。 |
+| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）。不能为空。 |
 | `headers` | `Record<string, string>` | 否 | 自定义 HTTP 请求头（User-Agent 可覆盖首次请求的宿主默认值；键名或键值包含换行符的请求头将被直接丢弃；发生重定向后将丢弃全部自定义头并恢复 User-Agent 为宿主默认值） |
-| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）默认 `30000`。 |
-| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应）默认 `true`。 |
-| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）默认 `"follow"`。 |
-| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）默认 `false`。 |
+| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）。默认 `30000`。 |
+| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应，fb2k.invoke() 最多等待 30 秒）。默认 `true`。 |
+| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）。默认 `"follow"`。 |
+| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）。默认 `false`。 |
 
 **返回值**
 
@@ -158,7 +158,7 @@ const result = await fb2k.invoke('http.get', {
 | `requestId` | `string` | 异步请求任务分配的唯一标识符 requestId（仅在异步回执中提供，用于关联 http:response 或传给 http.abort） |
 | `async` | `boolean` | 是否为异步任务回执（异步模式下固定为 true） |
 | `status` | `integer` | HTTP 状态码（仅在同步请求完成时提供） |
-| `headers` | `Record<string, string>` | 响应头键值对（键名转为小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
+| `headers` | `Record<string, string>` | 响应头键值对（键名保持服务器给出的大小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
 | `body` | `string` | 响应体内容（HEAD 请求固定为空字符串；仅在同步请求完成时提供） |
 | `responseType` | `"text" \| "base64"` | 响应体编码格式（HEAD 请求固定为 text；仅在同步请求完成时提供） |
 | `contentLength` | `integer` | 数值形式的 Content-Length 响应头（仅在同步请求完成且服务端返回合法数字时提供） |
@@ -173,14 +173,14 @@ const result = await fb2k.invoke('http.get', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）不能为空。 |
+| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）。不能为空。 |
 | `body` | `any` | 否 | 请求体内容（字符串原样发送，对象或数组序列化为 JSON 文本发送，其余类型作为空请求体发送） |
 | `headers` | `Record<string, string>` | 否 | 自定义 HTTP 请求头（User-Agent 可覆盖首次请求的宿主默认值；键名或键值包含换行符的请求头将被直接丢弃；发生重定向后将丢弃全部自定义头并恢复 User-Agent 为宿主默认值） |
-| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）默认 `30000`。 |
-| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应）默认 `true`。 |
-| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）默认 `"follow"`。 |
-| `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | 否 | 响应体数据格式（text 返回纯文本；base64 及其别名 arraybuffer、binary 返回 Base64 编码字符串）默认 `"text"`。 |
-| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）默认 `false`。 |
+| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）。默认 `30000`。 |
+| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应，fb2k.invoke() 最多等待 30 秒）。默认 `true`。 |
+| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）。默认 `"follow"`。 |
+| `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | 否 | 响应体数据格式（text 返回纯文本；base64 及其别名 arraybuffer、binary 返回 Base64 编码字符串）。默认 `"text"`。 |
+| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）。默认 `false`。 |
 
 **返回值**
 
@@ -189,7 +189,7 @@ const result = await fb2k.invoke('http.get', {
 | `requestId` | `string` | 异步请求任务分配的唯一标识符 requestId（仅在异步回执中提供，用于关联 http:response 或传给 http.abort） |
 | `async` | `boolean` | 是否为异步任务回执（异步模式下固定为 true） |
 | `status` | `integer` | HTTP 状态码（仅在同步请求完成时提供） |
-| `headers` | `Record<string, string>` | 响应头键值对（键名转为小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
+| `headers` | `Record<string, string>` | 响应头键值对（键名保持服务器给出的大小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
 | `body` | `string` | 响应体内容（依据 responseType 格式化；仅在同步请求完成时提供） |
 | `responseType` | `"text" \| "base64"` | 响应体内容的编码格式（text 或 base64；仅在同步请求完成时提供） |
 
@@ -203,14 +203,14 @@ const result = await fb2k.invoke('http.get', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）不能为空。 |
+| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）。不能为空。 |
 | `body` | `any` | 否 | 请求体内容（字符串原样发送，对象或数组序列化为 JSON 文本发送，其余类型作为空请求体发送） |
 | `headers` | `Record<string, string>` | 否 | 自定义 HTTP 请求头（User-Agent 可覆盖首次请求的宿主默认值；键名或键值包含换行符的请求头将被直接丢弃；发生重定向后将丢弃全部自定义头并恢复 User-Agent 为宿主默认值） |
-| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）默认 `30000`。 |
-| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应）默认 `true`。 |
-| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）默认 `"follow"`。 |
-| `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | 否 | 响应体数据格式（text 返回纯文本；base64 及其别名 arraybuffer、binary 返回 Base64 编码字符串）默认 `"text"`。 |
-| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）默认 `false`。 |
+| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）。默认 `30000`。 |
+| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应，fb2k.invoke() 最多等待 30 秒）。默认 `true`。 |
+| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）。默认 `"follow"`。 |
+| `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | 否 | 响应体数据格式（text 返回纯文本；base64 及其别名 arraybuffer、binary 返回 Base64 编码字符串）。默认 `"text"`。 |
+| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）。默认 `false`。 |
 
 **返回值**
 
@@ -219,7 +219,7 @@ const result = await fb2k.invoke('http.get', {
 | `requestId` | `string` | 异步请求任务分配的唯一标识符 requestId（仅在异步回执中提供，用于关联 http:response 或传给 http.abort） |
 | `async` | `boolean` | 是否为异步任务回执（异步模式下固定为 true） |
 | `status` | `integer` | HTTP 状态码（仅在同步请求完成时提供） |
-| `headers` | `Record<string, string>` | 响应头键值对（键名转为小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
+| `headers` | `Record<string, string>` | 响应头键值对（键名保持服务器给出的大小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
 | `body` | `string` | 响应体内容（依据 responseType 格式化；仅在同步请求完成时提供） |
 | `responseType` | `"text" \| "base64"` | 响应体内容的编码格式（text 或 base64；仅在同步请求完成时提供） |
 
@@ -233,14 +233,14 @@ const result = await fb2k.invoke('http.get', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）不能为空。 |
+| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）。不能为空。 |
 | `body` | `any` | 否 | 请求体内容（字符串原样发送，对象或数组序列化为 JSON 文本发送，其余类型作为空请求体发送） |
 | `headers` | `Record<string, string>` | 否 | 自定义 HTTP 请求头（User-Agent 可覆盖首次请求的宿主默认值；键名或键值包含换行符的请求头将被直接丢弃；发生重定向后将丢弃全部自定义头并恢复 User-Agent 为宿主默认值） |
-| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）默认 `30000`。 |
-| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应）默认 `true`。 |
-| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）默认 `"follow"`。 |
-| `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | 否 | 响应体数据格式（text 返回纯文本；base64 及其别名 arraybuffer、binary 返回 Base64 编码字符串）默认 `"text"`。 |
-| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）默认 `false`。 |
+| `timeout` | `integer` | 否 | 域名解析、建立连接、发送数据与接收响应各自的超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）。默认 `30000`。 |
+| `async` | `boolean` | 否 | 是否以异步模式执行（默认 true，立即返回任务回执并通过 http:response 派发响应；传 false 时阻塞当前调用至接收到响应，fb2k.invoke() 最多等待 30 秒）。默认 `true`。 |
+| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多自动跟随 10 次重定向；error 在遇到重定向时以 OPERATION_FAILED 报错；manual 原样返回重定向响应）。默认 `"follow"`。 |
+| `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | 否 | 响应体数据格式（text 返回纯文本；base64 及其别名 arraybuffer、binary 返回 Base64 编码字符串）。默认 `"text"`。 |
+| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）。默认 `false`。 |
 
 **返回值**
 
@@ -249,7 +249,7 @@ const result = await fb2k.invoke('http.get', {
 | `requestId` | `string` | 异步请求任务分配的唯一标识符 requestId（仅在异步回执中提供，用于关联 http:response 或传给 http.abort） |
 | `async` | `boolean` | 是否为异步任务回执（异步模式下固定为 true） |
 | `status` | `integer` | HTTP 状态码（仅在同步请求完成时提供） |
-| `headers` | `Record<string, string>` | 响应头键值对（键名转为小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
+| `headers` | `Record<string, string>` | 响应头键值对（键名保持服务器给出的大小写；重复响应头以最后出现的数值为准；仅在同步请求完成时提供） |
 | `body` | `string` | 响应体内容（依据 responseType 格式化；仅在同步请求完成时提供） |
 | `responseType` | `"text" \| "base64"` | 响应体内容的编码格式（text 或 base64；仅在同步请求完成时提供） |
 
@@ -263,7 +263,7 @@ const result = await fb2k.invoke('http.get', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `requestId` | `string` | 是 | 待中止请求或下载任务的唯一标识符 requestId不能为空。 |
+| `requestId` | `string` | 是 | 待中止请求或下载任务的唯一标识符 requestId。不能为空。 |
 
 **返回值**
 
@@ -305,13 +305,13 @@ if (result.cancelled) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `url` | `string` | 是 | 目标下载资源的 URL（仅支持 http 与 https 协议）不能为空。 |
-| `saveTo` | `string` | 是 | 待保存的目标文件路径（支持路径变量展开并自动创建缺失的父级目录；若目标文件已存在将被覆盖）不能为空。 |
+| `url` | `string` | 是 | 目标下载资源的 URL（仅支持 http 与 https 协议）。不能为空。 |
+| `saveTo` | `string` | 是 | 待保存的目标文件路径（支持路径变量展开并自动创建缺失的父级目录；下载先写入 `<saveTo>.part`，完成后才替换已有文件，下载失败时已有文件保持不变）。不能为空。 |
 | `headers` | `Record<string, string>` | 否 | 自定义 HTTP 请求头（User-Agent 可覆盖首次请求的宿主默认值；包含换行符的请求头将被丢弃；发生重定向后将丢弃自定义头） |
-| `timeout` | `integer` | 否 | 各阶段网络超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）默认 `60000`。 |
-| `async` | `boolean` | 否 | 是否以异步模式下载（默认 false，阻塞调用至文件写入完成；传 true 立即返回回执并通过 http:downloadComplete 派发结果）默认 `false`。 |
-| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多跟随 10 次重定向；error 遇到重定向报错；manual 原样保存重定向响应）默认 `"follow"`。 |
-| `insecureTls` | `boolean` | 否 | 是否允许无效或自签名 TLS 证书（须宿主全局设置开启方可生效）默认 `false`。 |
+| `timeout` | `integer` | 否 | 各阶段网络超时时间（单位毫秒；传入 0 或负数保留 WinHTTP 默认值）。默认 `60000`。 |
+| `async` | `boolean` | 否 | 是否以异步模式下载（默认 false，阻塞调用至文件写入完成，fb2k.invoke() 最多等待 30 秒，可能更久的下载请传 true；传 true 立即返回回执并通过 http:downloadComplete 派发结果）。默认 `false`。 |
+| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多跟随 10 次重定向；error 遇到重定向报错；manual 原样保存重定向响应）。默认 `"follow"`。 |
+| `insecureTls` | `boolean` | 否 | 是否允许无效或自签名 TLS 证书（须宿主全局设置开启方可生效）。默认 `false`。 |
 
 **返回值**
 
@@ -363,18 +363,12 @@ try {
 
 在 foobar2000 高级设置中配置 HTTP 安全选项：
 
-**Preferences → Advanced → Tools → WebView UI → HTTP Security**
+**Preferences → Advanced → Tools → WebView UI**
 
-- `Allow Internal Network`: 允许访问内网地址（默认禁用）
-- `Allow self-signed / invalid TLS certificates`: 允许 `insecureTls` 跳过 TLS 校验（默认禁用，是 `insecureTls: true` 生效的必要条件）
-- `Allowed Hosts`: 白名单域名列表（逗号分隔）
-- `Blocked Hosts`: 黑名单域名列表（逗号分隔）
+- `Allow HTTP access to local network`：允许访问本机与局域网地址（默认禁用）
+- `Allow self-signed / invalid TLS certificates for fb.http.*`：允许 `insecureTls` 跳过 TLS 校验（默认禁用，是 `insecureTls: true` 生效的必要条件）
 
-```text
-# 示例配置
-Allowed Hosts: api.example.com, cdn.example.com
-Blocked Hosts: localhost, 127.0.0.1, 192.168.*
-```
+这些选项只能由用户在首选项中修改，页面调用 `config.setAdvancedConfigValue` 写入时以 `PERMISSION_DENIED` 失败。
 
 ## 相关文档
 

@@ -11,7 +11,7 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `key` | `string` | 是 | 待读取的存储键名不能为空。 |
+| `key` | `string` | 是 | 待读取的存储键名。不能为空。 |
 | `default` | `any` | 否 | 目标键不存在时返回的默认兜底值 |
 
 **返回值**
@@ -38,7 +38,7 @@ const theme = await fb2k.invoke('config.get', { key: 'theme', default: 'light' }
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `key` | `string` | 是 | 存储键名；本组件所有页面共享同一存储空间，建议添加主题特有前缀不能为空。 |
+| `key` | `string` | 是 | 存储键名；本组件所有页面共享同一存储空间，建议添加主题特有前缀。不能为空。 |
 | `value` | `any` | 是 | 待存储的值，支持任意可序列化的 JSON 数据；顶层 `null` 会被视作无效键值拒绝，清除键请调用 `config.remove`，嵌套对象或数组内的 `null` 照常保留 |
 
 **返回值**
@@ -61,7 +61,7 @@ await fb2k.invoke('config.set', { key: 'volume', value: 0.8 });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `key` | `string` | 是 | 待删除的存储键名不能为空。 |
+| `key` | `string` | 是 | 待删除的存储键名。不能为空。 |
 
 **返回值**
 
@@ -217,8 +217,8 @@ console.log(`当前输出: ${current.name}`);
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `outputId` | `string` | 是 | 目标输出模块 GUID，取自 `config.getOutputDevices` 返回的 `outputId`不能为空。 |
-| `deviceId` | `string` | 是 | 目标设备 GUID，取自 `config.getOutputDevices` 返回的 `deviceId`不能为空。 |
+| `outputId` | `string` | 是 | 目标输出模块 GUID，取自 `config.getOutputDevices` 返回的 `outputId`。不能为空。 |
+| `deviceId` | `string` | 是 | 目标设备 GUID，取自 `config.getOutputDevices` 返回的 `deviceId`。不能为空。 |
 
 **返回值**
 
@@ -259,8 +259,8 @@ await fb2k.invoke('config.setOutputDevice', { outputId: '{...}', deviceId: '{...
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `bufferLength` | `number` | 否 | 缓冲长度，单位为秒；若同时传入 `milliseconds` 则以此为辅助校验范围，以毫秒值为准取值 `0.05` 到 `2`（含端点）。 |
-| `milliseconds` | `number` | 否 | 缓冲长度，单位为毫秒；优先级高于 `bufferLength`取值 `50` 到 `2000`（含端点）。 |
+| `bufferLength` | `number` | 否 | 缓冲长度，单位为秒；若同时传入 `milliseconds` 则以此为辅助校验范围，以毫秒值为准。取值 `0.05` 到 `2`（含端点）。 |
+| `milliseconds` | `number` | 否 | 缓冲长度，单位为毫秒；优先级高于 `bufferLength`。取值 `50` 到 `2000`（含端点）。 |
 
 **返回值**
 
@@ -305,7 +305,7 @@ await fb2k.invoke('config.setOutputDevice', { outputId: '{...}', deviceId: '{...
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `guid` | `string` | 是 | 待查询条目的 GUID，格式形如 `{...}`不能为空。 |
+| `guid` | `string` | 是 | 待查询条目的 GUID，格式形如 `{...}`。不能为空。 |
 
 **返回值**
 
@@ -322,11 +322,11 @@ await fb2k.invoke('config.setOutputDevice', { outputId: '{...}', deviceId: '{...
 ### config.setAdvancedConfigValue
 
 <!-- api-schema:begin config.setAdvancedConfigValue -->
-写入单个高级首选项条目的值；传入的值须与条目类型严格匹配：`checkbox` 与 `radio` 需传入布尔值，`integer` 与 `string` 需传入字符串或数字（数值会以十进制文本保存，`integer` 舍去小数部分，`string` 保留六位小数）；分支节点（`branch`）及其他未知类别条目不可写入
+写入单个高级首选项条目的值；传入的值须与条目类型严格匹配：`checkbox` 与 `radio` 需传入布尔值，`integer` 与 `string` 需传入字符串或数字（数值会以十进制文本保存，`integer` 舍去小数部分，`string` 保留六位小数）；分支节点（`branch`）及其他未知类别条目不可写入；本组件的安全条目（允许访问本地网络、允许无效 TLS 证书与允许不安全的 HTTP 连接）只能在首选项中修改，写入时以 `PERMISSION_DENIED` 失败
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `guid` | `string` | 是 | 待写入条目的 GUID，格式形如 `{...}`不能为空。 |
+| `guid` | `string` | 是 | 待写入条目的 GUID，格式形如 `{...}`。不能为空。 |
 | `value` | `any` | 是 | 待写入的新值；各条目类型可接受的数据格式详见方法说明 |
 
 **返回值**
@@ -341,7 +341,7 @@ await fb2k.invoke('config.setOutputDevice', { outputId: '{...}', deviceId: '{...
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `guid` | `string` | 是 | 待重置条目的 GUID，格式形如 `{...}`不能为空。 |
+| `guid` | `string` | 是 | 待重置条目的 GUID，格式形如 `{...}`。不能为空。 |
 
 **返回值**
 
@@ -521,7 +521,7 @@ presets.forEach(p => console.log(`${p.index}: ${p.name}`));
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `index` | `integer` | 是 | 待激活的 DSP 预设在 `config.getDspPresets` 中的位置索引不小于 `0`。 |
+| `index` | `integer` | 是 | 待激活的 DSP 预设在 `config.getDspPresets` 中的位置索引。不小于 `0`。 |
 
 **返回值**
 
@@ -631,7 +631,7 @@ presets.forEach(p => console.log(`${p.index}: ${p.name}`));
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `mode` | `integer` | 否 | 以数值编号指定的音源模式（取值同 `config.getReplaygainMode`），优先级高于 `sourceMode`取值 `0` 到 `3`（含端点）。 |
+| `mode` | `integer` | 否 | 以数值编号指定的音源模式（取值同 `config.getReplaygainMode`），优先级高于 `sourceMode`。取值 `0` 到 `3`（含端点）。 |
 | `sourceMode` | `"none" \| "track" \| "album" \| "byPlaybackOrder" \| "auto"` | 否 | 以名称字符串指定的音源模式：`"none"` (0)、`"track"` (1)、`"album"` (2)、`"byPlaybackOrder"` / `"auto"` (3)；仅在未提供 `mode` 时生效 |
 
 **返回值**

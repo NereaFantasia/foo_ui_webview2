@@ -172,8 +172,8 @@ console.log(`共 ${summary.totalServices} 个服务`);
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `expandDynamic` | `boolean` | 否 | 是否展开组件在运行时动态构建的子菜单（传入 false 仅列出静态注册表）默认 `true`。 |
-| `includeHidden` | `boolean` | 否 | 是否包含宿主界面通常不显示的隐藏菜单项默认 `false`。 |
+| `expandDynamic` | `boolean` | 否 | 是否展开组件在运行时动态构建的子菜单（传入 false 仅列出静态注册表）。默认 `true`。 |
+| `includeHidden` | `boolean` | 否 | 是否包含宿主界面通常不显示的隐藏菜单项。默认 `false`。 |
 
 **返回值**
 
@@ -236,7 +236,7 @@ console.log(`共 ${summary.totalServices} 个服务`);
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `guid` | `string` | 是 | {...} 格式的命令 GUID（动态子项传入其所属父命令 GUID）不能为空。 |
+| `guid` | `string` | 是 | {...} 格式的命令 GUID（动态子项传入其所属父命令 GUID）。不能为空。 |
 | `subGuid` | `string` | 否 | 动态子项专属 subGuid（取自 getMainMenuCommands；空字符串视为未指定） |
 
 **返回值**
@@ -259,10 +259,10 @@ console.log(`共 ${summary.totalServices} 个服务`);
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `query` | `string` | 是 | 搜索关键词文本（在名称、描述与路径中匹配，忽略 ASCII 大小写）不能为空。 |
-| `expandDynamic` | `boolean` | 否 | 是否同时搜索从动态子菜单中展开的子命令默认 `true`。 |
-| `scope` | `"all" \| "mainmenu" \| "contextmenu"` | 否 | 搜索的目标菜单族范围默认 `"all"`。 |
-| `includeHidden` | `boolean` | 否 | 是否同时搜索宿主界面通常不绘制的隐藏菜单项默认 `false`。 |
+| `query` | `string` | 是 | 搜索关键词文本（在名称、描述与路径中匹配，忽略 ASCII 大小写）。不能为空。 |
+| `expandDynamic` | `boolean` | 否 | 是否同时搜索从动态子菜单中展开的子命令。默认 `true`。 |
+| `scope` | `"all" \| "mainmenu" \| "contextmenu"` | 否 | 搜索的目标菜单族范围。默认 `"all"`。 |
+| `includeHidden` | `boolean` | 否 | 是否同时搜索宿主界面通常不绘制的隐藏菜单项。默认 `false`。 |
 
 **返回值**
 
@@ -319,7 +319,7 @@ if (hit) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `includeHidden` | `boolean` | 否 | 是否包含宿主界面通常不绘制的隐藏菜单项（FORCE_OFF，仅出现在快捷键配置列表）默认 `false`。 |
+| `includeHidden` | `boolean` | 否 | 是否包含宿主界面通常不绘制的隐藏菜单项（FORCE_OFF，仅出现在快捷键配置列表）。默认 `false`。 |
 
 **返回值**
 
@@ -358,9 +358,9 @@ if (hit) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `guid` | `string` | 是 | {...} 格式的命令 GUID（取自 discovery.getContextMenuCommands）不能为空。 |
-| `force` | `boolean` | 否 | 是否强制派发宿主永不绘制的隐藏命令（FORCE_OFF）默认 `false`。 |
-| `target` | `"auto" \| "selection" \| "nowPlaying" \| "playlistSelection"` | 否 | 命令作用于哪些曲目默认 `"auto"`。 |
+| `guid` | `string` | 是 | {...} 格式的命令 GUID（取自 discovery.getContextMenuCommands）。不能为空。 |
+| `force` | `boolean` | 否 | 是否强制派发宿主永不绘制的隐藏命令（FORCE_OFF）。默认 `false`。 |
+| `target` | `"auto" \| "selection" \| "nowPlaying" \| "playlistSelection"` | 否 | 命令作用于哪些曲目。默认 `"auto"`。 |
 
 **返回值**
 
@@ -387,9 +387,9 @@ if (hit) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 斜杠分隔的命令标签路径（例如 Playback Statistics/Rating/5）不能为空。 |
+| `path` | `string` | 是 | 斜杠分隔的命令标签路径（例如 Playback Statistics/Rating/5）。不能为空。 |
 | `trackPath` | `string` | 否 | 显式指定执行的目标曲目路径（省略时取当前播放或选中的曲目；支持 \|subsong:N 子曲目后缀，缺省取首个子曲目） |
-| `target` | `"auto" \| "selection" \| "nowPlaying" \| "playlistSelection"` | 否 | 未给 `trackPath` 时命令作用于哪些曲目默认 `"auto"`。 |
+| `target` | `"auto" \| "selection" \| "nowPlaying" \| "playlistSelection"` | 否 | 未给 `trackPath` 时命令作用于哪些曲目。默认 `"auto"`。 |
 
 **返回值**
 

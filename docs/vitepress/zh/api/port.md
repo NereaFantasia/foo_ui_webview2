@@ -13,7 +13,7 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `name` | `string` | 是 | 待连接的频道名称（同名频道内的端口之间可互相通信）不能为空。 |
+| `name` | `string` | 是 | 待连接的频道名称（同名频道内的端口之间可互相通信）。不能为空。 |
 
 **返回值**
 
@@ -39,7 +39,7 @@ console.log('端口 ID:', port.portId);
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `portId` | `string` | 是 | 待关闭的端口唯一标识符 portId不能为空。 |
+| `portId` | `string` | 是 | 待关闭的端口唯一标识符 portId。不能为空。 |
 
 **返回值**
 
@@ -57,7 +57,7 @@ await fb2k.invoke('port.disconnect', { portId: 'port_00000001' });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `portId` | `string` | 是 | 负责发送消息的源端口标识符 portId不能为空。 |
+| `portId` | `string` | 是 | 负责发送消息的源端口标识符 portId。不能为空。 |
 | `message` | `any` | 是 | 待发送的消息正文（将作为事件的 message 载荷送达；传入 null 按缺失处理） |
 
 **返回值**
@@ -83,8 +83,8 @@ await fb2k.invoke('port.postMessage', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `portId` | `string` | 是 | 负责发送消息的源端口标识符 portId不能为空。 |
-| `targetPortId` | `string` | 是 | 目标接收端口的唯一标识符 targetPortId不能为空。 |
+| `portId` | `string` | 是 | 负责发送消息的源端口标识符 portId。不能为空。 |
+| `targetPortId` | `string` | 是 | 目标接收端口的唯一标识符 targetPortId。不能为空。 |
 | `message` | `any` | 是 | 待发送的消息正文（将作为事件的 message 载荷送达；传入 null 按缺失处理） |
 
 **返回值**

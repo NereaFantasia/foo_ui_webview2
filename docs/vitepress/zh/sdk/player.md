@@ -36,6 +36,8 @@
 
 ## play()
 
+签名：`fb.player.play(): Promise<PlaybackPlayResponse>`
+
 开始播放。如果已暂停则恢复播放，已停止则从头开始。成功时返回 `{ success: true }`。
 
 ```javascript
@@ -43,6 +45,8 @@ await fb.player.play();
 ```
 
 ## pause()
+
+签名：`fb.player.pause(): Promise<PlaybackPauseResponse>`
 
 暂停播放。成功时返回 `{ success: true }`。
 
@@ -52,6 +56,8 @@ await fb.player.pause();
 
 ## stop()
 
+签名：`fb.player.stop(): Promise<PlaybackStopResponse>`
+
 停止播放。成功时返回 `{ success: true }`。
 
 ```javascript
@@ -59,6 +65,10 @@ await fb.player.stop();
 ```
 
 ## next() / prev()
+
+签名：`fb.player.next(): Promise<PlaybackNextResponse>`
+
+签名：`fb.player.prev(): Promise<PlaybackPreviousResponse>`
 
 播放下一首/上一首。成功时返回 `{ success: true }`。
 
@@ -68,6 +78,8 @@ await fb.player.prev();
 ```
 
 ## seek(seconds)
+
+签名：`fb.player.seek(seconds: number): Promise<PlaybackSetPositionResponse>`
 
 跳转到指定位置。
 
@@ -81,6 +93,8 @@ await fb.player.seek(90); // 跳转到 1 分 30 秒
 
 ## getVolume()
 
+签名：`fb.player.getVolume(): Promise<PlaybackGetVolumeResponse>`
+
 获取当前音量。返回 `Promise<{volume, volumeDb, muted}>`，其中 `volume` 范围 0-100。
 
 ```javascript
@@ -92,6 +106,8 @@ console.log(info.muted);    // boolean
 ```
 
 ## setVolume(volume)
+
+签名：`fb.player.setVolume(volume: number): Promise<PlaybackSetVolumeResponse>`
 
 设置音量。
 
@@ -106,6 +122,8 @@ await fb.player.setVolume(0);  // 静音
 
 ## mute()
 
+签名：`fb.player.mute(muted?: boolean): Promise<PlaybackMuteResponse>`
+
 设置静音状态。参数 `muted` 默认为 `true`；传 `false` 取消静音。要在两种状态间切换，用 `fb.player.toggleMute()`。
 
 ```javascript
@@ -113,6 +131,8 @@ await fb.player.mute();
 ```
 
 ## toggle()
+
+签名：`fb.player.toggle(): Promise<PlaybackPlayOrPauseResponse>`
 
 切换播放/暂停。返回 `{success, isPlaying}`。
 
@@ -124,6 +144,8 @@ console.log(r.isPlaying ? '正在播放' : '已暂停');
 
 ## random()
 
+签名：`fb.player.random(): Promise<PlaybackRandomResponse>`
+
 随机播放一曲。成功时返回 `{ success: true }`。
 
 ```javascript
@@ -131,6 +153,8 @@ await fb.player.random();
 ```
 
 ## getState()
+
+签名：`fb.player.getState(): Promise<PlaybackGetStateResponse>`
 
 获取播放状态。返回 `{state, canSeek, canPause}`。
 
@@ -140,6 +164,8 @@ const state = await fb.player.getState();
 ```
 
 ## getCurrentTrack()
+
+签名：`fb.player.getCurrentTrack(): Promise<PlaybackGetCurrentTrackResponse>`
 
 返回 `PlaybackGetCurrentTrackResponse`：`found` 指示当前是否载入曲目；仅在 `found` 为 `true` 时包含 `track` 字段（格式参见 [Track](../reference/types.md#track)）。当未载入曲目时，`track` 字段省略而非返回 `null`。
 
@@ -158,6 +184,8 @@ if (!result.found) {
 
 ## getPosition()
 
+签名：`fb.player.getPosition(): Promise<PlaybackGetPositionResponse>`
+
 获取当前播放位置。返回 `{position, duration, subsong, path, hostTime}`。`hostTime` 表示宿主采样该位置时的系统时间戳（Unix 毫秒），与 `Date.now()` 共享相同时钟基准：播放状态下的实时位置可通过 `pos.position + (Date.now() - pos.hostTime) / 1000` 计算得出。[`PlaybackClock`](#playbackclock) 在两次更新之间持续推算这一位置。
 
 ```javascript
@@ -169,6 +197,10 @@ console.log(`${pos.position} / ${pos.duration}`);
 ```
 
 ## getOrder() / setOrder(order)
+
+签名：`fb.player.getOrder(): Promise<PlaybackGetPlaybackOrderResponse>`
+
+签名：`fb.player.setOrder(order: PlaybackOrder | number): Promise<PlaybackSetPlaybackOrderResponse>`
 
 获取/设置播放顺序。`setOrder()` 接受序号或 `PlaybackOrder` 名称，其余输入被宿主拒绝；返回生效的顺序（`order`、`orderName`）。
 
@@ -191,6 +223,10 @@ await fb.player.setOrder(2);  // 单曲循环
 
 ## getStopAfterCurrent() / setStopAfterCurrent(enabled)
 
+签名：`fb.player.getStopAfterCurrent(): Promise<PlaybackGetStopAfterCurrentResponse>`
+
+签名：`fb.player.setStopAfterCurrent(enabled: boolean): Promise<PlaybackSetStopAfterCurrentResponse>`
+
 获取/设置“当前曲目后停止”状态。
 
 ```javascript
@@ -202,6 +238,8 @@ await fb.player.setStopAfterCurrent(true);
 
 ## getCurrentTrackIndex(includeTrackInfo?)
 
+签名：`fb.player.getCurrentTrackIndex(includeTrackInfo?: boolean): Promise<PlaybackGetCurrentTrackIndexResponse>`
+
 获取当前播放曲目在播放列表中的位置，返回 `{ found, playlist, index, track? }`；曲目没有播放列表位置时 `playlist` 与 `index` 为 `null`。传入 `true` 附带 `track` 行。
 
 ```javascript
@@ -212,6 +250,8 @@ console.log(`播放列表 ${r.playlist}，曲目 ${r.index}`);
 
 ## playPath(path)
 
+签名：`fb.player.playPath(path: string): Promise<PlaybackPlayPathResponse>`
+
 直接播放指定路径的文件。CUE 条目可使用宿主的 subsong 后缀格式。
 
 ```javascript
@@ -219,6 +259,8 @@ await fb.player.playPath('E:\\Music\\song.flac');
 ```
 
 ## playPaths(paths, options?)
+
+签名：`fb.player.playPaths(paths: string[], options?: number | { startIndex?: number; replace?: boolean }): Promise<PlaybackPlayPathsResponse>`
 
 添加并播放多个文件路径。第二个参数可以是数字 `startIndex`，也可以是 `{ startIndex?, replace? }`；`replace: true` 会在插入前清空当前播放列表，默认行为则为追加。
 
@@ -232,6 +274,10 @@ await fb.player.playPaths(paths, { startIndex: 2, replace: true });
 ```
 
 ## volumeUp() / volumeDown()
+
+签名：`fb.player.volumeUp(): Promise<PlaybackVolumeUpResponse>`
+
+签名：`fb.player.volumeDown(): Promise<PlaybackVolumeDownResponse>`
 
 音量增大/减小一档。
 

@@ -14,8 +14,8 @@ Windows 系统原生对话框接口。
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `title` | `string` | 否 | 对话框窗口标题（默认“打开文件”，自动随宿主界面语言本地化） |
-| `multiple` | `boolean` | 否 | 是否允许选择多个文件默认 `false`。 |
-| `defaultPath` | `string` | 否 | 对话框打开时的初始定位目录（支持展开 %music% 变量；若路径无法解析为有效目录则自动忽略）默认 `""`。 |
+| `multiple` | `boolean` | 否 | 是否允许选择多个文件。默认 `false`。 |
+| `defaultPath` | `string` | 否 | 对话框打开时的初始定位目录（支持展开 %music% 变量；若路径无法解析为有效目录则自动忽略）。默认 `""`。 |
 | `filters` | `FileFilter[]` | 否 | 文件类型过滤器列表（缺省或为空时默认仅显示“所有文件”选项） |
 | `filters[].name` | `string` | 否 | 文件类型列表中显示的类型说明名称（默认“文件”，自动随宿主界面语言本地化） |
 | `filters[].extensions` | `string[]` | 否 | 匹配的文件扩展名列表（不包含前导句点，例如 flac；传入 * 匹配全部文件） |
@@ -51,7 +51,7 @@ if (!result.canceled) {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `title` | `string` | 否 | 对话框窗口标题（默认“保存文件”，自动随宿主界面语言本地化） |
-| `defaultName` | `string` | 否 | 对话框打开时预填的默认文件名默认 `""`。 |
+| `defaultName` | `string` | 否 | 对话框打开时预填的默认文件名。默认 `""`。 |
 | `filters` | `FileFilter[]` | 否 | 文件类型过滤器列表（缺省或为空时默认仅显示“所有文件”选项） |
 | `filters[].name` | `string` | 否 | 文件类型列表中显示的类型说明名称（默认“文件”，自动随宿主界面语言本地化） |
 | `filters[].extensions` | `string[]` | 否 | 匹配的文件扩展名列表（不包含前导句点，例如 flac；传入 * 匹配全部文件） |
@@ -86,7 +86,7 @@ if (!result.canceled) {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `title` | `string` | 否 | 对话框窗口标题（默认“选择文件夹”，自动随宿主界面语言本地化） |
-| `defaultPath` | `string` | 否 | 对话框打开时的初始定位目录（支持展开 %music% 变量；若路径无法解析为有效目录则自动忽略）默认 `""`。 |
+| `defaultPath` | `string` | 否 | 对话框打开时的初始定位目录（支持展开 %music% 变量；若路径无法解析为有效目录则自动忽略）。默认 `""`。 |
 
 **返回值**
 
@@ -117,10 +117,10 @@ if (!result.canceled) {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `title` | `string` | 否 | 确认对话框窗口标题（默认“确认”，自动随宿主界面语言本地化） |
-| `message` | `string` | 否 | 对话框提示正文内容默认 `""`。 |
-| `type` | `"info" \| "warning" \| "error" \| "question"` | 否 | 对话框图标类型（TaskDialog 原生无问号图标，question 将显示为信息图标）默认 `"question"`。 |
+| `message` | `string` | 否 | 对话框提示正文内容。默认 `""`。 |
+| `type` | `"info" \| "warning" \| "error" \| "question"` | 否 | 对话框图标类型（TaskDialog 原生无问号图标，question 将显示为信息图标）。默认 `"question"`。 |
 | `buttons` | `string[]` | 否 | 自定义按钮标签文本列表（按顺序排列；默认“确定”“取消”，自动随宿主界面语言本地化） |
-| `defaultButton` | `integer` | 否 | 对话框打开时默认获得焦点的按钮零基索引默认 `0`。 |
+| `defaultButton` | `integer` | 否 | 对话框打开时默认获得焦点的按钮零基索引。默认 `0`。 |
 
 **返回值**
 

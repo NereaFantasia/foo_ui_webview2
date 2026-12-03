@@ -36,6 +36,8 @@ The methods on `fb.player` are developer-friendly convenience aliases, with some
 
 ## play()
 
+Signature: `fb.player.play(): Promise<PlaybackPlayResponse>`
+
 Starts playback. If playback is paused, it resumes. Resolves with `{ success: true }` on success.
 
 ```javascript
@@ -43,6 +45,8 @@ await fb.player.play();
 ```
 
 ## pause()
+
+Signature: `fb.player.pause(): Promise<PlaybackPauseResponse>`
 
 Pauses playback. Resolves with `{ success: true }` on success.
 
@@ -52,6 +56,8 @@ await fb.player.pause();
 
 ## stop()
 
+Signature: `fb.player.stop(): Promise<PlaybackStopResponse>`
+
 Stops playback. Resolves with `{ success: true }` on success.
 
 ```javascript
@@ -59,6 +65,10 @@ await fb.player.stop();
 ```
 
 ## next() / prev()
+
+Signature: `fb.player.next(): Promise<PlaybackNextResponse>`
+
+Signature: `fb.player.prev(): Promise<PlaybackPreviousResponse>`
 
 Starts the next or previous track. Both resolve with `{ success: true }` on success.
 
@@ -68,6 +78,8 @@ await fb.player.prev();
 ```
 
 ## seek(seconds)
+
+Signature: `fb.player.seek(seconds: number): Promise<PlaybackSetPositionResponse>`
 
 Seeks to a position in the current track.
 
@@ -81,6 +93,8 @@ await fb.player.seek(90); // 1 minute 30 seconds
 
 ## getVolume()
 
+Signature: `fb.player.getVolume(): Promise<PlaybackGetVolumeResponse>`
+
 Returns the current linear volume, decibel volume, and mute state. `volume` is in the range `0..100`.
 
 ```javascript
@@ -92,6 +106,8 @@ console.log(info.muted);    // boolean
 ```
 
 ## setVolume(volume)
+
+Signature: `fb.player.setVolume(volume: number): Promise<PlaybackSetVolumeResponse>`
 
 Sets the linear volume.
 
@@ -106,6 +122,8 @@ await fb.player.setVolume(0);  // Minimum linear volume
 
 ## mute()
 
+Signature: `fb.player.mute(muted?: boolean): Promise<PlaybackMuteResponse>`
+
 Sets the mute state. The `muted` argument defaults to `true`; pass `false` to unmute. Use `fb.player.toggleMute()` to flip between the two.
 
 ```javascript
@@ -113,6 +131,8 @@ await fb.player.mute();
 ```
 
 ## toggle()
+
+Signature: `fb.player.toggle(): Promise<PlaybackPlayOrPauseResponse>`
 
 Toggles play/pause through `playback.playOrPause`. The response includes the post-toggle `isPlaying` state.
 
@@ -124,6 +144,8 @@ console.log(r.isPlaying ? 'Playing' : 'Paused');
 
 ## random()
 
+Signature: `fb.player.random(): Promise<PlaybackRandomResponse>`
+
 Starts a random track. Resolves with `{ success: true }` on success.
 
 ```javascript
@@ -131,6 +153,8 @@ await fb.player.random();
 ```
 
 ## getState()
+
+Signature: `fb.player.getState(): Promise<PlaybackGetStateResponse>`
 
 Returns `{ state, canSeek, canPause }`.
 
@@ -140,6 +164,8 @@ const state = await fb.player.getState();
 ```
 
 ## getCurrentTrack()
+
+Signature: `fb.player.getCurrentTrack(): Promise<PlaybackGetCurrentTrackResponse>`
 
 Returns `PlaybackGetCurrentTrackResponse`: `found` indicates whether a track is loaded, and `track` (the shared [Track](../reference/types.md#track) row) is present only when `found` is `true`. The host omits `track` rather than returning `null`.
 
@@ -158,6 +184,8 @@ if (!result.found) {
 
 ## getPosition()
 
+Signature: `fb.player.getPosition(): Promise<PlaybackGetPositionResponse>`
+
 Returns current playback position and duration in seconds, plus path and subsong details. `hostTime` represents the host-side sampling timestamp in Unix milliseconds (sharing the clock of `Date.now()`): during playback, real-time position can be computed as `pos.position + (Date.now() - pos.hostTime) / 1000`. [`PlaybackClock`](#playbackclock) keeps this estimate up to date between updates.
 
 ```javascript
@@ -169,6 +197,10 @@ console.log(`${pos.position} / ${pos.duration}`);
 ```
 
 ## getOrder() / setOrder(order)
+
+Signature: `fb.player.getOrder(): Promise<PlaybackGetPlaybackOrderResponse>`
+
+Signature: `fb.player.setOrder(order: PlaybackOrder | number): Promise<PlaybackSetPlaybackOrderResponse>`
 
 Gets or sets the playback order. `setOrder()` accepts either the numeric host order or a canonical `PlaybackOrder` name; the host refuses anything else and reports the order in effect (`order`, `orderName`).
 
@@ -192,6 +224,10 @@ await fb.player.setOrder('shuffle-albums');
 
 ## getStopAfterCurrent() / setStopAfterCurrent(enabled)
 
+Signature: `fb.player.getStopAfterCurrent(): Promise<PlaybackGetStopAfterCurrentResponse>`
+
+Signature: `fb.player.setStopAfterCurrent(enabled: boolean): Promise<PlaybackSetStopAfterCurrentResponse>`
+
 Gets or sets stop-after-current.
 
 ```javascript
@@ -203,6 +239,8 @@ await fb.player.setStopAfterCurrent(true);
 
 ## getCurrentTrackIndex(includeTrackInfo?)
 
+Signature: `fb.player.getCurrentTrackIndex(includeTrackInfo?: boolean): Promise<PlaybackGetCurrentTrackIndexResponse>`
+
 Returns `{ found, playlist, index, track? }`; `playlist` and `index` are `null` when the playing track has no playlist location. Pass `true` to add the `track` row.
 
 ```javascript
@@ -213,6 +251,8 @@ console.log(`Current item index: ${r.index}`);
 
 ## playPath(path)
 
+Signature: `fb.player.playPath(path: string): Promise<PlaybackPlayPathResponse>`
+
 Starts playback from a path. CUE entries may use the host's subsong suffix format.
 
 ```javascript
@@ -220,6 +260,8 @@ await fb.player.playPath('E:\\Music\\song.flac');
 ```
 
 ## playPaths(paths, options?)
+
+Signature: `fb.player.playPaths(paths: string[], options?: number | { startIndex?: number; replace?: boolean }): Promise<PlaybackPlayPathsResponse>`
 
 Adds and plays multiple paths. The second argument may be a numeric `startIndex` or `{ startIndex?, replace? }`; `replace: true` clears the active playlist before insertion, while the default appends.
 
@@ -233,6 +275,10 @@ await fb.player.playPaths(paths, { startIndex: 2, replace: true });
 ```
 
 ## volumeUp() / volumeDown()
+
+Signature: `fb.player.volumeUp(): Promise<PlaybackVolumeUpResponse>`
+
+Signature: `fb.player.volumeDown(): Promise<PlaybackVolumeDownResponse>`
 
 Moves the volume up or down by one host-defined step.
 

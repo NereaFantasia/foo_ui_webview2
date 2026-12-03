@@ -2,6 +2,8 @@
 
 ## showInExplorer(path)
 
+Signature: `fb.shell.showInExplorer(path: string): Promise<ShellShowInExplorerResponse>`
+
 Reveals a file in Windows File Explorer.
 
 ```javascript
@@ -9,6 +11,8 @@ await fb.shell.showInExplorer('E:\\Music\\song.flac');
 ```
 
 ## openWith(path)
+
+Signature: `fb.shell.openWith(path: string): Promise<ShellOpenWithResponse>`
 
 Opens a file with its system-associated application.
 
@@ -22,6 +26,8 @@ await fb.shell.openWith('E:\\Music\\cover.jpg');
 
 ## openExternal(url)
 
+Signature: `fb.shell.openExternal(url: string): Promise<ShellOpenExternalResponse>`
+
 Opens a URL in the default browser.
 
 ```javascript
@@ -29,6 +35,8 @@ await fb.shell.openExternal('https://www.foobar2000.org');
 ```
 
 ## exec(command, options?)
+
+Signature: `fb.shell.exec(command: string, options?: Omit<ShellExecParams, 'command'>): Promise<ShellExecResponse>`
 
 Executes a system command and returns a `ShellExecResponse` containing `success` and, on success, `processId`.
 
@@ -48,6 +56,8 @@ await fb.shell.exec('notepad', { args: ['E:\\notes.txt'] });
 ```
 
 ## spawn(executable, options?)
+
+Signature: `fb.shell.spawn(executable: string, options?: Omit<ShellSpawnParams, 'executable'>): Promise<ShellSpawnResponse>`
 
 Starts a process through the structured spawn API, recommended for services such as Node applications.
 

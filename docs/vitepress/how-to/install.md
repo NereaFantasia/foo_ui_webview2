@@ -39,4 +39,4 @@ After a successful installation, check the following integration points:
 - Preferences page `File → Preferences → Display → WebView2 UI` is registered
 - Advanced setting branch `File → Preferences → Advanced → Tools → WebView2 UI` appears
 
-The component does not bundle default theme files. When the theme folder has no `index.html`, the standalone main window displays a built-in diagnostic test page whose interactive controls test each Bridge API, while embedded panels display “Frontend not found. Please install a template.”. To load a theme, see [Install a theme](./install-theme.md) and [Build your first theme](/tutorials/first-theme).
+The component does not bundle default theme files. When the theme folder has no `index.html`, the standalone main window displays a built-in onboarding page that installs a theme dropped onto it, with links to the template folder, the default theme download and the preferences, while embedded panels display “Frontend not found. Please install a template.”. To load a theme, see [Install a theme](./install-theme.md#install-from-the-built-in-page) and [Build your first theme](/tutorials/first-theme).

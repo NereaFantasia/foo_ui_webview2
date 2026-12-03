@@ -2,6 +2,8 @@
 
 ## subscribeSpectrum(callback, options?)
 
+Signature: `fb.audio.subscribeSpectrum(callback: SpectrumCallback | SpectrumBinsCallback, options?: AudioSubscribeSpectrumParams): SpectrumSubscription`
+
 Subscribes to real-time spectrum data. The SDK starts the host spectrum pipeline automatically and returns an unsubscribe function that also stops the host-side subscription.
 
 | Parameter | Type | Description |
@@ -72,6 +74,8 @@ The returned function calls `audio.unsubscribeSpectrum` to release host visualiz
 
 ## getSpectrum(options?)
 
+Signature: `fb.audio.getSpectrum(options?: AudioGetSpectrumParams): Promise<AudioGetSpectrumResponse>`
+
 Polls the current spectrum buffer once. An active `subscribeSpectrum` host subscription is required. Resolves with `AudioGetSpectrumResponse` containing spectrum frame data: a silence frame while playback is paused or stopped, or `success: false` when data has not yet been generated. For displays synchronized with refresh rates, supply the resolved `subscriptionId` in `requestAnimationFrame`, one call at a time and no more often than the target frame rate; see [`audio.getSpectrum`](../api/audio.md#audio-getspectrum).
 
 | Parameter | Type | Description |
@@ -96,6 +100,8 @@ unsubscribe();
 ```
 
 ## getWaveform(options?)
+
+Signature: `fb.audio.getWaveform(pathOrOpts?: string | AudioGetWaveformParams, opts?: AudioGetWaveformParams): Promise<AudioGetWaveformResponse>`
 
 Returns a short waveform window from the current playback stream. Call `subscribeSpectrum` first to start the visualization pipeline.
 
@@ -135,6 +141,8 @@ unsubscribe();
 ```
 
 ## generateFullWaveform(path, options?)
+
+Signature: `fb.audio.generateFullWaveform(path: string, options?: FullWaveformOptions & { timeout?: number; signal?: AbortSignal }): Promise<FullWaveformResult>`
 
 Generates a complete file waveform with background decoding, caching, and asynchronous completion events. It is suitable for seek-bar overviews, waveform cards, and chapter previews.
 
@@ -221,6 +229,8 @@ Callers can simply `await` the method and do not need to subscribe to these even
 
 ## cancelFullWaveform(taskId)
 
+Signature: `fb.audio.cancelFullWaveform(taskId: string): Promise<AudioCancelFullWaveformResponse>`
+
 Cancels a pending `generateFullWaveform` request by the `taskId` of its `pending` answer. Only the caller that made the request can cancel it. `generateFullWaveform` already calls this on `signal` abort and on timeout; call it directly when you hold a `taskId` from `fb2k.invoke`.
 
 | Parameter | Type | Description |
@@ -240,6 +250,8 @@ if (pending.status === 'pending') {
 ```
 
 ## decodePcm(path, options?)
+
+Signature: `fb.audio.decodePcm(path: string, options?: DecodePcmOptions): Promise<PcmBuffer>`
 
 Experimental API; it may change in future releases.
 
@@ -299,6 +311,8 @@ try {
 ```
 
 ## cancelDecodePcm(taskId)
+
+Signature: `fb.audio.cancelDecodePcm(taskId: string): Promise<AudioCancelDecodePcmResponse>`
 
 Experimental API; it may change in future releases.
 
@@ -400,6 +414,8 @@ const { removed } = res;
 
 ## analyzeBPM(path, options?)
 
+Signature: `fb.audio.analyzeBPM(path: string): Promise<AudioAnalyzeBPMResponse>`
+
 Reads the file's `BPM` tag; the host does not detect tempo. Without a tag holding a number between 0 and 500 (exclusive) it resolves `success: false` with `code: 'NOT_FOUND'`.
 
 | Parameter | Type | Description |
@@ -416,6 +432,8 @@ if (result.success) {
 
 ## setChannelMode(mode)
 
+Signature: `fb.audio.setChannelMode(mode: NonNullable<AudioSetChannelModeParams['mode']>): Promise<AudioSetChannelModeResponse>`
+
 Configures channels included in the visualization pipeline, applying to spectrum frames and `getWaveform()` without affecting audible playback. Unsupported `mode` values fail with `INVALID_PARAMS`.
 
 | Parameter | Type | Description |
@@ -430,6 +448,8 @@ const { mode } = res;
 
 ## getSpectrumDebugState()
 
+Signature: `fb.audio.getSpectrumDebugState(): Promise<AudioGetSpectrumDebugStateResponse>`
+
 Returns internal spectrum diagnostics, including active subscriptions with their `scale`, `backgroundThrottle` and frequency range, dispatch targets, the largest requested FFT/FPS/band settings, `framesComputed`, stream readiness, and the state of the beat thread that pushes frames (`timerRunning`, `beatSource`, `beatIntervalMs`, `beatsCoalesced`).
 
 ```javascript
@@ -439,6 +459,8 @@ console.log(debug.subscriptions, debug.effectiveFps);
 ```
 
 ## getPcmDebugState()
+
+Signature: `fb.audio.getPcmDebugState(): Promise<AudioGetPcmDebugStateResponse>`
 
 Experimental API; it may change in future releases.
 
@@ -473,6 +495,48 @@ Returns `{ playing }`. While playback is active, it also includes `sampleRate`, 
 const stream = await fb.audio.getStreamInfo();
 if (stream.success === false) throw new Error(stream.error);
 console.log(stream.channels, stream.sampleRate);
+```
+
+## getAudioStreams()
+
+Signature: `fb.audio.getAudioStreams(path: string): Promise<AudioGetAudioStreamsResponse>`
+
+Experimental API; it may change in future releases.
+
+Lists the audio streams of a file and marks the default stream (`default`) and the one foobar2000 decodes (`selected`). `streams` is empty for a file whose input offers no stream information. Not related to `subscribeStream()`, which delivers live PCM.
+
+```javascript
+const res = await fb.audio.getAudioStreams('D:\\Video\\movie.mkv');
+if (res.success === false) throw new Error(res.error);
+for (const stream of res.streams) {
+  console.log(stream.index, stream.codec, stream.language, stream.selected);
+}
+```
+
+## getAudioStreamSelection()
+
+Signature: `fb.audio.getAudioStreamSelection(path: string): Promise<AudioGetAudioStreamSelectionResponse>`
+
+Experimental API; it may change in future releases.
+
+Returns `selectedIndex`, the stream foobar2000 decodes, or `null` when the file's input offers no stream information. Once `getAudioStreams()` or `setAudioStream()` has seen the path the file is not read again, so the call suits polling.
+
+## setAudioStream()
+
+Signature: `fb.audio.setAudioStream(path: string, index?: number, options?: { restart?: boolean }): Promise<AudioSetAudioStreamResponse>`
+
+Experimental API; it may change in future releases.
+
+Stores the audio stream foobar2000 decodes for a file, as the preference the built-in stream selector shares. Omit `index` to use the default stream again. An `index` beyond the stream count fails with `INVALID_PARAMS`; a file without selectable streams fails with `NOT_SUPPORTED`.
+
+The stream changes when the file is opened again. When the file is the playing track and the selection changed, the host restarts the track at its current position (`restarted: true`); pass `restart: false` to leave it playing and apply the stream at the next opening.
+
+To follow the selection, listen to `audio:audioStreamChanged` for changes made through this method. A change made elsewhere, such as by the built-in stream selector, reaches the page as `metadb:changed` for the file's tracks and, for the playing track, `playback:edited`; read `getAudioStreams()` again after them.
+
+```javascript
+const res = await fb.audio.setAudioStream('D:\\Video\\movie.mkv', 1);
+if (res.success === false) throw new Error(res.error);
+console.log(res.selectedIndex, res.restarted);
 ```
 
 ## isVisualizationAvailable()

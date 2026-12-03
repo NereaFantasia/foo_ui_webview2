@@ -1,12 +1,14 @@
 # fb.ui 窗口控制
 
-`fb.ui` 封装了 `window.*` 底层 API 与 `ui.showContextMenu`，提供窗口管理的完整能力。方法都返回 Promise；除非条目另有说明，都作用于调用方窗口。
+`fb.ui` 封装了 `window.*` 底层 API 与 `ui.showContextMenu`、`ui.getModules`、`ui.setModule`，提供窗口管理与界面模块切换。方法都返回 Promise；除非条目另有说明，都作用于调用方窗口。
 
 `isFullscreen`、`isResizable`、`getMinSize` / `setMinSize`、`getMaxSize` / `setMaxSize`、`setResizable`、`setDarkMode`、`setFrameless` 以及全屏相关方法均支持可选的 `windowId` 参数，用于显式指定 `main` 或目标 popup 窗口；省略时默认作用于调用方所在窗口。
 
 ## 基本窗口控制
 
 ### minimize()
+
+签名：`fb.ui.minimize(): Promise<WindowMinimizeResponse>`
 
 最小化窗口。
 
@@ -16,6 +18,8 @@ await fb.ui.minimize();
 
 ### maximize()
 
+签名：`fb.ui.maximize(): Promise<WindowMaximizeResponse>`
+
 最大化窗口。
 
 ```javascript
@@ -23,6 +27,8 @@ await fb.ui.maximize();
 ```
 
 ### restore()
+
+签名：`fb.ui.restore(): Promise<WindowRestoreResponse>`
 
 恢复窗口（从最小化或最大化状态）。
 
@@ -32,6 +38,8 @@ await fb.ui.restore();
 
 ### close()
 
+签名：`fb.ui.close(): Promise<WindowCloseResponse>`
+
 关闭窗口。
 
 ```javascript
@@ -39,6 +47,8 @@ await fb.ui.close();
 ```
 
 ### toggleMaximize()
+
+签名：`fb.ui.toggleMaximize(): Promise<WindowToggleMaximizeResponse>`
 
 切换最大化状态：最大化窗口，已最大化时还原。返回 `maximized`：请求生效后窗口是否最大化。
 
@@ -50,6 +60,8 @@ const { maximized } = res;
 
 ### setTitle(title)
 
+签名：`fb.ui.setTitle(title: string): Promise<WindowSetTitleResponse>`
+
 设置窗口标题。
 
 ```javascript
@@ -58,6 +70,8 @@ await fb.ui.setTitle('Now Playing: Let It Be');
 
 ### reload()
 
+签名：`fb.ui.reload(): Promise<WindowReloadResponse>`
+
 重新加载页面（开发调试用）。
 
 ```javascript
@@ -65,6 +79,8 @@ await fb.ui.reload();
 ```
 
 ### startDrag()
+
+签名：`fb.ui.startDrag(): Promise<WindowStartDragResponse>`
 
 开始拖拽窗口（用于自定义标题栏）。在 `mousedown` 事件中调用。
 
@@ -94,6 +110,8 @@ document.getElementById('resize-grip')?.addEventListener('mousedown', () => {
 
 ### getState()
 
+签名：`fb.ui.getState(): Promise<WindowGetStateResponse>`
+
 获取窗口完整状态。
 
 ```javascript
@@ -103,11 +121,15 @@ const state = await fb.ui.getState();
 
 ### isMaximized()
 
+签名：`fb.ui.isMaximized(): Promise<WindowIsMaximizedResponse>`
+
 ```javascript
 const r = await fb.ui.isMaximized(); // {success: true, maximized: true, isMaximized: true}
 ```
 
 ### isMinimized()
+
+签名：`fb.ui.isMinimized(): Promise<WindowIsMinimizedResponse>`
 
 ```javascript
 const r = await fb.ui.isMinimized(); // {success: true, minimized: false}
@@ -115,17 +137,23 @@ const r = await fb.ui.isMinimized(); // {success: true, minimized: false}
 
 ### isFullscreen()
 
+签名：`fb.ui.isFullscreen(windowId?: string): Promise<WindowIsFullscreenResponse>`
+
 ```javascript
 const r = await fb.ui.isFullscreen(); // {success: true, fullscreen: false, isFullscreen: false, windowId: 'main'}
 ```
 
 ### isAlwaysOnTop()
 
+签名：`fb.ui.isAlwaysOnTop(): Promise<WindowIsAlwaysOnTopResponse>`
+
 ```javascript
 const r = await fb.ui.isAlwaysOnTop(); // {success: true, enabled: false, isAlwaysOnTop: false}
 ```
 
 ### isResizable()
+
+签名：`fb.ui.isResizable(windowId?: string): Promise<WindowIsResizableResponse>`
 
 ```javascript
 const r = await fb.ui.isResizable(); // {success: true, resizable: true, windowId: 'main'}
@@ -159,6 +187,8 @@ const { mode } = res;
 
 ### setPosition(x, y)
 
+签名：`fb.ui.setPosition(x: number, y: number): Promise<WindowSetPositionResponse>`
+
 设置窗口位置。
 
 ```javascript
@@ -166,6 +196,8 @@ await fb.ui.setPosition(100, 100);
 ```
 
 ### setSize(width, height)
+
+签名：`fb.ui.setSize(width: number, height: number): Promise<WindowSetSizeResponse>`
 
 设置窗口大小。
 
@@ -186,6 +218,8 @@ const { x, y, width, height } = res;
 ```
 
 ### setBounds(opts)
+
+签名：`fb.ui.setBounds(opts: WindowSetBoundsParams): Promise<WindowSetBoundsResponse>`
 
 一次性设置窗口的位置与尺寸。封装只发送 `x`、`y`、`width`、`height` 四个键，因此 `getBounds()` 返回的对象修改后可直接传回。
 
@@ -218,6 +252,10 @@ const { hasSavedBounds } = res;
 ## 尺寸约束
 
 ### setMinSize(width, height) / getMinSize()
+
+签名：`fb.ui.setMinSize(width: number, height: number, windowId?: string): Promise<WindowSetMinSizeResponse>`
+
+签名：`fb.ui.getMinSize(windowId?: string): Promise<WindowGetMinSizeResponse>`
 
 设置/获取窗口最小尺寸。
 
@@ -264,6 +302,8 @@ await fb.ui.setResizable(false);
 
 ### setAlwaysOnTop(enabled)
 
+签名：`fb.ui.setAlwaysOnTop(enabled: boolean): Promise<WindowSetAlwaysOnTopResponse>`
+
 设置窗口置顶。
 
 ```javascript
@@ -306,6 +346,8 @@ await fb.ui.exitFullscreen();
 ```
 
 ### setFullscreen(enabled)
+
+签名：`fb.ui.setFullscreen(enabled: boolean, windowId?: string): Promise<WindowSetFullscreenResponse>`
 
 设置全屏状态。
 
@@ -351,6 +393,8 @@ await fb.ui.flash({ enabled: false }); // 停止闪烁
 
 ### flashTaskbar(count?)
 
+签名：`fb.ui.flashTaskbar(count?: number): Promise<WindowFlashTaskbarResponse>`
+
 闪烁任务栏按钮。`count` 可选，指定闪烁次数。
 
 ```javascript
@@ -390,9 +434,43 @@ await fb.ui.showSystemMenu(100, 32);
 await fb.ui.showContextMenu();
 ```
 
+## 界面模块
+
+### getModules()
+
+实验性 API，后续版本可能发生变化。
+
+列出已注册的界面模块。`current` 标出 foobar2000 启动时加载的模块；宿主读不到这项设置时全部为 `false`。
+
+签名：`fb.ui.getModules(): Promise<UiGetModulesResponse>`
+
+```javascript
+const res = await fb.ui.getModules();
+if (res.success === false) throw new Error(res.error);
+const current = res.modules.find((m) => m.current);
+```
+
+### setModule(guid)
+
+实验性 API，后续版本可能发生变化。
+
+将 `guid` 设为 foobar2000 启动时加载的界面模块，然后重启 foobar2000。模块已被选中时以 `restarting: false` 完成。重启会关闭页面。失败码见 [`ui.setModule`](../api/ui.md#ui-setmodule)。
+
+签名：`fb.ui.setModule(guid: string): Promise<UiSetModuleResponse>`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| guid | string | 是 | 取自 `getModules` 的模块 GUID |
+
+```javascript
+await fb.ui.setModule('{6EBCE8DE-A55C-4E09-9EFE-A8B6A66D69FD}'); // 默认界面（Default User Interface）
+```
+
 ## DPI / 缩放
 
 ### getDpiScale()
+
+签名：`fb.ui.getDpiScale(): Promise<WindowGetDpiScaleResponse>`
 
 获取 DPI 缩放信息。
 
@@ -403,6 +481,12 @@ const { dpi, scale } = res;
 ```
 
 ### setZoom(zoom) / getZoom() / resetZoom()
+
+签名：`fb.ui.setZoom(zoom: number): Promise<WindowSetZoomResponse>`
+
+签名：`fb.ui.getZoom(): Promise<WindowGetZoomResponse>`
+
+签名：`fb.ui.resetZoom(): Promise<WindowResetZoomResponse>`
 
 设置/获取/重置页面缩放级别。
 
@@ -430,6 +514,10 @@ await fb.ui.setZoomForDpi();
 
 ### setMica(opts) / setMicaEffect(opts)
 
+签名：`fb.ui.setMica(opts?: WindowSetMicaParams): Promise<WindowSetMicaResponse>`
+
+签名：`fb.ui.setMicaEffect(opts?: WindowSetMicaEffectParams): Promise<WindowSetMicaEffectResponse>`
+
 启用 Mica 材质效果。
 
 ```javascript
@@ -438,6 +526,8 @@ await fb.ui.setMicaEffect({ variant: 'mica-alt' });
 ```
 
 ### setAcrylic(opts)
+
+签名：`fb.ui.setAcrylic(opts: WindowSetAcrylicParams): Promise<WindowSetAcrylicResponse>`
 
 启用 Acrylic 亚克力效果。
 
@@ -460,6 +550,8 @@ await fb.ui.setBlur({ enabled: true });
 ```
 
 ### setDarkMode(enabled)
+
+签名：`fb.ui.setDarkMode(enabled: boolean, windowId?: string): Promise<WindowSetDarkModeResponse>`
 
 设置深色模式。
 
@@ -516,6 +608,10 @@ const { mode } = res;
 
 ### getTitlebarHeight() / setTitlebarHeight(height)
 
+签名：`fb.ui.getTitlebarHeight(): Promise<WindowGetTitlebarHeightResponse>`
+
+签名：`fb.ui.setTitlebarHeight(height: number): Promise<WindowSetTitlebarHeightResponse>`
+
 获取/设置自定义标题栏高度。
 
 ```javascript
@@ -548,6 +644,10 @@ const titlebar = await fb.ui.getTitlebarInfo();
 ```
 
 ### setDragRegions(regions) / clearDragRegions()
+
+签名：`fb.ui.setDragRegions(regions: WindowRegion[]): Promise<WindowSetDragRegionsResponse>`
+
+签名：`fb.ui.clearDragRegions(): Promise<WindowClearDragRegionsResponse>`
 
 设置/清除可拖拽区域（用于无边框窗口的自定义标题栏）。`regions` 是 `WindowRegion[]`，每项 `{ x?, y?, width?, height? }`，页面 CSS 像素；带其他键的矩形会被拒绝。
 
@@ -615,6 +715,8 @@ await fb.ui.setFrameless(true);
 `fb.ui` 已完整封装多窗口 API，无需直接调用底层 `window.*` 方法。
 
 ### createPopup(opts)
+
+签名：`fb.ui.createPopup(opts: WindowCreatePopupOptions): Promise<WindowCreatePopupResponse>`
 
 创建弹出窗口。每个 popup 拥有独立的 BridgeCore 与 WebView2 实例。参数类型为 `WindowCreatePopupOptions`，为 `profile`、`behavior` 与 `backdropPolicy` 提供强类型支持；成功时返回包含 `windowId` 的 `WindowCreatePopupResponse`。
 
@@ -736,6 +838,8 @@ const { windowId } = res;
 
 签名：`fb.ui.getPopupBehavior(windowId?: string): Promise<WindowGetPopupBehaviorResponse>`
 
+签名：`fb.ui.setPopupBehavior(opts: WindowSetPopupBehaviorOptions): Promise<WindowSetPopupBehaviorResponse>`
+
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | windowId | string | 否 | popup 窗口 ID；省略时查询调用方 popup |
@@ -755,6 +859,8 @@ await fb.ui.setPopupBehavior({
 获取/设置窗口背景策略。`getBackdropPolicy` 返回 `windowId`、设置过的覆盖项（`backdropPolicy`）与实际生效的策略（`resolvedBackdropPolicy`）。
 
 签名：`fb.ui.getBackdropPolicy(windowId?: string): Promise<WindowGetBackdropPolicyResponse>`
+
+签名：`fb.ui.setBackdropPolicy(opts: WindowBackdropPolicyPatch & { windowId?: string }): Promise<WindowSetBackdropPolicyResponse>`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -824,6 +930,8 @@ await fb.ui.clearClickThroughExcludeRegions();
 
 ### sendMessage(targetWindowId, message)
 
+签名：`fb.ui.sendMessage(targetWindowId: string, message: JsonValue): Promise<WindowSendMessageResponse>`
+
 向指定窗口发送消息。`message` 可以是除顶层 `null` 以外的任意 JSON 值。
 
 ```javascript
@@ -831,6 +939,8 @@ await fb.ui.sendMessage('main', { type: 'theme-changed', dark: true });
 ```
 
 ### broadcast(message)
+
+签名：`fb.ui.broadcast(message: JsonValue): Promise<WindowBroadcastResponse>`
 
 向除调用方以外的所有窗口广播消息。
 
@@ -841,6 +951,10 @@ await fb.ui.broadcast({ type: 'config-updated' });
 定向发送或广播的消息会通过 `window:message` 到达，payload 为 `{ sourceWindowId, message }`。
 
 ### cancelClose() / confirmClose()
+
+签名：`fb.ui.cancelClose(): Promise<WindowCancelCloseResponse>`
+
+签名：`fb.ui.confirmClose(): Promise<WindowConfirmCloseResponse>`
 
 异步确认或取消关闭，在 `window:beforeClose` 的处理函数里调用。只有以 `beforeClose: true` 创建的 popup 会收到这个事件；它保持打开，直到页面调用两者之一，3 秒内都没调用则照样关闭。
 

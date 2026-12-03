@@ -122,7 +122,7 @@ async function addPathsAndWait(paths) {
 
 - **Missed events.** Where a method offers a state query (such as `jitSession.getOperation`), use it after a reload, or when the event may have arrived before subscription.
 - **Commands do not report completion.** Menu command responses include `completion: 'unknown'`: foobar2000 does not report whether a command completed execution or whether a dialog it opened was cancelled.
-- **A timeout is not a failure.** `fb2k.invoke()` waits 30 seconds for a response, then rejects with `code: 'TIMEOUT'`. The host may still be executing the operation or may have already completed it; late responses are dropped, so callers should treat the outcome as unknown. Menu commands that display modal dialogs (such as renaming a playlist) block the call until the dialog closes.
+- **A timeout is not a failure.** `fb2k.invoke()` waits 30 seconds for a response, then rejects with `code: 'TIMEOUT'`. The host may still be executing the operation or may have already completed it; late responses are dropped, so callers should treat the outcome as unknown. A call that opens a modal dialog or a menu, such as `dialog.openFile` or a menu command that renames a playlist, waits until the dialog or menu closes and does not time out while it is open (2.3.0+).
 
 ## Important notes
 

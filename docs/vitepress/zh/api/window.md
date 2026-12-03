@@ -1550,12 +1550,12 @@ await fb2k.invoke('window.setDarkMode', { enabled: true });
 ### window.setDevServerConfig
 
 <!-- api-schema:begin window.setDevServerConfig -->
-修改开发服务器设置；省略的键保持原值。下次加载页面时生效。响应报告两项设置保存后的值。
+修改开发服务器设置；省略的键保持原值。下次加载页面时生效。响应报告两项设置保存后的值。页面只能设置本机回环地址，首选项页面可以填写任意地址。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `useDevServer` | `boolean` | 否 | 页面是否从开发服务器加载。 |
-| `devServerUrl` | `string` | 否 | 开发服务器的地址，例如 `http://localhost:5173`；原样保存。 |
+| `devServerUrl` | `string` | 否 | 开发服务器的地址，例如 `http://localhost:5173`；原样保存。只接受主机为本机回环地址（`localhost`、`127.x.x.x` 或 `[::1]`）的 `http` 或 `https` 地址，或空字符串；其他值以 `PERMISSION_DENIED` 失败，两项设置都不改变。 |
 
 **返回值**
 

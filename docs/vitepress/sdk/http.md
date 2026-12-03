@@ -69,7 +69,7 @@ console.log(res.status, res.contentLength);
 
 Signature: `fb.http.request(url: string, options?: HttpRequestOptions): Promise<HttpGetSuccess | HttpBinarySuccess>`
 
-Performs an event-driven GET and resolves once the matching `http:response` event arrives; a synchronous host response is handled as well. The client-side timeout defaults to 35 seconds, or `options.timeout + 5000` ms when `options.timeout` is specified. The SDK removes its event listener and clears the timeout on every completion path.
+Performs an event-driven GET and resolves once the matching `http:response` event arrives; a synchronous host response is handled as well. `options.timeout` applies to each network phase on the host. The whole request is limited by a client-side timeout of `options.timeout + 5000` ms, 35 seconds by default. To set that limit yourself, pass `options.signal`, for example `AbortSignal.timeout(300000)` for a large or slow response; the client-side timeout then does not apply, and aborting the signal cancels the request on the host and rejects with the signal's reason (2.3.0+). The SDK removes its event listener and clears the timeout on every completion path.
 
 Unlike other methods, `request()` resolves only on a successful response and rejects on failure: a host-reported failure throws an `Error` with its `error` string as the message; a failure delivered via `http:response` attaches the full payload to the `response` property of the `Error` instance. Client watchdog timeout also triggers rejection.
 
@@ -86,7 +86,7 @@ try {
 
 Signature: `fb.http.download(url: string, saveTo: string, options?: HttpDownloadOptions): Promise<HttpDownloadResponse>`
 
-Downloads a URL to a local path. Download mode is synchronous by default with a 60-second host timeout. With `{ async: true }`, completion is emitted as `http:downloadComplete` and correlated by `requestId`.
+Downloads a URL to a local path. Without `async`, the promise resolves once the file is written, with `status`, `bytesWritten` and `path`, or with the failure, however long the download takes (2.3.0+). With `{ async: true }`, it resolves with a receipt at once; completion is emitted as `http:downloadComplete` and correlated by `requestId`. With `{ async: false }`, the call returns once the file is written, and the page stops waiting after 30 seconds.
 
 ```javascript
 const receipt = await fb.http.download(
@@ -118,7 +118,7 @@ if (receipt.requestId) {
 
 Signature: `fb.http.disableDefaultDownloadLogger(): void`
 
-Detaches the module-level logger that writes non-cancelled `http:downloadComplete` failures to `console.warn`. The operation is idempotent.
+Detaches the module-level logger that writes non-cancelled `http:downloadComplete` failures to `console.warn`. It skips downloads started without `async`, whose returned promise reports the failure. The operation is idempotent.
 
 ```javascript
 fb.http.disableDefaultDownloadLogger();
@@ -137,6 +137,7 @@ fb.on('http:downloadComplete', (e) => {
 | `redirect` | `'follow' \| 'error' \| 'manual'` | Redirect policy; defaults to `follow` |
 | `responseType` | `'text' \| 'base64' \| 'arraybuffer' \| 'binary'` | Response decoding mode |
 | `insecureTls` | `boolean` | Requests invalid-certificate bypass when the host advanced setting also permits it |
+| `signal` | `AbortSignal` | Used by `request()` only: limits the whole request in place of the client-side timeout (2.3.0+) |
 
 For `arraybuffer` or `binary`, the SDK decodes the host base64 transport payload into an `ArrayBuffer`. Avoid enabling `insecureTls` for requests carrying credentials or sensitive data. The deprecated `verifyTls` and `sync` options, as well as the `requestId` option of `download()`, have no effect and are omitted from host requests.
 

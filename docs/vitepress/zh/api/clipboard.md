@@ -38,7 +38,7 @@ if (clip.hasFiles) console.log('文件:', clip.files);
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `text` | `string` | 是 | 待写入剪贴板的纯文本内容不能为空。 |
+| `text` | `string` | 是 | 待写入剪贴板的纯文本内容。不能为空。 |
 
 **返回值**
 
@@ -56,7 +56,7 @@ await fb2k.invoke('clipboard.write', { text: '复制的文本' });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `html` | `string` | 是 | 待以 `HTML Format` 写入剪贴板的 HTML 片段不能为空。 |
+| `html` | `string` | 是 | 待以 `HTML Format` 写入剪贴板的 HTML 片段。不能为空。 |
 | `plainText` | `string` | 否 | 待以 `CF_UNICODETEXT` 格式写入的纯文本回退内容（缺省或为空时自动使用 HTML 文本内容） |
 
 **返回值**
@@ -83,7 +83,7 @@ await fb2k.invoke('clipboard.writeHTML', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 是 | 待放入剪贴板的文件绝对路径列表（保持传入顺序）不能为空。 |
+| `paths` | `string[]` | 是 | 待放入剪贴板的文件绝对路径列表（保持传入顺序）。不能为空。 |
 
 **返回值**
 

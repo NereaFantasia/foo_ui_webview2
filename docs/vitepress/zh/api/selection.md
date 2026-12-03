@@ -27,7 +27,7 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `includeTrackInfo` | `boolean` | 否 | 是否在 track 字段中一并返回完整的曲目元数据行默认 `false`。 |
+| `includeTrackInfo` | `boolean` | 否 | 是否在 track 字段中一并返回完整的曲目元数据行。默认 `false`。 |
 
 **返回值**
 
@@ -66,8 +66,8 @@ if (r.found) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `offset` | `integer` | 否 | 首个返回句柄在选区中的起始偏移索引（从 0 开始）不小于 `0`。默认 `0`。 |
-| `limit` | `integer` | 否 | 最大返回句柄数量（传入 0 表示返回从 offset 开始的全部句柄；缺省时默认限制返回前 100 条并通过 truncated 指示是否触发自动截断）不小于 `0`。 |
+| `offset` | `integer` | 否 | 首个返回句柄在选区中的起始偏移索引（从 0 开始）。不小于 `0`。默认 `0`。 |
+| `limit` | `integer` | 否 | 最大返回句柄数量（传入 0 表示返回从 offset 开始的全部句柄；缺省时默认限制返回前 100 条并通过 truncated 指示是否触发自动截断）。不小于 `0`。 |
 
 **返回值**
 
@@ -127,7 +127,7 @@ const { handles, count, hasMore } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `handles` | `string[]` | 是 | 待设置到选区的曲目路径列表（原生文件路径，可带 \|subsong:N 后缀；若后缀非有效数字则回退为子曲目 0）不能为空。 |
+| `handles` | `string[]` | 是 | 待设置到选区的曲目路径列表（原生文件路径，可带 \|subsong:N 后缀；若后缀非有效数字则回退为子曲目 0）。不能为空。 |
 
 **返回值**
 
@@ -147,7 +147,7 @@ const { handles, count, hasMore } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `mode` | `"selection" \| "playlist"` | 否 | 播放列表跟踪模式（playlist 跟踪整个当前活动列表；selection 跟踪列表中当前选中的行项）默认 `"selection"`。 |
+| `mode` | `"selection" \| "playlist"` | 否 | 播放列表跟踪模式（playlist 跟踪整个当前活动列表；selection 跟踪列表中当前选中的行项）。默认 `"selection"`。 |
 
 **返回值**
 

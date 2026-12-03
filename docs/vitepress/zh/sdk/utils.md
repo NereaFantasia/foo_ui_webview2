@@ -2,6 +2,8 @@
 
 ## ping()
 
+签名：`fb.utils.ping(): Promise<TestPingResponse>`
+
 测试连接。经 `test.ping` 返回 `{ pong, timestamp }`，`timestamp` 是宿主的 Unix 时间（秒）。
 
 ```javascript
@@ -24,6 +26,8 @@ const { echo } = await fb.utils.echo('Hello'); // echo === 'Hello'
 
 ## formatTitle(pattern, path?)
 
+签名：`fb.utils.formatTitle(pattern: string, path?: string): Promise<TitleformatEvalResponse>`
+
 经 `titleformat.eval` 求值一个 foobar2000 Title Formatting 表达式。
 
 | 参数 | 类型 | 说明 |
@@ -44,6 +48,8 @@ const r2 = await fb.utils.formatTitle('%codec% %bitrate%kbps', 'E:\\Music\\song.
 ```
 
 ## getFileInfo(path)
+
+签名：`fb.utils.getFileInfo(path: string): Promise<MetadataReadResponse>`
 
 经 `metadata.read` 读取文件元数据，返回它的结构化响应。
 

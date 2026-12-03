@@ -15,6 +15,8 @@ Install the npm dependency:
 npm install foo-webview-sdk
 ```
 
+Without access to the npm registry, download `foo-webview-sdk-<version>.tgz` from the release page and install that file, for example `npm install ./foo-webview-sdk-2.3.0.tgz`. It is the package as published to npm, attached to every release from 2.3.0 on.
+
 Import and initialize as needed. `registerComponents()` registers the `fb-*` custom elements, bound to the same SDK instance:
 
 ```js
@@ -31,7 +33,7 @@ Build the project and copy its production bundle into a template ([Install a the
 
 ## Without a bundler (Plain HTML/JS)
 
-Copy the pre-bundled global scripts (`node_modules/foo-webview-sdk/dist/`) into your template directory and load them via `<script>` tags, prioritizing the bridge script:
+Copy the pre-bundled global scripts (`node_modules/foo-webview-sdk/dist/`, or `package/dist/` in the extracted `.tgz` from the release page) into your template directory and load them via `<script>` tags, prioritizing the bridge script:
 
 ```html
 <!-- Paths relative to index.html; files placed in ./sdk/ -->

@@ -11,6 +11,8 @@
 
 ## getFb2kUrl(type?, options?)
 
+签名：`fb.artwork.getFb2kUrl(type?: AlbumArtType, options?: Pick<ArtworkGetFb2kUrlParams, 'maxSize'>): Promise<ArtworkGetFb2kUrlResponse>`
+
 获取当前播放曲目的 `fb2k://` 封面 URL（高性能展示）。
 
 - `type?`: `'front'` | `'back'` | `'disc'` | `'icon'` | `'artist'`，默认 `'front'`
@@ -25,6 +27,8 @@ if (res.available && res.dataUrl) {
 ```
 
 ## getFb2kUrlByPath(path, type?, options?)
+
+签名：`fb.artwork.getFb2kUrlByPath(path: string, type?: AlbumArtType, options?: Pick<ArtworkGetFb2kUrlByPathParams, 'maxSize'>): Promise<ArtworkGetFb2kUrlByPathResponse>`
 
 根据文件路径获取 `fb2k://` 封面 URL。
 
@@ -59,6 +63,8 @@ if (cover.available && cover.dataUrl) {
 
 ## getForTrack(path, type?, options?)
 
+签名：`fb.artwork.getForTrack(path: string, type?: AlbumArtType, options?: ArtworkOptions): Promise<ArtworkGetForTrackResponse>`
+
 获取指定曲目封面内容（返回 `dataUrl`）。适合保存/上传/写入标签。
 
 ```javascript
@@ -66,6 +72,8 @@ const res = await fb.artwork.getForTrack('E:\\Music\\song.flac', 'front', { maxS
 ```
 
 ## getCurrent(type?)
+
+签名：`fb.artwork.getCurrent(type?: AlbumArtType): Promise<ArtworkGetCurrentResponse>`
 
 获取当前播放曲目封面内容。返回 `{available, dataUrl?, type, mimeType?, size?}`。纯展示建议用 `getFb2kUrl()`。
 
@@ -96,6 +104,8 @@ const cover = await fb.artwork.getByPath('E:\\Music\\song.flac', 'front');
 
 ## withMaxSize(url, maxSize?)
 
+签名：`fb.artwork.withMaxSize(url: string, maxSize?: number): string`
+
 工具函数：给 `fb2k://` URL 追加 `maxSize` 参数。
 
 ```javascript
@@ -104,6 +114,8 @@ const url = fb.artwork.withMaxSize('fb2k://artwork/...', 300);
 ```
 
 ## getBatch(paths)
+
+签名：`fb.artwork.getBatch(paths: string[], type?: AlbumArtType): Promise<ArtworkGetBatchResponse>`
 
 批量获取封面。`paths` 为字符串数组（`string[]`）。
 
@@ -116,6 +128,8 @@ const results = await fb.artwork.getBatch([
 
 ## getByPlaylistItem(playlist, index, type?)
 
+签名：`fb.artwork.getByPlaylistItem(playlist: PlaylistRef, index: number, type?: AlbumArtType): Promise<ArtworkGetByPlaylistItemResponse>`
+
 获取播放列表中指定项目的封面。
 
 ```javascript
@@ -123,6 +137,8 @@ const artwork = await fb.artwork.getByPlaylistItem(0, 12, 'front');
 ```
 
 ## getFb2kUrlByPathBatch(items, opts?)
+
+签名：`fb.artwork.getFb2kUrlByPathBatch(items: string[] | ArtworkBatchItem[], opts?: { type?: AlbumArtType; maxSize?: number }): Promise<ArtworkGetFb2kUrlByPathBatchResponse>`
 
 `getFb2kUrlByPath()` 的批量版本。`items` 可以是 `string[]` 或 `ArtworkBatchItem[]`；`opts` 可提供整批共用的 `type` 与 `maxSize`。返回完整的 `ArtworkBatchResponse` 信封。
 

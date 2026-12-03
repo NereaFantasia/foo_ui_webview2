@@ -13,9 +13,9 @@
 | --- | --- | --- | --- |
 | `message` | `any` | 否 | 待写入的日志正文内容（字符串原样输出，对象或数组序列化为 JSON 文本；若与 args 同时提供则以本字段为准） |
 | `args` | `any[]` | 否 | 待写入的参数值列表（以空格连接输出；字符串原样输出，其他类型序列化为 JSON 文本；仅在缺省 message 时生效） |
-| `level` | `string` | 否 | 日志记录级别（自动转为大写并置于行首方括号内）默认 `"info"`。 |
-| `append` | `boolean` | 否 | 是否以追加模式写入（默认 true；为 false 时清空并替换文件内容）默认 `true`。 |
-| `timestamp` | `boolean` | 否 | 是否在行首添加本地时间戳（格式为 [YYYY-MM-DD HH:MM:SS.mmm]）默认 `true`。 |
+| `level` | `string` | 否 | 日志记录级别（自动转为大写并置于行首方括号内）。默认 `"info"`。 |
+| `append` | `boolean` | 否 | 是否以追加模式写入（默认 true；为 false 时清空并替换文件内容）。默认 `true`。 |
+| `timestamp` | `boolean` | 否 | 是否在行首添加本地时间戳（格式为 [YYYY-MM-DD HH:MM:SS.mmm]）。默认 `true`。 |
 | `file` | `string` | 否 | 配置目录内的自定义日志文件名（须为以 .log 或 .txt 结尾的合法纯文件名，且不可使用 CON 等 Windows 保留设备名；不合法时将自动写入 webview_ui.log） |
 
 **返回值**
@@ -44,7 +44,7 @@ await fb2k.invoke('log.write', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `lines` | `integer` | 否 | 从日志文件末尾逆向读取的最大行数不小于 `0`。默认 `100`。 |
+| `lines` | `integer` | 否 | 从日志文件末尾逆向读取的最大行数。不小于 `0`。默认 `100`。 |
 
 **返回值**
 

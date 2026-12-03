@@ -34,3 +34,44 @@ if (source.directory) {
 	console.log(`从 ${source.directory} 加载了 ${source.templateName ?? '页面'}`);
 }
 ```
+
+### webview.getTemplates
+
+<!-- api-schema:begin webview.getTemplates -->
+列出 `setTemplate` 接受的模板，并给出全局活动模板的名称
+
+无参数。
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `templates` | `string[]` | 含非空 `index.html` 的模板文件夹名称 |
+| `activeTemplateName` | `string` | 当前配置的全局活动模板名称。该模板无法加载时不在 `templates` 中 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+```js
+const result = await fb2k.invoke('webview.getTemplates');
+if (result.success === false) throw new Error(result.error);
+console.log(result.activeTemplateName, result.templates);
+```
+
+### webview.setTemplate
+
+<!-- api-schema:begin webview.setTemplate -->
+将 `name` 设为全局活动模板，然后重新加载主窗口、后台窗口与跟随全局模板的面板。指定了自身模板或 URL 的面板与弹出窗口保留当前页面。重新加载在应答发出之后开始，发起调用的页面能收到应答。正在显示开发服务器页面的窗口保留该页面。名为 `name` 的模板文件夹不存在或不含非空 `index.html` 时以 `NOT_FOUND` 失败
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `name` | `string` | 是 | 模板文件夹名称，取自 `templates`。不能为空。 |
+
+**返回值**
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+```js
+await fb2k.invoke('webview.setTemplate', { name: 'default' });
+```

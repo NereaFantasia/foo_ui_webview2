@@ -18,12 +18,12 @@
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `buttons` | `ThumbnailButton[]` | 是 | 缩略图按钮配置列表（按显示顺序排列，最多允许 7 个；超出限制将直接报错拒绝而不做截断） |
-| `buttons[].id` | `string` | 是 | 按钮唯一标识符（用于 taskbar:buttonClicked 事件派发与 taskbar.updateButton 状态更新）不能为空。 |
+| `buttons[].id` | `string` | 是 | 按钮唯一标识符（用于 taskbar:buttonClicked 事件派发与 taskbar.updateButton 状态更新）。不能为空。 |
 | `buttons[].icon` | `string \| null` | 否 | 按钮图标（.ico 文件未经前缀修饰的原始 Base64 编码字符串；为空、null 或省略时使用 foobar2000 主程序图标） |
-| `buttons[].tooltip` | `string` | 否 | 鼠标悬停时的提示文本默认 `""`。 |
-| `buttons[].enabled` | `boolean` | 否 | 按钮是否处于启用可点击状态默认 `true`。 |
-| `buttons[].visible` | `boolean` | 否 | 按钮是否可见默认 `true`。 |
-| `buttons[].dismissOnClick` | `boolean` | 否 | 点击按钮后是否自动收起任务栏缩略图预览窗口默认 `false`。 |
+| `buttons[].tooltip` | `string` | 否 | 鼠标悬停时的提示文本。默认 `""`。 |
+| `buttons[].enabled` | `boolean` | 否 | 按钮是否处于启用可点击状态。默认 `true`。 |
+| `buttons[].visible` | `boolean` | 否 | 按钮是否可见。默认 `true`。 |
+| `buttons[].dismissOnClick` | `boolean` | 否 | 点击按钮后是否自动收起任务栏缩略图预览窗口。默认 `false`。 |
 
 **返回值**
 
@@ -57,9 +57,9 @@ fb2k.on('taskbar:buttonClicked', ({ id }) => {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `string` | 是 | 待更新按钮的标识符（对应 taskbar.setThumbnailButtons 中配置的 id）不能为空。 |
+| `id` | `string` | 是 | 待更新按钮的标识符（对应 taskbar.setThumbnailButtons 中配置的 id）。不能为空。 |
 | `icon` | `string \| null` | 否 | 新按钮图标（.ico 文件原始 Base64 编码；为空、null 或省略时保持原图标不变） |
-| `tooltip` | `string` | 否 | 新悬停提示文本（省略时保持原提示不变）默认 `""`。 |
+| `tooltip` | `string` | 否 | 新悬停提示文本（省略时保持原提示不变）。默认 `""`。 |
 | `enabled` | `boolean` | 否 | 按钮是否可点击（省略时保持原状态不变） |
 | `visible` | `boolean` | 否 | 按钮是否显示（省略时保持原状态不变） |
 
@@ -89,8 +89,8 @@ fb2k.on('playback:stateChanged', ({ state }) => {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `state` | `"none" \| "indeterminate" \| "normal" \| "error" \| "paused"` | 否 | 进度条显示状态（none 清除进度条、indeterminate 不确定循环、normal 正常绿色、error 红色错误、paused 黄色暂停）默认 `"none"`。 |
-| `value` | `number` | 否 | 进度条填充比例（取值范围 0.0 至 1.0，仅在 normal、error、paused 状态下生效）取值 `0` 到 `1`（含端点）。 |
+| `state` | `"none" \| "indeterminate" \| "normal" \| "error" \| "paused"` | 否 | 进度条显示状态（none 清除进度条、indeterminate 不确定循环、normal 正常绿色、error 红色错误、paused 黄色暂停）。默认 `"none"`。 |
+| `value` | `number` | 否 | 进度条填充比例（取值范围 0.0 至 1.0，仅在 normal、error、paused 状态下生效）。取值 `0` 到 `1`（含端点）。 |
 
 **返回值**
 
@@ -143,7 +143,7 @@ fb2k.on('playback:time', ({ position }) => {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `icon` | `string \| null` | 否 | 徽标图标（.ico 文件的原始 Base64 编码；为空、null 或省略时清除徽标） |
-| `description` | `string` | 否 | 徽标图标的无障碍辅助说明文本默认 `""`。 |
+| `description` | `string` | 否 | 徽标图标的无障碍辅助说明文本。默认 `""`。 |
 
 **返回值**
 
@@ -169,8 +169,8 @@ fb2k.on('playback:stateChanged', ({ state }) => {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `count` | `integer` | 否 | 任务栏按钮闪烁总次数不小于 `0`。默认 `3`。 |
-| `interval` | `integer` | 否 | 闪烁间隔时间（单位毫秒；传入 0 表示采用系统默认光标闪烁速率）不小于 `0`。默认 `0`。 |
+| `count` | `integer` | 否 | 任务栏按钮闪烁总次数。不小于 `0`。默认 `3`。 |
+| `interval` | `integer` | 否 | 闪烁间隔时间（单位毫秒；传入 0 表示采用系统默认光标闪烁速率）。不小于 `0`。默认 `0`。 |
 
 **返回值**
 

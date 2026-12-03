@@ -34,9 +34,9 @@ JIT Queue（Just-In-Time Queue）是专为流媒体设计的双层队列架构�
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `trackId` | `string` | 是 | 调用方分配的曲目唯一标识符 trackId（在状态查询与事件中回显）不能为空。 |
-| `title` | `string` | 否 | 用于界面展示的曲目标题默认 `""`。 |
-| `url` | `string` | 是 | 音频流 URL 或本地文件物理路径（最多 2048 字符）不能为空。 |
+| `trackId` | `string` | 是 | 调用方分配的曲目唯一标识符 trackId（在状态查询与事件中回显）。不能为空。 |
+| `title` | `string` | 否 | 用于界面展示的曲目标题。默认 `""`。 |
+| `url` | `string` | 是 | 音频流 URL 或本地文件物理路径（最多 2048 字符）。不能为空。 |
 
 **返回值**
 
@@ -68,9 +68,9 @@ await fb2k.invoke('jitQueue.playNow', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `trackId` | `string` | 是 | 调用方分配的曲目唯一标识符 trackId不能为空。 |
-| `title` | `string` | 否 | 用于界面展示的曲目标题默认 `""`。 |
-| `url` | `string` | 是 | 音频流 URL 或本地文件物理路径（最多 2048 字符）不能为空。 |
+| `trackId` | `string` | 是 | 调用方分配的曲目唯一标识符 trackId。不能为空。 |
+| `title` | `string` | 否 | 用于界面展示的曲目标题。默认 `""`。 |
+| `url` | `string` | 是 | 音频流 URL 或本地文件物理路径（最多 2048 字符）。不能为空。 |
 
 **返回值**
 
@@ -109,7 +109,7 @@ await fb2k.invoke('jitQueue.playNow', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `clearBuffer` | `boolean` | 否 | 停止播放时是否同步清空已缓冲的曲目默认 `true`。 |
+| `clearBuffer` | `boolean` | 否 | 停止播放时是否同步清空已缓冲的曲目。默认 `true`。 |
 
 **返回值**
 
@@ -179,8 +179,8 @@ await fb2k.invoke('jitQueue.playNow', {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `urls` | `string[]` | 否 | 待批量预载的音频 URL 或「path\|subsong:N」条目列表（超出 2048 字符的条目将被丢弃并计入 invalidCount；单次最多支持 10000 条） |
-| `startIndex` | `integer` | 否 | 批量插入后起始起播的曲目索引 startIndex不小于 `0`。默认 `0`。 |
-| `replace` | `boolean` | 否 | 插入前是否清空影子播放列表（false 为追加到末尾）默认 `true`。 |
+| `startIndex` | `integer` | 否 | 批量插入后起始起播的曲目索引 startIndex。不小于 `0`。默认 `0`。 |
+| `replace` | `boolean` | 否 | 插入前是否清空影子播放列表（false 为追加到末尾）。默认 `true`。 |
 
 **返回值**
 

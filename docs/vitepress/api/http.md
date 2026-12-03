@@ -8,16 +8,16 @@ Provides WinHTTP-backed network request methods supporting GET, POST, PUT, DELET
 - Private and local-network destinations are blocked by default for SSRF mitigation (including IPv4/IPv6 private ranges).
 - **Redirect security**: SSRF rules are re-evaluated on every redirect hop (up to 10 redirects).
 - Single response body size is capped at 100 MB; single download size is capped at 500 MB.
-- Maximum concurrent asynchronous requests: 10 (including async downloads).
+- At most 10 requests run at once, including downloads and calls with `async: false`. Later requests wait in a queue; when 64 are already waiting, a new request fails with `OPERATION_FAILED`.
 - Detailed diagnostic information is returned when TLS handshake fails.
-- An option in foobar2000's Advanced Preferences allows requests to local-network destinations.
+- An option in foobar2000's Advanced Preferences allows requests to local-network destinations. Pages cannot change it.
 - Intended strictly for trusted external endpoints.
 
 :::
 
 ## Custom User-Agent
 
-Set `headers: { 'User-Agent': 'MyTheme/1.0' }` to identify your theme. This works for GET, POST, PUT, DELETE, PATCH, HEAD and downloads. Without an override, the host sends `foo_ui_webview2/1.0 (WinHTTP)`.
+Set `headers: { 'User-Agent': 'MyTheme/1.0' }` to identify your theme. This works for GET, POST, PUT, DELETE, PATCH, HEAD and downloads. Without an override, the host sends `foo_ui_webview2/<version> (WinHTTP)`, where `<version>` is the component version.
 
 Custom headers apply only to the initial request. After a redirect, they are omitted and `User-Agent` returns to the host default. Use the final URL directly when a service requires your User-Agent on every request.
 
@@ -89,7 +89,7 @@ Send a DELETE request; otherwise the same as `http.get`.
 | `body` | `any` | No | Request body: a string is sent as it is, an object or array as its JSON text, and any other value as an empty body. |
 | `headers` | `Record<string, string>` | No | Custom request headers. `User-Agent` overrides the host default on the initial request. A header whose name or value contains a line break is dropped. Custom headers are omitted after a redirect, including `User-Agent`, so redirected requests use the host default. |
 | `timeout` | `integer` | No | Timeout in milliseconds for resolving, connecting, sending and receiving each; `0` or less keeps the WinHTTP defaults. Default: `30000`. |
-| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in. Default: `true`. |
+| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds. Default: `true`. |
 | `redirect` | `"follow" \| "error" \| "manual"` | No | `follow` follows up to 10 redirects; `error` fails with `OPERATION_FAILED` on a redirect; `manual` returns the redirect response as it is. Default: `"follow"`. |
 | `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | No | `text` returns the body as text; `base64`, and its spellings `arraybuffer` and `binary`, return it Base64-encoded. Default: `"text"`. |
 | `insecureTls` | `boolean` | No | Accept invalid or self-signed certificates; takes effect only when the host setting allows insecure TLS as well. Default: `false`. |
@@ -120,10 +120,10 @@ Download a URL into a file, creating the missing folders. By default the call bl
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `url` | `string` | Yes | URL to download; only `http` and `https` are allowed. Must not be empty. |
-| `saveTo` | `string` | Yes | File to write; path variables are expanded and missing folders are created. An existing file is replaced. Must not be empty. |
+| `saveTo` | `string` | Yes | File to write; path variables are expanded and missing folders are created. The download is written to `<saveTo>.part` and replaces an existing file only when it completes, so a failed download leaves the existing file unchanged. Must not be empty. |
 | `headers` | `Record<string, string>` | No | Custom request headers. `User-Agent` overrides the host default on the initial request. A header whose name or value contains a line break is dropped. Custom headers are omitted after a redirect, including `User-Agent`, so redirected requests use the host default. |
 | `timeout` | `integer` | No | Timeout in milliseconds for resolving, connecting, sending and receiving each; `0` or less keeps the WinHTTP defaults. Default: `60000`. |
-| `async` | `boolean` | No | Return a receipt at once and deliver the outcome as `http:downloadComplete`; `false` blocks until the file is written. Default: `false`. |
+| `async` | `boolean` | No | Return a receipt at once and deliver the outcome as `http:downloadComplete`; `false` blocks until the file is written, and `fb2k.invoke()` stops waiting for it after 30 seconds, so pass `true` for a download that can take longer. Default: `false`. |
 | `redirect` | `"follow" \| "error" \| "manual"` | No | `follow` follows up to 10 redirects; `error` fails with `OPERATION_FAILED` on a redirect; `manual` saves the redirect response as it is. Default: `"follow"`. |
 | `insecureTls` | `boolean` | No | Accept invalid or self-signed certificates; takes effect only when the host setting allows insecure TLS as well. Default: `false`. |
 
@@ -160,7 +160,7 @@ Send a GET request. By default the call returns a receipt at once and the respon
 | `url` | `string` | Yes | Request URL; only `http` and `https` are allowed. Must not be empty. |
 | `headers` | `Record<string, string>` | No | Custom request headers. `User-Agent` overrides the host default on the initial request. A header whose name or value contains a line break is dropped. Custom headers are omitted after a redirect, including `User-Agent`, so redirected requests use the host default. |
 | `timeout` | `integer` | No | Timeout in milliseconds for resolving, connecting, sending and receiving each; `0` or less keeps the WinHTTP defaults. Default: `30000`. |
-| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in. Default: `true`. |
+| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds. Default: `true`. |
 | `redirect` | `"follow" \| "error" \| "manual"` | No | `follow` follows up to 10 redirects; `error` fails with `OPERATION_FAILED` on a redirect; `manual` returns the redirect response as it is. Default: `"follow"`. |
 | `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | No | `text` returns the body as text; `base64`, and its spellings `arraybuffer` and `binary`, return it Base64-encoded. Default: `"text"`. |
 | `insecureTls` | `boolean` | No | Accept invalid or self-signed certificates; takes effect only when the host setting allows insecure TLS as well. Default: `false`. |
@@ -199,7 +199,7 @@ Send a HEAD request; otherwise the same as `http.get`. The response body is alwa
 | `url` | `string` | Yes | Request URL; only `http` and `https` are allowed. Must not be empty. |
 | `headers` | `Record<string, string>` | No | Custom request headers. `User-Agent` overrides the host default on the initial request. A header whose name or value contains a line break is dropped. Custom headers are omitted after a redirect, including `User-Agent`, so redirected requests use the host default. |
 | `timeout` | `integer` | No | Timeout in milliseconds for resolving, connecting, sending and receiving each; `0` or less keeps the WinHTTP defaults. Default: `30000`. |
-| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in. Default: `true`. |
+| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds. Default: `true`. |
 | `redirect` | `"follow" \| "error" \| "manual"` | No | `follow` follows up to 10 redirects; `error` fails with `OPERATION_FAILED` on a redirect; `manual` returns the redirect response as it is. Default: `"follow"`. |
 | `insecureTls` | `boolean` | No | Accept invalid or self-signed certificates; takes effect only when the host setting allows insecure TLS as well. Default: `false`. |
 
@@ -235,7 +235,7 @@ Send a PATCH request; otherwise the same as `http.get`.
 | `body` | `any` | No | Request body: a string is sent as it is, an object or array as its JSON text, and any other value as an empty body. |
 | `headers` | `Record<string, string>` | No | Custom request headers. `User-Agent` overrides the host default on the initial request. A header whose name or value contains a line break is dropped. Custom headers are omitted after a redirect, including `User-Agent`, so redirected requests use the host default. |
 | `timeout` | `integer` | No | Timeout in milliseconds for resolving, connecting, sending and receiving each; `0` or less keeps the WinHTTP defaults. Default: `30000`. |
-| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in. Default: `true`. |
+| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds. Default: `true`. |
 | `redirect` | `"follow" \| "error" \| "manual"` | No | `follow` follows up to 10 redirects; `error` fails with `OPERATION_FAILED` on a redirect; `manual` returns the redirect response as it is. Default: `"follow"`. |
 | `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | No | `text` returns the body as text; `base64`, and its spellings `arraybuffer` and `binary`, return it Base64-encoded. Default: `"text"`. |
 | `insecureTls` | `boolean` | No | Accept invalid or self-signed certificates; takes effect only when the host setting allows insecure TLS as well. Default: `false`. |
@@ -273,7 +273,7 @@ Send a POST request; otherwise the same as `http.get`.
 | `body` | `any` | No | Request body: a string is sent as it is, an object or array as its JSON text, and any other value as an empty body. |
 | `headers` | `Record<string, string>` | No | Custom request headers. `User-Agent` overrides the host default on the initial request. A header whose name or value contains a line break is dropped. Custom headers are omitted after a redirect, including `User-Agent`, so redirected requests use the host default. |
 | `timeout` | `integer` | No | Timeout in milliseconds for resolving, connecting, sending and receiving each; `0` or less keeps the WinHTTP defaults. Default: `30000`. |
-| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in. Default: `true`. |
+| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds. Default: `true`. |
 | `redirect` | `"follow" \| "error" \| "manual"` | No | `follow` follows up to 10 redirects; `error` fails with `OPERATION_FAILED` on a redirect; `manual` returns the redirect response as it is. Default: `"follow"`. |
 | `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | No | `text` returns the body as text; `base64`, and its spellings `arraybuffer` and `binary`, return it Base64-encoded. Default: `"text"`. |
 | `insecureTls` | `boolean` | No | Accept invalid or self-signed certificates; takes effect only when the host setting allows insecure TLS as well. Default: `false`. |
@@ -311,7 +311,7 @@ Send a PUT request; otherwise the same as `http.get`.
 | `body` | `any` | No | Request body: a string is sent as it is, an object or array as its JSON text, and any other value as an empty body. |
 | `headers` | `Record<string, string>` | No | Custom request headers. `User-Agent` overrides the host default on the initial request. A header whose name or value contains a line break is dropped. Custom headers are omitted after a redirect, including `User-Agent`, so redirected requests use the host default. |
 | `timeout` | `integer` | No | Timeout in milliseconds for resolving, connecting, sending and receiving each; `0` or less keeps the WinHTTP defaults. Default: `30000`. |
-| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in. Default: `true`. |
+| `async` | `boolean` | No | Return a receipt at once and deliver the response as `http:response`; `false` blocks until the response is in, and `fb2k.invoke()` stops waiting for it after 30 seconds. Default: `true`. |
 | `redirect` | `"follow" \| "error" \| "manual"` | No | `follow` follows up to 10 redirects; `error` fails with `OPERATION_FAILED` on a redirect; `manual` returns the redirect response as it is. Default: `"follow"`. |
 | `responseType` | `"text" \| "base64" \| "arraybuffer" \| "binary"` | No | `text` returns the body as text; `base64`, and its spellings `arraybuffer` and `binary`, return it Base64-encoded. Default: `"text"`. |
 | `insecureTls` | `boolean` | No | Accept invalid or self-signed certificates; takes effect only when the host setting allows insecure TLS as well. Default: `false`. |

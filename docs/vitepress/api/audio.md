@@ -421,7 +421,7 @@ const result = await fb2k.invoke('audio.getSpectrumDebugState');
 ### audio.getStreamInfo
 
 <!-- api-schema:begin audio.getStreamInfo -->
-Report the format of the playing track.
+Report the format of the playing track. For a file with several audio streams this is the selected stream, which changes with `setAudioStream` while the audio keeps coming from the old stream until the track is reopened.
 
 This method takes no parameters.
 
@@ -441,6 +441,100 @@ This method takes no parameters.
 
 ```js
 const result = await fb2k.invoke('audio.getStreamInfo');
+```
+
+### audio.getAudioStreams
+
+<!-- api-schema:begin audio.getAudioStreams -->
+Experimental API; it may change in future releases.
+
+List the audio streams of a file and mark the default one and the one foobar2000 decodes. A file whose input offers no stream information returns an empty list. Unrelated to `subscribeStream`, which delivers live PCM.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `path` | `string` | Yes | File path; a `\|subsong:N` suffix is ignored. Must not be empty. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `path` | `string` | The requested path. |
+| `streams` | `AudioStreamInfo[]` | The streams in index order; empty when the file's input offers no stream information. |
+| `streams[].index` | `integer` | Zero-based index, the value `setAudioStream` takes. |
+| `streams[].default` | `boolean` | The input's default stream. |
+| `streams[].selected` | `boolean` | The stream foobar2000 decodes: the user's preference, else the default. |
+| `streams[].codec` | `string` | Codec name from the stream's `codec` info field. |
+| `streams[].bitrate` | `integer` | Bitrate in kbps, from the `bitrate` info field. |
+| `streams[].sampleRate` | `integer` | Sample rate in Hz, from the `samplerate` info field. |
+| `streams[].channels` | `integer` | Channel count, from the `channels` info field. |
+| `streams[].language` | `string` | Language code from the `stream_language` info field, such as `eng`. |
+| `streams[].info` | `Record<string, string>` | Every info field of the stream as foobar2000 reports it. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+const res = await fb2k.invoke('audio.getAudioStreams', { path: 'D:\\Video\\movie.mkv' });
+if (res.success === false) throw new Error(res.error);
+for (const stream of res.streams) {
+    console.log(stream.index, stream.codec, stream.language, stream.selected);
+}
+```
+
+### audio.getAudioStreamSelection
+
+<!-- api-schema:begin audio.getAudioStreamSelection -->
+Experimental API; it may change in future releases.
+
+Report which audio stream of a file foobar2000 decodes, without reading the file again once `getAudioStreams` or `setAudioStream` has seen the path. Suited to polling.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `path` | `string` | Yes | File path; a `\|subsong:N` suffix is ignored. Must not be empty. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `path` | `string` | The requested path. |
+| `selectedIndex` | `integer \| null` | Index of the stream foobar2000 decodes; `null` when the file's input offers no stream information. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+const res = await fb2k.invoke('audio.getAudioStreamSelection', { path: 'D:\\Video\\movie.mkv' });
+if (res.success !== false && res.selectedIndex !== null) console.log(res.selectedIndex);
+```
+
+### audio.setAudioStream
+
+<!-- api-schema:begin audio.setAudioStream -->
+Experimental API; it may change in future releases.
+
+Store the audio stream foobar2000 decodes for a file, as the user's preference that the built-in stream selector shares. The stream changes when the file is opened again: the playing track keeps its current stream, so by default the host restarts it at the current position when it is this file and the selection changed. Fails with `NOT_SUPPORTED` when the file has no selectable streams.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `path` | `string` | Yes | File path; a `\|subsong:N` suffix is ignored. Must not be empty. |
+| `index` | `integer` | No | Index of the stream to decode; omit to clear the preference and use the default stream. An index beyond the stream count fails with `INVALID_PARAMS`. At least `0`. |
+| `restart` | `boolean` | No | Restart the playing track at its current position when it is this file and the selected stream changed. With `false` the new stream applies the next time the file is opened. Default: `true`. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `path` | `string` | The requested path. |
+| `selectedIndex` | `integer` | Index of the stream foobar2000 decodes after the change. |
+| `restarted` | `boolean` | The playing track was restarted. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+const res = await fb2k.invoke('audio.setAudioStream', { path: 'D:\\Video\\movie.mkv', index: 1 });
+if (res.success === false) throw new Error(res.error);
+console.log(res.selectedIndex, res.restarted);
 ```
 
 ### audio.getWaveform

@@ -13,8 +13,8 @@
 | --- | --- | --- | --- |
 | `subscriptionId` | `string` | 否 | 订阅的键；用同一 id 再订阅会替换该订阅。缺省时由调用方窗口与 `event` 推出。不能为空。 |
 | `fftSize` | `integer` | 否 | FFT 点数，须为 2 的幂，否则返回 `INVALID_PARAMS`。频带输出在 32 个频带及以上时会提升它；频点输出按给定值用。65536 是本组件自定的上限，不是 foobar2000 的限制，每帧要约 1.5 s 的 PCM。取值 `256` 到 `65536`（含端点）。默认 `1024`。 |
-| `bands` | `integer` | 否 | 仅频带输出：频带数，有效范围 8 到 `fftSize / 2`，超出自动钳位默认 `48`。 |
-| `fps` | `integer` | 否 | 每秒帧数，有效范围 1 到 60，超出自动钳位默认 `30`。 |
+| `bands` | `integer` | 否 | 仅频带输出：频带数，有效范围 8 到 `fftSize / 2`，超出自动钳位。默认 `48`。 |
+| `fps` | `integer` | 否 | 每秒帧数，有效范围 1 到 60，超出自动钳位。默认 `30`。 |
 | `scale` | `"weighted" \| "db"` | 否 | 频带刻度，缺省为 `weighted`。`output: 'bins'` 时不传或传 `db`，其他值返回 `INVALID_PARAMS`。 |
 | `output` | `"bands" \| "bins"` | 否 | 帧里给什么；频点输出时忽略 `bands`。默认 `"bands"`。 |
 | `channels` | `"mix" \| "stereo"` | 否 | 仅频点输出；频带输出配 `stereo` 返回 `INVALID_PARAMS`。默认 `"mix"`。 |
@@ -241,7 +241,7 @@ requestAnimationFrame(tick);
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `duration` | `number` | 否 | 窗口长度，秒，须大于 0。不大于 `1`。默认 `0.05`。 |
-| `signed` | `boolean` | 否 | 为 `true` 时保留 PCM 双极性幅度并钳位至 `[-1, 1]`；为 `false` 时将 -70 到 0 dB 幅度映射到 `[0, 1]`默认 `false`。 |
+| `signed` | `boolean` | 否 | 为 `true` 时保留 PCM 双极性幅度并钳位至 `[-1, 1]`；为 `false` 时将 -70 到 0 dB 幅度映射到 `[0, 1]`。默认 `false`。 |
 | `channels` | `"mix" \| "stereo"` | 否 | `mix` 把各声道平均成 `waveform`；`stereo` 把前两个声道分别给成 `left` 与 `right`。默认 `"mix"`。 |
 | `points` | `integer` | 否 | 把窗口抽成这么多个等距样本，不做平均；缺省返回全部样本。取值 `2` 到 `65536`（含端点）。 |
 
@@ -372,7 +372,7 @@ if (result.success === true) {
 | --- | --- | --- | --- |
 | `path` | `string` | 是 | 曲目路径；带 `\|subsong:N` 后缀时选子曲目。不能为空。 |
 | `cueIndex` | `integer` | 否 | 子曲目序号，从 0 起；优先于路径里的子曲目。不小于 `0`。 |
-| `resolution` | `integer` | 否 | 采样点数，有效范围 64 到 4096，超出自动钳位。相同点数仅解码一次，其他显示选项从缓存计算默认 `256`。 |
+| `resolution` | `integer` | 否 | 采样点数，有效范围 64 到 4096，超出自动钳位。相同点数仅解码一次，其他显示选项从缓存计算。默认 `256`。 |
 | `method` | `"rms" \| "peak"` | 否 | 每个点的取值方式。默认 `"rms"`。 |
 | `scale` | `"linear" \| "db"` | 否 | 点的刻度：`linear`，或 `db`（比曲目自身最大值低 60 dB 处映射为 0）；`signed` 时忽略。默认 `"linear"`。 |
 | `signed` | `boolean` | 否 | 保留 PCM 正负；点在 `[-1, 1]` 内。默认 `false`。 |
@@ -636,7 +636,7 @@ console.log(`音量: ${info.volume} dB (${info.volumePercent}%)`);
 ### audio.getStreamInfo
 
 <!-- api-schema:begin audio.getStreamInfo -->
-报告正在播放的曲目的格式。
+报告正在播放的曲目的格式。文件有多路音频流时，报告的是选中的流：`setAudioStream` 改变选择后立即随之变化，而播出的仍是原来的流，直到曲目重新打开。
 
 无参数。
 
@@ -660,6 +660,100 @@ if (info.success === false) throw new Error(info.error);
 if (info.playing) {
     console.log(`${info.codec} ${info.sampleRate}Hz ${info.channels}ch`);
 }
+```
+
+### audio.getAudioStreams
+
+<!-- api-schema:begin audio.getAudioStreams -->
+实验性 API，后续版本可能发生变化。
+
+列出文件的音频流，并标出默认流和 foobar2000 解码的那一路。输入不提供流信息的文件返回空列表。与交付实时 PCM 的 `subscribeStream` 无关。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | 是 | 文件路径；`\|subsong:N` 后缀被忽略。不能为空。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `path` | `string` | 请求里的路径。 |
+| `streams` | `AudioStreamInfo[]` | 按序号排列的流；文件的输入不提供流信息时为空。 |
+| `streams[].index` | `integer` | 从 0 起的序号，也是 `setAudioStream` 接受的值。 |
+| `streams[].default` | `boolean` | 输入的默认流。 |
+| `streams[].selected` | `boolean` | foobar2000 解码的流：有用户偏好时取偏好，否则取默认流。 |
+| `streams[].codec` | `string` | 流的 `codec` 信息字段里的编码名。 |
+| `streams[].bitrate` | `integer` | 码率，kbps，取自 `bitrate` 信息字段。 |
+| `streams[].sampleRate` | `integer` | 采样率，Hz，取自 `samplerate` 信息字段。 |
+| `streams[].channels` | `integer` | 声道数，取自 `channels` 信息字段。 |
+| `streams[].language` | `string` | 语言代码，取自 `stream_language` 信息字段，如 `eng`。 |
+| `streams[].info` | `Record<string, string>` | foobar2000 报告的该流的全部信息字段。 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+```javascript
+const res = await fb2k.invoke('audio.getAudioStreams', { path: 'D:\\Video\\movie.mkv' });
+if (res.success === false) throw new Error(res.error);
+for (const stream of res.streams) {
+    console.log(stream.index, stream.codec, stream.language, stream.selected);
+}
+```
+
+### audio.getAudioStreamSelection
+
+<!-- api-schema:begin audio.getAudioStreamSelection -->
+实验性 API，后续版本可能发生变化。
+
+报告 foobar2000 为该文件解码的音频流。路径被 `getAudioStreams` 或 `setAudioStream` 处理过之后不再读文件，适合轮询。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | 是 | 文件路径；`\|subsong:N` 后缀被忽略。不能为空。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `path` | `string` | 请求里的路径。 |
+| `selectedIndex` | `integer \| null` | foobar2000 解码的流的序号；文件的输入不提供流信息时为 `null`。 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+```javascript
+const res = await fb2k.invoke('audio.getAudioStreamSelection', { path: 'D:\\Video\\movie.mkv' });
+if (res.success !== false && res.selectedIndex !== null) console.log(res.selectedIndex);
+```
+
+### audio.setAudioStream
+
+<!-- api-schema:begin audio.setAudioStream -->
+实验性 API，后续版本可能发生变化。
+
+保存 foobar2000 为该文件解码的音频流，作为与自带流选择器共用的用户偏好。流在文件重新打开时才切换：正在播放的曲目仍用当前的流，因此该文件正在播放且选择改变时，宿主缺省在当前位置重启它。文件没有可选的音频流时以 `NOT_SUPPORTED` 失败。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | 是 | 文件路径；`\|subsong:N` 后缀被忽略。不能为空。 |
+| `index` | `integer` | 否 | 要解码的流的序号；省略则清除偏好，改用默认流。超过流数量的序号返回 `INVALID_PARAMS`。不小于 `0`。 |
+| `restart` | `boolean` | 否 | 该文件正在播放且选中的流改变时，在当前位置重启该曲目。为 `false` 时，新流在下次打开该文件时生效。默认 `true`。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `path` | `string` | 请求里的路径。 |
+| `selectedIndex` | `integer` | 变化后 foobar2000 解码的流的序号。 |
+| `restarted` | `boolean` | 宿主重启了正在播放的曲目。 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+```javascript
+const res = await fb2k.invoke('audio.setAudioStream', { path: 'D:\\Video\\movie.mkv', index: 1 });
+if (res.success === false) throw new Error(res.error);
+console.log(res.selectedIndex, res.restarted);
 ```
 
 ### audio.isVisualizationAvailable
@@ -699,7 +793,7 @@ if (result.available) {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `subscriptionId` | `string` | 否 | 调用方指定的订阅 ID；缺省时由宿主自动生成（`pcmstream_N`）。同页面重复使用相同 ID 订阅将替换既有订阅不能为空。 |
+| `subscriptionId` | `string` | 否 | 调用方指定的订阅 ID；缺省时由宿主自动生成（`pcmstream_N`）。同页面重复使用相同 ID 订阅将替换既有订阅。不能为空。 |
 | `interval` | `number` | 否 | 向 foobar2000 请求的回调间隔，秒。核心按自己约 16 ms 的节拍取整，最长 200 ms；一个订阅要短间隔，全组件的流订阅都会跟着变短。缺省用核心的 200 ms。取值 `0.01` 到 `0.2`（含端点）。 |
 | `bufferSeconds` | `number` | 否 | 环形缓冲长度，秒。整块缓冲超过 64 MiB 时按 64 MiB 折算。取值 `0.1` 到 `10`（含端点）。默认 `1`。 |
 

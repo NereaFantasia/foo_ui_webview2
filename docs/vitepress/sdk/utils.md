@@ -2,6 +2,8 @@
 
 ## ping()
 
+Signature: `fb.utils.ping(): Promise<TestPingResponse>`
+
 Tests the bridge connection. Resolves to `{ pong, timestamp }` from `test.ping`; `timestamp` is the host's Unix time in seconds.
 
 ```javascript
@@ -24,6 +26,8 @@ const { echo } = await fb.utils.echo('Hello'); // echo === 'Hello'
 
 ## formatTitle(pattern, path?)
 
+Signature: `fb.utils.formatTitle(pattern: string, path?: string): Promise<TitleformatEvalResponse>`
+
 Evaluates a foobar2000 Title Formatting expression through `titleformat.eval`.
 
 | Parameter | Type | Description |
@@ -44,6 +48,8 @@ const r2 = await fb.utils.formatTitle('%codec% %bitrate%kbps', 'E:\\Music\\song.
 ```
 
 ## getFileInfo(path)
+
+Signature: `fb.utils.getFileInfo(path: string): Promise<MetadataReadResponse>`
 
 Reads file metadata through `metadata.read` and returns its structured response.
 

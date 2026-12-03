@@ -9,10 +9,10 @@ Counts are taken from the `@security` and `@pathKey` declarations in `src/api/sc
 | --- | ---: | --- |
 | `Read` | 6 | Ordinary filesystem read checks |
 | `Write` | 1 | Strict write destinations (config/temp style policy) |
-| `MediaRead` | 53 | Media-context read checks |
+| `MediaRead` | 56 | Media-context read checks |
 | `MediaWrite` | 10 | Media-context write checks |
 | `FileWrite` | 11 | General file writes (`file.*`) |
-| **Total** | **81** | **76 unique APIs** |
+| **Total** | **84** | **79 unique APIs** |
 <!-- api-schema:end -->
 
 ## Six-level model
@@ -109,7 +109,7 @@ if (result.success === false) {
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:MediaRead -->
-### MediaRead — media reads (53 specs)
+### MediaRead — media reads (56 specs)
 
 | API | Parameter | Array | Nested key |
 | --- | --- | --- | --- |
@@ -127,6 +127,9 @@ if (result.success === false) {
 | `audio.analyzeBPM` | `path` | — | — |
 | `audio.decodePcm` | `path` | — | — |
 | `audio.generateFullWaveform` | `path` | — | — |
+| `audio.getAudioStreamSelection` | `path` | — | — |
+| `audio.getAudioStreams` | `path` | — | — |
+| `audio.setAudioStream` | `path` | — | — |
 | `clipboard.writeFiles` | `paths` | yes | — |
 | `discovery.executeContextMenuByPath` | `trackPath` | — | — |
 | `jitQueue.enqueueNext` | `url` | — | — |

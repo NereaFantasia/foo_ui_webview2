@@ -11,6 +11,8 @@ These URI formats serve distinct purposes: an `fb2k://` URL is resolved only ins
 
 ## getFb2kUrl(type?, options?)
 
+Signature: `fb.artwork.getFb2kUrl(type?: AlbumArtType, options?: Pick<ArtworkGetFb2kUrlParams, 'maxSize'>): Promise<ArtworkGetFb2kUrlResponse>`
+
 Resolves an `fb2k://` artwork URL for the current track.
 
 - `type?`: `'front' | 'back' | 'disc' | 'icon' | 'artist'`
@@ -25,6 +27,8 @@ if (res.available && res.dataUrl) {
 ```
 
 ## getFb2kUrlByPath(path, type?, options?)
+
+Signature: `fb.artwork.getFb2kUrlByPath(path: string, type?: AlbumArtType, options?: Pick<ArtworkGetFb2kUrlByPathParams, 'maxSize'>): Promise<ArtworkGetFb2kUrlByPathResponse>`
 
 Resolves an `fb2k://` artwork URL for a file path.
 
@@ -63,6 +67,8 @@ if (cover.available && cover.dataUrl) {
 
 ## getForTrack(path, type?, options?)
 
+Signature: `fb.artwork.getForTrack(path: string, type?: AlbumArtType, options?: ArtworkOptions): Promise<ArtworkGetForTrackResponse>`
+
 Returns embedded artwork information for a track path. `options.maxSize` requests downsampling.
 
 ```javascript
@@ -74,6 +80,8 @@ const res = await fb.artwork.getForTrack(
 ```
 
 ## getCurrent(type?)
+
+Signature: `fb.artwork.getCurrent(type?: AlbumArtType): Promise<ArtworkGetCurrentResponse>`
 
 Returns an `ArtworkResponse` for the current track.
 
@@ -89,6 +97,8 @@ if (res.available) img.src = res.dataUrl;
 
 ## getByPath(path, type?)
 
+Signature: `fb.artwork.getByPath(path: string, type?: AlbumArtType): Promise<ArtworkGetByPathResponse>`
+
 Returns an `ArtworkResponse` for a file path.
 
 | Parameter | Type | Description |
@@ -102,6 +112,8 @@ const cover = await fb.artwork.getByPath('E:\\Music\\song.flac', 'front');
 
 ## withMaxSize(url, maxSize?)
 
+Signature: `fb.artwork.withMaxSize(url: string, maxSize?: number): string`
+
 Pure helper that appends a `maxSize` query parameter to an artwork URL. It returns the input unchanged when the URL is empty or `maxSize` is missing/non-positive.
 
 ```javascript
@@ -110,6 +122,8 @@ const url = fb.artwork.withMaxSize('fb2k://artwork/...', 300);
 ```
 
 ## getBatch(paths)
+
+Signature: `fb.artwork.getBatch(paths: string[], type?: AlbumArtType): Promise<ArtworkGetBatchResponse>`
 
 Fetches artwork for multiple paths. The wrapper accepts `string[]`.
 
@@ -122,6 +136,8 @@ const results = await fb.artwork.getBatch([
 
 ## getByPlaylistItem(playlist, index, type?)
 
+Signature: `fb.artwork.getByPlaylistItem(playlist: PlaylistRef, index: number, type?: AlbumArtType): Promise<ArtworkGetByPlaylistItemResponse>`
+
 Fetches artwork for a playlist item.
 
 ```javascript
@@ -129,6 +145,8 @@ const artwork = await fb.artwork.getByPlaylistItem(0, 12, 'front');
 ```
 
 ## getFb2kUrlByPathBatch(items, opts?)
+
+Signature: `fb.artwork.getFb2kUrlByPathBatch(items: string[] | ArtworkBatchItem[], opts?: { type?: AlbumArtType; maxSize?: number }): Promise<ArtworkGetFb2kUrlByPathBatchResponse>`
 
 Batch variant of `getFb2kUrlByPath()`. `items` may be `string[]` or `ArtworkBatchItem[]`; `opts` may provide batch-wide `type` and `maxSize` values. It returns the full `ArtworkBatchResponse` envelope.
 

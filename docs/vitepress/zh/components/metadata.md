@@ -55,7 +55,7 @@ el.addEventListener('fb-search-result', e => {
 
 ## `<fb-console>` {#fb-console}
 
-foobar2000 控制台日志查看器，定时轮询宿主控制台输出，所有日志行均经过 HTML 转义。
+组件日志文件 `webview_ui.log` 的查看器。该文件记录页面经 [`fb.log.write`](../sdk/log.md) 写入的内容，不包含 foobar2000 控制台的输出。组件定时轮询该文件，所有日志行均经过 HTML 转义。
 
 ```html
 <fb-console></fb-console>

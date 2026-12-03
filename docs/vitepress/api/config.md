@@ -541,7 +541,7 @@ await fb2k.invoke('config.setActiveDspPreset', { index: 0 });
 ### config.setAdvancedConfigValue
 
 <!-- api-schema:begin config.setAdvancedConfigValue -->
-Write one Advanced preferences entry. The value has to suit the entry: a boolean for a `checkbox` or `radio` entry; a string or a number for an `integer` or `string` entry, where a number is stored as its decimal text (an `integer` entry drops the fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind cannot be written.
+Write one Advanced preferences entry. The value has to suit the entry: a boolean for a `checkbox` or `radio` entry; a string or a number for an `integer` or `string` entry, where a number is stored as its decimal text (an `integer` entry drops the fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind cannot be written. This component's security entries, which allow requests to the local network, invalid TLS certificates and insecure HTTP, can only be changed in Preferences; writing one fails with `PERMISSION_DENIED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
