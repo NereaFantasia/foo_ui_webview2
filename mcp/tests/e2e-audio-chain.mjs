@@ -162,10 +162,10 @@ async function runPresetReadCases(bridge, recorder) {
             : { allThree: "agree on the selected index" },
     );
 
-    return { available, entryChain: chain };
+    return { available, entryChain: chain, entryActive: cfgActive };
 }
 
-async function runPresetRefusalCases(bridge, recorder) {
+async function runPresetRefusalCases(bridge, recorder, entryActive) {
     const { invoke } = bridge;
 
     const [neither, unknownName, badIndex] = await Promise.all([
@@ -217,14 +217,20 @@ async function runPresetRefusalCases(bridge, recorder) {
         },
     );
 
-    const stillInactive = await invoke("config.getActiveDspPreset", {});
+    // The instance may enter with a preset selected; the refusals must leave whatever it had.
+    const after = await invoke("config.getActiveDspPreset", {});
+    const expected = {
+        isActive: entryActive?.isActive,
+        index: entryActive?.index,
+        name: entryActive?.name,
+    };
     recorder.assertCase(
-        "AC-06 none of those refusals selected a preset",
-        stillInactive?.isActive === false &&
-            stillInactive.index === null &&
-            stillInactive.name === null,
-        { stillInactive },
-        { isActive: false, index: null, name: null },
+        "AC-06 none of those refusals changed the selected preset",
+        after?.isActive === expected.isActive &&
+            after.index === expected.index &&
+            after.name === expected.name,
+        { after },
+        expected,
     );
 }
 
@@ -691,7 +697,7 @@ try {
         candidate: candidate?.name,
     };
 
-    await runPresetRefusalCases(bridge, recorder);
+    await runPresetRefusalCases(bridge, recorder, reads.entryActive);
     await runChainRefusalCases(bridge, recorder, entryChain);
     await runChainRoundTripCases(bridge, recorder, entryChain, candidate, cleanup);
 

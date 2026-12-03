@@ -919,17 +919,26 @@ async function runDevServerCases(bridge, recorder, entry) {
             { useDevServer: false, devServerUrl: config.devServerUrl, readBackEqualsResponse: true },
         );
 
-        const full = await invoke("window.setDevServerConfig", {
-            useDevServer: false,
-            devServerUrl: config.devServerUrl,
-        });
-        const empty = await invoke("window.setDevServerConfig", {});
-        recorder.assertCase(
-            "WC-32 the safe full write (useDevServer:false with the stored url) and an empty patch both answer the unchanged configuration; useDevServer:true stays on the manual list because it only acts on the next start",
-            deepEqual(full, afterPartial) && deepEqual(empty, afterPartial),
-            { full, empty, expected: afterPartial },
-            { full: afterPartial, empty: afterPartial },
-        );
+        if (isPageWritableDevServerUrl(config.devServerUrl)) {
+            const full = await invoke("window.setDevServerConfig", {
+                useDevServer: false,
+                devServerUrl: config.devServerUrl,
+            });
+            const empty = await invoke("window.setDevServerConfig", {});
+            recorder.assertCase(
+                "WC-32 the safe full write (useDevServer:false with the stored url) and an empty patch both answer the unchanged configuration; useDevServer:true stays on the manual list because it only acts on the next start",
+                deepEqual(full, afterPartial) && deepEqual(empty, afterPartial),
+                { full, empty, expected: afterPartial },
+                { full: afterPartial, empty: afterPartial },
+            );
+        } else {
+            recorder.addCase(
+                "WC-32 the safe full write (useDevServer:false with the stored url) and an empty patch both answer the unchanged configuration; useDevServer:true stays on the manual list because it only acts on the next start",
+                true,
+                { skipped: "the stored devServerUrl is not on this computer, so a page cannot write it back", config },
+                { skipped: "needs an empty or loopback devServerUrl on entry" },
+            );
+        }
         current = afterPartial;
     }
 
@@ -947,6 +956,27 @@ async function runDevServerCases(bridge, recorder, entry) {
             configUnchanged: true,
         },
     );
+
+    const external = await invokeRaw("window.setDevServerConfig", { devServerUrl: "https://example.com/" });
+    const afterExternal = await invoke("window.getDevServerConfig", {});
+    if (afterExternal?.devServerUrl !== current.devServerUrl) {
+        await invoke("window.setDevServerConfig", { devServerUrl: current.devServerUrl });
+    }
+    recorder.assertCase(
+        "WC-39 a page cannot point the development server away from this computer: a non-loopback devServerUrl fails with PERMISSION_DENIED and changes neither setting",
+        external?.kind === "result" &&
+            external.value?.success === false &&
+            external.value.code === "PERMISSION_DENIED" &&
+            deepEqual(afterExternal, current),
+        { external, afterExternal, before: current },
+        { external: { kind: "result", value: { success: false, code: "PERMISSION_DENIED" } }, configUnchanged: true },
+    );
+}
+
+// The host accepts a devServerUrl from a page only when it is empty or an http(s) URL on
+// localhost, 127.x.x.x or [::1].
+function isPageWritableDevServerUrl(url) {
+    return url === "" || /^https?:\/\/(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\])(:\d+)?([/\\?#]|$)/i.test(url);
 }
 
 async function runFramelessCases(bridge, recorder, events, touched) {

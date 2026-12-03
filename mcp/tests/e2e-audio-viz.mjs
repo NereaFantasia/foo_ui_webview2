@@ -2303,6 +2303,53 @@ async function runLongWindowCases(bridge, recorder, fixtures) {
     );
 }
 
+// The visualization stream outlives its last subscription, so a page that unsubscribes while its
+// spectrum is hidden gets a frame at the next beat when it subscribes again. A new stream has no
+// history and delivers nothing until it holds a full window, 65536 / 44100 s here.
+async function runResubscribeCases(bridge, recorder, fixtures) {
+    const params = { fftSize: 65536, bands: 16, fps: 30, backgroundThrottle: false };
+    await bridge.invoke("playback.playPath", { path: fixtures.stepped44.path });
+    await sleep(3000);
+    const first = await subscribe(bridge, "ResubFirst", params);
+    const firstCollector = await createEventCollector(bridge, [first.event], { collectorId: `av-resub-a-${runId}` });
+    await firstCollector.waitFor((r) => framesOf(r, first.event).some((f) => f.payload?.state === "playing"), {
+        timeoutMs: FIRST_FRAME_MS + 1000,
+    });
+    await firstCollector.stop();
+    await unsubscribe(bridge, first.subscriptionId);
+    const idle = await debugState(bridge);
+    const title = "AV-45 with no other subscription, a 65536-point subscription made 1 s after the previous one was removed, while the 44.1 kHz fixture plays, delivers a playing frame within 300 ms instead of waiting 1.49 s for a full window";
+    if (idle.subscriptionCount !== 0) {
+        // Another subscription keeps the stream open either way, so the case would prove nothing.
+        recorder.addCase(`${title}: skipped, not run`, true, { skipped: `${idle.subscriptionCount} other subscriptions exist` }, { subscriptionsWhileIdle: 0 });
+        return;
+    }
+    await sleep(1000);
+
+    const name = "ResubAgain";
+    const collector = await createEventCollector(bridge, [eventName(name)], { collectorId: `av-resub-b-${runId}` });
+    let again;
+    let frame;
+    const startedAt = Date.now();
+    try {
+        again = await subscribe(bridge, name, params);
+        const received = await collector.waitFor((r) => framesOf(r, again.event).some((f) => f.payload?.state === "playing"), {
+            timeoutMs: FIRST_FRAME_MS + 1000,
+        });
+        frame = framesOf(received, again.event).find((f) => f.payload?.state === "playing");
+    } finally {
+        await collector.stop();
+        if (again) await unsubscribe(bridge, again.subscriptionId);
+    }
+    const firstFrameAfterMs = frame ? frame.at - startedAt : null;
+    recorder.assertCase(
+        title,
+        again.res?.success === true && firstFrameAfterMs !== null && firstFrameAfterMs <= 300,
+        { subscribe: again.res, firstFrameAfterMs },
+        { firstFrameAfterMs: "<= 300" },
+    );
+}
+
 // Bin output on the playback tier (SPECTRUM_BINS_SPEC.md A-B7, E-B2). Runs last:
 // it pauses playback, which the cases before it do not expect.
 // playback:trackChanged sends the shared Track: the same keys and handle as the track row of
@@ -2602,6 +2649,7 @@ try {
         await runWindowEndCases(bridge, recorder, fixtures);
         await runResetCases(bridge, recorder, fixtures);
         await runLongWindowCases(bridge, recorder, fixtures);
+        await runResubscribeCases(bridge, recorder, fixtures);
         await runBinsCases(bridge, recorder, fixtures);
         await runTrackEventCases(bridge, recorder, fixtures);
     }
