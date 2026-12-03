@@ -44,7 +44,7 @@ npm install --prefix docs/vitepress
 - `mcp/src/generated/`，以及 `mcp/README.md`、`mcp/README.zh-CN.md` 中的工具表
 - 文档页中 `<!-- api-schema:begin … -->` 与 `<!-- api-schema:end -->` 之间的区块
 
-`src/window/MenuOverlayPage.inl` 由 `scripts/gen_menu_overlay_page.mjs` 根据 `src/window/menu-overlay/` 生成，同样不得手动修改。
+`src/window/MenuOverlayPage.inl` 由 `scripts/gen_menu_overlay_page.mjs` 根据 `src/window/menu-overlay/` 生成，`src/window/OnboardingPage.inl` 由 `scripts/gen_onboarding_page.mjs` 根据 `src/window/onboarding/` 生成，两者同样不得手动修改。
 
 如需调整生成的 SDK 类型的形式，请在 `sdk/src/types/responses.ts` 或 `events.ts` 中基于生成类型编写；手写的值类型位于 `sdk/src/types/overrides/`。
 
@@ -109,6 +109,7 @@ node scripts/api-schema/generate.mjs --check
 node scripts/gen_sdk_types.mjs --all --diff
 node scripts/gen_sdk_components_global.mjs --diff --quiet
 node scripts/gen_menu_overlay_page.mjs --check
+node scripts/gen_onboarding_page.mjs --check
 npm --prefix sdk run lint
 npm --prefix sdk run type-check
 npm --prefix sdk test

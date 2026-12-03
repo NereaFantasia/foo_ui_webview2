@@ -178,6 +178,15 @@ function constraintText(p, lang) {
   return out;
 }
 
+// A description is often a phrase without a closing stop; when a constraint or a default
+// follows it, it gets one. Chinese sentences take no space between them.
+function joinSentences(parts, lang) {
+  const present = parts.filter(Boolean);
+  const ended = lang === 'zh' ? /[。！？]$/ : /[.!?]$/;
+  const stop = lang === 'zh' ? '。' : '.';
+  return present.map((s, i) => (i < present.length - 1 && !ended.test(s) ? s + stop : s)).join(lang === 'zh' ? '' : ' ');
+}
+
 function rangeText(p, l) {
   if (p.minimum !== undefined && p.maximum !== undefined) return l.between(p.minimum, p.maximum);
   if (p.minimum !== undefined) return l.atLeast(p.minimum);
@@ -209,8 +218,7 @@ function paramRows(obj, lang, ctx, prefix = '') {
   const { rows, properties } = baseRows(obj, lang, ctx, prefix, row);
   for (const p of properties) {
     const name = `${prefix}${p.key}`;
-    // Chinese sentences end in full-width punctuation and take no space before the next one.
-    const text = [describe(p, lang), ...constraintText(p, lang), p.default !== undefined ? L[lang].def(JSON.stringify(p.default)) : ''].filter(Boolean).join(lang === 'zh' ? '' : ' ');
+    const text = joinSentences([describe(p, lang), ...constraintText(p, lang), p.default !== undefined ? L[lang].def(JSON.stringify(p.default)) : ''], lang);
     const type = typeLabel(p, ctx);
     rows.push(`| \`${name}\` | ${type.startsWith('[') ? type : `\`${cell(type)}\``} | ${p.required ? L[lang].yes : L[lang].no} | ${cell(text)} |`);
     if (expands(p)) rows.push(...paramRows(p, lang, ctx, `${name}.`));

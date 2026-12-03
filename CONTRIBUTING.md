@@ -44,7 +44,7 @@ The following files are generated from `src/api/schema/` and must not be edited 
 - `mcp/src/generated/`, and the tool tables in `mcp/README.md` and `mcp/README.zh-CN.md`
 - The blocks between `<!-- api-schema:begin … -->` and `<!-- api-schema:end -->` in the documentation pages
 
-`src/window/MenuOverlayPage.inl` is generated from `src/window/menu-overlay/` by `scripts/gen_menu_overlay_page.mjs` and must not be edited by hand either.
+`src/window/MenuOverlayPage.inl` is generated from `src/window/menu-overlay/` by `scripts/gen_menu_overlay_page.mjs`, and `src/window/OnboardingPage.inl` from `src/window/onboarding/` by `scripts/gen_onboarding_page.mjs`. Neither may be edited by hand.
 
 To give a generated SDK type a different shape, build on it in `sdk/src/types/responses.ts` or `events.ts`. Hand-written value types belong in `sdk/src/types/overrides/`.
 
@@ -109,6 +109,7 @@ node scripts/api-schema/generate.mjs --check
 node scripts/gen_sdk_types.mjs --all --diff
 node scripts/gen_sdk_components_global.mjs --diff --quiet
 node scripts/gen_menu_overlay_page.mjs --check
+node scripts/gen_onboarding_page.mjs --check
 npm --prefix sdk run lint
 npm --prefix sdk run type-check
 npm --prefix sdk test

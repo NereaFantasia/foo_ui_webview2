@@ -433,6 +433,26 @@ describe('api-schema · docs regions', () => {
     assert.match(zh, /\| `limit` \| `integer` \| 否 \| 上限。取值 `1` 到 `50`（含端点）。默认 `10`。 \|/);
   });
 
+  test('a description without a closing stop gets one before a constraint or default, and only then', () => {
+    const phrased = [ns({
+      pick: method(params({
+        path: { type: 'string', minLength: 1, description: 'Where', 'x-description-zh': '位置，规则同 `demo.ping`' },
+        limit: { type: 'integer', default: 10, description: 'Limit (rows)', 'x-description-zh': '上限（行数）' },
+        name: { type: 'string', description: 'Name', 'x-description-zh': '名称' },
+      }, ['path'])),
+    })];
+    const root = tmpRepo({ 'api/demo.md': `${region('demo.pick')}\n`, 'zh/api/demo.md': `${region('demo.pick')}\n` });
+    const { changes } = planDocs(root, phrased);
+    const en = changes.find((c) => c.file === 'docs/vitepress/api/demo.md').next;
+    const zh = changes.find((c) => c.file === 'docs/vitepress/zh/api/demo.md').next;
+    assert.match(en, /\| `path` \| `string` \| Yes \| Where\. Must not be empty\. \|/);
+    assert.match(en, /\| `limit` \| `integer` \| No \| Limit \(rows\)\. Default: `10`\. \|/);
+    assert.match(en, /\| `name` \| `string` \| No \| Name \|/);
+    assert.match(zh, /\| `path` \| `string` \| 是 \| 位置，规则同 `demo\.ping`。不能为空。 \|/);
+    assert.match(zh, /\| `limit` \| `integer` \| 否 \| 上限（行数）。默认 `10`。 \|/);
+    assert.match(zh, /\| `name` \| `string` \| 否 \| 名称 \|/);
+  });
+
   test('a missing locale region and a region for an undeclared method are both reported', () => {
     const root = tmpRepo({ 'api/demo.md': `${region('demo.ping')}\n${region('demo.gone')}\n` });
     const { problems } = planDocs(root, namespaces);

@@ -48,6 +48,8 @@ import {
   sliderPaintStyles,
   sliderKeyAction,
   applySliderKey,
+  sliderStep,
+  ratingStarCount,
   wheelAdjustStep,
   shouldEmitSliderValue,
   shouldThrottleEmit,
@@ -503,6 +505,28 @@ describe('menu overlay Phase 3 orientation / ARIA / focus helpers', () => {
     assert.equal(shouldThrottleEmit(1000, 999, true, 50), true);
   });
 
+  test('host state reaches data-state only when present', () => {
+    assert.equal(buildItemStableAttrs({ id: 'pp', state: 'playing' })['data-state'], 'playing');
+    assert.equal('data-state' in buildItemStableAttrs({ id: 'pp' }), false);
+    assert.equal('data-state' in buildItemStableAttrs({ id: 'pp', state: '' }), false);
+  });
+
+  test('slider step and rating star count', () => {
+    assert.equal(sliderStep({ min: 0, max: 100 }), 5, 'default is a twentieth of the range');
+    assert.equal(sliderStep({ min: 0, max: 10 }), 1, 'default never drops below 1');
+    assert.equal(sliderStep({ min: 0, max: 100, step: 1 }), 1);
+    assert.equal(sliderStep({ min: 0, max: 100, step: 250 }), 100, 'step is capped at the range');
+    assert.equal(sliderStep({ min: 0, max: 100, step: 0 }), 5, 'non-positive step falls back');
+    assert.equal(sliderStep({ min: 0, max: 100, step: 2.5 }), 5, 'fractional step falls back');
+    assert.equal(sliderStep({ min: 7, max: 7, step: 1 }), 0, 'constant slider never steps');
+    assert.equal(ratingStarCount({}), 5);
+    assert.equal(ratingStarCount({ max: 10 }), 10);
+    assert.equal(ratingStarCount({ max: 1 }), 1);
+    assert.equal(ratingStarCount({ max: 11 }), 5);
+    assert.equal(ratingStarCount({ max: 0 }), 5);
+    assert.equal(ratingStarCount({ max: 3.5 }), 5);
+  });
+
   test('ARIA roles and checkable identity', () => {
     assert.equal(resolveNavRowRole({ kind: 'normal' }), 'menuitem');
     assert.equal(resolveNavRowRole({ kind: 'submenu' }), 'menuitem');
@@ -513,6 +537,7 @@ describe('menu overlay Phase 3 orientation / ARIA / focus helpers', () => {
     // zh keeps the physical key name "Enter" untranslated so the hint stays actionable.
     assert.match(buildRichNavAriaLabel({ kind: 'slider', label: 'Vol', value: 30, min: 0, max: 100, locale: 'zh' }), /Vol.*30.*Enter/);
     assert.match(buildRichNavAriaLabel({ kind: 'rating', label: 'Rate', value: 3, locale: 'zh' }), /5 星中的 3 星/);
+    assert.match(buildRichNavAriaLabel({ kind: 'rating', label: 'Rate', value: 7, stars: 10 }), /7 of 10/);
     assert.equal(isExplicitCheckable({ checked: false }), true);
     assert.equal(isExplicitCheckable({ type: 'checkbox' }), true);
     assert.equal(isExplicitCheckable({ label: 'x' }), false);

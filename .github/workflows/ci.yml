@@ -112,6 +112,7 @@ jobs:
           node scripts/gen_sdk_types.mjs --all --diff
           node scripts/gen_sdk_components_global.mjs --diff --quiet
           node scripts/gen_menu_overlay_page.mjs --check
+          node scripts/gen_onboarding_page.mjs --check
 
       - name: Lint
         working-directory: sdk

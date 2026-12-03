@@ -26,6 +26,7 @@ export const UNDECLARED_RAW = new Map([
   ['menu.__ready', 'menu overlay page only; the name does not pass the method key rule'],
   ['menu.__submenuPanel', 'menu overlay page only; the name does not pass the method key rule'],
   ['menu.__valueChanged', 'menu overlay page only; the name does not pass the method key rule'],
+  ['onboarding.__install', 'onboarding page only; the name does not pass the method key rule'],
   ['test.echo', 'echoes whatever keys it receives, which the generated reader refuses'],
   ['test.ping', 'self-test companion of test.echo'],
 ]);

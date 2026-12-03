@@ -21,7 +21,7 @@ const SOURCE_ROOT = 'src';
 const GENERATED_DIR = 'src/api/generated';
 const EVENT_NAME = '[a-z][A-Za-z0-9]*:[A-Za-z_][A-Za-z0-9_]*';
 
-// Events emitted on the private bridge of the menu overlay page, which no public page sees.
+// Events only the host's own pages receive: the menu overlay page and the built-in onboarding page.
 export const INTERNAL = new Map([
   ['menu:show', 'menu overlay page only'],
   ['menu:__hide', 'menu overlay page only'],
@@ -29,6 +29,7 @@ export const INTERNAL = new Map([
   ['menu:__submenuClosed', 'menu overlay page only'],
   ['menu:__submenuOpened', 'menu overlay page only'],
   ['menu:__submenuVisible', 'menu overlay page only'],
+  ['onboarding:__state', 'onboarding page only; emitted while the built-in page is loaded'],
 ]);
 
 // Every C++ source under src/ except the generated headers, as { file, text }.
