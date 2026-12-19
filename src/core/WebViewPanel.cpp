@@ -623,6 +623,8 @@ void WebViewPanel::LoadFrontendPage() {
 
     if (!LoadFallbackFrontendPage()) {
         LOG("ERROR: no frontend page could be submitted for navigation");
+        // Honor WebViewPanel.h contract: signal navigation failure so cold-start reveal does not hang.
+        HandleNavigationCompleted(false);
     }
 }
 

@@ -1577,11 +1577,8 @@ void MainWindow::OnWebViewReady() {
     chromeBackdropBroadcastReady_ = false;
     ApplyResolvedChrome(true);
 
-    // Cold-start reveal：WebView 就绪后取消短超时 timer（若尚未触发）
-    if (hwnd_ && IsWindow(hwnd_)) {
-        KillTimer(hwnd_, SHORT_REVEAL_TIMER_ID);
-    }
-
+    // Keep SHORT_REVEAL_TIMER_ID armed until OnNavigationCompleted arms STARTUP_REVEAL_TIMER_ID
+    // or reveal is committed, so a stalled/failed navigation can never leave the window invisible.
     MaybeCommitStartupRevealAfterChromeReady("OnWebViewReady");
 
     // Cold-start reveal 路径：若 reveal 已在 TryCommitStartupReveal 中完成但
@@ -1710,14 +1707,7 @@ void MainWindow::OnWebViewInitFailed() {
 }
 
 bool MainWindow::IsStartupRevealChromeReady() const {
-    const bool hasPluginEffect =
-        S_IsPluginManagedBackdropEffect(resolvedChromeState_.effectiveActiveEffect) ||
-        S_IsPluginManagedBackdropEffect(resolvedChromeState_.effectiveInactiveEffect);
-    if (!hasPluginEffect && !resolvedChromeState_.transparentBackground) {
-        return false;
-    }
-    // chrome ready 语义不弱于一次真实 apply：WebView 必须已就绪，
-    // 这样 transparent background 和 RefreshForDwmEffect 才真正生效
+    // Opaque/"none" backdrop has no DWM/transparent surface dependency beyond WebView readiness.
     return webView_ && webView_->IsReady();
 }
 
@@ -1989,6 +1979,7 @@ void MainWindow::TryCommitStartupReveal() {
     startupPresentationCoordinator_.MarkRevealStarted(fallbackUsed);
     SyncStartupRevealProjection();
 
+    KillTimer(hwnd_, SHORT_REVEAL_TIMER_ID);
     KillTimer(hwnd_, STARTUP_REVEAL_TIMER_ID);
 
     const bool canRefreshSurface = webView_ && webView_->IsReady();
@@ -2259,5 +2250,7 @@ void MainWindow::TryCommitStartupReveal() {
 void MainWindow::ArmStartupFallbackTimer() {
     if (startupRevealCommitted_) return;
     SetTimer(hwnd_, STARTUP_REVEAL_TIMER_ID, STARTUP_REVEAL_TIMEOUT_MS, nullptr);
+    // Hand off from the 250ms short reveal watchdog to the 1500ms post-navigation fallback timer.
+    KillTimer(hwnd_, SHORT_REVEAL_TIMER_ID);
     LOG("MainWindow: Startup fallback timer armed (", STARTUP_REVEAL_TIMEOUT_MS, "ms)");
 }

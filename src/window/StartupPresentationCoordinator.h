@@ -50,6 +50,7 @@ private:
     bool windowReadySignaled_ = false;
     bool visualReadySignaled_ = false;
     bool revealPending_ = true;
+    bool commitDispatched_ = false;
     bool revealCommitted_ = false;
     bool revealSettling_ = false;
     bool fallbackArmed_ = false;

@@ -10,6 +10,7 @@ void StartupPresentationCoordinator::Reset() {
     windowReadySignaled_ = false;
     visualReadySignaled_ = false;
     revealPending_ = true;
+    commitDispatched_ = false;
     revealCommitted_ = false;
     revealSettling_ = false;
     fallbackArmed_ = false;
@@ -19,7 +20,7 @@ void StartupPresentationCoordinator::Reset() {
 StartupPresentationCoordinatorDecision StartupPresentationCoordinator::OnNavigationCompleted(bool success,
                                                                                               bool chromeReady) {
     StartupPresentationCoordinatorDecision decision;
-    if (!revealPending_ || revealCommitted_) {
+    if (!revealPending_ || revealCommitted_ || commitDispatched_) {
         return decision;
     }
 
@@ -43,7 +44,7 @@ StartupPresentationCoordinatorDecision StartupPresentationCoordinator::OnNavigat
 StartupPresentationCoordinatorDecision StartupPresentationCoordinator::OnWindowReadySignal(const std::string& source,
                                                                                             bool chromeReady) {
     StartupPresentationCoordinatorDecision decision;
-    if (!revealPending_ || revealCommitted_) {
+    if (!revealPending_ || revealCommitted_ || commitDispatched_) {
         return decision;
     }
 
@@ -61,7 +62,7 @@ StartupPresentationCoordinatorDecision StartupPresentationCoordinator::OnWindowR
 StartupPresentationCoordinatorDecision StartupPresentationCoordinator::OnVisualReadySignal(const std::string& source,
                                                                                             bool chromeReady) {
     StartupPresentationCoordinatorDecision decision;
-    if (!revealPending_ || revealCommitted_) {
+    if (!revealPending_ || revealCommitted_ || commitDispatched_) {
         return decision;
     }
 
@@ -75,7 +76,7 @@ StartupPresentationCoordinatorDecision StartupPresentationCoordinator::OnVisualR
 
 StartupPresentationCoordinatorDecision StartupPresentationCoordinator::OnChromeReady() {
     StartupPresentationCoordinatorDecision decision;
-    if (!revealPending_ || revealCommitted_ || !navigationCompleted_) {
+    if (!revealPending_ || revealCommitted_ || commitDispatched_ || !navigationCompleted_) {
         return decision;
     }
 
@@ -88,7 +89,7 @@ StartupPresentationCoordinatorDecision StartupPresentationCoordinator::OnChromeR
 
 StartupPresentationCoordinatorDecision StartupPresentationCoordinator::OnFallbackTimerFired() {
     StartupPresentationCoordinatorDecision decision;
-    if (!revealPending_ || revealCommitted_ || !navigationCompleted_) {
+    if (!revealPending_ || revealCommitted_ || commitDispatched_ || !navigationCompleted_) {
         return decision;
     }
 
@@ -97,7 +98,7 @@ StartupPresentationCoordinatorDecision StartupPresentationCoordinator::OnFallbac
 
 StartupPresentationCoordinatorDecision StartupPresentationCoordinator::ForceFallbackReveal() {
     StartupPresentationCoordinatorDecision decision;
-    if (!revealPending_ || revealCommitted_) {
+    if (!revealPending_ || revealCommitted_ || commitDispatched_) {
         return decision;
     }
 
@@ -105,6 +106,7 @@ StartupPresentationCoordinatorDecision StartupPresentationCoordinator::ForceFall
 }
 
 void StartupPresentationCoordinator::MarkRevealStarted(bool fallbackUsed) {
+    commitDispatched_ = false;
     revealCommitted_ = true;
     revealPending_ = false;
     revealSettling_ = true;
@@ -121,6 +123,7 @@ void StartupPresentationCoordinator::MarkClosed() {
     windowReadySignaled_ = false;
     visualReadySignaled_ = false;
     revealPending_ = false;
+    commitDispatched_ = false;
     revealCommitted_ = false;
     revealSettling_ = false;
     fallbackArmed_ = false;
@@ -149,10 +152,15 @@ bool StartupPresentationCoordinator::ShouldIgnoreAutomaticWindowReadySource(cons
 
 StartupPresentationCoordinatorDecision StartupPresentationCoordinator::BuildCommitDecision(bool fallbackUsed) {
     StartupPresentationCoordinatorDecision decision;
-    if (!revealPending_ || revealCommitted_) {
+    if (!revealPending_ || revealCommitted_ || commitDispatched_) {
         return decision;
     }
 
+    // Fence re-entrant events between BuildCommitDecision() and MarkRevealStarted()
+    // WITHOUT flipping revealCommitted_ early: MainWindow::TryCommitStartupReveal()
+    // projects revealCommitted_ into startupRevealCommitted_ and returns early before
+    // ShowWindow() if revealCommitted_ is already true.
+    commitDispatched_ = true;
     decision.commitReveal = true;
     decision.cancelFallbackTimer = fallbackArmed_;
     decision.fallbackUsed = fallbackUsed;

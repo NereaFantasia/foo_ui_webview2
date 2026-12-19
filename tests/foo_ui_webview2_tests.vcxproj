@@ -102,6 +102,7 @@
     <ClCompile Include="..\src\window\MaximizeButtonRegion.cpp" />
     <ClCompile Include="test_dwm_compatibility.cpp" />
     <ClCompile Include="..\src\window\WindowTargetPolicy.cpp" />
+    <ClCompile Include="..\src\window\StartupPresentationCoordinator.cpp" />
     <ClCompile Include="..\src\webview\dnd\HdropReader.cpp" />
     <ClCompile Include="..\src\webview\dnd\ShortcutResolver.cpp" />
     <ClCompile Include="..\src\api\AsyncOperationRegistry.cpp" />
@@ -216,6 +217,7 @@
     <ClCompile Include="test_maximize_button_region.cpp" />
     <ClCompile Include="test_window_target_policy.cpp" />
     <ClCompile Include="test_window_caller_identity.cpp" />
+    <ClCompile Include="test_startup_presentation_coordinator.cpp" />
     <ClCompile Include="test_dnd_hdrop_parse.cpp" />
     <ClCompile Include="test_dnd_effect_policy.cpp" />
     <ClCompile Include="test_dnd_drag_start_policy.cpp" />
