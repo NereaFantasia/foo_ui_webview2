@@ -61,6 +61,8 @@ fb.playlist.add(0, paths)
 
 ## API namespaces
 
+The examples use `fb.unwrap()` to extract the successful response before destructuring it. If the call returns `success: false`, `fb.unwrap()` throws an `ApiCallError`.
+
 ### `fb.player` — playback control
 
 ```javascript
@@ -77,16 +79,16 @@ await fb.player.seek(30)  // seek to 30 seconds
 
 // Volume
 await fb.player.setVolume(80)
-const { volume, isMuted } = await fb.player.getVolume()
+const { volume, isMuted } = fb.unwrap(await fb.player.getVolume())
 await fb.player.mute()
 
 // State
 const state = await fb.player.getState()
 const track = await fb.player.getCurrentTrack()
-const { position } = await fb.player.getPosition()
+const { position } = fb.unwrap(await fb.player.getPosition())
 
 // Playback order
-const { order, name } = await fb.player.getOrder()
+const { order, name } = fb.unwrap(await fb.player.getOrder())
 await fb.player.setOrder(0)  // 0=default, 1=repeat playlist, 2=repeat track, 3=shuffle...
 
 // Stop after current
@@ -97,7 +99,7 @@ await fb.player.setStopAfterCurrent(true)
 
 ```javascript
 // Get playlists
-const { playlists } = unwrap(await fb.playlist.getAll())
+const { playlists } = fb.unwrap(await fb.playlist.getAll())
 const active = await fb.playlist.getActive()
 const playing = await fb.playlist.getPlaying()
 
@@ -110,8 +112,8 @@ await fb.playlist.remove(0)
 await fb.playlist.clear(0)
 
 // Track operations
-const { tracks } = unwrap(await fb.playlist.getTracks(0, 0, 100))
-const { count } = await fb.playlist.getCount(0)
+const { tracks } = fb.unwrap(await fb.playlist.getTracks(0, 0, 100))
+const { count } = fb.unwrap(await fb.playlist.getCount(0))
 await fb.playlist.add(0, ['C:/Music/song.mp3'])
 await fb.playlist.removeTracks(0, [0, 1, 2])
 await fb.playlist.playTrack(0, 5)
@@ -144,7 +146,7 @@ const result = await fb.library.search('artist HAS Radiohead', 50)
 console.log(result.total, result.tracks.length)
 
 // Enumeration tip: get the total first, then page through it
-const { count } = await fb.library.getCount()
+const { count } = fb.unwrap(await fb.library.getCount())
 for (let start = 0; start < count; start += 500) {
     const page = await fb.library.getAll(start, 500) // returns { tracks, items, total, offset, limit, fromCache }
     // process page.tracks
@@ -156,7 +158,7 @@ for await (const page of fb.library.enumerateTracks({ pageSize: 500 })) {
 }
 
 // ★ Recommended: get the real library roots
-const { roots, total, indexedTracks, skippedTracks } = await fb.library.getRoots()
+const { roots, total, indexedTracks, skippedTracks } = fb.unwrap(await fb.library.getRoots())
 for (const root of roots) {
     console.log(root.displayName, root.absolutePath, root.trackCount)
 }
@@ -213,8 +215,8 @@ await fb.ui.toggleMaximize()
 await fb.ui.toggleFullscreen()
 
 // Window info
-const { isMaximized } = await fb.ui.isMaximized()
-const { isFullscreen } = await fb.ui.isFullscreen()
+const { isMaximized } = fb.unwrap(await fb.ui.isMaximized())
+const { isFullscreen } = fb.unwrap(await fb.ui.isFullscreen())
 const state = await fb.ui.getState()
 
 // Window settings
@@ -226,7 +228,7 @@ await fb.ui.setAlwaysOnTop(true)
 // Misc
 await fb.ui.startDrag()
 await fb.ui.showSystemMenu(100, 100)
-const { scale } = await fb.ui.getDpiScale()
+const { scale } = fb.unwrap(await fb.ui.getDpiScale())
 await fb.ui.flashTaskbar()
 ```
 
@@ -234,28 +236,28 @@ await fb.ui.flashTaskbar()
 
 ```javascript
 // Output devices
-const { devices } = unwrap(await fb.config.getOutputDevices())
+const { devices } = fb.unwrap(await fb.config.getOutputDevices())
 const config = await fb.config.getOutputConfig()
 await fb.config.setOutputDevice('output-id', 'device-id')
 await fb.config.setOutputBuffer(500)
 
 // Advanced config
-const { entries } = unwrap(await fb.config.getAdvancedConfig())
-const { value } = await fb.config.getAdvancedConfigValue('{guid}')
+const { entries } = fb.unwrap(await fb.config.getAdvancedConfig())
+const { value } = fb.unwrap(await fb.config.getAdvancedConfigValue('{guid}'))
 await fb.config.setAdvancedConfigValue('{guid}', 'new-value')
 await fb.config.resetAdvancedConfig('{guid}')
 
 // Preferences
-const { pages } = unwrap(await fb.config.getPreferencesPages())
+const { pages } = fb.unwrap(await fb.config.getPreferencesPages())
 const guids = await fb.config.getPreferencesStandardGuids()
 await fb.config.showLibraryPreferences()
 
 // Component info
-const { components } = unwrap(await fb.config.getComponents())
+const { components } = fb.unwrap(await fb.config.getComponents())
 const version = await fb.config.getVersionInfo()
 
 // DSP
-const { presets } = unwrap(await fb.config.getDspPresets())
+const { presets } = fb.unwrap(await fb.config.getDspPresets())
 const active = await fb.config.getActiveDspPreset()
 await fb.config.setActiveDspPreset(0)  // set by index
 ```
@@ -334,7 +336,7 @@ console.log(channelModeResult.mode); // "default"
 const { pong, timestamp } = await fb.utils.ping()
 
 // Format a title
-const { result } = await fb.utils.formatTitle('%artist% - %title%', 'C:/Music/song.mp3')
+const { result } = fb.unwrap(await fb.utils.formatTitle('%artist% - %title%', 'C:/Music/song.mp3'))
 
 // Get file info
 const info = await fb.utils.getFileInfo('C:/Music/song.mp3')
@@ -344,16 +346,16 @@ const info = await fb.utils.getFileInfo('C:/Music/song.mp3')
 
 ```javascript
 // API discovery
-const { apis } = unwrap(await fb.system.listApis(true, true))
-const namespaceApis = unwrap(await fb.system.getApisByNamespace('playback'), 'apis')
-const searchResults = unwrap(await fb.system.searchApis('volume'), 'apis')
+const { apis } = fb.unwrap(await fb.system.listApis(true, true))
+const namespaceApis = fb.unwrap(await fb.system.getApisByNamespace('playback'), 'apis')
+const searchResults = fb.unwrap(await fb.system.searchApis('volume'), 'apis')
 
 // API stats
 const stats = await fb.system.getApiStats()
 
 // Plugin management
-const { plugins } = unwrap(await fb.system.getRegisteredPlugins())
-const { registered } = await fb.system.isPluginRegistered('my-plugin')
+const { plugins } = fb.unwrap(await fb.system.getRegisteredPlugins())
+const { registered } = fb.unwrap(await fb.system.isPluginRegistered('my-plugin'))
 ```
 
 ### `fb.state` — reactive state
@@ -388,13 +390,13 @@ await fb.sharedState.set('lyrics:123', { text: 'lyrics content...' })
 await fb.sharedState.set('cache:artwork', artworkData, false, 300000)
 
 // Read shared state
-const { value, exists } = await fb.sharedState.get('lyrics:123')
+const { value, exists } = fb.unwrap(await fb.sharedState.get('lyrics:123'))
 
 // Delete shared state
 await fb.sharedState.delete('lyrics:123')
 
 // Get all keys (wildcards supported)
-const { keys } = await fb.sharedState.keys('lyrics:*')
+const { keys } = fb.unwrap(await fb.sharedState.keys('lyrics:*'))
 
 // Listen for changes
 fb.sharedState.onChange(({ key, value, previousValue, sourceWindowId }) => {
@@ -417,7 +419,7 @@ fb.sharedState.onDelete(({ key, reason }) => {
 
 ```javascript
 // Create a channel
-const { portId } = await fb.port.connect('lyrics-sync')
+const { portId } = fb.unwrap(await fb.port.connect('lyrics-sync'))
 
 // Broadcast to all ports on the same channel name
 await fb.port.postMessage(portId, { type: 'sync', data: '...' })
@@ -426,7 +428,7 @@ await fb.port.postMessage(portId, { type: 'sync', data: '...' })
 await fb.port.postMessageTo(portId, targetPortId, { type: 'request' })
 
 // Get all ports on a channel name
-const { ports } = await fb.port.getPorts('lyrics-sync')
+const { ports } = fb.unwrap(await fb.port.getPorts('lyrics-sync'))
 
 // Listen for messages
 fb.port.onMessage(({ portId, message, sourceWindowId }) => {

@@ -1,6 +1,7 @@
 import { FbBaseElement } from './FbBaseElement.js';
 import { formatTime } from './constants.js';
 import { getFb } from './runtime.js';
+import { trackKeyOf } from './trackKey.js';
 import type { PlaylistRef } from '../bridge/playlistRef.js';
 import type { JsonValue } from '../types/json.js';
 import type {
@@ -562,8 +563,7 @@ export class FbPlaylistView extends FbBaseElement {
         track: PlaylistTrackData,
     ): void {
         const rating = parseInt(String(track.rating ?? 0), 10) || 0;
-        const path = track.absolutePath || track.path || '';
-        cell._trackPath = path;
+        cell._trackPath = trackKeyOf(track);
         if (cell._ratingVal === rating && cell._ratingBuilt) return;
         cell._ratingVal = rating;
         cell._ratingBuilt = true;

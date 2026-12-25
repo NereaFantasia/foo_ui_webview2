@@ -169,6 +169,7 @@ describe('plman · multi-step methods keep to one playlist', () => {
             isActive: index === 0,
             isPlaying: false,
             isLocked: false,
+            canReorder: true,
             isAutoplaylist: false,
         }));
         cache.playlistCount = 3;

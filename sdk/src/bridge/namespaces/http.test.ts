@@ -71,6 +71,8 @@ describe('http namespace', () => {
             'download',
             'abort',
             'request',
+            'fetch',
+            'requestLocalAccess',
             // Opt-out for the default `http:downloadComplete` failure
             // logger installed at module load.
             'disableDefaultDownloadLogger',
@@ -722,6 +724,281 @@ describe('http namespace', () => {
             await expect(http.request('https://example.com/', { signal: AbortSignal.abort() }))
                 .rejects.toMatchObject({ name: 'AbortError' });
             expect(native.invoke).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('http.fetch', () => {
+        type Handler = (payload: unknown) => void;
+
+        function nativeWithEvents(receipt: unknown = { success: true, requestId: 'f-1' }) {
+            const native = makeNative();
+            const handlers = new Map<string, Handler[]>();
+            native.on.mockImplementation((event: string, h: Handler) => {
+                handlers.set(event, [...(handlers.get(event) ?? []), h]);
+            });
+            native.invoke.mockImplementation((method: string) =>
+                Promise.resolve(method === 'http.abort' ? { success: true, cancelled: true } : receipt));
+            const emit = (event: string, payload: unknown) => {
+                for (const h of handlers.get(event) ?? []) h(payload);
+            };
+            const bytes = (text: string) => btoa(text);
+            return { native, emit, bytes };
+        }
+
+        it('streams the body and forwards the request', async () => {
+            const { native, emit, bytes } = nativeWithEvents();
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            const promise = http.fetch('https://api.example/v1/chat', {
+                method: 'post',
+                headers: { Authorization: 'Bearer k', 'X-Trace': '1' },
+                body: '{"a":1}',
+                fb2k: { idleTimeout: 1000 },
+            });
+            await vi.waitFor(() => expect(native.invoke).toHaveBeenCalled());
+            expect(native.invoke).toHaveBeenCalledWith('http.fetch', {
+                idleTimeout: 1000,
+                url: 'https://api.example/v1/chat',
+                method: 'POST',
+                headers: {
+                    authorization: 'Bearer k',
+                    'x-trace': '1',
+                    'content-type': 'text/plain;charset=UTF-8',
+                },
+                redirect: 'follow',
+                body: '{"a":1}',
+            });
+
+            await Promise.resolve();
+            emit('http:fetchHead', {
+                requestId: 'f-1', status: 200, headers: { 'content-type': 'text/event-stream' },
+                setCookie: ['sid=1'], url: 'https://api.example/v1/chat2', redirected: true, protocol: 'h2',
+            });
+            const response = await promise;
+            emit('http:fetchChunk', { requestId: 'f-other', seq: 0, data: bytes('stray') });
+            emit('http:fetchChunk', { requestId: 'f-1', seq: 0, data: bytes('hel') });
+            emit('http:fetchChunk', { requestId: 'f-1', seq: 1, data: bytes('lo') });
+            emit('http:fetchEnd', { requestId: 'f-1', success: true, bytes: 5 });
+
+            expect(response.status).toBe(200);
+            expect(response.url).toBe('https://api.example/v1/chat2');
+            expect(response.redirected).toBe(true);
+            expect(response.headers.get('content-type')).toBe('text/event-stream');
+            expect(response.headers.getSetCookie()).toEqual(['sid=1']);
+            expect(await response.text()).toBe('hello');
+        });
+
+        it('sends binary and FormData bodies as Base64 with their content type', async () => {
+            const { native } = nativeWithEvents();
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            void http.fetch('https://x.example/', { method: 'PUT', body: new Uint8Array([1, 2, 255]) });
+            const form = new FormData();
+            form.append('field', 'v');
+            void http.fetch('https://x.example/', { method: 'POST', body: form });
+            await vi.waitFor(() => expect(native.invoke).toHaveBeenCalledTimes(2));
+
+            const [binary, multipart] = native.invoke.mock.calls.map((c) => c[1]);
+            expect(binary.bodyBase64).toBe('AQL/');
+            expect(binary.body).toBeUndefined();
+            expect(multipart.headers['content-type']).toMatch(/^multipart\/form-data; boundary=/);
+            expect(atob(multipart.bodyBase64)).toContain('name="field"');
+        });
+
+        it('rejects requests the browser fetch also rejects, without calling the host', async () => {
+            const { native } = nativeWithEvents();
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            await expect(http.fetch('https://x.example/', { body: 'x' })).rejects.toBeInstanceOf(TypeError);
+            await expect(http.fetch('https://x.example/', { method: 'TRACE' })).rejects.toBeInstanceOf(TypeError);
+            await expect(http.fetch('https://x.example/', {
+                method: 'POST', body: new ReadableStream(), duplex: 'half',
+            } as RequestInit)).rejects.toBeInstanceOf(TypeError);
+            expect(native.invoke).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { kind: 'string', body: 'payload' },
+            { kind: 'Blob', body: new Blob(['payload']) },
+        ])('does not send a POST aborted while preparing a $kind body', async ({ body }) => {
+            const { native } = nativeWithEvents({ success: false, error: 'Unexpected request' });
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+            const controller = new AbortController();
+            const reason = new Error('Upload cancelled');
+
+            const promise = http.fetch('https://x.example/', { method: 'POST', body, signal: controller.signal });
+            controller.abort(reason);
+
+            await expect(promise).rejects.toBe(reason);
+            expect(native.invoke).not.toHaveBeenCalled();
+            expect(native.on).not.toHaveBeenCalledWith(expect.stringMatching(/^http:fetch/), expect.any(Function));
+        });
+
+        it('sends any method token, uppercasing only the standard methods and PATCH', async () => {
+            const { native } = nativeWithEvents();
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            void http.fetch('https://dav.example/', { method: 'PROPFIND' });
+            void http.fetch('https://dav.example/', { method: 'mkcol' });
+            void http.fetch('https://dav.example/', { method: 'patch', body: 'x' });
+            await vi.waitFor(() => expect(native.invoke).toHaveBeenCalledTimes(3));
+            expect(native.invoke.mock.calls.map((c) => c[1].method)).toEqual(['PROPFIND', 'mkcol', 'PATCH']);
+
+            await expect(http.fetch('https://x.example/', { method: 'track' })).rejects.toBeInstanceOf(TypeError);
+            await expect(http.fetch('https://x.example/', { method: 'GET /' })).rejects.toBeInstanceOf(TypeError);
+            expect(native.invoke).toHaveBeenCalledTimes(3);
+        });
+
+        it('rejects a bodyFile together with a body or on GET', async () => {
+            const { native } = nativeWithEvents();
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            await expect(http.fetch('https://x.example/', {
+                method: 'PUT', body: 'x', fb2k: { bodyFile: 'C:\\a.bin' },
+            })).rejects.toBeInstanceOf(TypeError);
+            await expect(http.fetch('https://x.example/', { fb2k: { bodyFile: 'C:\\a.bin' } }))
+                .rejects.toBeInstanceOf(TypeError);
+            expect(native.invoke).not.toHaveBeenCalled();
+        });
+
+        it('reports progress and ends the empty body once the file is saved', async () => {
+            const { native, emit } = nativeWithEvents();
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+            const onProgress = vi.fn();
+
+            const promise = http.fetch('https://x.example/big.flac', {
+                fb2k: { saveTo: 'C:\\Music\\big.flac', onProgress },
+            });
+            await vi.waitFor(() => expect(native.invoke).toHaveBeenCalled());
+            expect(native.invoke).toHaveBeenCalledWith('http.fetch', {
+                saveTo: 'C:\\Music\\big.flac',
+                url: 'https://x.example/big.flac',
+                method: 'GET',
+                headers: {},
+                redirect: 'follow',
+            });
+            await Promise.resolve();
+            emit('http:fetchHead', {
+                requestId: 'f-1', status: 200, headers: { 'content-length': '10' }, url: 'https://x.example/big.flac',
+                redirected: false, protocol: 'h2',
+            });
+            const response = await promise;
+            emit('http:fetchProgress', { requestId: 'f-other', phase: 'receive', bytes: 1 });
+            emit('http:fetchProgress', { requestId: 'f-1', phase: 'receive', bytes: 10, total: 10 });
+            emit('http:fetchEnd', { requestId: 'f-1', success: true, bytes: 10, path: 'C:\\Music\\big.flac' });
+
+            expect(await response.arrayBuffer()).toHaveProperty('byteLength', 0);
+            expect(onProgress).toHaveBeenCalledTimes(1);
+            expect(onProgress).toHaveBeenCalledWith({ phase: 'receive', bytes: 10, total: 10 });
+            expect(native.off).toHaveBeenCalledTimes(4);
+        });
+
+        async function receiveHeaders(status: number, saveTo?: string) {
+            const { native, emit } = nativeWithEvents();
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+            const url = 'https://x.example/empty';
+            const promise = http.fetch(url, { fb2k: { saveTo } });
+            emit('http:fetchHead', { requestId: 'f-1', status, headers: {}, url, redirected: false, protocol: 'h2' });
+            return { native, emit, promise };
+        }
+
+        it.each([
+            { status: 204, saveTo: undefined },
+            { status: 304, saveTo: 'C:\\Music\\empty.txt' },
+        ])('resolves a $status response at the headers when no file will be written', async ({ status, saveTo }) => {
+            const { emit, promise } = await receiveHeaders(status, saveTo);
+            const response = await promise;
+            expect(response.status).toBe(status);
+            expect(response.body).toBeNull();
+            emit('http:fetchEnd', { requestId: 'f-1', success: true, bytes: 0 });
+        });
+
+        it.each([204, 205])('waits for saveTo to finish before resolving a %i response', async (status) => {
+            const saveTo = 'C:\\Music\\empty.txt';
+            const { native, emit, promise } = await receiveHeaders(status, saveTo);
+            const resolved = vi.fn();
+            void promise.then(resolved);
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            expect(resolved).not.toHaveBeenCalled();
+
+            emit('http:fetchEnd', { requestId: 'f-1', success: true, bytes: 0, path: saveTo });
+            const response = await promise;
+            expect(response.status).toBe(status);
+            expect(response.body).toBeNull();
+            expect(native.off).toHaveBeenCalledTimes(3);
+        });
+
+        it.each([204, 205])('rejects a %i response if saveTo fails after the headers', async (status) => {
+            const { native, emit, promise } = await receiveHeaders(status, 'C:\\Music\\empty.txt');
+            const end = { requestId: 'f-1', success: false, bytes: 0, error: 'Commit failed', code: 'OPERATION_FAILED' };
+            emit('http:fetchEnd', end);
+
+            await expect(promise).rejects.toMatchObject({ name: 'TypeError', cause: end });
+            expect(native.off).toHaveBeenCalledTimes(3);
+        });
+
+        it('rejects with TypeError whose cause is the end payload', async () => {
+            const { native, emit } = nativeWithEvents();
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            const promise = http.fetch('https://x.example/');
+            await vi.waitFor(() => expect(native.invoke).toHaveBeenCalled());
+            await Promise.resolve();
+            const end = { requestId: 'f-1', success: false, bytes: 0, error: 'Address not allowed', code: 'PERMISSION_DENIED' };
+            emit('http:fetchEnd', end);
+            await expect(promise).rejects.toMatchObject({ name: 'TypeError', message: 'Address not allowed', cause: end });
+            expect(native.off).toHaveBeenCalledTimes(3);
+        });
+
+        it('replays events that arrive before the receipt', async () => {
+            const native = makeNative();
+            const handlers = new Map<string, Handler>();
+            native.on.mockImplementation((event: string, h: Handler) => { handlers.set(event, h); });
+            let answer: (value: unknown) => void = () => {};
+            native.invoke.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+
+            const promise = http.fetch('https://x.example/', { method: 'HEAD' });
+            await vi.waitFor(() => expect(handlers.has('http:fetchEnd')).toBe(true));
+            handlers.get('http:fetchHead')!({
+                requestId: 'f-9', status: 204, headers: {}, url: 'https://x.example/', redirected: false,
+                protocol: 'http/1.1',
+            });
+            handlers.get('http:fetchEnd')!({ requestId: 'f-9', success: true, bytes: 0 });
+            answer({ success: true, requestId: 'f-9' });
+
+            const response = await promise;
+            expect(response.status).toBe(204);
+            expect(response.body).toBeNull();
+        });
+
+        it('cancels the host request when the signal aborts', async () => {
+            const { native, emit } = nativeWithEvents();
+            vi.stubGlobal('window', { fb2k: native });
+            const { http } = await import('./http.js');
+            const controller = new AbortController();
+
+            const promise = http.fetch('https://x.example/', { signal: controller.signal });
+            await vi.waitFor(() => expect(native.invoke).toHaveBeenCalled());
+            await Promise.resolve();
+            emit('http:fetchHead', {
+                requestId: 'f-1', status: 200, headers: {}, url: 'https://x.example/', redirected: false,
+                protocol: 'http/1.1',
+            });
+            const response = await promise;
+            controller.abort();
+            await expect(response.text()).rejects.toMatchObject({ name: 'AbortError' });
+            expect(native.invoke).toHaveBeenCalledWith('http.abort', { requestId: 'f-1' });
         });
     });
 });

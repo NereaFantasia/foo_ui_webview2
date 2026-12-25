@@ -41,6 +41,12 @@ describe('components · SDK lookup', () => {
         expect(getFb()).toBe(fb);
     });
 
+    it('keeps hidden window buttons out of the layout despite the shared button reset', async () => {
+        vi.stubGlobal('HTMLElement', FakeElement);
+        const { FbBaseElement } = await import('../FbBaseElement.js');
+        expect(FbBaseElement.baseCSS).toMatch(/button\[hidden\]\s*\{\s*display:\s*none\b/);
+    });
+
     it('refuses the object the host injects, naming both ways to load the SDK', async () => {
         vi.stubGlobal('window', { fb: hostInjectedFb() });
         const { getFb } = await import('../runtime.js');

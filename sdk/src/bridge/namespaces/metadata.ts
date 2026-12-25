@@ -14,7 +14,7 @@ import type {
     MetadataRemoveTagParams,
     MetadataWriteParams,
 } from '../../types/generated/params.js';
-import type { MetadataWriteBatchItem } from '../../types/generated/schema-types.js';
+import type { BrowseInfoEntry, MetadataWriteBatchItem } from '../../types/generated/schema-types.js';
 
 /** Options for artwork byte helpers; the helper owns `imageData`. */
 export type MetadataArtworkBytesOptions = Omit<
@@ -204,14 +204,13 @@ export const metadata = {
     /**
      * Stop a probe started by {@link metadata.probeBatchAsync}.
      *
-     * Cancellation interrupts the in-progress disk read rather than waiting
-     * for it, and the run always finishes with a `metadata:probeComplete`
-     * carrying `cancelled: true`. Paths not yet reached are never reported,
-     * and the interrupted path is reported as neither success nor failure.
+     * An accepted cancellation interrupts the current read. Earlier results are
+     * delivered before `metadata:probeComplete` with `cancelled: true`.
+     * The interrupted path counts as neither a success nor a failure.
      *
      * @param operationId The id from the `probeBatchAsync` receipt.
-     * @returns `cancelled: false` when the operation had already finished or
-     *   never existed.
+     * @returns `cancelled: false` for an unknown or finished probe, including
+     *   one whose final result has been counted but not yet delivered.
      */
     cancelProbe: (operationId: string) =>
         call('metadata.cancelProbe', {
@@ -245,6 +244,14 @@ export const metadata = {
     writeBatch: (items: MetadataWriteBatchItem[]) =>
         call('metadata.writeBatch', {
             items,
+        }),
+    /**
+     * Set fields that do not come from the tracks' files, such as a stream's title. foobar2000
+     * uses them for fields the files' tags leave empty; host track rows do not include them.
+     */
+    setBrowseInfo: (tracks: BrowseInfoEntry[]) =>
+        call('metadata.setBrowseInfo', {
+            tracks,
         }),
     /**
      * Write artwork into the audio file or alongside it.

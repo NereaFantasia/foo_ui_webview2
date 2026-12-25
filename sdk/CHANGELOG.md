@@ -5,6 +5,97 @@ All notable changes to the foo-webview-sdk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `http.fetch(input, init?)`: WHATWG `fetch` sent by the host. It resolves with a native `Response`
+  whose body streams as it arrives, so it can be passed as the `fetch` option of SDKs such as
+  OpenAI's. Host options such as timeouts go in `init.fb2k`.
+- `http.requestLocalAccess(origin, reason)`: asks the user to let the page reach a service on this
+  computer, such as `http://127.0.0.1:11434`, through `http.fetch`.
+- `credential`: `create(options)`, `store(name, fields)`, `get(name)`, `list()` and `remove(name)`
+  save API keys, tokens and passwords for the page, encrypted for the current Windows user.
+  `create` asks the user in a host dialog.
+- `http.fetch` accepts `username` and `password` in `init.fb2k`: the host answers a 401 that asks for
+  Negotiate, NTLM, Digest or Basic once.
+- `http.fetch` accepts `bodyFile` and `saveTo` in `init.fb2k`: they send a file as the request body and
+  write a `2xx` response body to a file. `onProgress` reports the bytes sent and received.
+- `playlist.insertTracks`, `playlist.addHandles`, `library.addToPlaylist` and
+  `library.addListToPlaylist` take an optional `options` argument (`InsertedRowOptions`):
+  `clearSelection`, `selectInserted` and `focusInserted` set the selection and focus once the tracks
+  are inserted.
+- `library.addToPlaylist` and `library.addListToPlaylist` take `replace` in `options`: the tracks the
+  playlist held before are removed once the new ones are inserted.
+- `playlist.lock(playlist, operations?)` and `playlist.unlock(playlist)`: make foobar2000 refuse the
+  given operations on a playlist, across restarts, and remove that lock.
+- `dnd.onDragCompleted(handler)`: reports how a drag-out whose token the host accepted ended, `copy`
+  or `none`. `dnd.onDragEnded` still reports only refusals.
+- Experimental `dnd.resolveAsync(options)` resolves paths, track handles or playlist rows without
+  changing a playlist. `dnd.prepareCopy(options)` or `dnd.prepareNewPlaylistCopy(options)` followed by
+  `dnd.commitCopy(copyId)` adds the result to a playlist; `effect: 'move'` moves playlist rows. The
+  matching state, cancel and release methods, `onResolveCompleted` and `onCopyCompleted` are included.
+- Experimental `dnd.getPlaylistSnapshot(playlistGuid, start?, count?)`: reads playlist rows in
+  pages, with the content version that an insertion at a position requires.
+- Experimental `dnd.setReceiveEnabled(enabled)`, `getReceiveState()`, `setReceiveRegion(options)`,
+  `revokeReceiveRegion(sessionId, layoutVersion)` and `onReceiveChanged(handler)`: receive native
+  track objects in the main window without converting them to a file list.
+- Experimental `dnd.getHoverSummary(sessionId)`: counts of the dragged files by type.
+- The `playback:trackChanged` payload is typed `LocatedTrack`, now exported: when the track started
+  from a playlist row, it also carries `playlist`, `playlistGuid` and `index`.
+- `panel.getColours()`: the colours and dark mode of the Default UI or Columns UI host that holds the
+  panel. The `ui:coloursChanged` payload is now the same data, typed `HostColourScheme` (exported
+  with `HostColours`), and Columns UI panels receive the event too.
+- `dsp.getEqualizer()`, `dsp.setEqualizer(params)` and `dsp.showConfig(index, guid?)`: read and write
+  the built-in equalizer's 18 band gains, turn it on or off, and open the native settings dialog of
+  an entry in the active DSP chain.
+- `playlist.getUndoState(playlist)`: whether the playlist has a change to undo (`canUndo`) and a
+  change to redo (`canRedo`). The `playlist:undoStateChanged` event carries the same fields when
+  they change.
+- `queue.insertNextFromList(listId, indices?, position?, expectedVersion?)`: queue tracks of a list
+  from `library.createList` to play next, without adding them to a playlist. `queue.insertNext`
+  takes the same as `list` (`QueueHostList`).
+- `ui.openChildWindow(options?)`: opens a native window whose content the calling page renders
+  directly. No messages pass between the two.
+- `ui.setAspectRatio(ratio, windowId?)`: keeps the width-to-height ratio of a window while the user
+  resizes it.
+- `ui.getBounds(windowId?)`, and `windowId` in `ui.setBounds(params)`, target another window.
+- `metadata.setBrowseInfo(tracks)`: set fields that do not come from the tracks' files, such as the
+  title, artist and length of a stream. foobar2000 uses them for fields the files' tags leave empty.
+- Experimental `media.readSubtitleTrack(path, trackId)`: one embedded text subtitle track of an MP4 or
+  Matroska file as complete SRT, ASS or WebVTT text.
+- Experimental `KeyframePreview`: seek bar thumbnails decoded from a video file's keyframes with
+  WebCodecs. `media.getKeyframes(path, trackId?)` lists the keyframes it uses.
+- `MediaElementFollower.setSource()` loads an `http://` or `https://` address as given, without
+  `media.getStreamUrl`. The server must allow anonymous CORS for the page's origin. After a network
+  error, the new `renew` option supplies a fresh address; without it, the error is reported.
+
+### Deprecated
+
+- `http.request(url, options?)`: use `http.fetch`. It remains available throughout 2.x.
+
+### Fixed
+
+- `MediaElementFollower` no longer restarts a seek in progress. A source that took longer than
+  250 ms to seek, such as a long video from a local server, kept seeking and never played. During
+  playback a seek now lands ahead of the clock by the time the previous seek of the source took, and
+  a small remaining difference is made up by changing the playback rate instead of seeking again.
+- Aborting `http.fetch` while it prepares the body prevents the request from being sent.
+- `<fb-titlebar>` opens the system menu at the pointer when the display scale is not 100%.
+- `<fb-window-controls>` shows only the applicable button, Maximize or Restore.
+- `<fb-seek-bar>`, `<fb-volume-control>`, `<fb-resizable-header>` and `<fb-playlist-tabs>` can be dragged
+  with a finger in foo_ui_webview2 2.4.0, which sends touch to the page as touch instead of mouse input.
+- `<fb-seek-bar>` and `<fb-volume-control>` send one request per click or drag, and emit `fb-seek` or
+  `fb-volume-change` once. They used to send a second one on the `click` after the release. They
+  now respond to the left button only.
+- `<fb-playlist-tabs>` does not activate a tab that was dragged, or resized by its edge, with the mouse.
+- `<fb-next-button>`, `<fb-prev-button>`, `<fb-stop-button>` and `<fb-queue-view>` no longer emit
+  `fb-next`, `fb-prev`, `fb-stop` or `fb-queue-remove` when the host refuses the operation.
+- For a track of a CUE sheet or a multi-track file, `<fb-playlist-view>` wrote a star rating to the
+  first track of the file, and `<fb-lyrics-panel>`, `<fb-properties-panel>` and `<fb-waveform>`
+  showed the first track's lyrics, properties and waveform. They now address the track by its
+  `handle`, and reload when playback moves to another track of the same file.
+
 ## [2.3.0] - 2026-12-03
 
 Released together with foo_ui_webview2 2.3.0.

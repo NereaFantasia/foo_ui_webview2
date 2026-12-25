@@ -1,5 +1,6 @@
 import { call } from '../call.js';
 import type { DspChainSpec } from '../../types/generated/schema-types.js';
+import type { DspSetEqualizerParams } from '../../types/generated/params.js';
 import type {
     DspGetAvailableResponse,
     DspGetChainResponse,
@@ -11,8 +12,12 @@ import type {
 export type {
     DspGetAvailableResponse,
     DspGetChainResponse,
+    DspGetEqualizerResponse,
     DspGetPresetsResponse,
+    DspSetEqualizerResponse,
+    DspShowConfigResponse,
 } from '../../types/generated/responses.js';
+export type { DspSetEqualizerParams } from '../../types/generated/params.js';
 export type {
     DspAvailableEntry,
     DspChainEntry,
@@ -62,5 +67,26 @@ export const dsp = {
         call('dsp.moveDsp', {
             from,
             to,
+        }),
+    /**
+     * Read the built-in equalizer: whether it is usable, whether the active chain holds it, and
+     * its 18 band gains in dB. Read again on `audio:dspPresetChanged`.
+     */
+    getEqualizer: () => call('dsp.getEqualizer'),
+    /**
+     * Write the built-in equalizer's 18 band gains in dB (-20 to 20), or turn it on or off.
+     * Turning it off discards its gains. Resolves with the state after the write.
+     */
+    setEqualizer: (params: DspSetEqualizerParams) =>
+        call('dsp.setEqualizer', params),
+    /**
+     * Open the settings dialog for the processor at `index` and resolve when it closes.
+     * Pass `guid` from `getChain` to detect a different processor at that position.
+     * Instances of the same processor share a GUID.
+     */
+    showConfig: (index: number, guid?: string) =>
+        call('dsp.showConfig', {
+            index,
+            ...(guid != null ? { guid } : {}),
         }),
 };

@@ -61,6 +61,8 @@ fb.playlist.add(0, paths)
 
 ## API 命名空间
 
+下例用 `fb.unwrap()` 取出成功响应后再解构。调用返回 `success: false` 时，`fb.unwrap()` 会抛出 `ApiCallError`。
+
 ### `fb.player` - 播放控制
 
 ```javascript
@@ -77,16 +79,16 @@ await fb.player.seek(30)  // 跳转到 30 秒
 
 // 音量
 await fb.player.setVolume(80)
-const { volume, isMuted } = await fb.player.getVolume()
+const { volume, isMuted } = fb.unwrap(await fb.player.getVolume())
 await fb.player.mute()
 
 // 状态
 const state = await fb.player.getState()
 const track = await fb.player.getCurrentTrack()
-const { position } = await fb.player.getPosition()
+const { position } = fb.unwrap(await fb.player.getPosition())
 
 // 播放顺序
-const { order, name } = await fb.player.getOrder()
+const { order, name } = fb.unwrap(await fb.player.getOrder())
 await fb.player.setOrder(0)  // 0=默认, 1=重复列表, 2=重复曲目, 3=随机...
 
 // 播完停止
@@ -97,7 +99,7 @@ await fb.player.setStopAfterCurrent(true)
 
 ```javascript
 // 获取播放列表
-const { playlists } = unwrap(await fb.playlist.getAll())
+const { playlists } = fb.unwrap(await fb.playlist.getAll())
 const active = await fb.playlist.getActive()
 const playing = await fb.playlist.getPlaying()
 
@@ -110,8 +112,8 @@ await fb.playlist.remove(0)
 await fb.playlist.clear(0)
 
 // 曲目操作
-const { tracks } = unwrap(await fb.playlist.getTracks(0, 0, 100))
-const { count } = await fb.playlist.getCount(0)
+const { tracks } = fb.unwrap(await fb.playlist.getTracks(0, 0, 100))
+const { count } = fb.unwrap(await fb.playlist.getCount(0))
 await fb.playlist.add(0, ['C:/Music/song.mp3'])
 await fb.playlist.removeTracks(0, [0, 1, 2])
 await fb.playlist.playTrack(0, 5)
@@ -144,7 +146,7 @@ const result = await fb.library.search('artist HAS Radiohead', 50)
 console.log(result.total, result.tracks.length)
 
 // 枚举建议：先拿总数，再分页遍历
-const { count } = await fb.library.getCount()
+const { count } = fb.unwrap(await fb.library.getCount())
 for (let start = 0; start < count; start += 500) {
     const page = await fb.library.getAll(start, 500) // 返回 { tracks, items, total, offset, limit, fromCache }
     // 处理 page.tracks
@@ -156,7 +158,7 @@ for await (const page of fb.library.enumerateTracks({ pageSize: 500 })) {
 }
 
 // ★ 推荐：获取真实媒体库根
-const { roots, total, indexedTracks, skippedTracks } = await fb.library.getRoots()
+const { roots, total, indexedTracks, skippedTracks } = fb.unwrap(await fb.library.getRoots())
 for (const root of roots) {
     console.log(root.displayName, root.absolutePath, root.trackCount)
 }
@@ -213,8 +215,8 @@ await fb.ui.toggleMaximize()
 await fb.ui.toggleFullscreen()
 
 // 窗口信息
-const { isMaximized } = await fb.ui.isMaximized()
-const { isFullscreen } = await fb.ui.isFullscreen()
+const { isMaximized } = fb.unwrap(await fb.ui.isMaximized())
+const { isFullscreen } = fb.unwrap(await fb.ui.isFullscreen())
 const state = await fb.ui.getState()
 
 // 窗口设置
@@ -226,7 +228,7 @@ await fb.ui.setAlwaysOnTop(true)
 // 其他
 await fb.ui.startDrag()
 await fb.ui.showSystemMenu(100, 100)
-const { scale } = await fb.ui.getDpiScale()
+const { scale } = fb.unwrap(await fb.ui.getDpiScale())
 await fb.ui.flashTaskbar()
 ```
 
@@ -234,28 +236,28 @@ await fb.ui.flashTaskbar()
 
 ```javascript
 // 输出设备
-const { devices } = unwrap(await fb.config.getOutputDevices())
+const { devices } = fb.unwrap(await fb.config.getOutputDevices())
 const config = await fb.config.getOutputConfig()
 await fb.config.setOutputDevice('output-id', 'device-id')
 await fb.config.setOutputBuffer(500)
 
 // 高级配置
-const { entries } = unwrap(await fb.config.getAdvancedConfig())
-const { value } = await fb.config.getAdvancedConfigValue('{guid}')
+const { entries } = fb.unwrap(await fb.config.getAdvancedConfig())
+const { value } = fb.unwrap(await fb.config.getAdvancedConfigValue('{guid}'))
 await fb.config.setAdvancedConfigValue('{guid}', 'new-value')
 await fb.config.resetAdvancedConfig('{guid}')
 
 // 偏好设置
-const { pages } = unwrap(await fb.config.getPreferencesPages())
+const { pages } = fb.unwrap(await fb.config.getPreferencesPages())
 const guids = await fb.config.getPreferencesStandardGuids()
 await fb.config.showLibraryPreferences()
 
 // 组件信息
-const { components } = unwrap(await fb.config.getComponents())
+const { components } = fb.unwrap(await fb.config.getComponents())
 const version = await fb.config.getVersionInfo()
 
 // DSP
-const { presets } = unwrap(await fb.config.getDspPresets())
+const { presets } = fb.unwrap(await fb.config.getDspPresets())
 const active = await fb.config.getActiveDspPreset()
 await fb.config.setActiveDspPreset(0)  // 按索引设置
 ```
@@ -334,7 +336,7 @@ console.log(channelModeResult.mode); // "default"
 const { pong, timestamp } = await fb.utils.ping()
 
 // 格式化标题
-const { result } = await fb.utils.formatTitle('%artist% - %title%', 'C:/Music/song.mp3')
+const { result } = fb.unwrap(await fb.utils.formatTitle('%artist% - %title%', 'C:/Music/song.mp3'))
 
 // 获取文件信息
 const info = await fb.utils.getFileInfo('C:/Music/song.mp3')
@@ -344,16 +346,16 @@ const info = await fb.utils.getFileInfo('C:/Music/song.mp3')
 
 ```javascript
 // API 发现
-const { apis } = unwrap(await fb.system.listApis(true, true))
-const namespaceApis = unwrap(await fb.system.getApisByNamespace('playback'), 'apis')
-const searchResults = unwrap(await fb.system.searchApis('volume'), 'apis')
+const { apis } = fb.unwrap(await fb.system.listApis(true, true))
+const namespaceApis = fb.unwrap(await fb.system.getApisByNamespace('playback'), 'apis')
+const searchResults = fb.unwrap(await fb.system.searchApis('volume'), 'apis')
 
 // API 统计
 const stats = await fb.system.getApiStats()
 
 // 插件管理
-const { plugins } = unwrap(await fb.system.getRegisteredPlugins())
-const { registered } = await fb.system.isPluginRegistered('my-plugin')
+const { plugins } = fb.unwrap(await fb.system.getRegisteredPlugins())
+const { registered } = fb.unwrap(await fb.system.isPluginRegistered('my-plugin'))
 ```
 
 ### `fb.state` - 响应式状态
@@ -388,13 +390,13 @@ await fb.sharedState.set('lyrics:123', { text: '歌词内容...' })
 await fb.sharedState.set('cache:artwork', artworkData, false, 300000)
 
 // 读取共享状态
-const { value, exists } = await fb.sharedState.get('lyrics:123')
+const { value, exists } = fb.unwrap(await fb.sharedState.get('lyrics:123'))
 
 // 删除共享状态
 await fb.sharedState.delete('lyrics:123')
 
 // 获取所有键（支持通配符）
-const { keys } = await fb.sharedState.keys('lyrics:*')
+const { keys } = fb.unwrap(await fb.sharedState.keys('lyrics:*'))
 
 // 监听状态变更
 fb.sharedState.onChange(({ key, value, previousValue, sourceWindowId }) => {
@@ -417,7 +419,7 @@ fb.sharedState.onDelete(({ key, reason }) => {
 
 ```javascript
 // 创建通道
-const { portId } = await fb.port.connect('lyrics-sync')
+const { portId } = fb.unwrap(await fb.port.connect('lyrics-sync'))
 
 // 向同名通道广播消息
 await fb.port.postMessage(portId, { type: 'sync', data: '...' })
@@ -426,7 +428,7 @@ await fb.port.postMessage(portId, { type: 'sync', data: '...' })
 await fb.port.postMessageTo(portId, targetPortId, { type: 'request' })
 
 // 获取同名通道的所有 Port
-const { ports } = await fb.port.getPorts('lyrics-sync')
+const { ports } = fb.unwrap(await fb.port.getPorts('lyrics-sync'))
 
 // 监听消息
 fb.port.onMessage(({ portId, message, sourceWindowId }) => {

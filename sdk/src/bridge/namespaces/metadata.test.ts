@@ -89,6 +89,7 @@ describe('metadata namespace (§5.6 default logger)', () => {
             'cancelProbe',
             'write',
             'writeBatch',
+            'setBrowseInfo',
             'embedArtwork',
             'embedArtworkBytes',
             'embedArtworkFromDataUrl',

@@ -1,5 +1,6 @@
 import { bridge } from '../Bridge.js';
 import { call } from '../call.js';
+import { openChildWindow } from './childWindow.js';
 import type {
     WindowBackdropPolicyPatch,
     WindowCreatePopupOptions,
@@ -37,9 +38,15 @@ export const ui = {
     /** Maximize the calling window, or restore it when it is maximized. */
     toggleMaximize: () =>
         call('window.toggleMaximize'),
-    /** Start moving the calling window with the mouse. Call from a `mousedown` handler. */
+    /**
+     * Start moving the calling window with the mouse or a finger. Call from a `pointerdown`
+     * handler: for a finger, `mousedown` fires only after the finger is lifted.
+     */
     startDrag: () => call('window.startDrag'),
-    /** Start resizing the calling window with the mouse along the specified edge. */
+    /**
+     * Start resizing the calling window with the mouse or a finger along the specified edge. Call
+     * from a `pointerdown` handler.
+     */
     startResize: (edge: string) =>
         call('window.startResize', {
             edge,
@@ -95,14 +102,19 @@ export const ui = {
         call('window.setTitle', {
             title,
         }),
-    /** Report the calling window's position and dimensions in pixels. */
-    getBounds: () => call('window.getBounds'),
     /**
-     * Only `x`, `y`, `width` and `height` are sent, so the object `getBounds` resolved with can be
-     * edited and passed back as is.
+     * Report a window's position and dimensions in physical pixels. `windowId` is `main` or a
+     * popup id; omitted, the calling window.
      */
-    setBounds: ({ x, y, width, height }: WindowSetBoundsParams) =>
+    getBounds: (windowId?: string) =>
+        call('window.getBounds', windowId ? { windowId } : {}),
+    /**
+     * Move or resize a window. To update another window, pass its `windowId` alongside
+     * the rectangle from `getBounds`, which contains only `x`, `y`, `width` and `height`.
+     */
+    setBounds: ({ windowId, x, y, width, height }: WindowSetBoundsParams) =>
         call('window.setBounds', {
+            ...(windowId ? { windowId } : {}),
             x,
             y,
             width,
@@ -140,6 +152,15 @@ export const ui = {
     /** `windowId` targets another window; omitted, the calling window. */
     getMaxSize: (windowId?: string) =>
         call('window.getMaxSize', {
+            ...(windowId != null ? { windowId } : {}),
+        }),
+    /**
+     * Client-area width divided by height kept while the user resizes the window; `0` removes the
+     * lock. `windowId` targets another window; omitted, the calling window.
+     */
+    setAspectRatio: (ratio: number, windowId?: string) =>
+        call('window.setAspectRatio', {
+            ratio,
             ...(windowId != null ? { windowId } : {}),
         }),
     /** `windowId` targets another window; omitted, the calling window. */
@@ -317,6 +338,10 @@ export const ui = {
     // The declaration types every entry with the popup-only fields optional;
     // the host fills them exactly when `isMain` is false.
     getAllWindows: () => call('window.getAllWindows') as Promise<WindowListResponse>,
+    /**
+     * Open a native window whose content this page renders directly; see {@link openChildWindow}.
+     */
+    openChildWindow,
     /** Report the window ID of the calling window. */
     getCurrentWindowId: () =>
         call('window.getCurrentWindowId'),

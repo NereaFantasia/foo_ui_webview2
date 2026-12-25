@@ -1,11 +1,19 @@
 import { subscribe } from '../subscribe.js';
 import { call } from '../call.js';
-import type { HttpDownloadCompletePayload } from '../../types/events.js';
+import { base64ToBytes, bytesToBase64 } from '../binaryData.js';
+import type {
+    HttpDownloadCompletePayload,
+    HttpFetchChunkPayload,
+    HttpFetchEndPayload,
+    HttpFetchHeadPayload,
+    HttpFetchProgressPayload,
+} from '../../types/events.js';
 import type { JsonValue } from '../../types/json.js';
 import type { ApiFailure, HttpRequestOptions } from '../../types/responses.js';
 import type {
     HttpDeleteParams,
     HttpDownloadParams,
+    HttpFetchParams,
     HttpGetParams,
     HttpPatchParams,
     HttpPostParams,
@@ -369,6 +377,209 @@ async function _awaitDownload(params: HttpDownloadParams): Promise<HttpDownloadR
 }
 
 /**
+ * Host options of {@link http.fetch}, passed as `init.fb2k`. Timeouts are in
+ * milliseconds, and `0` or less means no limit.
+ */
+export type HttpFetchHostOptions = Pick<
+    HttpFetchParams,
+    | 'connectTimeout' | 'idleTimeout' | 'totalTimeout' | 'insecureTls' | 'maxBytes' | 'username' | 'password'
+    | 'bodyFile' | 'saveTo'
+> & {
+    /**
+     * Called with each `http:fetchProgress` of a request with `bodyFile` or
+     * `saveTo`. Runs on the page and is not sent to the host.
+     */
+    onProgress?: (progress: Omit<HttpFetchProgressPayload, 'requestId'>) => void;
+};
+
+/**
+ * `RequestInit` of {@link http.fetch}. The host ignores `mode`, `credentials`,
+ * `cache`, `integrity`, `keepalive` and `referrer`. `credentials` concerns
+ * browser cookies and has nothing to do with HTTP authentication.
+ */
+export interface HttpFetchInit extends RequestInit {
+    /** Options of the host request; see {@link HttpFetchHostOptions}. */
+    fb2k?: HttpFetchHostOptions;
+}
+
+// RFC 9110 method token.
+const _methodToken = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const _forbiddenMethods = new Set(['CONNECT', 'TRACE', 'TRACK']);
+// Sent in uppercase whatever their case. The Fetch standard leaves out PATCH.
+const _normalizedMethods = new Set(['DELETE', 'GET', 'HEAD', 'OPTIONS', 'PATCH', 'POST', 'PUT']);
+
+function _fetchMethod(method: string): string {
+    const upper = method.toUpperCase();
+    if (!_methodToken.test(method) || _forbiddenMethods.has(upper)) {
+        throw _fetchError(`fb.http.fetch does not support the ${method} method.`);
+    }
+    return _normalizedMethods.has(upper) ? upper : method;
+}
+// Statuses whose Response must not have a body.
+const _nullBodyStatuses = new Set([101, 103, 204, 205, 304]);
+
+function _fetchError(message: string, cause?: unknown): TypeError {
+    return Object.assign(new TypeError(message), cause === undefined ? {} : { cause });
+}
+
+/**
+ * Turns a request body into the host parameters the way `fetch` does,
+ * including the `Content-Type` it implies, such as the multipart boundary of
+ * `FormData`. A `Content-Type` the caller set is kept.
+ */
+async function _fetchBody(
+    body: BodyInit,
+    headers: Headers,
+): Promise<Pick<HttpFetchParams, 'body' | 'bodyBase64'>> {
+    if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream) {
+        throw _fetchError('fb.http.fetch does not accept a ReadableStream body.');
+    }
+    const extracted = new Response(body);
+    const type = extracted.headers.get('content-type');
+    if (type !== null && !headers.has('content-type')) headers.set('content-type', type);
+    if (typeof body === 'string') return { body };
+    return { bodyBase64: bytesToBase64(new Uint8Array(await extracted.arrayBuffer())) };
+}
+
+async function httpFetch(input: RequestInfo | URL, init: HttpFetchInit = {}): Promise<Response> {
+    const request = typeof Request !== 'undefined' && input instanceof Request ? input : undefined;
+    const signal = init.signal ?? request?.signal;
+    if (signal?.aborted) throw signal.reason;
+
+    const url = new URL(request ? request.url : String(input), globalThis.location?.href).href;
+    const method = _fetchMethod(init.method ?? request?.method ?? 'GET');
+    const { onProgress, ...hostOptions } = init.fb2k ?? {};
+    const headers = new Headers(init.headers ?? request?.headers);
+    let body: BodyInit | null | undefined = init.body;
+    if (body === undefined && request && request.body !== null) body = await request.arrayBuffer();
+    if (body != null && hostOptions.bodyFile !== undefined) {
+        throw _fetchError('Give at most one of init.body and init.fb2k.bodyFile.');
+    }
+    if ((body != null || hostOptions.bodyFile !== undefined) && (method === 'GET' || method === 'HEAD')) {
+        throw _fetchError(`A ${method} request cannot have a body.`);
+    }
+    const bodyParams = body == null ? {} : await _fetchBody(body, headers);
+    if (signal?.aborted) throw signal.reason;
+    const params: HttpFetchParams = {
+        ...hostOptions,
+        url,
+        method,
+        headers: Object.fromEntries(headers),
+        redirect: init.redirect ?? request?.redirect ?? 'follow',
+        ...bodyParams,
+    };
+
+    return new Promise<Response>((resolve, reject) => {
+        let requestId: string | undefined;
+        let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+        let pendingSave: Response | undefined;
+        let responded = false;
+        let done = false;
+        // Events that arrive before the receipt names the request.
+        const early: Array<[id: string, handle: () => void]> = [];
+        const offs: Array<() => void> = [];
+
+        const abortHost = (): void => {
+            if (requestId !== undefined) call('http.abort', { requestId }).catch(() => undefined);
+        };
+        const finish = (): void => {
+            done = true;
+            for (const off of offs.splice(0)) off();
+            signal?.removeEventListener('abort', onAbort);
+        };
+        const fail = (reason: unknown): void => {
+            if (done) return;
+            finish();
+            if (responded) controller?.error(reason);
+            else reject(reason);
+        };
+        const onAbort = (): void => {
+            abortHost();
+            fail(signal?.reason);
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        const onHead = (event: HttpFetchHeadPayload): void => {
+            if (event.status < 200 || event.status > 599) {
+                abortHost();
+                fail(_fetchError(`Unsupported HTTP status ${event.status}.`));
+                return;
+            }
+            const stream = method === 'HEAD' || _nullBodyStatuses.has(event.status)
+                ? null
+                : new ReadableStream<Uint8Array>({
+                    start: (c) => { controller = c; },
+                    cancel: () => {
+                        abortHost();
+                        finish();
+                    },
+                });
+            const response = new Response(stream, { status: event.status, headers: event.headers });
+            // A constructed Response has an empty url and no redirect, and its
+            // headers drop Set-Cookie.
+            Object.defineProperty(response, 'url', { value: event.url });
+            Object.defineProperty(response, 'redirected', { value: event.redirected });
+            const setCookie = event.setCookie ?? [];
+            Object.defineProperty(response.headers, 'getSetCookie', { value: () => [...setCookie] });
+            // A bodyless response has no stream to report a later file write failure.
+            if (params.saveTo !== undefined && response.ok && stream === null) {
+                pendingSave = response;
+                return;
+            }
+            responded = true;
+            resolve(response);
+        };
+        const onChunk = (event: HttpFetchChunkPayload): void => {
+            controller?.enqueue(base64ToBytes(event.data));
+        };
+        const onEnd = (event: HttpFetchEndPayload): void => {
+            if (!event.success) {
+                fail(_fetchError(event.error ?? 'fb.http.fetch failed.', event));
+                return;
+            }
+            finish();
+            if (pendingSave) return resolve(pendingSave);
+            if (responded) controller?.close();
+            else reject(_fetchError('fb.http.fetch ended without a response.', event));
+        };
+
+        const route = (id: string, handle: () => void): void => {
+            if (done) return;
+            if (requestId === undefined) early.push([id, handle]);
+            else if (id === requestId) handle();
+        };
+        offs.push(
+            subscribe('http:fetchHead', (e) => route(e.requestId, () => onHead(e))),
+            subscribe('http:fetchChunk', (e) => route(e.requestId, () => onChunk(e))),
+            subscribe('http:fetchEnd', (e) => route(e.requestId, () => onEnd(e))),
+        );
+        if (onProgress) {
+            offs.push(subscribe('http:fetchProgress', ({ requestId: id, ...progress }) =>
+                route(id, () => onProgress(progress))));
+        }
+
+        call('http.fetch', params).then(
+            (receipt) => {
+                if (receipt.success === false) {
+                    fail(_fetchError(receipt.error, receipt));
+                    return;
+                }
+                requestId = receipt.requestId;
+                // The signal fired while the receipt was on its way.
+                if (done) {
+                    abortHost();
+                    return;
+                }
+                for (const [id, handle] of early.splice(0)) {
+                    if (id === requestId && !done) handle();
+                }
+            },
+            (err: unknown) => fail(err),
+        );
+    });
+}
+
+/**
  * `http` — HTTP requests made by the host process.
  *
  * Requests are not subject to CORS. Only `http` and `https` URLs are
@@ -394,13 +605,57 @@ export const http = {
     head: httpHead,
     /** Download a URL into a file, creating missing folders. */
     download: httpDownload,
-    /** Cancel an in-flight HTTP request or download by its requestId. */
+    /** Cancel a queued or running request or download using the receipt's `requestId`. */
     abort: (requestId: string) =>
         call('http.abort', { requestId }),
     /** Detach the default failure logger; see {@link disableDefaultHttpDownloadLogger}. */
     disableDefaultDownloadLogger: disableDefaultHttpDownloadLogger,
 
     /**
+     * WHATWG `fetch` sent by the host: not subject to CORS, and the response
+     * body streams as it arrives. It resolves with a native `Response` and can
+     * be passed as the `fetch` option of SDKs such as OpenAI's.
+     *
+     * Differences from the browser `fetch`:
+     * - Only `http` and `https` URLs. Local, private and `100.64.0.0/10`
+     *   addresses fail unless the host setting allows local network access.
+     *   A service on this computer can be allowed with {@link http.requestLocalAccess}.
+     * - Any method token other than `CONNECT`, `TRACE` and `TRACK` is sent,
+     *   such as `PROPFIND`. `PATCH` is uppercased like the standard methods.
+     * - A `ReadableStream` request body rejects with `TypeError`.
+     *   `init.fb2k.bodyFile` sends a file as the body instead.
+     * - With `init.fb2k.saveTo`, a `2xx` body is written to that file. The
+     * empty response stream ends once the file is in place. For 204 and
+     * 205, `body` is null and the promise itself waits for the save.
+     * - Request headers such as `Cookie` and `User-Agent` are sent as given.
+     *   A cross-origin redirect drops `Authorization`, `Proxy-Authorization`,
+     *   `Cookie` and `Host`, and a redirect from HTTPS to HTTP is refused.
+     * - `response.headers.get('set-cookie')` is `null`; read the cookies with
+     *   `response.headers.getSetCookie()`.
+     * - Host options such as timeouts go in `init.fb2k`.
+     *
+     * A network failure rejects with `TypeError`, whose `cause` is the
+     * `http:fetchEnd` payload. Aborting `init.signal` cancels the host request
+     * and rejects with the signal's reason. The host also cancels the request
+     * when the page navigates or closes.
+     */
+    fetch: httpFetch,
+
+    /**
+     * Ask the user to let this page reach a service on this computer through
+     * {@link http.fetch}, such as `http://127.0.0.1:11434`. Resolves at once
+     * when the endpoint is already allowed; otherwise after the user answers
+     * the host's dialog, which shows `reason` as the page's words. Allowed
+     * endpoints are kept per template, development server or URL page and can
+     * be revoked in Preferences.
+     */
+    requestLocalAccess: (origin: string, reason: string) =>
+        call('http.requestLocalAccess', { origin, reason }),
+
+    /**
+     * @deprecated Use {@link http.fetch}, which supports every method and
+     * streams the body. Kept through 2.x.
+     *
      * Event-driven GET that awaits the `http:response` event. The
      * host may either respond synchronously (`async: false`) or queue
      * the request and deliver the result via `http:response`.

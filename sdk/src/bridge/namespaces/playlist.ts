@@ -3,6 +3,7 @@ import { subscribe } from '../subscribe.js';
 import { playlistTarget, type PlaylistRef } from '../playlistRef.js';
 import type { PlaylistAutoplaylistUIResultPayload, PlaylistAutoplaylistConfigChangedPayload } from '../../types/generated/events.js';
 import type {
+    InsertedRowOptions,
     PlaylistHandleRef,
     PlaylistTrack,
     PlaylistTrackPartial,
@@ -13,6 +14,10 @@ import type {
     PlaylistReplaceAllAndPlayParams,
     PlaylistSetAutoplaylistConfigParams,
 } from '../../types/generated/params.js';
+import type { PlaylistGetLockInfoSuccess } from '../../types/generated/responses.js';
+
+/** An operation that {@link playlist.lock} can refuse. */
+type PageLockOperation = Exclude<PlaylistGetLockInfoSuccess['blockedOperations'][number], 'defaultAction'>;
 
 /** Whether a playlist order names its playlists by GUID; an empty order is sent as indices. */
 function isGuidOrder(order: readonly number[] | readonly string[]): order is readonly string[] {
@@ -221,29 +226,35 @@ export const playlist = {
     /**
      * Append tracks by path or `{ path, subsong }`. Unusable entries are counted
      * in `invalidCount`; when none is usable the call fails with `NOT_FOUND`.
+     *
+     * @param options - Selection and focus once the tracks are added.
      */
-    addHandles: (playlist: PlaylistRef, handles: PlaylistHandleRef[]) =>
+    addHandles: (playlist: PlaylistRef, handles: PlaylistHandleRef[], options?: InsertedRowOptions) =>
         call('playlist.addHandles', {
             ...playlistTarget(playlist),
             handles,
+            ...options,
         }),
     /**
      * Insert tracks before row `insertIndex`; past the last row, they are appended.
      *
      * @param expectedVersion - Change nothing and fail with `STALE_TARGET` unless the playlist
      *   still has this `contentVersion`.
+     * @param options - Selection and focus once the tracks are inserted.
      */
     insertTracks: (
         playlist: PlaylistRef,
         insertIndex: number,
         handles: PlaylistHandleRef[],
         expectedVersion?: string,
+        options?: InsertedRowOptions,
     ) =>
         call('playlist.insertTracks', {
             ...playlistTarget(playlist),
             position: insertIndex,
             handles,
             expectedVersion,
+            ...options,
         }),
 
     // === Track removal ===
@@ -406,6 +417,14 @@ export const playlist = {
         call('playlist.redo', {
             ...playlistTarget(playlist),
         }),
+    /**
+     * Report whether a playlist has a change to undo and a change to redo.
+     * `playlist:undoStateChanged` reports later changes.
+     */
+    getUndoState: (playlist: PlaylistRef) =>
+        call('playlist.getUndoState', {
+            ...playlistTarget(playlist),
+        }),
 
     // === Autoplaylist ===
     /**
@@ -559,9 +578,26 @@ export const playlist = {
         call('playlist.isLocked', {
             ...playlistTarget(playlist),
         }),
-    /** Describe a playlist's lock status, lock name, and what the lock forbids. */
+    /** Report the operations the lock controls and whether {@link playlist.unlock} can remove it. */
     getLockInfo: (playlist: PlaylistRef) =>
         call('playlist.getLockInfo', {
+            ...playlistTarget(playlist),
+        }),
+    /**
+     * Lock a playlist: foobar2000 refuses the given operations on it until {@link playlist.unlock}
+     * or the user removes the lock under View > WebView2 UI > Unlock Playlist. The lock is kept
+     * across restarts. Fails with `LOCKED` when another component already locks the playlist.
+     *
+     * @param operations - Operations to refuse; omitted, all of them.
+     */
+    lock: (playlist: PlaylistRef, operations?: readonly PageLockOperation[]) =>
+        call('playlist.lock', {
+            ...playlistTarget(playlist),
+            ...(operations ? { operations: [...operations] } : {}),
+        }),
+    /** Remove the lock {@link playlist.lock} placed. Fails with `LOCKED` for another component's lock. */
+    unlock: (playlist: PlaylistRef) =>
+        call('playlist.unlock', {
             ...playlistTarget(playlist),
         }),
 
@@ -583,9 +619,9 @@ export const playlist = {
 
     // === Advanced operations ===
     /**
-     * Stop, clear, add the paths in the given order, activate the playlist and
-     * play or focus `playIndex`, counted in that order. When nothing could be
-     * added the call fails with `NOT_FOUND` and the playlist stays empty.
+     * Replace the playlist in path order, activate it and play or focus `playIndex`.
+     * Set `stopFirst` to `false` to skip the initial stop. The playlist is cleared before
+     * the paths are resolved. If none resolve, the call fails with `NOT_FOUND` and leaves it empty.
      */
     replaceAllAndPlay: (options: PlaylistReplaceAllAndPlayParams) =>
         call('playlist.replaceAllAndPlay', options),

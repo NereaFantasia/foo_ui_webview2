@@ -1,5 +1,6 @@
 import { FbBaseElement } from './FbBaseElement.js';
 import { getFb } from './runtime.js';
+import { trackKeyOf } from './trackKey.js';
 import type {
     FbLyricsLineChangeDetail,
     FbLyricsLoadedDetail,
@@ -131,7 +132,7 @@ export class FbLyricsPanel extends FbBaseElement {
             const current = await fb.player.getCurrentTrack();
             if (loadToken !== this._loadToken) return;
 
-            const path = (current.success !== false && current.track?.path) || '';
+            const path = current.success !== false ? trackKeyOf(current.track) : '';
             if (!path || path === this._trackPath) return;
             this._trackPath = path;
 

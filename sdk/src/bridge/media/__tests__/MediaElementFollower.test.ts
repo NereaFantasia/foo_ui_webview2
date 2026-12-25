@@ -40,6 +40,7 @@ class FakeElement extends EventTarget {
     duration = 100;
     playbackRate = 1;
     paused = true;
+    seeking = false;
     readyState = 0;
     currentSrc = '';
     error: MediaError | null = null;
@@ -482,6 +483,85 @@ describe('MediaElementFollower', () => {
         clock.seconds = 10.5;
         await vi.advanceTimersByTimeAsync(1000);
         expect(seeks).toEqual([10.5]);
+    });
+
+    it('lets a slow seek finish and lands later seeks ahead by its duration', async () => {
+        let now = 1000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        await playing();
+        clock.seconds = 20;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.currentTime).toBe(20);
+        element.seeking = true;
+        for (let i = 0; i < 7; i++) {
+            clock.seconds += 0.1;
+            now += 100;
+            await vi.advanceTimersByTimeAsync(100);
+        }
+        expect(element.currentTime).toBe(20);
+        element.seeking = false;
+        element.dispatchEvent(new Event('seeked'));
+        clock.seconds = 50;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.currentTime).toBeCloseTo(50.7);
+        element.seeking = true;
+        clock.seconds = 60;
+        clock.emit('seek');
+        expect(element.currentTime).toBeCloseTo(60.7);
+    });
+
+    it('catches up by rate instead of repeating a seek that took longer than the lead limit', async () => {
+        let now = 1000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        await playing();
+        clock.seconds = 20;
+        clock.emit('seek');
+        element.seeking = true;
+        now += 8000;
+        clock.seconds = 28;
+        element.seeking = false;
+        element.dispatchEvent(new Event('seeked'));
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.currentTime).toBe(20);
+        expect(element.playbackRate).toBe(4);
+        element.currentTime = 27;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.playbackRate).toBe(2);
+        element.currentTime = 28.5;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.playbackRate).toBe(0.5);
+        element.currentTime = 28;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.playbackRate).toBe(1);
+        clock.seconds = 53;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.currentTime).toBe(58);
+        expect(element.playbackRate).toBe(1);
+    });
+
+    it('seeks back when a cheap seek lands further ahead than it took', async () => {
+        let now = 1000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        await playing();
+        now += 100;
+        element.dispatchEvent(new Event('seeked'));
+        element.currentTime = 11;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.currentTime).toBeCloseTo(10.1);
+    });
+
+    it('seeks a paused element to the clock without a lead', async () => {
+        let now = 1000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        await playing();
+        clock.seconds = 20;
+        await vi.advanceTimersByTimeAsync(100);
+        now += 900;
+        element.dispatchEvent(new Event('seeked'));
+        clock.state = 'paused';
+        clock.seconds = 30;
+        clock.emit('seek');
+        expect(element.currentTime).toBe(30);
     });
 
     it('keeps the source while suspended and resumes with the usual drift correction', async () => {
@@ -939,6 +1019,91 @@ describe('MediaElementFollower', () => {
         pending.reject(new Error('play aborted by pause'));
         await flush();
         expect(follower.error).toBeNull();
+    });
+
+    it('assigns an http(s) address without issuing a URL and follows the clock', async () => {
+        const follower = make();
+        await follower.setSource('HTTP://127.0.0.1:3000/mv?id=1', { timelineOffset: 2 });
+        element.metadata();
+        await flush();
+        expect(bridge.invoke).not.toHaveBeenCalled();
+        expect(element.assigned).toEqual([{ source: 'http://127.0.0.1:3000/mv?id=1', crossOrigin: 'anonymous', muted: true }]);
+        expect(element.currentTime).toBe(12);
+        expect(element.paused).toBe(false);
+        clock.emit('track');
+        expect(element.paused).toBe(true);
+        await expect(follower.setSource('http://')).rejects.toThrow(TypeError);
+    });
+
+    it('reports a network error on an http(s) address without renewal until a new address is set', async () => {
+        const follower = make();
+        await follower.setSource('http://127.0.0.1:3000/mv?token=old');
+        element.metadata();
+        await flush();
+        element.fail(2);
+        await flush();
+        expect(bridge.invoke).not.toHaveBeenCalled();
+        expect(element.assigned).toHaveLength(1);
+        expect(follower.error?.message).toContain('media failure');
+        expect(element.paused).toBe(true);
+        await follower.setSource('http://127.0.0.1:3000/mv?token=new');
+        element.metadata();
+        await flush();
+        expect(follower.error).toBeNull();
+        expect(element.paused).toBe(false);
+    });
+
+    it('renews an http(s) address through renew at most twice and resumes at the clock position', async () => {
+        const addresses = ['http://127.0.0.1:3000/mv?token=2', 'http://127.0.0.1:3000/mv?token=3'];
+        const renew = vi.fn(async () => addresses.shift()!);
+        const follower = make();
+        await follower.setSource('http://127.0.0.1:3000/mv?token=1', { renew });
+        element.metadata();
+        await flush();
+        element.fail(2);
+        clock.seconds = 40;
+        await flush();
+        expect(element.src).toBe('http://127.0.0.1:3000/mv?token=2');
+        element.metadata();
+        expect(element.currentTime).toBe(40);
+        element.fail(2);
+        await flush();
+        element.metadata();
+        element.fail(2);
+        await flush();
+        expect(renew).toHaveBeenCalledTimes(2);
+        expect(bridge.invoke).not.toHaveBeenCalled();
+        expect(follower.error?.message).toContain('media failure');
+    });
+
+    it.each(['track', 'setSource'] as const)('discards a renewed address that arrives after %s', async (action) => {
+        const renewal = deferred<string>();
+        const follower = make();
+        await follower.setSource('http://127.0.0.1:3000/a', { renew: () => renewal.promise });
+        element.metadata();
+        await flush();
+        element.fail(2);
+        if (action === 'track') clock.emit('track');
+        else await follower.setSource('http://127.0.0.1:3000/b');
+        renewal.resolve('http://127.0.0.1:3000/a-renewed');
+        await flush();
+        expect(element.src).toBe(action === 'track' ? '' : 'http://127.0.0.1:3000/b');
+        expect(follower.error).toBeNull();
+    });
+
+    it.each([
+        ['rejects', (): Promise<string> => Promise.reject(new Error('backend down')), 'backend down'],
+        ['resolves with a local path', async (): Promise<string> => 'E:\\video.mp4', 'http(s) address'],
+    ] as const)('reports a renew that %s', async (_case, renew, message) => {
+        const follower = make();
+        await follower.setSource('http://127.0.0.1:3000/a', { renew });
+        element.metadata();
+        await flush();
+        element.fail(2);
+        await flush();
+        expect(follower.error?.message).toContain(message);
+        expect(element.paused).toBe(true);
+        expect(bridge.invoke).not.toHaveBeenCalled();
     });
 
     it('renews again after an explicit source choice resets the retry budget', async () => {

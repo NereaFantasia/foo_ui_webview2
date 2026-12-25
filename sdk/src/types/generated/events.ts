@@ -10,7 +10,7 @@
 
 import type { JsonValue } from '../json.js';
 
-import type { FileOpResultItem, JitSessionOperation, JitSessionSnapshot, LibraryTrack, MetadataProbeResultItem, MetadbChangedTrackItem, SystemApiInfo, SystemPluginInfo, Track, WindowPopupBehaviorState } from './schema-types.js';
+import type { FileOpResultItem, HostColourScheme, JitSessionOperation, JitSessionSnapshot, LibraryTrack, LocatedTrack, MetadataProbeResultItem, MetadbChangedTrackItem, SystemApiInfo, SystemPluginInfo, Track, WindowPopupBehaviorState } from './schema-types.js';
 
 /**
  * Payload of the `api:registered` event.
@@ -43,7 +43,7 @@ export interface AudioAudioStreamChangedPayload {
 
 /**
  * Payload of the `audio:dspPresetChanged` event.
- * foobar2000's playback DSP chain changed, for example a DSP was added or a preset was loaded.
+ * foobar2000's playback DSP chain or the settings of one of its entries changed, for example a DSP was added, a preset was loaded or the equalizer's gains were edited. Changes made through `dsp` methods send it too.
  */
 export type AudioDspPresetChangedPayload = Record<string, never>;
 
@@ -235,11 +235,75 @@ export interface DndCapabilitiesChangedPayload {
 }
 
 /**
+ * Payload of the `dnd:copyCompleted` event.
+ * Recorded COPY terminal state, sent at most once to the live originating document. A successful query or event delivery does not imply COPY succeeded.
+ */
+export interface DndCopyCompletedPayload {
+    /** Opaque COPY ticket. */
+    copyId: string;
+    /** Recorded state; unknown must never be automatically retried. */
+    status: "prepared" | "pending" | "committing" | "completed" | "partial" | "cancelled" | "failed" | "unknown";
+    /** Whether cancellation was requested. */
+    cancellationRequested: boolean;
+    /** Requested source count, not proof of inserted count. */
+    count: number;
+    /** Requested target GUID; empty for a new-playlist ticket. */
+    playlistGuid: string;
+    /** Entered the native undo backup call. */
+    backupAttempted: boolean;
+    /** Backup returned normally, without proving undo history is reversible. */
+    backupReturned: boolean;
+    /** Undo history may have changed, even if insertion failed. */
+    undoHistoryMayHaveChanged: boolean;
+    /** Requested selection combination was confirmed; false is not proof of no effect. */
+    selectionApplied: boolean;
+    /** Requested focus was confirmed; false is not proof of no effect. */
+    focusApplied: boolean;
+    /** Confirmed target, omitted when unknown. */
+    actualPlaylistGuid?: string;
+    /** Observed inserted count, never inferred from the requested count. */
+    insertedCount?: number;
+    /** Confirmed zero-based insertion position; absent for empty sources. */
+    position?: number;
+    /** Failure code when known. */
+    failureCode?: string;
+    /** Exact requested name, present only for a new-playlist ticket. */
+    newPlaylistName?: string;
+    /** Entered the native playlist creation call. */
+    creationAttempted: boolean;
+    /** Creation returned normally; later verification can still fail. */
+    creationReturned: boolean;
+    /** Creation and its GUID were confirmed; false does not rule out an unknown creation effect. */
+    playlistCreated: boolean;
+    /** Requested effect. */
+    effect: "copy" | "move";
+    /** Rows a same-playlist MOVE was observed to move; insertedCount stays absent. */
+    movedCount?: number;
+    /** Entered the source playlist's undo backup; its undo history may have changed. */
+    sourceRemovalAttempted: boolean;
+    /** The source row removal call returned. */
+    sourceRemovalReturned: boolean;
+    /** Source rows confirmed removed; 0 when none were. Absent with sourceFailureCode when the removal call was entered but its effect could not be confirmed, so rows may have been removed. */
+    sourceRemovedCount?: number;
+    /** Why source removal did not complete after a confirmed insertion; the status is then partial. sourceRemovedCount tells whether the rows were kept. */
+    sourceFailureCode?: string;
+}
+
+/**
+ * Payload of the `dnd:dragCompleted` event.
+ * A drag out of the window whose token the host accepted has ended. The host runs such a drag itself with the files attached, and sends this event before it ends the page's drag, so the `dragend` that follows reports the same outcome in `dataTransfer.dropEffect`. The event and `dragend` travel separately; if the event arrives after `dragend`, that `dragend` reports `none` and this event is the authoritative result.
+ */
+export interface DndDragCompletedPayload {
+    /** `copy` when a drop target took the files; `none` when the drag was cancelled or no target accepted it. */
+    result: "copy" | "none";
+}
+
+/**
  * Payload of the `dnd:dragEnded` event.
- * The host attached no files to a drag out of the window, decided at the moment the drag started. The drag itself goes on as an ordinary page drag without files, so a drop inside the page still works; the token text is blanked first, and in the rare case that it cannot be the drag is cancelled instead. It is not a completion notice: when the host accepts the token and hands the files over, nothing follows, and the page's own `dragend` reports the outcome through `dataTransfer.dropEffect` (`copy` when a target took the files, `none` when the drag was cancelled or refused). Only a drag that carried a drag token can cause it; a page dragging its own text, image or link never does.
+ * The host attached no files to a drag out of the window, decided at the moment the drag started. The drag itself goes on as an ordinary page drag without files, so a drop inside the page still works; the token text is blanked first, and in the rare case that it cannot be the drag is cancelled instead. When the host accepts the token, `dnd:dragCompleted` reports the outcome and this event is not sent. Only a drag that carried a drag token can cause it; a page dragging its own text, image or link never does.
  */
 export interface DndDragEndedPayload {
-    /** Always `failed`: the host reports only refusals. */
+    /** Always `failed`: the event reports only refusals. */
     result: "failed";
     /** Why no files were attached: `PERMISSION_DENIED` when the token was unknown, expired, already spent, superseded by a later `prepareDrag` or minted for another window; `INVALID_PARAMS` when `dataTransfer.effectAllowed` was not exactly `copy`, which `dnd.applyDragToken` sets correctly; `OPERATION_FAILED` when the file list could not be attached to the drag. */
     code: "PERMISSION_DENIED" | "INVALID_PARAMS" | "OPERATION_FAILED";
@@ -299,6 +363,52 @@ export interface DndLeavePayload {
 }
 
 /**
+ * Payload of the `dnd:receiveChanged` event.
+ * Native receive state or region query for the owning document. Query getReceiveState to recover a missed event.
+ */
+export interface DndReceiveChangedPayload {
+    /** Whether subsequent Enter callbacks use native reception. */
+    enabled: boolean;
+    /** Accepted means owned input was queued, not that parsing or COPY completed. */
+    status: "idle" | "hovering" | "accepted" | "rejected" | "ended";
+    /** Format check only; does not guarantee readable media. */
+    supported: boolean;
+    /** SDK format classification, not source authorization. */
+    nativeSource: boolean;
+    /** Highest retired layout version. */
+    retiredThrough: number;
+    /** Latest gesture in this document. */
+    sessionId?: string;
+    /** Query to answer; absent when no query is pending. */
+    requestId?: string;
+    /** Remaining query lifetime; reads do not extend it. */
+    requestExpiresInMs?: number;
+    /** Last authorized layout; its grant may have expired. */
+    layoutVersion?: number;
+    /** Last authorized page target. */
+    targetId?: string;
+    /** Use existing resolve methods to query this document-owned operation. */
+    operationId?: string;
+    /** Reason for rejection when known. */
+    failureCode?: string;
+}
+
+/**
+ * Payload of the `dnd:resolveCompleted` event.
+ * First terminal state, delivered once only to the live originating document. It may precede the receipt; use getResolveState to recover. Later cancellation, invalidation, and release do not emit it again. Completion does not prove every file was readable.
+ */
+export interface DndResolveCompletedPayload {
+    /** Opaque operation identifier. */
+    operationId: string;
+    /** Current operation state. */
+    status: "ready" | "cancelled" | "failed";
+    /** Item count, present only for ready results. */
+    count?: number;
+    /** Failure reason, present only for failed results. */
+    failureCode?: string;
+}
+
+/**
  * Payload of the `file:opComplete` event.
  * The last event of a run, sent after a cancel and after failed entries too. It is skipped only when foobar2000 is shutting down or the worker fails unexpectedly, so a listener that cleans up on it should keep its own timeout. Afterwards the `operationId` is gone and `file.cancelOp` reports `cancelled: false` for it. Delivered like `file:opProgress`.
  */
@@ -321,7 +431,7 @@ export interface FileOpCompletePayload {
 
 /**
  * Payload of the `file:opProgress` event.
- * Results of a `file.copyAsync`, `file.moveAsync` or `file.deleteAsync` run, in batches: a batch goes out once 64 results are pending or 100 ms have passed since the previous one, and the last partial batch arrives before `file:opComplete`. Sent to the page that started the run; when that window is gone by then, to the main window's page.
+ * Batched results of `file.copyAsync`, `file.moveAsync` or `file.deleteAsync`. After each result the host sends the batch if it contains 64 results or at least 100 ms have elapsed since the previous batch. It sends remaining results before `file:opComplete`. The event goes to the calling window, or to the main window if the calling window has closed.
  */
 export interface FileOpProgressPayload {
     /** Id from the receipt of the call that started the run. */
@@ -357,6 +467,78 @@ export interface HttpDownloadCompletePayload {
     code?: "INVALID_PARAMS" | "PERMISSION_DENIED" | "CANCELLED" | "OPERATION_FAILED";
     /** `true` when the download was cancelled by `http.abort`; absent otherwise. */
     cancelled?: boolean;
+}
+
+/**
+ * Payload of the `http:fetchChunk` event.
+ * A piece of an `http.fetch` response body. The host merges small reads and sends a piece once 64 KiB has accumulated or 30 ms after the first unsent byte arrived.
+ */
+export interface HttpFetchChunkPayload {
+    /** Id from the receipt. */
+    requestId: string;
+    /** Position of this piece, counting from `0`. */
+    seq: number;
+    /** The bytes, Base64-encoded. */
+    data: string;
+}
+
+/**
+ * Payload of the `http:fetchEnd` event.
+ * The final outcome of `http.fetch`, sent once after any response chunks. A worker startup failure is reported here with `OPERATION_FAILED`, without a preceding `http:fetchHead`.
+ */
+export interface HttpFetchEndPayload {
+    /** Id from the receipt. */
+    requestId: string;
+    /** Whether the whole body arrived. A response with an error status such as `404` is a success. */
+    success: boolean;
+    /** Bytes of the response body received. */
+    bytes: number;
+    /** HTTP status of the redirect that `redirect: "error"` refused; absent otherwise. */
+    status?: number;
+    /** The `saveTo` path with its variables expanded; present when the body was written to it. */
+    path?: string;
+    /** Why the request failed; present on failure. */
+    error?: string;
+    /** The error code: `INVALID_PARAMS` for a URL that is not `http` or `https`, `PERMISSION_DENIED` for a network address the host setting does not allow, `CANCELLED` after `http.abort` or when the page navigated or closed, `OPERATION_FAILED` otherwise. Present on failure. */
+    code?: "INVALID_PARAMS" | "PERMISSION_DENIED" | "CANCELLED" | "OPERATION_FAILED";
+    /** `true` when the request was cancelled; absent otherwise. */
+    cancelled?: boolean;
+}
+
+/**
+ * Payload of the `http:fetchHead` event.
+ * The status and headers of an `http.fetch` response, sent once before its body. Absent when the request fails before a response arrives.
+ */
+export interface HttpFetchHeadPayload {
+    /** Id from the receipt. */
+    requestId: string;
+    /** HTTP status code. */
+    status: number;
+    /** Response headers. Names are lowercase, and the values of a repeated header are joined with `, `. `set-cookie` is in `setCookie` instead. */
+    headers: Record<string, string>;
+    /** Values of the `Set-Cookie` headers, one per header. Absent when the response has none. */
+    setCookie?: string[];
+    /** URL of the response, after any redirects. */
+    url: string;
+    /** Whether a redirect was followed. */
+    redirected: boolean;
+    /** The HTTP version used for the response. */
+    protocol: "http/1.1" | "h2" | "h3";
+}
+
+/**
+ * Payload of the `http:fetchProgress` event.
+ * Progress of an `http.fetch` request with `bodyFile` or `saveTo`, sent at most every 100 ms and once more when a phase ends. Not sent while the page is suspended.
+ */
+export interface HttpFetchProgressPayload {
+    /** Id from the receipt. */
+    requestId: string;
+    /** `send` while `bodyFile` is sent, `receive` while the body is written to `saveTo`. */
+    phase: "send" | "receive";
+    /** Bytes moved so far in this phase. When the request is sent again, the `send` count starts over from `0`. */
+    bytes: number;
+    /** Bytes the phase will move: the file size for `send`, the response `Content-Length` for `receive`. Absent when the response has no `Content-Length`, which is also the case when the host decompressed it. */
+    total?: number;
 }
 
 /**
@@ -705,7 +887,7 @@ export interface MetadataProbeCompletePayload {
 
 /**
  * Payload of the `metadata:probeProgress` event.
- * Results of a `metadata.probeBatchAsync` run, in batches: a batch goes out once 64 results are pending or 100 ms have passed since the previous one, and the last partial batch arrives before `metadata:probeComplete`. A path the run was cancelled on or never reached is not reported. Sent to the page that started the probe; when that window is gone by then, to the main window's page.
+ * Batched results of `metadata.probeBatchAsync`. After each result the host sends the batch if it contains 64 results or at least 100 ms have elapsed since the previous batch. It sends remaining results before `metadata:probeComplete` and omits cancelled or unprocessed paths. The event goes to the calling window, or to the main window if the calling window has closed.
  */
 export interface MetadataProbeProgressPayload {
     /** Id from the `metadata.probeBatchAsync` receipt. */
@@ -720,12 +902,12 @@ export interface MetadataProbeProgressPayload {
 
 /**
  * Payload of the `metadata:writeComplete` event.
- * A tag write queued by `metadata.write`, `metadata.writeBatch`, `metadata.removeTag` or `metadata.removeField` finished. Every window receives it.
+ * A background tag write finished. All windows receive this event, including for embedded lyrics saved by `lyrics.save` and ratings written to file tags by `rating.set`.
  */
 export interface MetadataWriteCompletePayload {
-    /** `write` for `metadata.write` and `metadata.writeBatch`, `removeTag` for `metadata.removeTag` and `metadata.removeField`. */
+    /** `removeTag` for `metadata.removeTag` and `metadata.removeField`. `write` for `metadata.write`, `metadata.writeBatch`, embedded lyrics and rating tag writes. */
     operation: "write" | "removeTag";
-    /** The path as the call gave it, suffix included. */
+    /** Path supplied to the write, including any subsong suffix. For a rating written to a file tag, this is the resolved track path, even when the receipt says `(current)`. */
     path: string;
     /** The subsong written: `cueIndex` when it is 0 or more, otherwise the one the path selects, otherwise `0`. */
     subsong: number;
@@ -977,9 +1159,9 @@ export interface PlaybackTimeHighResPayload {
 
 /**
  * Payload of the `playback:trackChanged` event.
- * A track started playing: playback began, or moved on to another track. The payload is that track, the same row `playback.getCurrentTrack` answers with. A stream that announces a new title, as internet radio does, sends `playback:dynamicInfoTrack` instead.
+ * A track started playing: playback began, or moved on to another track. The payload is that track, the same row `playback.getCurrentTrack` answers with. When the track started from a playlist row, the payload also carries that row's location. A stream that announces a new title, as internet radio does, sends `playback:dynamicInfoTrack` instead.
  */
-export type PlaybackTrackChangedPayload = Track;
+export type PlaybackTrackChangedPayload = LocatedTrack;
 
 /**
  * Payload of the `playback:volumeChanged` event.
@@ -1022,9 +1204,9 @@ export interface PlaylistAddCompletePayload {
     success: boolean;
     /** `completed` when every track the paths resolved to was added. `partial` or `failed` when some or all of them were dropped, for the cause in `reason`; the dropped ones are normally the tracks expanded from playlist files and cue sheets, since plain files are added before the call returns. `cancelled` when the user cancelled the expansion; tracks added before that stay in the playlist. */
     status: "completed" | "partial" | "failed" | "cancelled";
-    /** Why tracks were dropped: the playlist was removed (`targetRemoved`) or locked (`locked`) before they could be added. Present with `partial` and `failed`. */
+    /** Why tracks were dropped: the playlist was removed before they could be added (`targetRemoved`), or its lock refused them (`locked`). Present with `partial` and `failed`. */
     reason?: "targetRemoved" | "locked";
-    /** Tracks added, after expanding playlists and cue sheets. Tracks dropped because the playlist was removed or locked before the expansion finished are not counted. */
+    /** Tracks added, after expanding playlists and cue sheets. Tracks dropped because the playlist was removed, or its lock refused them, are not counted. */
     addedCount: number;
     /** Paths the call accepted. */
     totalCount: number;
@@ -1222,6 +1404,21 @@ export interface PlaylistSelectionChangedPayload {
 }
 
 /**
+ * Payload of the `playlist:undoStateChanged` event.
+ * A playlist's `canUndo` or `canRedo` changed. The host checks after each change to the playlist's tracks, including changes made by foobar2000 or other components, and sends this event after the events for those changes.
+ */
+export interface PlaylistUndoStateChangedPayload {
+    /** Index of the playlist. */
+    playlist: number;
+    /** Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. */
+    playlistGuid: string;
+    /** Whether the playlist has a change to undo now. */
+    canUndo: boolean;
+    /** Whether the playlist has a change to redo now. */
+    canRedo: boolean;
+}
+
+/**
  * Payload of the `plugin:registered` event.
  * An external plugin registered its namespace through the C++ `PluginRegistry`. Registering the same namespace again only updates its details and sends nothing. The plugin has no methods yet at this point, so `apis` is empty and `apiCount` is `0`; each method follows as `api:registered`.
  */
@@ -1367,7 +1564,7 @@ export interface TrayClickPayload {
 
 /**
  * Payload of the `tray:doubleClick` event.
- * The tray icon was double-clicked with the left button in the `event` click action.
+ * A left double-click on the tray icon. Emitted when the double-click action is `event`, or when it is `followClick` and the single-click action is `event`.
  */
 export interface TrayDoubleClickPayload {
     /** Cursor x in screen coordinates. */
@@ -1389,9 +1586,9 @@ export interface TrayMenuItemClickedPayload {
 
 /**
  * Payload of the `ui:coloursChanged` event.
- * The colours of foobar2000's Default UI changed. Only pages in this plugin's Default UI panels receive it, together with `system:themeChanged`; Columns UI panels and the plugin's own windows do not.
+ * The colours or dark mode of the host that holds the panel changed. The payload is the new scheme, as `panel.getColours` reports it. Only pages in this plugin's Default UI and Columns UI panels receive it; the plugin's own windows do not. Default UI panels receive `system:themeChanged` along with it.
  */
-export type UiColoursChangedPayload = Record<string, never>;
+export type UiColoursChangedPayload = HostColourScheme;
 
 /**
  * Payload of the `ui:fontChanged` event.
@@ -1613,13 +1810,21 @@ export type FBEventName =
     | "audio:stream"
     | "cursor:hiddenChanged"
     | "dnd:capabilitiesChanged"
+    | "dnd:copyCompleted"
+    | "dnd:dragCompleted"
     | "dnd:dragEnded"
     | "dnd:drop"
     | "dnd:enter"
     | "dnd:leave"
+    | "dnd:receiveChanged"
+    | "dnd:resolveCompleted"
     | "file:opComplete"
     | "file:opProgress"
     | "http:downloadComplete"
+    | "http:fetchChunk"
+    | "http:fetchEnd"
+    | "http:fetchHead"
+    | "http:fetchProgress"
     | "http:response"
     | "jitQueue:error"
     | "jitQueue:listExhausted"
@@ -1684,6 +1889,7 @@ export type FBEventName =
     | "playlist:renamed"
     | "playlist:reordered"
     | "playlist:selectionChanged"
+    | "playlist:undoStateChanged"
     | "plugin:registered"
     | "plugin:unregistered"
     | "port:connected"
@@ -1736,13 +1942,21 @@ export interface FBEventPayloadMap {
     "audio:stream": AudioStreamPayload;
     "cursor:hiddenChanged": CursorHiddenChangedPayload;
     "dnd:capabilitiesChanged": DndCapabilitiesChangedPayload;
+    "dnd:copyCompleted": DndCopyCompletedPayload;
+    "dnd:dragCompleted": DndDragCompletedPayload;
     "dnd:dragEnded": DndDragEndedPayload;
     "dnd:drop": DndDropPayload;
     "dnd:enter": DndEnterPayload;
     "dnd:leave": DndLeavePayload;
+    "dnd:receiveChanged": DndReceiveChangedPayload;
+    "dnd:resolveCompleted": DndResolveCompletedPayload;
     "file:opComplete": FileOpCompletePayload;
     "file:opProgress": FileOpProgressPayload;
     "http:downloadComplete": HttpDownloadCompletePayload;
+    "http:fetchChunk": HttpFetchChunkPayload;
+    "http:fetchEnd": HttpFetchEndPayload;
+    "http:fetchHead": HttpFetchHeadPayload;
+    "http:fetchProgress": HttpFetchProgressPayload;
     "http:response": HttpResponsePayload;
     "jitQueue:error": JitQueueErrorPayload;
     "jitQueue:listExhausted": JitQueueListExhaustedPayload;
@@ -1807,6 +2021,7 @@ export interface FBEventPayloadMap {
     "playlist:renamed": PlaylistRenamedPayload;
     "playlist:reordered": PlaylistReorderedPayload;
     "playlist:selectionChanged": PlaylistSelectionChangedPayload;
+    "playlist:undoStateChanged": PlaylistUndoStateChangedPayload;
     "plugin:registered": PluginRegisteredPayload;
     "plugin:unregistered": PluginUnregisteredPayload;
     "port:connected": PortConnectedPayload;

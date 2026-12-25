@@ -91,6 +91,11 @@ import type {
     ConsoleErrorParams,
     ConsoleLogParams,
     ConsoleWarnParams,
+    CredentialCreateParams,
+    CredentialGetParams,
+    CredentialListParams,
+    CredentialRemoveParams,
+    CredentialStoreParams,
     CursorIsHiddenParams,
     CursorSetHiddenParams,
     DialogConfirmParams,
@@ -112,18 +117,39 @@ import type {
     DiscoveryGetPreferencePagesParams,
     DiscoveryGetUIElementsParams,
     DiscoverySearchCommandsParams,
+    DndCancelCopyParams,
+    DndCancelResolveParams,
+    DndCommitCopyParams,
     DndGetCapabilitiesParams,
+    DndGetCopyStateParams,
+    DndGetHoverSummaryParams,
     DndGetPathsAsyncParams,
+    DndGetPlaylistSnapshotParams,
+    DndGetReceiveStateParams,
+    DndGetResolvedItemsParams,
+    DndGetResolveStateParams,
+    DndPrepareCopyParams,
     DndPrepareDragParams,
+    DndPrepareNewPlaylistCopyParams,
+    DndReleaseCopyParams,
+    DndReleaseResolvedParams,
+    DndResolveAsyncParams,
+    DndRevokeReceiveRegionParams,
+    DndSetReceiveEnabledParams,
+    DndSetReceiveRegionParams,
     DndStartDragParams,
+    DndSuggestPlaylistNameParams,
     DspAddDspParams,
     DspApplyPresetParams,
     DspGetAvailableParams,
     DspGetChainParams,
+    DspGetEqualizerParams,
     DspGetPresetsParams,
     DspMoveDspParams,
     DspRemoveDspParams,
     DspSetChainParams,
+    DspSetEqualizerParams,
+    DspShowConfigParams,
     EventEmitParams,
     EventEmitToParams,
     FileCancelOpParams,
@@ -143,11 +169,13 @@ import type {
     HttpAbortParams,
     HttpDeleteParams,
     HttpDownloadParams,
+    HttpFetchParams,
     HttpGetParams,
     HttpHeadParams,
     HttpPatchParams,
     HttpPostParams,
     HttpPutParams,
+    HttpRequestLocalAccessParams,
     JitQueueClearParams,
     JitQueueEnqueueNextParams,
     JitQueueGetStateParams,
@@ -216,7 +244,9 @@ import type {
     LyricsGetParams,
     LyricsSaveParams,
     MediaGetContainerInfoParams,
+    MediaGetKeyframesParams,
     MediaGetStreamUrlParams,
+    MediaReadSubtitleTrackParams,
     MenuCloseParams,
     MenuGetContextMenuParams,
     MenuGetMainMenuParams,
@@ -235,6 +265,7 @@ import type {
     MetadataRemoveEmbeddedArtParams,
     MetadataRemoveFieldParams,
     MetadataRemoveTagParams,
+    MetadataSetBrowseInfoParams,
     MetadataWriteParams,
     MetadataWriteBatchParams,
     MiscExitParams,
@@ -249,6 +280,7 @@ import type {
     OutputGetDevicesParams,
     OutputGetEntriesParams,
     OutputGetSettingsParams,
+    PanelGetColoursParams,
     PanelGetConfigParams,
     PanelSetConfigParams,
     PlaybackGetCurrentTrackParams,
@@ -312,9 +344,11 @@ import type {
     PlaylistGetTrackCountParams,
     PlaylistGetTracksParams,
     PlaylistGetTracksAtParams,
+    PlaylistGetUndoStateParams,
     PlaylistInsertTracksParams,
     PlaylistIsAutoplaylistParams,
     PlaylistIsLockedParams,
+    PlaylistLockParams,
     PlaylistMoveTracksParams,
     PlaylistPlayTrackParams,
     PlaylistRedoParams,
@@ -336,6 +370,7 @@ import type {
     PlaylistShuffleParams,
     PlaylistSortParams,
     PlaylistUndoParams,
+    PlaylistUnlockParams,
     PortConnectParams,
     PortDisconnectParams,
     PortGetPortsParams,
@@ -472,6 +507,7 @@ import type {
     WindowSendMessageParams,
     WindowSetAcrylicParams,
     WindowSetAlwaysOnTopParams,
+    WindowSetAspectRatioParams,
     WindowSetBackdropPolicyParams,
     WindowSetBackgroundTransparencyParams,
     WindowSetBlurParams,
@@ -575,6 +611,11 @@ import type {
     ConsoleErrorResponse,
     ConsoleLogResponse,
     ConsoleWarnResponse,
+    CredentialCreateResponse,
+    CredentialGetResponse,
+    CredentialListResponse,
+    CredentialRemoveResponse,
+    CredentialStoreResponse,
     CursorIsHiddenResponse,
     CursorSetHiddenResponse,
     DialogConfirmResponse,
@@ -596,18 +637,39 @@ import type {
     DiscoveryGetPreferencePagesResponse,
     DiscoveryGetUIElementsResponse,
     DiscoverySearchCommandsResponse,
+    DndCancelCopyResponse,
+    DndCancelResolveResponse,
+    DndCommitCopyResponse,
     DndGetCapabilitiesResponse,
+    DndGetCopyStateResponse,
+    DndGetHoverSummaryResponse,
     DndGetPathsAsyncResponse,
+    DndGetPlaylistSnapshotResponse,
+    DndGetReceiveStateResponse,
+    DndGetResolvedItemsResponse,
+    DndGetResolveStateResponse,
+    DndPrepareCopyResponse,
     DndPrepareDragResponse,
+    DndPrepareNewPlaylistCopyResponse,
+    DndReleaseCopyResponse,
+    DndReleaseResolvedResponse,
+    DndResolveAsyncResponse,
+    DndRevokeReceiveRegionResponse,
+    DndSetReceiveEnabledResponse,
+    DndSetReceiveRegionResponse,
     DndStartDragResponse,
+    DndSuggestPlaylistNameResponse,
     DspAddDspResponse,
     DspApplyPresetResponse,
     DspGetAvailableResponse,
     DspGetChainResponse,
+    DspGetEqualizerResponse,
     DspGetPresetsResponse,
     DspMoveDspResponse,
     DspRemoveDspResponse,
     DspSetChainResponse,
+    DspSetEqualizerResponse,
+    DspShowConfigResponse,
     EventEmitResponse,
     EventEmitToResponse,
     FileCancelOpResponse,
@@ -627,11 +689,13 @@ import type {
     HttpAbortResponse,
     HttpDeleteResponse,
     HttpDownloadResponse,
+    HttpFetchResponse,
     HttpGetResponse,
     HttpHeadResponse,
     HttpPatchResponse,
     HttpPostResponse,
     HttpPutResponse,
+    HttpRequestLocalAccessResponse,
     JitQueueClearResponse,
     JitQueueEnqueueNextResponse,
     JitQueueGetStateResponse,
@@ -700,7 +764,9 @@ import type {
     LyricsGetResponse,
     LyricsSaveResponse,
     MediaGetContainerInfoResponse,
+    MediaGetKeyframesResponse,
     MediaGetStreamUrlResponse,
+    MediaReadSubtitleTrackResponse,
     MenuCloseResponse,
     MenuGetContextMenuResponse,
     MenuGetMainMenuResponse,
@@ -719,6 +785,7 @@ import type {
     MetadataRemoveEmbeddedArtResponse,
     MetadataRemoveFieldResponse,
     MetadataRemoveTagResponse,
+    MetadataSetBrowseInfoResponse,
     MetadataWriteResponse,
     MetadataWriteBatchResponse,
     MiscExitResponse,
@@ -733,6 +800,7 @@ import type {
     OutputGetDevicesResponse,
     OutputGetEntriesResponse,
     OutputGetSettingsResponse,
+    PanelGetColoursResponse,
     PanelGetConfigResponse,
     PanelSetConfigResponse,
     PlaybackGetCurrentTrackResponse,
@@ -796,9 +864,11 @@ import type {
     PlaylistGetTrackCountResponse,
     PlaylistGetTracksResponse,
     PlaylistGetTracksAtResponse,
+    PlaylistGetUndoStateResponse,
     PlaylistInsertTracksResponse,
     PlaylistIsAutoplaylistResponse,
     PlaylistIsLockedResponse,
+    PlaylistLockResponse,
     PlaylistMoveTracksResponse,
     PlaylistPlayTrackResponse,
     PlaylistRedoResponse,
@@ -820,6 +890,7 @@ import type {
     PlaylistShuffleResponse,
     PlaylistSortResponse,
     PlaylistUndoResponse,
+    PlaylistUnlockResponse,
     PortConnectResponse,
     PortDisconnectResponse,
     PortGetPortsResponse,
@@ -956,6 +1027,7 @@ import type {
     WindowSendMessageResponse,
     WindowSetAcrylicResponse,
     WindowSetAlwaysOnTopResponse,
+    WindowSetAspectRatioResponse,
     WindowSetBackdropPolicyResponse,
     WindowSetBackgroundTransparencyResponse,
     WindowSetBlurResponse,
@@ -1067,6 +1139,11 @@ export interface ApiMethodMap {
     "console.error": [ConsoleErrorParams, ConsoleErrorResponse];
     "console.log": [ConsoleLogParams, ConsoleLogResponse];
     "console.warn": [ConsoleWarnParams, ConsoleWarnResponse];
+    "credential.create": [CredentialCreateParams, CredentialCreateResponse];
+    "credential.get": [CredentialGetParams, CredentialGetResponse];
+    "credential.list": [CredentialListParams, CredentialListResponse];
+    "credential.remove": [CredentialRemoveParams, CredentialRemoveResponse];
+    "credential.store": [CredentialStoreParams, CredentialStoreResponse];
     "cursor.isHidden": [CursorIsHiddenParams, CursorIsHiddenResponse];
     "cursor.setHidden": [CursorSetHiddenParams, CursorSetHiddenResponse];
     "dialog.confirm": [DialogConfirmParams, DialogConfirmResponse];
@@ -1088,18 +1165,57 @@ export interface ApiMethodMap {
     "discovery.getPreferencePages": [DiscoveryGetPreferencePagesParams, DiscoveryGetPreferencePagesResponse];
     "discovery.getUIElements": [DiscoveryGetUIElementsParams, DiscoveryGetUIElementsResponse];
     "discovery.searchCommands": [DiscoverySearchCommandsParams, DiscoverySearchCommandsResponse];
+    /** @experimental */
+    "dnd.cancelCopy": [DndCancelCopyParams, DndCancelCopyResponse];
+    /** @experimental */
+    "dnd.cancelResolve": [DndCancelResolveParams, DndCancelResolveResponse];
+    /** @experimental */
+    "dnd.commitCopy": [DndCommitCopyParams, DndCommitCopyResponse];
     "dnd.getCapabilities": [DndGetCapabilitiesParams, DndGetCapabilitiesResponse];
+    /** @experimental */
+    "dnd.getCopyState": [DndGetCopyStateParams, DndGetCopyStateResponse];
+    /** @experimental */
+    "dnd.getHoverSummary": [DndGetHoverSummaryParams, DndGetHoverSummaryResponse];
     "dnd.getPathsAsync": [DndGetPathsAsyncParams, DndGetPathsAsyncResponse];
+    /** @experimental */
+    "dnd.getPlaylistSnapshot": [DndGetPlaylistSnapshotParams, DndGetPlaylistSnapshotResponse];
+    /** @experimental */
+    "dnd.getReceiveState": [DndGetReceiveStateParams, DndGetReceiveStateResponse];
+    /** @experimental */
+    "dnd.getResolvedItems": [DndGetResolvedItemsParams, DndGetResolvedItemsResponse];
+    /** @experimental */
+    "dnd.getResolveState": [DndGetResolveStateParams, DndGetResolveStateResponse];
+    /** @experimental */
+    "dnd.prepareCopy": [DndPrepareCopyParams, DndPrepareCopyResponse];
     "dnd.prepareDrag": [DndPrepareDragParams, DndPrepareDragResponse];
+    /** @experimental */
+    "dnd.prepareNewPlaylistCopy": [DndPrepareNewPlaylistCopyParams, DndPrepareNewPlaylistCopyResponse];
+    /** @experimental */
+    "dnd.releaseCopy": [DndReleaseCopyParams, DndReleaseCopyResponse];
+    /** @experimental */
+    "dnd.releaseResolved": [DndReleaseResolvedParams, DndReleaseResolvedResponse];
+    /** @experimental */
+    "dnd.resolveAsync": [DndResolveAsyncParams, DndResolveAsyncResponse];
+    /** @experimental */
+    "dnd.revokeReceiveRegion": [DndRevokeReceiveRegionParams, DndRevokeReceiveRegionResponse];
+    /** @experimental */
+    "dnd.setReceiveEnabled": [DndSetReceiveEnabledParams, DndSetReceiveEnabledResponse];
+    /** @experimental */
+    "dnd.setReceiveRegion": [DndSetReceiveRegionParams, DndSetReceiveRegionResponse];
     "dnd.startDrag": [DndStartDragParams, DndStartDragResponse];
+    /** @experimental */
+    "dnd.suggestPlaylistName": [DndSuggestPlaylistNameParams, DndSuggestPlaylistNameResponse];
     "dsp.addDsp": [DspAddDspParams, DspAddDspResponse];
     "dsp.applyPreset": [DspApplyPresetParams, DspApplyPresetResponse];
     "dsp.getAvailable": [DspGetAvailableParams, DspGetAvailableResponse];
     "dsp.getChain": [DspGetChainParams, DspGetChainResponse];
+    "dsp.getEqualizer": [DspGetEqualizerParams, DspGetEqualizerResponse];
     "dsp.getPresets": [DspGetPresetsParams, DspGetPresetsResponse];
     "dsp.moveDsp": [DspMoveDspParams, DspMoveDspResponse];
     "dsp.removeDsp": [DspRemoveDspParams, DspRemoveDspResponse];
     "dsp.setChain": [DspSetChainParams, DspSetChainResponse];
+    "dsp.setEqualizer": [DspSetEqualizerParams, DspSetEqualizerResponse];
+    "dsp.showConfig": [DspShowConfigParams, DspShowConfigResponse];
     "event.emit": [EventEmitParams, EventEmitResponse];
     "event.emitTo": [EventEmitToParams, EventEmitToResponse];
     "file.cancelOp": [FileCancelOpParams, FileCancelOpResponse];
@@ -1119,11 +1235,13 @@ export interface ApiMethodMap {
     "http.abort": [HttpAbortParams, HttpAbortResponse];
     "http.delete": [HttpDeleteParams, HttpDeleteResponse];
     "http.download": [HttpDownloadParams, HttpDownloadResponse];
+    "http.fetch": [HttpFetchParams, HttpFetchResponse];
     "http.get": [HttpGetParams, HttpGetResponse];
     "http.head": [HttpHeadParams, HttpHeadResponse];
     "http.patch": [HttpPatchParams, HttpPatchResponse];
     "http.post": [HttpPostParams, HttpPostResponse];
     "http.put": [HttpPutParams, HttpPutResponse];
+    "http.requestLocalAccess": [HttpRequestLocalAccessParams, HttpRequestLocalAccessResponse];
     "jitQueue.clear": [JitQueueClearParams, JitQueueClearResponse];
     "jitQueue.enqueueNext": [JitQueueEnqueueNextParams, JitQueueEnqueueNextResponse];
     "jitQueue.getState": [JitQueueGetStateParams, JitQueueGetStateResponse];
@@ -1216,7 +1334,11 @@ export interface ApiMethodMap {
     /** @experimental */
     "media.getContainerInfo": [MediaGetContainerInfoParams, MediaGetContainerInfoResponse];
     /** @experimental */
+    "media.getKeyframes": [MediaGetKeyframesParams, MediaGetKeyframesResponse];
+    /** @experimental */
     "media.getStreamUrl": [MediaGetStreamUrlParams, MediaGetStreamUrlResponse];
+    /** @experimental */
+    "media.readSubtitleTrack": [MediaReadSubtitleTrackParams, MediaReadSubtitleTrackResponse];
     "menu.close": [MenuCloseParams, MenuCloseResponse];
     "menu.getContextMenu": [MenuGetContextMenuParams, MenuGetContextMenuResponse];
     "menu.getMainMenu": [MenuGetMainMenuParams, MenuGetMainMenuResponse];
@@ -1235,6 +1357,7 @@ export interface ApiMethodMap {
     "metadata.removeEmbeddedArt": [MetadataRemoveEmbeddedArtParams, MetadataRemoveEmbeddedArtResponse];
     "metadata.removeField": [MetadataRemoveFieldParams, MetadataRemoveFieldResponse];
     "metadata.removeTag": [MetadataRemoveTagParams, MetadataRemoveTagResponse];
+    "metadata.setBrowseInfo": [MetadataSetBrowseInfoParams, MetadataSetBrowseInfoResponse];
     "metadata.write": [MetadataWriteParams, MetadataWriteResponse];
     "metadata.writeBatch": [MetadataWriteBatchParams, MetadataWriteBatchResponse];
     "misc.exit": [MiscExitParams, MiscExitResponse];
@@ -1249,6 +1372,7 @@ export interface ApiMethodMap {
     "output.getDevices": [OutputGetDevicesParams, OutputGetDevicesResponse];
     "output.getEntries": [OutputGetEntriesParams, OutputGetEntriesResponse];
     "output.getSettings": [OutputGetSettingsParams, OutputGetSettingsResponse];
+    "panel.getColours": [PanelGetColoursParams, PanelGetColoursResponse];
     "panel.getConfig": [PanelGetConfigParams, PanelGetConfigResponse];
     "panel.setConfig": [PanelSetConfigParams, PanelSetConfigResponse];
     "playback.getCurrentTrack": [PlaybackGetCurrentTrackParams, PlaybackGetCurrentTrackResponse];
@@ -1312,9 +1436,11 @@ export interface ApiMethodMap {
     "playlist.getTrackCount": [PlaylistGetTrackCountParams, PlaylistGetTrackCountResponse];
     "playlist.getTracks": [PlaylistGetTracksParams, PlaylistGetTracksResponse];
     "playlist.getTracksAt": [PlaylistGetTracksAtParams, PlaylistGetTracksAtResponse];
+    "playlist.getUndoState": [PlaylistGetUndoStateParams, PlaylistGetUndoStateResponse];
     "playlist.insertTracks": [PlaylistInsertTracksParams, PlaylistInsertTracksResponse];
     "playlist.isAutoplaylist": [PlaylistIsAutoplaylistParams, PlaylistIsAutoplaylistResponse];
     "playlist.isLocked": [PlaylistIsLockedParams, PlaylistIsLockedResponse];
+    "playlist.lock": [PlaylistLockParams, PlaylistLockResponse];
     "playlist.moveTracks": [PlaylistMoveTracksParams, PlaylistMoveTracksResponse];
     "playlist.playTrack": [PlaylistPlayTrackParams, PlaylistPlayTrackResponse];
     "playlist.redo": [PlaylistRedoParams, PlaylistRedoResponse];
@@ -1336,6 +1462,7 @@ export interface ApiMethodMap {
     "playlist.shuffle": [PlaylistShuffleParams, PlaylistShuffleResponse];
     "playlist.sort": [PlaylistSortParams, PlaylistSortResponse];
     "playlist.undo": [PlaylistUndoParams, PlaylistUndoResponse];
+    "playlist.unlock": [PlaylistUnlockParams, PlaylistUnlockResponse];
     "port.connect": [PortConnectParams, PortConnectResponse];
     "port.disconnect": [PortDisconnectParams, PortDisconnectResponse];
     "port.getPorts": [PortGetPortsParams, PortGetPortsResponse];
@@ -1474,6 +1601,7 @@ export interface ApiMethodMap {
     "window.sendMessage": [WindowSendMessageParams, WindowSendMessageResponse];
     "window.setAcrylic": [WindowSetAcrylicParams, WindowSetAcrylicResponse];
     "window.setAlwaysOnTop": [WindowSetAlwaysOnTopParams, WindowSetAlwaysOnTopResponse];
+    "window.setAspectRatio": [WindowSetAspectRatioParams, WindowSetAspectRatioResponse];
     "window.setBackdropPolicy": [WindowSetBackdropPolicyParams, WindowSetBackdropPolicyResponse];
     "window.setBackgroundTransparency": [WindowSetBackgroundTransparencyParams, WindowSetBackgroundTransparencyResponse];
     "window.setBlur": [WindowSetBlurParams, WindowSetBlurResponse];

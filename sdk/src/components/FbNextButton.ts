@@ -8,7 +8,7 @@ import type { FbNextDetail } from './types.js';
  * Visual contract:
  * - One default slot for the icon (defaults to U+23ED `⏭`).
  *
- * Emits `fb-next` after the host call resolves.
+ * Emits `fb-next` when the host reports success.
  */
 export class FbNextButton extends FbBaseElement {
     private _btn!: HTMLButtonElement;
@@ -38,7 +38,8 @@ export class FbNextButton extends FbBaseElement {
 
     private async _handleClick(): Promise<void> {
         try {
-            await getFb().player.next();
+            const result = await getFb().player.next();
+            if (result.success === false) return;
             this._emit<FbNextDetail>('fb-next', {});
         } catch {
             /* A rejected host call does not emit `fb-next`. */

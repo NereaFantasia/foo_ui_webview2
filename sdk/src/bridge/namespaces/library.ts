@@ -12,6 +12,7 @@ import type {
     LibraryEnumerateTreeOptions,
     LibraryEnumerateTreeSummary,
     ApiFailure,
+    InsertedRowOptions,
     LibraryPagedTracksResponse,
     LibraryTrack,
     LibraryTreeBatch,
@@ -251,11 +252,20 @@ export const library = {
      * Append `paths` to a playlist, by default the active one. Pass the playlist's `guid` rather
      * than its index when the playlist list may change between choosing the target and the call,
      * for example while a menu is open.
+     *
+     * @param options - Selection and focus once the tracks are added. With `replace`, the tracks
+     * the playlist held before are removed after the new ones are inserted; requires a host of
+     * version 2.4.0 or later.
      */
-    addToPlaylist: (paths: string[], playlist?: PlaylistRef) =>
+    addToPlaylist: (
+        paths: string[],
+        playlist?: PlaylistRef,
+        options?: InsertedRowOptions & { replace?: boolean },
+    ) =>
         call('library.addToPlaylist', {
             paths,
             ...(playlist != null ? playlistTarget(playlist) : {}),
+            ...options,
         }),
 
     // ── Host-held lists ─────────────────────────────────────────────────
@@ -295,17 +305,21 @@ export const library = {
      * by default the active one. `indices` are positions in the list, added in
      * that order and allowed to repeat; omitted, the whole list is added in
      * list order.
+     * @param options - As for {@link library.addToPlaylist}. With `replace`, an empty list
+     * empties the playlist.
      * @experimental
      */
     addListToPlaylist: (
         listId: string,
         indices?: number[],
         playlist?: PlaylistRef,
+        options?: InsertedRowOptions & { replace?: boolean },
     ) =>
         call('library.addListToPlaylist', {
             listId,
             ...(indices != null ? { indices } : {}),
             ...(playlist != null ? playlistTarget(playlist) : {}),
+            ...options,
         }),
 
     /**
@@ -461,9 +475,9 @@ export const library = {
     // ── Async generators: walk the entire library / tree ────────────────
 
     /**
-     * Async generator that pages through every track in the library.
-     * Honours `signal` for cooperative cancellation and emits a
-     * progress callback after each page fetch.
+     * Page through the library, reporting progress after each page. Abort `signal` to stop.
+     * A failed count response ends the scan with a total of zero. A failed page response
+     * yields an empty page and ends the scan. Neither case exposes the host error code.
      */
     enumerateTracks: async function* (
         options: LibraryEnumerateTracksOptions = {},

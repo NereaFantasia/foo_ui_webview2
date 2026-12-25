@@ -187,6 +187,17 @@ export const queue = {
         });
     },
     /**
+     * Insert tracks of a list from `library.createList` so they play next, with the
+     * deduplication and `position` of {@link queue.insertNext}. `indices` are positions in
+     * the list; omit it to queue the whole list. The entries carry no playlist position.
+     */
+    insertNextFromList: (listId: string, indices?: number[], position?: number, expectedVersion?: string) =>
+        call('queue.insertNext', {
+            list: { listId, ...(indices !== undefined ? { indices } : {}) },
+            ...(position !== undefined ? { position } : {}),
+            expectedVersion,
+        }),
+    /**
      * Play the queue entry at `index` immediately, moving it to the front
      * of the queue first if it is not already there.
      *

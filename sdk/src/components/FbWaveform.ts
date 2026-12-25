@@ -1,5 +1,6 @@
 import { FbBaseElement } from './FbBaseElement.js';
 import { getFb } from './runtime.js';
+import { trackKeyOf } from './trackKey.js';
 import type { FullWaveformOptions, FullWaveformResult } from '../types/responses.js';
 import type { FbSeekDetail } from './types.js';
 
@@ -165,7 +166,7 @@ export class FbWaveform extends FbBaseElement {
                 const current = await fb.player.getCurrentTrack();
                 if (token !== this._loadToken || !this.isConnected) return;
                 if (current.success === false || !current.track?.path) return;
-                path = current.track.path;
+                path = trackKeyOf(current.track);
                 this._duration = current.track.duration || 0;
             }
 

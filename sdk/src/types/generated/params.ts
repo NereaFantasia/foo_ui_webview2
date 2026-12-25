@@ -10,7 +10,7 @@
 
 import type { JsonValue } from '../json.js';
 
-import type { ArtworkBatchItem, DspChainSpec, FileFilter, FileOpEntry, MetadataWriteBatchItem, QueueContentRef, QueueListRef, ThumbnailButton, TrayMenuConfig, TrayMenuItem, UiMenuItem, WindowRegion } from './schema-types.js';
+import type { ArtworkBatchItem, BrowseInfoEntry, CredentialField, DndReceiveRect, DndReceiveViewport, DndRowSource, DspChainSpec, FileFilter, FileOpEntry, MetadataWriteBatchItem, QueueContentRef, QueueHostList, QueueListRef, ResolveHandle, ThumbnailButton, TrayMenuConfig, TrayMenuItem, UiMenuItem, WindowRegion } from './schema-types.js';
 
 /**
  * Parameters for `artwork.getAvailableArtwork`.
@@ -26,7 +26,7 @@ export interface ArtworkGetAvailableArtworkParams {
  * List the picture types embedded in a file, in the fixed probe order front, back, disc, icon, artist. Without `path` the playing track is used; with nothing playing the call fails with `NO_ACTIVE_ITEM`. A file that is missing, cannot be read or has a format without embedded pictures is not an error: it lists no types. A file that is only in the cloud and not yet downloaded is not opened and lists no types either.
  */
 export interface ArtworkGetAvailableTypesParams {
-    /** Track path; omitted for the playing track. */
+    /** Track path; a `|subsong:N` suffix is dropped. Omitted for the playing track. */
     path?: string;
 }
 
@@ -539,7 +539,7 @@ export type ConfigExportParams = Record<string, never>;
 
 /**
  * Parameters for `config.get`.
- * Read the value stored under a key. A key that is not there is not an error: `found` is `false` and `value` is `default`, or `null` when no default was given.
+ * Read the value stored under a key. A key that is not there is not an error: `found` is `false` and `value` is `default`, or `null` when no default was given. When the store cannot be read, the call fails with `OPERATION_FAILED`; the key may still hold a value, which a `config.set` with defaults would replace.
  */
 export interface ConfigGetParams {
     /** Key to read. */
@@ -790,6 +790,54 @@ export interface ConsoleWarnParams {
 }
 
 /**
+ * Parameters for `credential.create`.
+ * Ask the user to enter a credential in a host dialog, and save it for this page. The dialog names the template or page, shows `label` and one input for each entry of `fields`, and tells the user that this page can read what they enter. The call answers when the user saves or cancels. Saving replaces a credential with the same name. Fails with `RESOURCE_LIMIT` when 64 credentials are already saved for this page and none has this name, with `INVALID_PARAMS` when a parameter is too long or a field name repeats, with `PERMISSION_DENIED` for built-in pages, pages in the component folder and pages that left the address the host loaded, and with `OPERATION_FAILED` while another credential dialog is open.
+ */
+export interface CredentialCreateParams {
+    /** Name to save the credential under; at most 64 characters. Each template, development server and URL page holds at most 64 credentials. */
+    name: string;
+    /** What the credential is for, shown in the dialog's title line, such as `DeepSeek API key`; at most 64 characters. */
+    label: string;
+    /** Input fields in display order. At most 16 items. */
+    fields: CredentialField[];
+}
+
+/**
+ * Parameters for `credential.get`.
+ * Read a credential saved for this page. A credential that is not there is not an error: `found` is `false`. A credential that cannot be decrypted, for example after a portable installation moved to another computer or Windows user, reads as not found. Fails with `PERMISSION_DENIED` like `credential.create`.
+ */
+export interface CredentialGetParams {
+    /** Name of the credential. */
+    name: string;
+}
+
+/**
+ * Parameters for `credential.list`.
+ * List the credentials saved for this page, without their values. Fails with `PERMISSION_DENIED` like `credential.create`.
+ */
+export type CredentialListParams = Record<string, never>;
+
+/**
+ * Parameters for `credential.remove`.
+ * Delete a credential saved for this page. Deleting a credential that is not there succeeds. Fails with `PERMISSION_DENIED` like `credential.create`.
+ */
+export interface CredentialRemoveParams {
+    /** Name of the credential. */
+    name: string;
+}
+
+/**
+ * Parameters for `credential.store`.
+ * Save a credential for this page without prompting the user. Saving replaces any credential with the same name and refreshes `updatedAt` even if the values are unchanged. Fails with `RESOURCE_LIMIT` when 64 credentials are already saved for this page and none has this name, and with `INVALID_PARAMS` when a parameter exceeds its size limit. The same page restrictions as for `credential.create` apply and violations fail with `PERMISSION_DENIED`.
+ */
+export interface CredentialStoreParams {
+    /** Name to save the credential under, as for `credential.create`. */
+    name: string;
+    /** Field names and values: 1 to 16 fields, names of at most 64 characters, and values of at most 8 KiB in UTF-8. */
+    fields: Record<string, string>;
+}
+
+/**
  * Parameters for `cursor.isHidden`.
  * Report whether the calling window's cursor is hidden; `false` when the calling window cannot be resolved.
  */
@@ -806,7 +854,7 @@ export interface CursorSetHiddenParams {
 
 /**
  * Parameters for `dialog.confirm`.
- * Show a modal task dialog with custom buttons. Escape and the close button do not dismiss it.
+ * Show a modal dialog with custom buttons. It follows the light or dark mode of foobar2000, has no close button, and Escape does not dismiss it.
  */
 export interface DialogConfirmParams {
     /** Window title. Defaults to "Confirm", localized to the UI language. */
@@ -817,7 +865,7 @@ export interface DialogConfirmParams {
      */
     message?: string;
     /**
-     * Icon. The task dialog shows `question` with the information icon.
+     * Icon. `question` shows the information icon.
      * @default "question"
      */
     type?: "info" | "warning" | "error" | "question";
@@ -832,7 +880,7 @@ export interface DialogConfirmParams {
 
 /**
  * Parameters for `dialog.openFile`.
- * Show the system dialog for opening files.
+ * Show the system dialog for opening files. Until the calling page navigates, reloads or closes, it can read the chosen files even where the path rules would refuse them; system directories stay refused.
  */
 export interface DialogOpenFileParams {
     /** Window title. Defaults to "Open File", localized to the UI language. */
@@ -853,7 +901,7 @@ export interface DialogOpenFileParams {
 
 /**
  * Parameters for `dialog.openFolder`.
- * Show the system dialog for choosing a folder.
+ * Show the system dialog for choosing a folder. Until the calling page navigates, reloads or closes, it can read, write, delete and rename the chosen folder and everything in it even where the path rules would refuse them. System directories stay refused, and a user folder itself, or a folder that contains one, still cannot be deleted or moved.
  */
 export interface DialogOpenFolderParams {
     /** Window title. Defaults to "Select Folder", localized to the UI language. */
@@ -867,7 +915,7 @@ export interface DialogOpenFolderParams {
 
 /**
  * Parameters for `dialog.saveFile`.
- * Show the system dialog for saving a file.
+ * Show the system dialog for saving a file. Until the calling page navigates, reloads or closes, it can read, write and delete the chosen file even where the path rules would refuse it; system directories stay refused.
  */
 export interface DialogSaveFileParams {
     /** Window title. Defaults to "Save File", localized to the UI language. */
@@ -1035,10 +1083,60 @@ export interface DiscoverySearchCommandsParams {
 }
 
 /**
+ * Parameters for `dnd.cancelCopy`.
+ * Stop steps not yet entered. Cancellation after creation or backup may leave a playlist or undo-history effects. It cannot revoke a native call already entered.
+ * @experimental
+ */
+export interface DndCancelCopyParams {
+    /** Opaque ticket owned by this exact document. */
+    copyId: string;
+}
+
+/**
+ * Parameters for `dnd.cancelResolve`.
+ * Give up this operation's host result. This does not promise to stop native work or revoke ordinary handles already returned. Native work keeps its slot until callback.
+ * @experimental
+ */
+export interface DndCancelResolveParams {
+    /** Opaque ID bound to the exact window and document that accepted the operation. */
+    operationId: string;
+}
+
+/**
+ * Parameters for `dnd.commitCopy`.
+ * Accept a prepared COPY once. Repeated calls only return its current state; query getCopyState for the actual result. Native calls already entered cannot be revoked.
+ * @experimental
+ */
+export interface DndCommitCopyParams {
+    /** Opaque ticket owned by this exact document. */
+    copyId: string;
+}
+
+/**
  * Parameters for `dnd.getCapabilities`.
  * Report what this window's drag-drop integration can currently deliver. Fails with `NOT_FOUND` when the calling window has no drag-drop registration.
  */
 export type DndGetCapabilitiesParams = Record<string, never>;
+
+/**
+ * Parameters for `dnd.getCopyState`.
+ * Query the recorded COPY result, even after its source or target became unavailable.
+ * @experimental
+ */
+export interface DndGetCopyStateParams {
+    /** Opaque ticket owned by this exact document. */
+    copyId: string;
+}
+
+/**
+ * Parameters for `dnd.getHoverSummary`.
+ * Classify the calling document's actual drag session without reading file contents or expanding directories. The first query starts bounded attribute work. Counts are type hints; filter settings and addability remain unknown.
+ * @experimental
+ */
+export interface DndGetHoverSummaryParams {
+    /** Explicit session from dnd:enter or receiveChanged; arbitrary paths are not accepted. */
+    sessionId: string;
+}
 
 /**
  * Parameters for `dnd.getPathsAsync`.
@@ -1047,6 +1145,101 @@ export type DndGetCapabilitiesParams = Record<string, never>;
 export interface DndGetPathsAsyncParams {
     /** Session to query, from a `dnd:*` payload. Omit it, or pass an empty string, for the session that is active or most recently ended for this window. */
     sessionId?: string;
+}
+
+/**
+ * Parameters for `dnd.getPlaylistSnapshot`.
+ * Read a versioned continuous page of an existing playlist. Internal queue playlists are unavailable. Any content change during the read fails with STALE_TARGET.
+ * @experimental
+ */
+export interface DndGetPlaylistSnapshotParams {
+    /** Existing playlist GUID. */
+    playlistGuid: string;
+    /**
+     * Zero-based page start.
+     * @default 0
+     */
+    start?: number;
+    /**
+     * Maximum page size.
+     * @default 100
+     */
+    count?: number;
+}
+
+/**
+ * Parameters for `dnd.getReceiveState`.
+ * Recover the latest receive state and pending region query for this document.
+ * @experimental
+ */
+export type DndGetReceiveStateParams = Record<string, never>;
+
+/**
+ * Parameters for `dnd.getResolvedItems`.
+ * Read a continuous page from a ready result without parsing or reading files again. The actual count can be smaller than requested to fit the 64 KiB response budget.
+ * @experimental
+ */
+export interface DndGetResolvedItemsParams {
+    /** ID returned by resolveAsync in this document. */
+    operationId: string;
+    /**
+     * Zero-based start; values at or past the end return an empty page.
+     * @default 0
+     */
+    start?: number;
+    /**
+     * Maximum number of items to return.
+     * @default 100
+     */
+    count?: number;
+}
+
+/**
+ * Parameters for `dnd.getResolveState`.
+ * Query this document's operation, including when completion preceded its receipt. Unknown, expired, released, and other documents' IDs all fail with NOT_FOUND.
+ * @experimental
+ */
+export interface DndGetResolveStateParams {
+    /** Opaque ID bound to the exact window and document that accepted the operation. */
+    operationId: string;
+}
+
+/**
+ * Parameters for `dnd.prepareCopy`.
+ * Prepare a document-owned COPY ticket from a ready resolve result without writing playlist content or undo history. Insert requires the original snapshot version.
+ * @experimental
+ */
+export interface DndPrepareCopyParams {
+    /** Ready operation belonging to this exact document. */
+    resolveOperationId: string;
+    /** Existing target playlist GUID. */
+    playlistGuid: string;
+    /** Append at the current end, or insert using the original snapshot. */
+    placement: "append" | "insert";
+    /** Required for insert, forbidden for append. */
+    position?: number;
+    /** Original snapshot version; required for insert, forbidden for append. */
+    contentVersion?: string;
+    /**
+     * copy inserts the tracks. move needs a rows result: within its source playlist it reorders once; elsewhere it removes the source rows after the insertion is confirmed. Rows moved to another playlist while playing or queued keep playing and stay queued, without a playlist position.
+     * @default "copy"
+     */
+    effect?: "copy" | "move";
+    /**
+     * Clear previous selection after confirmed insertion.
+     * @default false
+     */
+    clearSelection?: boolean;
+    /**
+     * Select the inserted rows after confirmed insertion.
+     * @default false
+     */
+    selectInserted?: boolean;
+    /**
+     * Focus the first inserted row without activating or playing it.
+     * @default false
+     */
+    focusInserted?: boolean;
 }
 
 /**
@@ -1059,10 +1252,125 @@ export interface DndPrepareDragParams {
 }
 
 /**
+ * Parameters for `dnd.prepareNewPlaylistCopy`.
+ * Prepare a COPY into a new playlist without creating it. Empty sources never create a playlist. Use commitCopy once prepared; failed submissions never delete a created playlist.
+ * @experimental
+ */
+export interface DndPrepareNewPlaylistCopyParams {
+    /** Ready operation belonging to this exact document. */
+    resolveOperationId: string;
+    /** Exact playlist name, including an explicit empty string; at most 1024 UTF-8 bytes, without NUL. Use suggestPlaylistName for a suggestion. */
+    name: string;
+    /**
+     * Clear selection after confirmed insertion.
+     * @default false
+     */
+    clearSelection?: boolean;
+    /**
+     * Select the inserted rows after confirmed insertion.
+     * @default false
+     */
+    selectInserted?: boolean;
+    /**
+     * Focus the first inserted row without activating or playing it.
+     * @default false
+     */
+    focusInserted?: boolean;
+}
+
+/**
+ * Parameters for `dnd.releaseCopy`.
+ * Release a prepared or terminal ticket. Pending and committing tickets fail with OPERATION_PENDING.
+ * @experimental
+ */
+export interface DndReleaseCopyParams {
+    /** Opaque ticket owned by this exact document. */
+    copyId: string;
+}
+
+/**
+ * Parameters for `dnd.releaseResolved`.
+ * Release a terminal operation. Pending operations fail with OPERATION_PENDING. Unknown native work retains its internal reservation even after release.
+ * @experimental
+ */
+export interface DndReleaseResolvedParams {
+    /** Opaque ID bound to the exact window and document that accepted the operation. */
+    operationId: string;
+}
+
+/**
+ * Parameters for `dnd.resolveAsync`.
+ * Resolve explicit paths, handles or playlist rows without changing playlists, the queue, or file tags. Exactly one input is required; empty path and handle arrays are allowed. Native processing can update metadata caches and show progress UI. The receipt means accepted, not completed.
+ * @experimental
+ */
+export interface DndResolveAsyncParams {
+    /** Paths to expand with native filtering; use handles for an explicit subsong. At most 256 items. */
+    paths?: string[];
+    /** Handles to load metadata for, preserving order, duplicates, and subsongs. At most 256 items. */
+    handles?: ResolveHandle[];
+    /** Playlist rows at a snapshot version, taken without filtering or expansion. The result remembers them as the source of a later MOVE. */
+    rows?: DndRowSource;
+    /** Disable native presorting and duplicate removal for paths. Input restriction and exclusion preferences still apply. Allowed only with paths; defaults to false. */
+    noFilter?: boolean;
+}
+
+/**
+ * Parameters for `dnd.revokeReceiveRegion`.
+ * Retire a layout and acknowledge that it can be changed. Repeating the same revocation is safe.
+ * @experimental
+ */
+export interface DndRevokeReceiveRegionParams {
+    /** Session whose layout is being retired. */
+    sessionId: string;
+    /** Retire this layout and all earlier versions; await the reply before changing DOM. */
+    layoutVersion: number;
+}
+
+/**
+ * Parameters for `dnd.setReceiveEnabled`.
+ * Enable native COPY reception for subsequent gestures in the Visual main window. Drags started in a page of this component, in this window or another, and data foobar2000 cannot import stay with the page's HTML5 handling. Disabling immediately revokes the active region; a gesture taken over never falls back to HTML5.
+ * @experimental
+ */
+export interface DndSetReceiveEnabledParams {
+    /** False also revokes the current region immediately. */
+    enabled: boolean;
+}
+
+/**
+ * Parameters for `dnd.setReceiveRegion`.
+ * Authorize one immutable rectangular target for the current host query. Late or retired queries fail with STALE_TARGET. Keep the region unchanged until revocation is acknowledged.
+ * @experimental
+ */
+export interface DndSetReceiveRegionParams {
+    /** Opaque session from this document's receive state. */
+    sessionId: string;
+    /** Current host-issued query, valid for 250 ms from issue. */
+    requestId: string;
+    /** Retire the previous layout before changing the region. */
+    layoutVersion: number;
+    /** Page-defined target identity, at most 128 UTF-8 bytes. */
+    targetId: string;
+    /** Entire receiving rectangle, without holes or occlusion. */
+    rect: DndReceiveRect;
+    /** Viewport measured with the rectangle. */
+    viewport: DndReceiveViewport;
+}
+
+/**
  * Parameters for `dnd.startDrag`.
  * Not implemented: always fails with `NOT_SUPPORTED`. Use `dnd.prepareDrag` instead.
  */
 export type DndStartDragParams = Record<string, never>;
+
+/**
+ * Parameters for `dnd.suggestPlaylistName`.
+ * Ask foobar2000 for a playlist name using the same ready handle collection. No playlist is created; an unavailable suggestion has an empty name.
+ * @experimental
+ */
+export interface DndSuggestPlaylistNameParams {
+    /** Opaque ID bound to the exact window and document that accepted the operation. */
+    operationId: string;
+}
 
 /**
  * Parameters for `dsp.addDsp`.
@@ -1102,6 +1410,12 @@ export type DspGetAvailableParams = Record<string, never>;
 export type DspGetChainParams = Record<string, never>;
 
 /**
+ * Parameters for `dsp.getEqualizer`.
+ * Read the built-in equalizer: whether it is usable, whether the active chain holds it, and its 18 band gains. With several equalizer entries in the chain, the first one is read. Read again on `audio:dspPresetChanged`, which also follows this page's own writes.
+ */
+export type DspGetEqualizerParams = Record<string, never>;
+
+/**
  * Parameters for `dsp.getPresets`.
  * List the DSP presets stored in the profile and which one is selected.
  */
@@ -1134,6 +1448,28 @@ export interface DspRemoveDspParams {
 export interface DspSetChainParams {
     /** The new chain in processing order; empty clears the chain. */
     dsps: DspChainSpec[];
+}
+
+/**
+ * Parameters for `dsp.setEqualizer`.
+ * Write the built-in equalizer's gains, or turn it on or off, and return its state afterwards. Turning it on inserts it at the head of the active chain, with `gains` or with every band at 0 dB. Turning it off removes every equalizer entry and its gains are lost, so pass `gains` again when turning it back on. `gains` alone writes the first equalizer entry and fails with `NOT_FOUND` when the chain has none. Giving neither key, `gains` together with `enabled: false`, or a `gains` array without exactly 18 values fails with `INVALID_PARAMS`; an equalizer that is not `available` fails with `NOT_SUPPORTED`. The host does not merge calls: each call that changes the state writes the chain once. While gain writes keep arriving, foobar2000 2.25 and later apply them with reduced latency, until 5 seconds pass without one. The reduction takes effect shortly after the first write, so writing the unchanged gains when a drag starts makes its first change audible sooner.
+ */
+export interface DspSetEqualizerParams {
+    /** Gain of each of the 18 bands in dB, in the order of `frequencies` from `dsp.getEqualizer`. */
+    gains?: number[];
+    /** `true` turns the equalizer on, `false` turns it off. */
+    enabled?: boolean;
+}
+
+/**
+ * Parameters for `dsp.showConfig`.
+ * Open the native settings dialog of one entry in the active chain, and answer once the dialog closes; the call does not time out while the dialog is open. Each change made in the dialog is written to that entry at once. Whether cancelling restores the earlier settings depends on the processor; the built-in equalizer restores them. The dialog is owned by the calling page's top-level window, which for a panel is the foobar2000 main window, and that window stays disabled until the dialog closes. An index past the last entry fails with `INVALID_INDEX`, a `guid` other than the entry's with `STALE_TARGET`, a processor without a settings dialog with `NOT_SUPPORTED`, and a call while another dialog opened by this method is still open with `BUSY`.
+ */
+export interface DspShowConfigParams {
+    /** Position of the entry in `dsp.getChain`. */
+    index: number;
+    /** Processor GUID expected at `index`, as reported by `dsp.getChain`. A different GUID fails with `STALE_TARGET`. Two instances of the same processor share a GUID. */
+    guid?: string;
 }
 
 /**
@@ -1319,18 +1655,18 @@ export interface FileReadParams {
 
 /**
  * Parameters for `file.rename`.
- * Rename a file or directory within its parent directory. A path that does not exist fails with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`.
+ * Rename a file or directory within its parent directory. The new path must also pass the `FileWrite` check; when it does not, the call fails with `PERMISSION_DENIED`. A path that does not exist fails with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`.
  */
 export interface FileRenameParams {
     /** File or directory to rename. */
     path: string;
-    /** New name, kept in the same directory. A name containing `/` or `\` fails with `INVALID_PARAMS`. */
+    /** New name, kept in the same directory. A name containing `/`, `\` or `:`, or made up of periods and spaces only (such as `..`), fails with `INVALID_PARAMS`. */
     newName: string;
 }
 
 /**
  * Parameters for `file.write`.
- * Write text, or bytes decoded from Base64, to a file. Missing parent directories are created first.
+ * Write text, or bytes decoded from Base64, to a file. Missing parent directories are created first. A write that cannot be completed, for example because the disk is full, fails with `OPERATION_FAILED` and may leave the file truncated; `atomic` keeps the old content.
  */
 export interface FileWriteParams {
     /** File to write; missing parent directories are created. */
@@ -1359,7 +1695,7 @@ export interface FileWriteParams {
 
 /**
  * Parameters for `http.abort`.
- * Cancel an async request or download. The request then ends with its event reporting `CANCELLED`.
+ * Cancel a queued or running asynchronous request or download. The completion event reports `CANCELLED`. Queued requests need not wait for a free worker to report cancellation.
  */
 export interface HttpAbortParams {
     /** Id from the receipt of the request or download. */
@@ -1406,7 +1742,7 @@ export interface HttpDeleteParams {
 
 /**
  * Parameters for `http.download`.
- * Download a URL into a file, creating the missing folders. By default the call blocks until the file is written; with `async: true` it returns a receipt at once and the outcome arrives as `http:downloadComplete`. Downloads over 500 MB fail with `OPERATION_FAILED`.
+ * Download a URL to a file. The host expands path variables and creates missing parent directories. By default the call waits for the file. With `async: true`, preparation failures still fail the call directly. Once the call returns a receipt, the outcome arrives as `http:downloadComplete`. Downloads over 500 MB fail with `OPERATION_FAILED`.
  */
 export interface HttpDownloadParams {
     /** URL to download; only `http` and `https` are allowed. */
@@ -1435,6 +1771,64 @@ export interface HttpDownloadParams {
      * @default false
      */
     insecureTls?: boolean;
+}
+
+/**
+ * Parameters for `http.fetch`.
+ * Send a request and stream the response. Use the receipt's `requestId` to match events. A response starts with `http:fetchHead` and may include `http:fetchChunk` events. Wait for `http:fetchEnd` even if no headers arrive. Requests with `bodyFile` or `saveTo` also report progress on `http:fetchProgress`. Only the calling page receives these events. Navigating away or closing the page cancels the request. Requests to local, private or shared (`100.64.0.0/10`) addresses fail with `PERMISSION_DENIED` unless the host allows local network access or the endpoint is on this computer and has been approved through `http.requestLocalAccess`. The host does not automatically send the current Windows user's credentials to servers. The SDK exposes this method as `fb.http.fetch` following WHATWG Fetch.
+ */
+export interface HttpFetchParams {
+    /** Request URL; only `http` and `https` are allowed. */
+    url: string;
+    /**
+     * HTTP method: any RFC 9110 token except `CONNECT`, `TRACE` and `TRACK`, such as `PROPFIND` for WebDAV. `DELETE`, `GET`, `HEAD`, `OPTIONS`, `PATCH`, `POST` and `PUT` match in any case and are sent in uppercase; other methods are sent as given. Any other value fails with `INVALID_PARAMS`.
+     * @default "GET"
+     */
+    method?: string;
+    /** Request headers. A header whose name or value contains a line break is dropped. They are kept across same-origin redirects. A cross-origin redirect drops `Authorization`, `Proxy-Authorization`, `Cookie` and `Host`. */
+    headers?: Record<string, string>;
+    /** Request body sent as UTF-8 text. Give at most one of `body`, `bodyBase64` and `bodyFile`. */
+    body?: string;
+    /** Request body as Base64-encoded bytes. Give at most one of `body`, `bodyBase64` and `bodyFile`. */
+    bodyBase64?: string;
+    /** File sent as the request body. Path variables are expanded. The host sets no `Content-Type`; give one in `headers`. The file is read again from the start when the request is sent again, after an authentication challenge or a redirect that keeps the body. A file that cannot be read, is 4 GiB or larger, or gets shorter while it is sent ends the request with `OPERATION_FAILED`. Give at most one of `body`, `bodyBase64` and `bodyFile`. */
+    bodyFile?: string;
+    /** File that a `2xx` response body is written to instead of `http:fetchChunk`. Path variables are expanded and missing folders are created. The body goes to `<saveTo>.part`, which replaces the file before `http:fetchEnd` is sent; after a failure or cancellation the existing file is unchanged. The body of a response with another status is not written and arrives in `http:fetchChunk`. Fails with `INVALID_PARAMS` for a `HEAD` request. */
+    saveTo?: string;
+    /**
+     * Milliseconds allowed for each redirect hop to resolve, connect and start sending; `0` or less means no limit.
+     * @default 30000
+     */
+    connectTimeout?: number;
+    /**
+     * Milliseconds allowed between two pieces of progress once the request is being sent, such as waiting for the response or the next piece of the body; `0` or less means no limit. Time the host spends paused, waiting for the page to take earlier pieces, does not count.
+     * @default 300000
+     */
+    idleTimeout?: number;
+    /**
+     * Milliseconds allowed for the whole request, from the call to the end of the body, including time spent queued behind other requests; `0` or less means no limit.
+     * @default 0
+     */
+    totalTimeout?: number;
+    /**
+     * `follow` follows up to 10 redirects; `error` ends the request with `OPERATION_FAILED` on a redirect; `manual` returns the redirect response as it is. A redirect from HTTPS to HTTP is always refused. 303 changes the method to `GET` unless it is `GET` or `HEAD`, and 301 and 302 change `POST` to `GET`. A change to `GET` drops the body.
+     * @default "follow"
+     */
+    redirect?: "follow" | "error" | "manual";
+    /**
+     * Accept invalid or self-signed certificates; takes effect only when the host setting allows insecure TLS as well.
+     * @default false
+     */
+    insecureTls?: boolean;
+    /**
+     * Largest response body accepted, in bytes. A larger body ends the request with `OPERATION_FAILED`.
+     * @default 104857600
+     */
+    maxBytes?: number;
+    /** User name for HTTP authentication, as in `XMLHttpRequest.open`. When the server answers 401 and accepts Negotiate, NTLM, Digest or Basic, the host answers once with `username` and `password`, preferring the schemes in that order, and sends the request again. A second 401 reaches the page as the response. After a redirect to another origin the host no longer answers. Requests with a user name use connections of their own for each template or page, origin and user name. */
+    username?: string;
+    /** Password for `username`. Requires `username`. */
+    password?: string;
 }
 
 /**
@@ -1616,6 +2010,17 @@ export interface HttpPutParams {
      * @default false
      */
     insecureTls?: boolean;
+}
+
+/**
+ * Parameters for `http.requestLocalAccess`.
+ * Ask the user to let this page reach a service on this computer through `http.fetch`, such as Ollama at `http://127.0.0.1:11434`. When the endpoint is already allowed for this page, the call answers at once. Otherwise the host shows a dialog that names the template or page, the endpoint and `reason`, and the call answers when the user chooses. Each template, development server and URL page has its own list of allowed endpoints, which the user can revoke in Preferences; a refusal is not kept. Fails with `INVALID_PARAMS` when `origin` is not an endpoint on this computer, with `PERMISSION_DENIED` for built-in pages, pages in the component folder and pages that navigated away from the address the host loaded, and with `OPERATION_FAILED` while another such dialog is open. When the host setting allows local network access, `http.fetch` reaches every local address without this call.
+ */
+export interface HttpRequestLocalAccessParams {
+    /** The endpoint, as `http` or `https`, a host of `localhost`, an address in `127.0.0.0/8` or `[::1]`, and an optional port, with no path, for example `http://127.0.0.1:11434`. `http://localhost:11434` and `http://127.0.0.1:11434` are different endpoints: request the one that the page's URLs use. */
+    origin: string;
+    /** Why the theme needs the endpoint, shown in the dialog as the theme's words; at most 200 characters. */
+    reason: string;
 }
 
 /**
@@ -2080,11 +2485,31 @@ export interface LibraryAddListToPlaylistParams {
     playlist?: number;
     /** Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. */
     playlistGuid?: string;
+    /**
+     * Clear the playlist's previous selection once the tracks are inserted.
+     * @default false
+     */
+    clearSelection?: boolean;
+    /**
+     * Select the inserted rows.
+     * @default false
+     */
+    selectInserted?: boolean;
+    /**
+     * Focus the first inserted row, without activating the playlist or starting playback.
+     * @default false
+     */
+    focusInserted?: boolean;
+    /**
+     * Remove the tracks the playlist held before, as for `library.addToPlaylist`. An empty list empties the playlist.
+     * @default false
+     */
+    replace?: boolean;
 }
 
 /**
  * Parameters for `library.addToPlaylist`.
- * Append tracks to a playlist by path. A path does not have to be in the library, and a file that does not exist is added all the same. A locked playlist fails with `LOCKED` and nothing is added.
+ * Append tracks to a playlist by path. A path does not have to be in the library, and a file that does not exist is added all the same. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change; nothing is added then.
  */
 export interface LibraryAddToPlaylistParams {
     /** Paths to add, in this order; a `|subsong:N` suffix selects a subsong. */
@@ -2093,6 +2518,26 @@ export interface LibraryAddToPlaylistParams {
     playlist?: number;
     /** Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. */
     playlistGuid?: string;
+    /**
+     * Clear the playlist's previous selection once the tracks are inserted.
+     * @default false
+     */
+    clearSelection?: boolean;
+    /**
+     * Select the inserted rows.
+     * @default false
+     */
+    selectInserted?: boolean;
+    /**
+     * Focus the first inserted row, without activating the playlist or starting playback.
+     * @default false
+     */
+    focusInserted?: boolean;
+    /**
+     * Remove the tracks the playlist held before, once the new ones are inserted. Both changes share one undo point. The lock must allow removing as well as adding; otherwise the call fails with `LOCKED` before any change. When the insertion fails, the old tracks stay.
+     * @default false
+     */
+    replace?: boolean;
 }
 
 /**
@@ -2429,10 +2874,10 @@ export type LibraryGetStatusParams = Record<string, never>;
 
 /**
  * Parameters for `library.getTracks`.
- * Fetch library rows in the given handle order without reading media files. Missing handles (or all handles when disabled) are reported in `missing`. More than 5000 handles fail with `INVALID_PARAMS`. Rows are serialized off the main thread.
+ * Fetch library rows in the given handle order without reading media files. Missing handles (or all handles when disabled) are reported in `missing`. After validating `fields`, the host rejects too many handles with `INVALID_PARAMS`, `details.param` set to `"handles"` and the maximum count in `details.limit`. Rows are serialized off the main thread.
  */
 export interface LibraryGetTracksParams {
-    /** Track handles to look up, as given by a track row's `handle`; at most 5000. */
+    /** Track handles to look up, as given by a track row's `handle`. At most 5000 items. */
     handles: string[];
     /** Keys to include in each row, as in `library.query`. */
     fields?: string[];
@@ -2607,7 +3052,7 @@ export interface LyricsGetParams {
 export interface LyricsSaveParams {
     /** Track path the lyrics belong to; a `|subsong:N` suffix selects a subsong. */
     path: string;
-    /** Lyrics text to save. */
+    /** Lyrics text to save. An empty string fails with `INVALID_PARAMS`; to delete embedded lyrics, use `metadata.removeTag`. */
     lyrics: string;
     /** Where to write: `file` (a sidecar next to the audio file), `embedded` (a tag in the file), or `all` for both; several entries write to each. Any other value fails with `INVALID_PARAMS`. Omitted means `file`. */
     target?: string[];
@@ -2636,6 +3081,18 @@ export interface MediaGetContainerInfoParams {
 }
 
 /**
+ * Parameters for `media.getKeyframes`.
+ * List the keyframes of a video track in a local MP4 or Matroska file, with what a WebCodecs VideoDecoder needs to decode each one on its own. Read a keyframe's bytes through a getStreamUrl URL with a closed Range; a frame over 2 MiB takes several requests. MP4 times include composition offsets and the edit list's start shift. A Matroska track is located through Cues; a file without Cues is scanned whole, which can take seconds for large files. Over 20000 keyframes are thinned to one per equal share of the duration. The index is cached per file. Paths follow getStreamUrl; requires a trusted HTTP(S) document. A missing track, or one that is not video, fails with NOT_FOUND. Unrecognized containers, fragmented MP4, tracks with several sample descriptions or without a codecs value, and Matroska tracks with content encoding or laced blocks fail with NOT_SUPPORTED. Malformed containers and IO errors fail with OPERATION_FAILED.
+ * @experimental
+ */
+export interface MediaGetKeyframesParams {
+    /** Local container path; a subsong suffix is stripped before file access. */
+    path: string;
+    /** Track id from getContainerInfo; the first video track when omitted. */
+    trackId?: string;
+}
+
+/**
  * Parameters for `media.getStreamUrl`.
  * Issue a URL for a local media file, usable by the calling document until navigation, file modification or eviction. Use crossorigin="anonymous" on media elements. Requires a trusted HTTP(S) document and WebView2 ICoreWebView2_22; older runtimes return NOT_SUPPORTED. GET supports one byte range, returning at most 2 MiB. GET without Range rejects files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body. Only native local paths, UNC, foobar2000 file:// paths and file-relative:// are accepted. A subsong suffix selects the container, not a chapter timeline. Network and archive protocols fail with INVALID_PARAMS; denied files with PERMISSION_DENIED; missing files with NOT_FOUND. File IO or resource limits fail with OPERATION_FAILED.
  * @experimental
@@ -2643,6 +3100,18 @@ export interface MediaGetContainerInfoParams {
 export interface MediaGetStreamUrlParams {
     /** Local container path; a subsong suffix is stripped before file access. */
     path: string;
+}
+
+/**
+ * Parameters for `media.readSubtitleTrack`.
+ * Read one text subtitle track of a local MP4 or Matroska file as a complete subtitle file in its own format, timed on the container timeline like chapter starts. Matroska S_TEXT/UTF8 yields srt; S_TEXT/ASS, S_TEXT/SSA and the older S_ASS and S_SSA yield ass; WebVTT tracks yield vtt with cue text and timing only. MP4 tx3g (mov_text) yields srt. A Matroska track is read by scanning the whole file, which can take seconds for large files; the scan keeps every text track of the file for later calls. Entries that are not valid UTF-8 are skipped. Paths follow getStreamUrl; requires a trusted HTTP(S) document. A missing track, or one that is not a subtitle, fails with NOT_FOUND. Bitmap subtitles, other codecs, and zlib-compressed or encrypted Matroska tracks fail with NOT_SUPPORTED. Malformed containers, text over 16 MiB and IO errors fail with OPERATION_FAILED.
+ * @experimental
+ */
+export interface MediaReadSubtitleTrackParams {
+    /** Local container path; a subsong suffix is stripped before file access. */
+    path: string;
+    /** Track id from getContainerInfo. */
+    trackId: string;
 }
 
 /**
@@ -2800,7 +3269,7 @@ export interface MenuShowNativePopupParams {
 
 /**
  * Parameters for `metadata.cancelProbe`.
- * Stop a probe started by `metadata.probeBatchAsync`. The read in progress is interrupted, the paths not yet reached are never reported, and the run still ends with `metadata:probeComplete` carrying `cancelled: true`.
+ * Stop a probe started by `metadata.probeBatchAsync`. An accepted cancellation interrupts the current read. The host reports the results already counted, then sends `metadata:probeComplete` with `cancelled: true`. Once the final path has been counted, cancellation returns `cancelled: false` even if the completion event has not arrived yet.
  */
 export interface MetadataCancelProbeParams {
     /** Id from the `metadata.probeBatchAsync` receipt. */
@@ -2812,7 +3281,7 @@ export interface MetadataCancelProbeParams {
  * Write a picture into a track's tags, into an image file next to it, or both. With one target the result describes that write; with both, each target's outcome is reported under `results` and the call fails with `OPERATION_FAILED` only when both failed.
  */
 export interface MetadataEmbedArtworkParams {
-    /** Track path. The `embedded` target writes into this file, which needs a format the album art editor supports; the `file` target writes into its directory with a `|subsong:N` suffix dropped, so every track of a CUE sheet shares one image. */
+    /** Track path; a `|subsong:N` suffix is dropped, so every track of a CUE sheet or a multi-track file shares one image. The `embedded` target writes into the file, which needs a format the album art editor supports; the `file` target writes into its directory. */
     path: string;
     /** The image as plain Base64, without a Data URL header or a `base64:` marker. Characters outside the Base64 alphabet are skipped and decoding stops at the first `=`; input that decodes to no bytes fails with `INVALID_PARAMS`. */
     imageData: string;
@@ -2823,13 +3292,13 @@ export interface MetadataEmbedArtworkParams {
     type?: "front" | "cover_front" | "back" | "cover_back" | "disc" | "icon" | "artist";
     /** Where to write: `embedded` (into the file's tags), `file` (an image next to the audio file, named after `type`, `cover` for the front picture, with the extension read from the image bytes), or `all` for both; several entries write to each. Omitted, it writes `embedded`. Any other value fails with `INVALID_PARAMS`. */
     target?: string[];
-    /** File name for the `file` target, used as it is instead of the derived one (no extension is added); must be a plain name without separators or traversal. */
+    /** File name for the `file` target, used as it is instead of the derived one (no extension is added); must be a plain name without separators, `:` or traversal. */
     filename?: string;
 }
 
 /**
  * Parameters for `metadata.probeBatchAsync`.
- * Start a cancellable batch probe on a worker thread and return a receipt at once. The results arrive in batches on `metadata:probeProgress`, every 64 results or 100 ms, followed by one `metadata:probeComplete`. Each result says whether its info came from the cache or the disk, and a failure is classified as `not-found`, `unsupported-format` or `read-error`. Values and field names use the same UTF-8 handling as `metadata.read`.
+ * Start a cancellable probe on a worker thread and return a receipt immediately. Results arrive in batches on `metadata:probeProgress`, followed by one `metadata:probeComplete`. Each result identifies the cache or disk as its source. Failures are classified as `not-found`, `unsupported-format` or `read-error`. Values and field names use the same UTF-8 handling as `metadata.read`.
  */
 export interface MetadataProbeBatchAsyncParams {
     /** Paths to probe, reported one result each, in this order. A `|subsong:N` suffix selects a subsong; the `#N` spelling is not recognized, since it would split a file name that ends in `#<digits>`. Every path is checked before anything starts; one refused path fails the whole call with `PERMISSION_DENIED` and no `operationId`. */
@@ -2897,7 +3366,7 @@ export interface MetadataReadRawParams {
  * Remove embedded pictures from a file: one type, or every picture when `type` is omitted or `removeAll` is set. A format the album art editor does not support fails with `NOT_SUPPORTED`.
  */
 export interface MetadataRemoveEmbeddedArtParams {
-    /** Track path; the file needs a format the album art editor supports. */
+    /** Track path; a `|subsong:N` suffix is dropped. The file needs a format the album art editor supports. */
     path: string;
     /** Picture type to remove; omitted, every picture is removed. */
     type?: "front" | "cover_front" | "back" | "cover_back" | "disc" | "icon" | "artist";
@@ -2941,6 +3410,15 @@ export interface MetadataRemoveTagParams {
 }
 
 /**
+ * Parameters for `metadata.setBrowseInfo`.
+ * Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags: title formatting, foobar2000's views and other components use them for fields the tags leave empty, and tags read when a file is opened do not replace them. Setting a track again replaces all of its fields. Track rows the host returns, such as those of `queue.get`, carry only the files' own information; read these fields through title formatting. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
+ */
+export interface MetadataSetBrowseInfoParams {
+    /** Tracks and their fields. */
+    tracks: BrowseInfoEntry[];
+}
+
+/**
  * Parameters for `metadata.write`.
  * Queue a tag write to one track and return at once. foobar2000 writes the file in the background and reports the outcome as `metadata:writeComplete`, broadcast to every window. A request that leaves nothing to write succeeds without dispatching. A WAV file that would hold non-ASCII tag text after the write is refused with `NOT_SUPPORTED` (`details.reason` is `wavInfoNonAscii`) and left untouched, because foobar2000 stores WAV tag text as ASCII in the RIFF INFO chunk and turns every other character into `?`.
  */
@@ -2958,7 +3436,7 @@ export interface MetadataWriteParams {
 
 /**
  * Parameters for `metadata.writeBatch`.
- * Queue one `metadata.write` per entry and report how many went through. A dispatched write reports its own outcome later as `metadata:writeComplete`, so a file that does not exist still counts here. When any entry fails, the call fails with `OPERATION_FAILED` and the failure carries the same `successCount`, `failCount` and `errors`; the other entries were queued all the same.
+ * Submit each entry to `metadata.write`. The count includes entries with nothing to write. Only dispatched writes produce a `metadata:writeComplete` event. A missing file can still count as dispatched. If any entry fails, the call fails with `OPERATION_FAILED` and includes `successCount`, `failCount` and `errors`. Other entries are processed independently.
  */
 export interface MetadataWriteBatchParams {
     /** Writes to queue, one per entry, in this order. An entry that is not an object, holds a member other than `path`, `tags` and `cueIndex`, or has no string `path` fails the call with `INVALID_PARAMS`. Every path is checked before anything starts; one refused path, an empty string included, fails the whole call with `PERMISSION_DENIED`. An empty list is an empty success. */
@@ -3052,6 +3530,12 @@ export type OutputGetEntriesParams = Record<string, never>;
 export type OutputGetSettingsParams = Record<string, never>;
 
 /**
+ * Parameters for `panel.getColours`.
+ * Report the current colours of the host that holds the calling panel. On a standalone window the call fails with `NOT_FOUND`. `ui:coloursChanged` carries the same data when the colours change.
+ */
+export type PanelGetColoursParams = Record<string, never>;
+
+/**
  * Parameters for `panel.getConfig`.
  * Report the configuration of the calling panel. A panel configuration exists only for a DUI element or a CUI panel; on a standalone window the call fails.
  */
@@ -3059,7 +3543,7 @@ export type PanelGetConfigParams = Record<string, never>;
 
 /**
  * Parameters for `panel.setConfig`.
- * Change the calling panel's configuration. Only the keys below can be set from a page; omitted keys keep their value. The other fields change only through the panel's dialog.
+ * Change the calling panel's configuration. Only the keys below can be set from a page; omitted keys keep their value. The other fields change only through the panel's dialog. The change is saved with the panel's configuration, as a change made in the dialog is.
  */
 export interface PanelSetConfigParams {
     /** Display name of the panel. */
@@ -3164,7 +3648,7 @@ export type PlaybackPlayOrPauseParams = Record<string, never>;
 
 /**
  * Parameters for `playback.playPath`.
- * Append one file to the active playlist and play it; a playlist is created when there is none. A `|subsong:N` suffix selects a subsong of the file. When the active playlist is locked the call fails with `LOCKED`, and nothing is added or played. A path the media-root check refuses fails with `PERMISSION_DENIED`; one foobar2000 resolves to nothing fails with `NOT_FOUND`, the failure carrying `path` and `subsong`.
+ * Append one file to the active playlist and play it; a playlist is created when there is none. A `|subsong:N` suffix selects a subsong of the file. When the active playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses them, the call fails with `LOCKED`, and nothing is added or played. A path the media-root check refuses fails with `PERMISSION_DENIED`; one foobar2000 resolves to nothing fails with `NOT_FOUND`, the failure carrying `path` and `subsong`.
  */
 export interface PlaybackPlayPathParams {
     /** File path, optionally with a `|subsong:N` suffix. */
@@ -3173,7 +3657,7 @@ export interface PlaybackPlayPathParams {
 
 /**
  * Parameters for `playback.playPaths`.
- * Add several files to the active playlist and start playing one of them. Entries that are not strings or fail the media-root check are dropped and counted in `skippedPaths`, which only a successful call reports; when every entry is dropped the call fails with `INVALID_PARAMS`. Each remaining path becomes a track as written: folders and playlist files are not expanded and the file is not opened, so a missing file is added too. When no track can be made the call fails with `NOT_FOUND`. When the active playlist is locked the call fails with `LOCKED`, and nothing is cleared, added or played.
+ * Add several files to the active playlist and start playing one of them. Entries that are not strings or fail the media-root check are dropped and counted in `skippedPaths`, which only a successful call reports; when every entry is dropped the call fails with `INVALID_PARAMS`. Each remaining path becomes a track as written: folders and playlist files are not expanded and the file is not opened, so a missing file is added too. When no track can be made the call fails with `NOT_FOUND`. When the active playlist blocks the change, as `playlist.getLockInfo` reports (adding tracks, and with `replace` removing them too), the call fails with `LOCKED` and nothing is cleared, added or played. A lock that refuses the clear or the tracks also fails the call with `LOCKED`, and nothing is played.
  */
 export interface PlaybackPlayPathsParams {
     /** File paths, each optionally with a `|subsong:N` suffix. */
@@ -3311,7 +3795,7 @@ export interface PlaycountSetParams {
 
 /**
  * Parameters for `playlist.addHandles`.
- * Append tracks to a playlist, saving an undo point first. `handles` takes the same entries as `playlist.insertTracks`; when none is usable the call fails with `NOT_FOUND`. A locked playlist fails with `LOCKED`.
+ * Append tracks to a playlist, saving an undo point first. `handles` takes the same entries as `playlist.insertTracks`; when none is usable the call fails with `NOT_FOUND`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change.
  */
 export interface PlaylistAddHandlesParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3320,11 +3804,26 @@ export interface PlaylistAddHandlesParams {
     playlistGuid?: string;
     /** Tracks to append: each a path with an optional `|subsong:N` suffix, or `{ path, subsong }`. */
     handles: JsonValue[];
+    /**
+     * Clear the playlist's previous selection once the tracks are inserted.
+     * @default false
+     */
+    clearSelection?: boolean;
+    /**
+     * Select the inserted rows.
+     * @default false
+     */
+    selectInserted?: boolean;
+    /**
+     * Focus the first inserted row, without activating the playlist or starting playback.
+     * @default false
+     */
+    focusInserted?: boolean;
 }
 
 /**
  * Parameters for `playlist.addPaths`.
- * Append files, folders or URLs to a playlist, saving an undo point first. foobar2000 resolves the batch as its own Add Files does: folders and playlist files are expanded, duplicates are dropped and the rows are sorted by the user's incoming-item order, so they do not keep the given order (`playlist.addPathsSequential` does). Entries longer than 2048 characters, and entries that resolve to nothing, are counted in `invalidCount`. When nothing is added the call fails with `NOT_FOUND`. A locked playlist fails with `LOCKED`. foobar2000 can show a progress dialog while it resolves the paths, and the playlist is looked up again afterwards: moved meanwhile, the tracks still go into it and `playlist` in the result is its new index; removed meanwhile, the call fails with `OPERATION_FAILED`.
+ * Append files, folders or URLs to a playlist, saving an undo point first. foobar2000 resolves the batch as its own Add Files does: folders and playlist files are expanded, duplicates are dropped and the rows are sorted by the user's incoming-item order, so they do not keep the given order (`playlist.addPathsSequential` does). Entries longer than 2048 characters, and entries that resolve to nothing, are counted in `invalidCount`. When nothing is added the call fails with `NOT_FOUND`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change. foobar2000 can show a progress dialog while it resolves the paths, and the playlist is looked up again afterwards: moved meanwhile, the tracks still go into it and `playlist` in the result is its new index; removed meanwhile, the call fails with `OPERATION_FAILED`.
  */
 export interface PlaylistAddPathsParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3337,7 +3836,7 @@ export interface PlaylistAddPathsParams {
 
 /**
  * Parameters for `playlist.addPathsAsync`.
- * Start appending paths to a playlist without waiting: the call returns a receipt, and `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are expanded in the background. Entries that are empty or longer than 2048 characters are counted in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. A locked playlist fails with `LOCKED`. The expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed or locked meanwhile they are dropped.
+ * Start appending paths to a playlist without waiting: the call returns a receipt, and `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are expanded in the background. Entries that are empty or longer than 2048 characters are counted in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports. The expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed meanwhile, or its lock refuses them, they are dropped.
  */
 export interface PlaylistAddPathsAsyncParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3350,7 +3849,7 @@ export interface PlaylistAddPathsAsyncParams {
 
 /**
  * Parameters for `playlist.addPathsSequential`.
- * Append paths to a playlist in the given order, saving an undo point first; a path that expands to several tracks (a folder, a cue sheet) keeps its place. Entries longer than 2048 characters, and entries that resolve to nothing, are skipped. A locked playlist fails with `LOCKED`. A playlist moved or removed while the paths are resolved is handled as in `playlist.addPaths`.
+ * Append paths to a playlist in the given order, saving an undo point first; a path that expands to several tracks (a folder, a cue sheet) keeps its place. Entries longer than 2048 characters, and entries that resolve to nothing, are skipped. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change. A playlist moved or removed while the paths are resolved is handled as in `playlist.addPaths`.
  */
 export interface PlaylistAddPathsSequentialParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3363,7 +3862,7 @@ export interface PlaylistAddPathsSequentialParams {
 
 /**
  * Parameters for `playlist.clear`.
- * Remove every track from a playlist, saving an undo point first. A locked playlist fails with `LOCKED` before anything changes; tracks left behind afterwards fail with `OPERATION_FAILED`, the failure carrying the same fields as a success.
+ * Remove every track from a playlist, saving an undo point first. Fails with `LOCKED` when the playlist blocks removing tracks, as `playlist.getLockInfo` reports, or its lock refuses the change; tracks left behind for another reason fail with `OPERATION_FAILED`, the failure carrying the same fields as a success.
  */
 export interface PlaylistClearParams {
     /** Index of the playlist to empty; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3580,7 +4079,7 @@ export interface PlaylistGetFocusTrackParams {
  * Split a whole playlist into runs of adjacent rows whose group key is equal, with ASCII letters compared case-insensitively; a second pattern sub-groups each run. Rows are never reordered and only the run boundaries come back, so the answer grows with the number of runs, not of rows. Keys are evaluated off the main thread. More than two patterns, an empty pattern or one that fails to compile fails with `INVALID_PARAMS`, the last two with `details.pattern` giving its position. An index past the last playlist fails with `INVALID_INDEX` and `details.playlist` giving the index asked for, a `playlistGuid` no playlist has with `NOT_FOUND` and `details.playlistGuid`; with both omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. An error while the keys are evaluated fails with `OPERATION_FAILED`, the failure carrying an empty `runs` and `total` `0`.
  */
 export interface PlaylistGetGroupRunsParams {
-    /** One or two Title Formatting patterns; the second sub-groups each run. */
+    /** Title Formatting patterns. The second pattern groups tracks within each run. At most 2 items. */
     patterns: string[];
     /** Playlist index; omitted, the active playlist. */
     playlist?: number;
@@ -3590,7 +4089,7 @@ export interface PlaylistGetGroupRunsParams {
 
 /**
  * Parameters for `playlist.getLockInfo`.
- * Report whether a playlist carries a lock, such as an autoplaylist's.
+ * Report whether a playlist carries a lock, such as an autoplaylist's, and which operations the lock blocks.
  */
 export interface PlaylistGetLockInfoParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3694,8 +4193,19 @@ export interface PlaylistGetTracksAtParams {
 }
 
 /**
+ * Parameters for `playlist.getUndoState`.
+ * Report whether a playlist has a change to undo and a change to redo. A lock on the playlist can still refuse `playlist.undo` or `playlist.redo` while `canUndo` or `canRedo` is `true`. `playlist:undoStateChanged` reports later changes.
+ */
+export interface PlaylistGetUndoStateParams {
+    /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
+    playlist?: number;
+    /** Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. */
+    playlistGuid?: string;
+}
+
+/**
  * Parameters for `playlist.insertTracks`.
- * Insert tracks at a position of a playlist, saving an undo point first. Each entry of `handles` is a path with an optional `|subsong:N` suffix, or `{ path, subsong }`; entries that are neither, or that name nothing, are counted in `invalidCount`. When none is usable the call fails with `NOT_FOUND`. A locked playlist fails with `LOCKED`.
+ * Insert tracks at a position of a playlist, saving an undo point first. Each entry of `handles` is a path with an optional `|subsong:N` suffix, or `{ path, subsong }`; entries that are neither, or that name nothing, are counted in `invalidCount`. When none is usable the call fails with `NOT_FOUND`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change.
  */
 export interface PlaylistInsertTracksParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3711,6 +4221,21 @@ export interface PlaylistInsertTracksParams {
     handles: JsonValue[];
     /** Expected content version for optimistic concurrency control. When mismatched, mutations are aborted with `STALE_TARGET` (`details.current` carries current version). Omitted, no check is made. */
     expectedVersion?: string;
+    /**
+     * Clear the playlist's previous selection once the tracks are inserted.
+     * @default false
+     */
+    clearSelection?: boolean;
+    /**
+     * Select the inserted rows.
+     * @default false
+     */
+    selectInserted?: boolean;
+    /**
+     * Focus the first inserted row, without activating the playlist or starting playback.
+     * @default false
+     */
+    focusInserted?: boolean;
 }
 
 /**
@@ -3736,8 +4261,21 @@ export interface PlaylistIsLockedParams {
 }
 
 /**
+ * Parameters for `playlist.lock`.
+ * Lock a playlist: foobar2000 refuses the given operations on it, whoever requests them, until `playlist.unlock` removes the lock or the user picks the playlist under View > WebView2 UI > Unlock Playlist. The lock is kept across restarts. On a playlist that already carries this lock, the new operations replace the old ones; a lock placed by another component fails with `LOCKED`.
+ */
+export interface PlaylistLockParams {
+    /** Index of the playlist to lock. An index past the last playlist fails with `INVALID_INDEX`. Give this or `playlistGuid`; with neither the call fails with `INVALID_PARAMS`. */
+    playlist?: number;
+    /** Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. */
+    playlistGuid?: string;
+    /** Operations to refuse, among `add`, `remove`, `reorder`, `replace`, `rename` and `removePlaylist`, named as in `blockedOperations` of `playlist.getLockInfo`; omitted, all six. Any other value fails with `INVALID_PARAMS`. */
+    operations?: string[];
+}
+
+/**
  * Parameters for `playlist.moveTracks`.
- * Move the selected rows of a playlist by `delta` positions, saving an undo point first. When `items` is specified, it replaces the current selection before moving, and the caller's own selection is lost. A locked playlist fails with `LOCKED`.
+ * Move the selected rows of a playlist by `delta` positions, saving an undo point first. When `items` is specified, it replaces the current selection before moving, and the caller's own selection is lost. Fails with `LOCKED` when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the change.
  */
 export interface PlaylistMoveTracksParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3815,7 +4353,7 @@ export interface PlaylistRemoveAutoplaylistParams {
 
 /**
  * Parameters for `playlist.removeSelectedTracks`.
- * Remove the selected rows from a playlist, saving an undo point first. A locked playlist fails with `LOCKED`.
+ * Remove the selected rows from a playlist, saving an undo point first. Fails with `LOCKED` when the playlist blocks removing tracks, as `playlist.getLockInfo` reports, or its lock refuses the change.
  */
 export interface PlaylistRemoveSelectedTracksParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3826,7 +4364,7 @@ export interface PlaylistRemoveSelectedTracksParams {
 
 /**
  * Parameters for `playlist.removeTracks`.
- * Remove rows from a playlist, saving an undo point first. Rows past the last one are ignored; a negative row fails with `INVALID_PARAMS`. A locked playlist fails with `LOCKED`.
+ * Remove rows from a playlist, saving an undo point first. Rows past the last one are ignored; a negative row fails with `INVALID_PARAMS`. Fails with `LOCKED` when the playlist blocks removing tracks, as `playlist.getLockInfo` reports, or its lock refuses the change.
  */
 export interface PlaylistRemoveTracksParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3854,7 +4392,7 @@ export interface PlaylistRenameParams {
 
 /**
  * Parameters for `playlist.reorder`.
- * Reorder a playlist's tracks, saving an undo point first: `newOrder[i]` is the current row of the track that moves to row `i`. A locked playlist fails with `LOCKED`, a list whose length is not the track count or that names a row twice with `INVALID_PARAMS`, an entry past the last row with `INVALID_INDEX`.
+ * Reorder a playlist's tracks, saving an undo point first: `newOrder[i]` is the current row of the track that moves to row `i`. Fails with `LOCKED` when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the change, with `INVALID_PARAMS` for a list whose length is not the track count or that names a row twice, and with `INVALID_INDEX` for an entry past the last row.
  */
 export interface PlaylistReorderParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3880,7 +4418,7 @@ export interface PlaylistReorderPlaylistsParams {
 
 /**
  * Parameters for `playlist.replaceAllAndPlay`.
- * Replace the whole content of a playlist and play it: stop playback, clear the playlist (saving an undo point), add the paths in the given order as `playlist.addPathsSequential` does, make the playlist active and play or focus `playIndex`. Unlike `playlist.addPaths`, duplicates are kept and the user's incoming-item order is not applied. Entries longer than 2048 characters, and entries that resolve to nothing, are skipped. When nothing could be added the call fails with `NOT_FOUND`, and the playlist stays empty. A locked playlist fails with `LOCKED` before anything changes. The paths are resolved after the clear, as in `playlist.addPaths`: a playlist moved meanwhile is still the one filled and played; one removed meanwhile fails with `OPERATION_FAILED`, and one locked meanwhile fails with `LOCKED` and stays empty.
+ * Replace the playlist in the order of `paths`, activate it and play or focus `playIndex`. Duplicates are kept, as in `playlist.addPathsSequential`. By default the host stops playback first. Set `stopFirst` to `false` to skip that step. If the lock blocks removal or insertion, the call fails with `LOCKED` before any change. If clearing fails with `LOCKED`, the tracks remain but playback may have stopped. The host saves an undo point and clears the playlist before resolving paths. It skips entries over 2048 characters and paths that yield no tracks. If no tracks resolve, the call fails with `NOT_FOUND` and the playlist stays empty. If the playlist moves during resolution, it remains the target. Removing it causes `OPERATION_FAILED`. If a lock refuses insertion after the clear, the call fails with `LOCKED` and the playlist stays empty.
  */
 export interface PlaylistReplaceAllAndPlayParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3908,7 +4446,7 @@ export interface PlaylistReplaceAllAndPlayParams {
 
 /**
  * Parameters for `playlist.reverse`.
- * Reverse the order of a playlist's tracks, saving an undo point first. A locked playlist fails with `LOCKED`.
+ * Reverse the order of a playlist's tracks, saving an undo point first. Fails with `LOCKED` when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the change.
  */
 export interface PlaylistReverseParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -4006,7 +4544,7 @@ export interface PlaylistShowAutoplaylistUIParams {
 
 /**
  * Parameters for `playlist.shuffle`.
- * Put a playlist's tracks in random order, saving an undo point first. A locked playlist fails with `LOCKED`.
+ * Put a playlist's tracks in random order, saving an undo point first. Fails with `LOCKED` when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the change.
  */
 export interface PlaylistShuffleParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -4017,7 +4555,7 @@ export interface PlaylistShuffleParams {
 
 /**
  * Parameters for `playlist.sort`.
- * Sort a playlist by a Title Formatting pattern, saving an undo point first. A locked playlist fails with `LOCKED`.
+ * Sort a playlist by a Title Formatting pattern, saving an undo point first. Fails with `LOCKED` when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the change.
  */
 export interface PlaylistSortParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -4047,6 +4585,17 @@ export interface PlaylistSortParams {
  */
 export interface PlaylistUndoParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
+    playlist?: number;
+    /** Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. */
+    playlistGuid?: string;
+}
+
+/**
+ * Parameters for `playlist.unlock`.
+ * Remove the lock that `playlist.lock` placed on a playlist. A playlist without a lock is left as it is; a lock placed by another component fails with `LOCKED`.
+ */
+export interface PlaylistUnlockParams {
+    /** Index of the playlist to unlock. An index past the last playlist fails with `INVALID_INDEX`. Give this or `playlistGuid`; with neither the call fails with `INVALID_PARAMS`. */
     playlist?: number;
     /** Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. */
     playlistGuid?: string;
@@ -4122,10 +4671,10 @@ export interface QueueAddParams {
 
 /**
  * Parameters for `queue.addPaths`.
- * Queue tracks by path. Queueing needs playlist membership, so the paths are appended to a playlist first: by default a dedicated `[WebView Queue]` playlist, created when missing. A locked target playlist fails with `LOCKED`, and nothing is added or queued. The target is looked up again after the paths are resolved, as in `playlist.addPaths`: moved meanwhile, it still gets the tracks and `playlist` in the result is its new index; removed meanwhile, the call fails with `OPERATION_FAILED` and nothing is queued. A path the media-root check refuses fails the whole call with `PERMISSION_DENIED`. Paths that resolve to nothing are dropped; when none resolves the call fails with `NOT_FOUND`, the failure carrying `invalidCount`.
+ * Queue tracks by path. Queueing needs playlist membership, so the paths are appended to a playlist first: by default a dedicated `[WebView Queue]` playlist, created when missing. A target playlist that blocks adding tracks, as `playlist.getLockInfo` reports, or whose lock refuses them fails with `LOCKED`, and nothing is added or queued. The target is looked up again after the paths are resolved, as in `playlist.addPaths`: moved meanwhile, it still gets the tracks and `playlist` in the result is its new index; removed meanwhile, the call fails with `OPERATION_FAILED` and nothing is queued. A path the media-root check refuses fails the whole call with `PERMISSION_DENIED`. Paths that resolve to nothing are dropped; when none resolves the call fails with `NOT_FOUND`, the failure carrying `invalidCount`.
  */
 export interface QueueAddPathsParams {
-    /** File paths or URLs, each optionally with a `|subsong:N` suffix. Entries longer than 2048 characters are dropped and counted in `invalidCount`. */
+    /** File paths or URLs, each optionally with a `|subsong:N` suffix. Entries longer than 2048 characters are dropped and counted in `invalidCount`. A path with the suffix is added as that track without being opened; foobar2000 opens a path without it to resolve it, which for a URL sends a request to its server. */
     paths: string[];
     /**
      * Append to the dedicated `[WebView Queue]` playlist, creating it when missing. `false` uses `playlist`, or the active playlist when that is omitted too.
@@ -4164,13 +4713,15 @@ export type QueueGetCountParams = Record<string, never>;
 
 /**
  * Parameters for `queue.insertNext`.
- * Insert tracks so they play next, ahead of everything already queued. A track that is already queued is moved instead of queued twice. `items` land before `paths`; each block keeps its own order. A call with neither `paths` nor `items` fails with `INVALID_PARAMS`. Every entry of `items` is checked before any path is resolved, and one bad entry fails the whole call with nothing written: an entry naming its playlist by neither or both of `playlist` and `playlistGuid`, or by a malformed GUID, fails with `INVALID_PARAMS`, a GUID no playlist has with `NOT_FOUND`, a playlist index or row out of range with `INVALID_INDEX`. A path the media-root check refuses fails the whole call with `PERMISSION_DENIED`; a path that resolves to nothing is dropped and counted in `invalidCount`, and when nothing at all is left to insert the call fails with `NOT_FOUND`. A playlist row that changed while the paths were resolved fails the call with `OPERATION_FAILED`, and so does a queue that cannot be rebuilt. `expectedVersion` is compared when the queue is written, after the paths are resolved.
+ * Insert tracks so they play next, ahead of everything already queued. A track that is already queued is moved instead of queued twice. `items` land first, then `list`, then `paths`; each block keeps its own order. A call with none of `paths`, `items` and `list` fails with `INVALID_PARAMS`. Every entry of `items` and `list` is checked before any path is resolved, and one bad entry fails the whole call with nothing written: an entry naming its playlist by neither or both of `playlist` and `playlistGuid`, or by a malformed GUID, fails with `INVALID_PARAMS`, a GUID no playlist has with `NOT_FOUND`, a playlist index or row out of range with `INVALID_INDEX`. A path the media-root check refuses fails the whole call with `PERMISSION_DENIED`; a path that resolves to nothing is dropped and counted in `invalidCount`, and when nothing at all is left to insert the call fails with `NOT_FOUND`. A call that would make the queue longer than `max(256, current queue length)` fails with `INVALID_PARAMS` before anything is written. A playlist row that changed while the paths were resolved fails the call with `OPERATION_FAILED`, and so does a queue that cannot be rebuilt. `expectedVersion` is compared when the queue is written, after the paths are resolved.
  */
 export interface QueueInsertNextParams {
-    /** File paths or URLs, each optionally with a `|subsong:N` suffix. The entries they produce carry no playlist position. */
+    /** File paths or URLs, each optionally with a `|subsong:N` suffix. The entries they produce carry no playlist position. A path with the suffix is queued as that track without being opened; foobar2000 opens a path without it to resolve it, which for a URL sends a request to its server. */
     paths?: string[];
     /** Playlist rows; the entries they produce carry that position, so the playback cursor follows them. At most `max(256, current queue length)` entries; more fail with `INVALID_PARAMS`. */
     items?: QueueListRef[];
+    /** Tracks of a list from `library.createList`. The entries they produce carry no playlist position. The tracks are not checked against the library again. */
+    list?: QueueHostList;
     /**
      * Where to insert, counted after any moved entries are taken out; `0` is the front.
      * @default 0
@@ -4582,7 +5133,7 @@ export interface SystemSearchApisParams {
 
 /**
  * Parameters for `taskbar.flash`.
- * Flash the taskbar button to draw attention.
+ * Flash the taskbar button to draw attention. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TaskbarFlashParams {
     /**
@@ -4599,7 +5150,7 @@ export interface TaskbarFlashParams {
 
 /**
  * Parameters for `taskbar.setOverlayIcon`.
- * Draw a small overlay badge on the taskbar button, or clear it.
+ * Draw a small overlay badge on the taskbar button, or clear it. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TaskbarSetOverlayIconParams {
     /** Overlay icon as raw Base64 of an `.ico` file, without a prefix. Empty, `null` or omitted clears the overlay. */
@@ -4613,7 +5164,7 @@ export interface TaskbarSetOverlayIconParams {
 
 /**
  * Parameters for `taskbar.setProgress`.
- * Set the progress bar drawn on the taskbar button. Once a theme sets it, the plugin stops mirroring playback progress there until the next playback state change.
+ * Set the progress bar drawn on the taskbar button. Once a theme sets it, the plugin stops mirroring playback progress there until the next playback state change. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TaskbarSetProgressParams {
     /**
@@ -4627,16 +5178,16 @@ export interface TaskbarSetProgressParams {
 
 /**
  * Parameters for `taskbar.setThumbnailButtons`.
- * Install the thumbnail toolbar shown on the taskbar preview. Windows lets a window install it once; change the buttons afterwards with `taskbar.updateButton`.
+ * Set the complete list of thumbnail buttons. Call again to replace the list, or use `taskbar.updateButton` to change one button. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TaskbarSetThumbnailButtonsParams {
-    /** Buttons in display order, at most seven. A longer list fails the whole call; it is never truncated. */
+    /** Buttons in display order. A list over the limit fails the whole call. At most 7 items. */
     buttons: ThumbnailButton[];
 }
 
 /**
  * Parameters for `taskbar.updateButton`.
- * Update one installed thumbnail button in place. Buttons cannot be added or removed.
+ * Update one thumbnail button by ID. To add or remove buttons, use `taskbar.setThumbnailButtons`. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TaskbarUpdateButtonParams {
     /** Id of the button, as passed to `taskbar.setThumbnailButtons`. */
@@ -4683,7 +5234,7 @@ export interface TitleformatEvalBatchParams {
 export interface TitleformatEvalFieldsParams {
     /** Path of the track to evaluate against; a `|subsong:N` suffix selects a subsong. */
     path: string;
-    /** Map from output key to title formatting pattern, such as `{ "year": "$year(%date%)" }`. */
+    /** Map from output key to title formatting pattern, such as `{ "year": "$year(%date%)" }`. An empty pattern produces an empty string for its key. */
     fields: Record<string, string>;
 }
 
@@ -4694,7 +5245,7 @@ export interface TitleformatEvalFieldsParams {
 export interface TitleformatEvalFieldsBatchParams {
     /** Paths of the tracks to evaluate against; a `|subsong:N` suffix selects a subsong. */
     paths: string[];
-    /** Map from output key to title formatting pattern. */
+    /** Map from output key to title formatting pattern. An empty pattern produces an empty string for its key. */
     fields: Record<string, string>;
 }
 
@@ -4706,7 +5257,7 @@ export type TitleformatGetBuiltinFieldsParams = Record<string, never>;
 
 /**
  * Parameters for `tray.appendMenuItems`.
- * Append rows to one menu zone; the same validation as `setContextMenu`.
+ * Append items to one menu zone using the validation rules of `setContextMenu`. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TrayAppendMenuItemsParams {
     /** Rows to append. */
@@ -4720,7 +5271,7 @@ export interface TrayAppendMenuItemsParams {
 
 /**
  * Parameters for `tray.clearMenuItems`.
- * Clear one zone, or every zone when `position` is omitted.
+ * Clear custom items from one menu zone. Omit `position` to clear all three zones. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TrayClearMenuItemsParams {
     /** Zone to clear; every zone when omitted. */
@@ -4729,7 +5280,7 @@ export interface TrayClearMenuItemsParams {
 
 /**
  * Parameters for `tray.create`.
- * Create the tray icon. It must exist to receive input or display notifications. Keeps the click action previously set with `setClickAction`, including on repeated calls. Fails in panel mode, when the main window has no handle, and when the shell refuses the icon.
+ * Create the tray icon to receive input or display notifications. Repeated calls preserve the actions configured with `setClickAction`. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`. The call also fails if the shell refuses to register the icon.
  */
 export interface TrayCreateParams {
     /** Icon to show. */
@@ -4743,25 +5294,25 @@ export interface TrayCreateParams {
 
 /**
  * Parameters for `tray.destroy`.
- * Remove the tray icon, cancel pending clicks and restore the default action of every icon gesture (see `setClickAction`). A main window hidden to the tray is shown again, since nothing else could bring it back.
+ * Remove the icon, cancel pending clicks and reset every gesture to its default action. If the main window is hidden in the tray, the host restores it. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export type TrayDestroyParams = Record<string, never>;
 
 /**
  * Parameters for `tray.getMenuItems`.
- * List the user rows of every zone, flattened in `top`, `playback`, `bottom` order, as they were stored. The rows the runtime injects for `showPlaybackControls` and `showSystemItems` are not included.
+ * List stored custom items in `top`, `playback`, `bottom` order as a single array. The list excludes items added at runtime by `showPlaybackControls` and `showSystemItems`. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export type TrayGetMenuItemsParams = Record<string, never>;
 
 /**
  * Parameters for `tray.isVisible`.
- * Report whether the tray icon exists.
+ * Check whether the tray icon exists. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export type TrayIsVisibleParams = Record<string, never>;
 
 /**
  * Parameters for `tray.removeMenuItems`.
- * Remove rows by id from every zone, submenus included.
+ * Remove items with the given IDs from all zones, including submenus. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TrayRemoveMenuItemsParams {
     /** Ids of the rows to remove. */
@@ -4770,10 +5321,10 @@ export interface TrayRemoveMenuItemsParams {
 
 /**
  * Parameters for `tray.setClickAction`.
- * Set the process-wide action of one icon gesture, even before `create`; `gesture` defaults to `click`, the left click. `event` is the default and emits the existing click events. `toggleMainWindow` hides a visible, non-minimized standalone main window, or shows, restores and requests focus otherwise; `showMainWindow` only shows, restores and requests focus. The playback actions are those of `TrayMenuItem.playbackAction`. Native actions run without page execution and without the old click events. Pending clicks are cancelled on every setter call; the latest successful caller wins. Shell recreation preserves the settings; `destroy` resets every gesture. Fails with `PANEL_MODE_UNSUPPORTED` in panels. Remove legacy click handlers that issue window commands before enabling native actions; already queued page events cannot be recalled. The OS may refuse foreground activation.
+ * Set the process-wide action for a tray gesture, even before `create`. The default gesture is a left click (`click`) and its default action is `event`. Native actions run without page scripts and emit no click event for that gesture. `toggleMainWindow` hides a visible, non-minimized window and otherwise shows it. `showMainWindow` only shows it. Both restore a minimized window when showing it and request focus, which Windows may decline. Playback actions match `TrayMenuItem.playbackAction`. Each call cancels pending clicks. The latest successful setting survives shell recreation until `destroy` resets all gestures. Remove conflicting window commands from page listeners before switching to native actions. Events already queued on the page still run. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TraySetClickActionParams {
-    /** The action of the gesture. Every gesture accepts `toggleMainWindow`, `showMainWindow` and the playback actions. `click` also accepts `event`; `doubleClick` accepts `event` and `followClick`, its default, which runs the click action once (or sends `tray:doubleClick` while the click action is `event`); `middleClick` accepts `none`, its default. A native `click` action runs after the system double-click interval, so that a double click can replace it. Any other combination fails with `INVALID_PARAMS`. */
+    /** The action of the gesture. Every gesture accepts `toggleMainWindow`, `showMainWindow` and the playback actions. `click` also accepts `event`; `doubleClick` accepts `event` and `followClick`, its default, which runs the click action once (or sends `tray:doubleClick` while the click action is `event`); `middleClick` accepts `none`, its default. Any other combination fails with `INVALID_PARAMS`. While `doubleClick` is set to an action other than `followClick`, a native `click` action waits the system double-click interval so that a double click can replace it. Otherwise it runs at once. */
     action: "event" | "followClick" | "none" | "toggleMainWindow" | "showMainWindow" | "play-pause" | "previous" | "next" | "stop" | "toggle-mute" | "volume-up" | "volume-down";
     /**
      * The icon gesture: the left click, the left double click or the middle click.
@@ -4784,7 +5335,7 @@ export interface TraySetClickActionParams {
 
 /**
  * Parameters for `tray.setCloseToTray`.
- * Hide the window to the tray instead of quitting when it is closed. Without a tray icon from `create` the window is minimized instead, so it can still be found on the taskbar. `create` resets this from the preferences, so call it afterwards.
+ * Hide the main window in the tray when closed. Without a tray icon the window minimizes to the taskbar. Call this after `tray.create`, which restores the preference setting. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TraySetCloseToTrayParams {
     /** `true` hides to the tray. */
@@ -4793,7 +5344,7 @@ export interface TraySetCloseToTrayParams {
 
 /**
  * Parameters for `tray.setContextMenu`.
- * Replace the user rows of one menu zone (`config.customPosition`, default `top`); the other zones are left as they are. Nothing is stored when any row is rejected or the resource limits are exceeded. An ordinary row reports its click through `tray:menuItemClicked`; the built-in playback and system rows, and rows declaring `playbackAction`, `playbackOrder` or `bind`, run natively and do not. To replace every zone at once, use `setMenuZones`.
+ * Replace the custom items in one menu zone. `config.customPosition` defaults to `top`. Other zones are unchanged. An invalid item or a resource limit violation prevents the entire update. Selecting a custom item emits `tray:menuItemClicked` unless it declares `playbackAction`, `playbackOrder` or `bind`. These items and the built-in playback and system items run natively without emitting the event. Use `setMenuZones` to replace all zones at once. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TraySetContextMenuParams {
     /** The rows of the zone. */
@@ -4804,7 +5355,7 @@ export interface TraySetContextMenuParams {
 
 /**
  * Parameters for `tray.setIcon`.
- * Replace the tray icon image; fails while no icon is created.
+ * Replace the image of an existing tray icon. Create the icon with `tray.create` first. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TraySetIconParams {
     /** Icon to show. */
@@ -4813,7 +5364,7 @@ export interface TraySetIconParams {
 
 /**
  * Parameters for `tray.setMenuItemState`.
- * Change one row's `checked` or `enabled` state in place, searching every zone and submenu for the id. Giving `checked` (even `false`) makes the row checkable. The native menu is rebuilt each time it opens, so the change shows on the next opening.
+ * Update `checked` or `enabled` by item ID across all zones and submenus. Setting `checked`, even to `false`, makes the item checkable. Changes appear the next time the menu opens. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TraySetMenuItemStateParams {
     /** Id of the row. */
@@ -4826,7 +5377,7 @@ export interface TraySetMenuItemStateParams {
 
 /**
  * Parameters for `tray.setMenuZones`.
- * Replace the user rows of all three zones in one call; a zone that is not given is cleared. Rows and `config` follow the rules of `setContextMenu`, and nothing is stored, `config` included, when any row is rejected or the resource limits are exceeded. Use it when the whole menu changes, instead of `clearMenuItems` followed by `appendMenuItems`: the menu can open between separate calls and show only part of the update, and two such updates that interleave add their rows twice.
+ * Replace all three menu zones at once. Omitted zones are cleared. Items and `config` follow the rules of `setContextMenu`. If any item is invalid or exceeds a resource limit, the menu and its configuration stay unchanged. Use this call for a complete update to avoid displaying a partial menu or duplicating rows when separate clear and append calls overlap. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TraySetMenuZonesParams {
     /** Rows of the `top` zone; omitted clears the zone. */
@@ -4841,7 +5392,7 @@ export interface TraySetMenuZonesParams {
 
 /**
  * Parameters for `tray.setMinimizeToTray`.
- * Hide the window to the tray instead of the taskbar when it is minimized. Without a tray icon from `create` the window is minimized as usual. `create` resets this from the preferences, so call it afterwards.
+ * Hide the main window in the tray when minimized. Without a tray icon the window minimizes normally. Call this after `tray.create`, which restores the preference setting. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TraySetMinimizeToTrayParams {
     /** `true` hides to the tray. */
@@ -4850,7 +5401,7 @@ export interface TraySetMinimizeToTrayParams {
 
 /**
  * Parameters for `tray.setTooltip`.
- * Update the icon's hover text; fails while no icon is created.
+ * Set the tooltip of an existing tray icon. Create the icon with `tray.create` first. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TraySetTooltipParams {
     /**
@@ -4862,7 +5413,7 @@ export interface TraySetTooltipParams {
 
 /**
  * Parameters for `tray.showBalloon`.
- * Show a balloon notification from the tray icon; fails while no icon is created.
+ * Show a balloon notification from an existing tray icon. Create the icon with `tray.create` first. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
  */
 export interface TrayShowBalloonParams {
     /**
@@ -4907,16 +5458,16 @@ export interface UiSetModuleParams {
 
 /**
  * Parameters for `ui.showContextMenu`.
- * Open the main window's own context menu. Coordinates that are omitted, not positive, or more than 50 px away from the real cursor are replaced by the cursor position.
+ * Open the main window's context menu. The menu opens at the pointer if either coordinate is missing, nonpositive or more than 50 physical pixels from the pointer on that axis.
  */
 export interface UiShowContextMenuParams {
     /**
-     * Screen x in pixels.
+     * Horizontal screen coordinate in physical pixels.
      * @default -1
      */
     x?: number;
     /**
-     * Screen y in pixels.
+     * Vertical screen coordinate in physical pixels.
      * @default -1
      */
     y?: number;
@@ -5009,7 +5560,7 @@ export interface UiShowToastParams {
 
 /**
  * Parameters for `webview.getSource`.
- * Report where the host loaded the calling WebView's page from: the development server, a URL, a template folder, or the built-in "Frontend not found" page. The host records this when it submits the navigation; a page that later navigates elsewhere by itself is still reported by that record. Fails with `NOT_FOUND` when the caller is not a WebView of this plugin or the host has not loaded a page into it.
+ * Report the source the host used to load this WebView. A later navigation by the page does not change this record. The call fails with `NOT_FOUND` if the caller is not a WebView of this plugin or the host has not yet loaded a page into it.
  */
 export type WebviewGetSourceParams = Record<string, never>;
 
@@ -5105,7 +5656,7 @@ export type WindowConfirmCloseParams = Record<string, never>;
 
 /**
  * Parameters for `window.createPopup`.
- * Open a popup window with its own WebView and bridge; at most 8 popups can be open. Works from a DUI/CUI panel too. Fails with `OPERATION_FAILED` when 8 popups are already open or the window cannot be created.
+ * Open a popup window with its own WebView and bridge; at most 8 popups can be open. Works from a DUI/CUI panel too. A rectangle given by `x`, `y`, `width` and `height` that is on no monitor moves into the work area of the nearest one. Fails with `OPERATION_FAILED` when 8 popups are already open or the window cannot be created.
  */
 export interface WindowCreatePopupParams {
     /**
@@ -5118,9 +5669,9 @@ export interface WindowCreatePopupParams {
      * @default ""
      */
     title?: string;
-    /** Left edge in screen coordinates; omitted, Windows places the window. Fractions are dropped. */
+    /** Left edge in physical screen pixels. Fractions are dropped. Omit to center the popup horizontally on the primary monitor. */
     x?: number;
-    /** Top edge in screen coordinates; omitted, Windows places the window. Fractions are dropped. */
+    /** Top edge in physical screen pixels. Fractions are dropped. Omit to center the popup vertically on the primary monitor. */
     y?: number;
     /**
      * Width in physical pixels; fractions are dropped.
@@ -5194,7 +5745,7 @@ export interface WindowCreatePopupParams {
 
 /**
  * Parameters for `window.enterFullscreen`.
- * Enter fullscreen. A window that is already fullscreen fails with `OPERATION_FAILED`. Fails in panel mode.
+ * Enter fullscreen. A window that is already fullscreen fails with `OPERATION_FAILED`. Fails in panel mode without `windowId`.
  */
 export interface WindowEnterFullscreenParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5203,7 +5754,7 @@ export interface WindowEnterFullscreenParams {
 
 /**
  * Parameters for `window.exitFullscreen`.
- * Leave fullscreen and restore the state the window had before. A window that is not fullscreen fails with `OPERATION_FAILED`. Fails in panel mode.
+ * Leave fullscreen and restore the state the window had before. A window that is not fullscreen fails with `OPERATION_FAILED`. Fails in panel mode without `windowId`.
  */
 export interface WindowExitFullscreenParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5265,9 +5816,12 @@ export interface WindowGetBackdropPolicyParams {
 
 /**
  * Parameters for `window.getBounds`.
- * Report the calling window's rectangle in screen coordinates, in physical pixels, frame included. While the window is minimized this is where Windows parks it, not the geometry it restores to. The rectangle is zero when there is no window.
+ * Report a window's rectangle in screen coordinates, in physical pixels, frame included. While the window is minimized this is where Windows parks it, not the geometry it restores to. Without `windowId` this is the calling window, and the rectangle is zero when there is none; an explicit `windowId` no window has fails with `NOT_FOUND`.
  */
-export type WindowGetBoundsParams = Record<string, never>;
+export interface WindowGetBoundsParams {
+    /** `main` or a popup id. Omitted or empty, the calling window's top-level window. */
+    windowId?: string;
+}
 
 /**
  * Parameters for `window.getCaptionButtonsWidth`.
@@ -5433,7 +5987,7 @@ export type WindowRefreshWebViewParams = Record<string, never>;
 
 /**
  * Parameters for `window.reload`.
- * Reload the calling window's page. Fails with `NOT_FOUND` when the calling window has no WebView of its own, as with a DUI/CUI panel.
+ * Clear the browser cache, then reload the calling window's page, so that scripts, styles and images changed on disk take effect. `location.reload()` can take them from the cache. The cache is shared by all windows and panels. Fails with `NOT_FOUND` when the calling window has no WebView of its own, as with a DUI/CUI panel.
  */
 export type WindowReloadParams = Record<string, never>;
 
@@ -5462,7 +6016,7 @@ export interface WindowSendMessageParams {
 
 /**
  * Parameters for `window.setAcrylic`.
- * Enable or disable the Acrylic backdrop material on a window. If the effect cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes result fields in the error response. Not supported in panel mode.
+ * Enable or disable the Acrylic backdrop material on a window. If the effect cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes result fields in the error response. Not supported in panel mode without `windowId`.
  */
 export interface WindowSetAcrylicParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5489,6 +6043,17 @@ export interface WindowSetAlwaysOnTopParams {
 }
 
 /**
+ * Parameters for `window.setAspectRatio`.
+ * Keep a window's client area at a width-to-height ratio while the user resizes it by the frame or through `window.startResize`; `0` removes the lock. The minimum and maximum size take precedence over the ratio. Setting the ratio leaves the current size as it is, and programmatic resizing, maximizing, snapping and fullscreen ignore it. Fails in panel mode without `windowId`, and with `INVALID_PARAMS` when the ratio is negative.
+ */
+export interface WindowSetAspectRatioParams {
+    /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
+    windowId?: string;
+    /** Client-area width divided by height, such as `16 / 9`; `0` removes the lock. */
+    ratio: number;
+}
+
+/**
  * Parameters for `window.setBackdropPolicy`.
  * Merge per-field overrides into a window's backdrop policy; passing `null` removes that override. Overrides are saved even if the window cannot apply them immediately (such as while hidden at startup); the call then fails with `OPERATION_FAILED`.
  */
@@ -5501,7 +6066,7 @@ export interface WindowSetBackdropPolicyParams {
 
 /**
  * Parameters for `window.setBackgroundTransparency`.
- * Set the window WebView background to transparent (revealing backdrop material effects) or opaque. Not supported in panel mode. Fails with `OPERATION_FAILED` (carrying result fields when the window has a WebView) if neither the window nor the WebView accepted the change.
+ * Set the window WebView background to transparent (revealing backdrop material effects) or opaque. Not supported in panel mode without `windowId`. Fails with `OPERATION_FAILED` (carrying result fields when the window has a WebView) if neither the window nor the WebView accepted the change.
  */
 export interface WindowSetBackgroundTransparencyParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5515,7 +6080,7 @@ export interface WindowSetBackgroundTransparencyParams {
 
 /**
  * Parameters for `window.setBlur`.
- * Enable or disable the blur-behind effect on a window. If the effect cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes `enabled` in the error response. Not supported in panel mode.
+ * Enable or disable the blur-behind effect on a window. If the effect cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes `enabled` in the error response. Not supported in panel mode without `windowId`.
  */
 export interface WindowSetBlurParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5529,12 +6094,14 @@ export interface WindowSetBlurParams {
 
 /**
  * Parameters for `window.setBounds`.
- * Move or resize the calling window in one call; omitted keys keep their current value and fractions are dropped. Fails in panel mode and when there is no window.
+ * Move or resize a window in one call; omitted keys keep their current value and fractions are dropped. Without `windowId` this is the calling window, and the call fails in panel mode and when there is no window. A popup can be targeted by `windowId` from a panel too. A popup whose new rectangle is on no monitor moves into the work area of the nearest one.
  */
 export interface WindowSetBoundsParams {
-    /** New left edge in screen coordinates. */
+    /** `main` or a popup id. Omitted or empty, the calling window's top-level window. */
+    windowId?: string;
+    /** Left edge in screen coordinates, in physical pixels. */
     x?: number;
-    /** New top edge in screen coordinates. */
+    /** Top edge in screen coordinates, in physical pixels. */
     y?: number;
     /** New width in physical pixels, frame included. */
     width?: number;
@@ -5581,7 +6148,7 @@ export interface WindowSetCornerPreferenceParams {
 
 /**
  * Parameters for `window.setDarkMode`.
- * Switch a window's backdrop between dark and light themes. If the change cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes `enabled` in the error response. Not supported in panel mode.
+ * Switch a window's backdrop between dark and light themes. If the change cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes `enabled` in the error response. Not supported in panel mode without `windowId`.
  */
 export interface WindowSetDarkModeParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5615,7 +6182,7 @@ export interface WindowSetDragRegionsParams {
 
 /**
  * Parameters for `window.setFrameless`.
- * Remove or restore the native frame and caption of a window. Fails in panel mode.
+ * Remove or restore the native frame and caption of a window. Fails in panel mode without `windowId`.
  */
 export interface WindowSetFramelessParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5629,7 +6196,7 @@ export interface WindowSetFramelessParams {
 
 /**
  * Parameters for `window.setFullscreen`.
- * Enter or leave fullscreen. Setting the state the window already has succeeds. Leaving fullscreen restores the rectangle, the maximized state and the always-on-top state the window had before. Fails in panel mode.
+ * Enter or leave fullscreen. Setting the state the window already has succeeds. Leaving fullscreen restores the rectangle, the maximized state and the always-on-top state the window had before. Fails in panel mode without `windowId`.
  */
 export interface WindowSetFullscreenParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5652,7 +6219,7 @@ export interface WindowSetMaximizeButtonRegionParams {
 
 /**
  * Parameters for `window.setMaxSize`.
- * Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px (`0` exactly). A window larger than the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. Fails in panel mode.
+ * Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px (`0` exactly). A window larger than the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. Fails in panel mode without `windowId`.
  */
 export interface WindowSetMaxSizeParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5671,7 +6238,7 @@ export interface WindowSetMaxSizeParams {
 
 /**
  * Parameters for `window.setMica`.
- * Enable or disable the Mica backdrop material on a window. If the effect cannot be applied immediately (such as while the window is hidden at startup), the configuration is still saved; the call fails with `OPERATION_FAILED` and includes result fields in the error response. Not supported in panel mode.
+ * Enable or disable the Mica backdrop material on a window. If the effect cannot be applied immediately (such as while the window is hidden at startup), the configuration is still saved; the call fails with `OPERATION_FAILED` and includes result fields in the error response. Not supported in panel mode without `windowId`.
  */
 export interface WindowSetMicaParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5713,7 +6280,7 @@ export interface WindowSetMicaEffectParams {
 
 /**
  * Parameters for `window.setMinSize`.
- * Set a window's minimum size; fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px. A window smaller than the new minimum grows at once, unless it is maximized, fullscreen or minimized (a minimized window grows when restored). Fails in panel mode.
+ * Set a window's minimum size; fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px. A window smaller than the new minimum grows at once, unless it is maximized, fullscreen or minimized (a minimized window grows when restored). Fails in panel mode without `windowId`.
  */
 export interface WindowSetMinSizeParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5754,16 +6321,16 @@ export interface WindowSetPopupBehaviorParams {
 
 /**
  * Parameters for `window.setPosition`.
- * Move the calling window's top-left corner, keeping its size; fractions are dropped. Fails in panel mode and when there is no window.
+ * Move the calling window's top-left corner, keeping its size; fractions are dropped. A popup moved onto no monitor goes into the work area of the nearest one instead. Fails in panel mode and when there is no window.
  */
 export interface WindowSetPositionParams {
     /**
-     * New left edge in screen coordinates.
+     * Left edge in screen coordinates, in physical pixels.
      * @default 0
      */
     x?: number;
     /**
-     * New top edge in screen coordinates.
+     * Top edge in screen coordinates, in physical pixels.
      * @default 0
      */
     y?: number;
@@ -5771,7 +6338,7 @@ export interface WindowSetPositionParams {
 
 /**
  * Parameters for `window.setResizable`.
- * Set whether the user can resize a window by its frame. Setting the value the window already has succeeds. Fails in panel mode, and with `OPERATION_FAILED` when Windows refuses the new style; that failure carries `windowId`.
+ * Set whether the user can resize a window by its frame. Setting the value the window already has succeeds. Fails in panel mode without `windowId`, and with `OPERATION_FAILED` when Windows refuses the new style; that failure carries `windowId`.
  */
 export interface WindowSetResizableParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5850,7 +6417,7 @@ export interface WindowSetZoomForDpiParams {
 
 /**
  * Parameters for `window.showSystemMenu`.
- * Open the calling window's system menu (restore, move, size, minimize, maximize, close) and run the command picked from it. Coordinates are screen pixels; fractions are dropped. With a positive `w` and `h` the menu opens below the rectangle `x`, `y`, `w`, `h` and keeps clear of it; otherwise it opens at `x`, `y`. Fails in panel mode, when there is no window, and with `OPERATION_FAILED` when the window has no system menu.
+ * Open the calling window's system menu (restore, move, size, minimize, maximize, close) and run the command picked from it. The position and size are physical screen pixels; fractions are dropped. With a positive `w` and `h` the menu opens below the rectangle `x`, `y`, `w`, `h` and keeps clear of it; otherwise it opens at `x`, `y`. Fails in panel mode, when there is no window, and with `OPERATION_FAILED` when Windows provides no menu.
  */
 export interface WindowShowSystemMenuParams {
     /**
@@ -5877,13 +6444,13 @@ export interface WindowShowSystemMenuParams {
 
 /**
  * Parameters for `window.startDrag`.
- * Start moving the calling window with the mouse, as pressing its title bar does. Call it from a `mousedown` handler while the button is still down. Fails in panel mode and when there is no window.
+ * Start moving the calling window with the mouse or a finger, as pressing its title bar does. Call it from a `pointerdown` handler. `mousedown` works for the mouse only: for a finger it fires after the finger is lifted, and the call then has no effect. Once the window follows the finger, the page receives `pointercancel`. Fails in panel mode and when there is no window.
  */
 export type WindowStartDragParams = Record<string, never>;
 
 /**
  * Parameters for `window.startResize`.
- * Start resizing the calling window from one edge or corner with the mouse. Call it from a `mousedown` handler while the button is still down. Fails in panel mode and when there is no window.
+ * Start resizing the calling window from one edge or corner with the mouse or a finger. Call it from a `pointerdown` handler; `mousedown` works for the mouse only, as in `window.startDrag`. Fails in panel mode and when there is no window.
  */
 export interface WindowStartResizeParams {
     /**
@@ -5901,7 +6468,7 @@ export type WindowToggleAlwaysOnTopParams = Record<string, never>;
 
 /**
  * Parameters for `window.toggleFullscreen`.
- * Enter fullscreen, or leave it when the window is fullscreen. Fails in panel mode.
+ * Enter fullscreen, or leave it when the window is fullscreen. Fails in panel mode without `windowId`.
  */
 export interface WindowToggleFullscreenParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -5995,6 +6562,11 @@ export interface ApiParamsMap {
     "console.error": ConsoleErrorParams;
     "console.log": ConsoleLogParams;
     "console.warn": ConsoleWarnParams;
+    "credential.create": CredentialCreateParams;
+    "credential.get": CredentialGetParams;
+    "credential.list": CredentialListParams;
+    "credential.remove": CredentialRemoveParams;
+    "credential.store": CredentialStoreParams;
     "cursor.isHidden": CursorIsHiddenParams;
     "cursor.setHidden": CursorSetHiddenParams;
     "dialog.confirm": DialogConfirmParams;
@@ -6016,18 +6588,57 @@ export interface ApiParamsMap {
     "discovery.getPreferencePages": DiscoveryGetPreferencePagesParams;
     "discovery.getUIElements": DiscoveryGetUIElementsParams;
     "discovery.searchCommands": DiscoverySearchCommandsParams;
+    /** @experimental */
+    "dnd.cancelCopy": DndCancelCopyParams;
+    /** @experimental */
+    "dnd.cancelResolve": DndCancelResolveParams;
+    /** @experimental */
+    "dnd.commitCopy": DndCommitCopyParams;
     "dnd.getCapabilities": DndGetCapabilitiesParams;
+    /** @experimental */
+    "dnd.getCopyState": DndGetCopyStateParams;
+    /** @experimental */
+    "dnd.getHoverSummary": DndGetHoverSummaryParams;
     "dnd.getPathsAsync": DndGetPathsAsyncParams;
+    /** @experimental */
+    "dnd.getPlaylistSnapshot": DndGetPlaylistSnapshotParams;
+    /** @experimental */
+    "dnd.getReceiveState": DndGetReceiveStateParams;
+    /** @experimental */
+    "dnd.getResolvedItems": DndGetResolvedItemsParams;
+    /** @experimental */
+    "dnd.getResolveState": DndGetResolveStateParams;
+    /** @experimental */
+    "dnd.prepareCopy": DndPrepareCopyParams;
     "dnd.prepareDrag": DndPrepareDragParams;
+    /** @experimental */
+    "dnd.prepareNewPlaylistCopy": DndPrepareNewPlaylistCopyParams;
+    /** @experimental */
+    "dnd.releaseCopy": DndReleaseCopyParams;
+    /** @experimental */
+    "dnd.releaseResolved": DndReleaseResolvedParams;
+    /** @experimental */
+    "dnd.resolveAsync": DndResolveAsyncParams;
+    /** @experimental */
+    "dnd.revokeReceiveRegion": DndRevokeReceiveRegionParams;
+    /** @experimental */
+    "dnd.setReceiveEnabled": DndSetReceiveEnabledParams;
+    /** @experimental */
+    "dnd.setReceiveRegion": DndSetReceiveRegionParams;
     "dnd.startDrag": DndStartDragParams;
+    /** @experimental */
+    "dnd.suggestPlaylistName": DndSuggestPlaylistNameParams;
     "dsp.addDsp": DspAddDspParams;
     "dsp.applyPreset": DspApplyPresetParams;
     "dsp.getAvailable": DspGetAvailableParams;
     "dsp.getChain": DspGetChainParams;
+    "dsp.getEqualizer": DspGetEqualizerParams;
     "dsp.getPresets": DspGetPresetsParams;
     "dsp.moveDsp": DspMoveDspParams;
     "dsp.removeDsp": DspRemoveDspParams;
     "dsp.setChain": DspSetChainParams;
+    "dsp.setEqualizer": DspSetEqualizerParams;
+    "dsp.showConfig": DspShowConfigParams;
     "event.emit": EventEmitParams;
     "event.emitTo": EventEmitToParams;
     "file.cancelOp": FileCancelOpParams;
@@ -6047,11 +6658,13 @@ export interface ApiParamsMap {
     "http.abort": HttpAbortParams;
     "http.delete": HttpDeleteParams;
     "http.download": HttpDownloadParams;
+    "http.fetch": HttpFetchParams;
     "http.get": HttpGetParams;
     "http.head": HttpHeadParams;
     "http.patch": HttpPatchParams;
     "http.post": HttpPostParams;
     "http.put": HttpPutParams;
+    "http.requestLocalAccess": HttpRequestLocalAccessParams;
     "jitQueue.clear": JitQueueClearParams;
     "jitQueue.enqueueNext": JitQueueEnqueueNextParams;
     "jitQueue.getState": JitQueueGetStateParams;
@@ -6144,7 +6757,11 @@ export interface ApiParamsMap {
     /** @experimental */
     "media.getContainerInfo": MediaGetContainerInfoParams;
     /** @experimental */
+    "media.getKeyframes": MediaGetKeyframesParams;
+    /** @experimental */
     "media.getStreamUrl": MediaGetStreamUrlParams;
+    /** @experimental */
+    "media.readSubtitleTrack": MediaReadSubtitleTrackParams;
     "menu.close": MenuCloseParams;
     "menu.getContextMenu": MenuGetContextMenuParams;
     "menu.getMainMenu": MenuGetMainMenuParams;
@@ -6163,6 +6780,7 @@ export interface ApiParamsMap {
     "metadata.removeEmbeddedArt": MetadataRemoveEmbeddedArtParams;
     "metadata.removeField": MetadataRemoveFieldParams;
     "metadata.removeTag": MetadataRemoveTagParams;
+    "metadata.setBrowseInfo": MetadataSetBrowseInfoParams;
     "metadata.write": MetadataWriteParams;
     "metadata.writeBatch": MetadataWriteBatchParams;
     "misc.exit": MiscExitParams;
@@ -6177,6 +6795,7 @@ export interface ApiParamsMap {
     "output.getDevices": OutputGetDevicesParams;
     "output.getEntries": OutputGetEntriesParams;
     "output.getSettings": OutputGetSettingsParams;
+    "panel.getColours": PanelGetColoursParams;
     "panel.getConfig": PanelGetConfigParams;
     "panel.setConfig": PanelSetConfigParams;
     "playback.getCurrentTrack": PlaybackGetCurrentTrackParams;
@@ -6240,9 +6859,11 @@ export interface ApiParamsMap {
     "playlist.getTrackCount": PlaylistGetTrackCountParams;
     "playlist.getTracks": PlaylistGetTracksParams;
     "playlist.getTracksAt": PlaylistGetTracksAtParams;
+    "playlist.getUndoState": PlaylistGetUndoStateParams;
     "playlist.insertTracks": PlaylistInsertTracksParams;
     "playlist.isAutoplaylist": PlaylistIsAutoplaylistParams;
     "playlist.isLocked": PlaylistIsLockedParams;
+    "playlist.lock": PlaylistLockParams;
     "playlist.moveTracks": PlaylistMoveTracksParams;
     "playlist.playTrack": PlaylistPlayTrackParams;
     "playlist.redo": PlaylistRedoParams;
@@ -6264,6 +6885,7 @@ export interface ApiParamsMap {
     "playlist.shuffle": PlaylistShuffleParams;
     "playlist.sort": PlaylistSortParams;
     "playlist.undo": PlaylistUndoParams;
+    "playlist.unlock": PlaylistUnlockParams;
     "port.connect": PortConnectParams;
     "port.disconnect": PortDisconnectParams;
     "port.getPorts": PortGetPortsParams;
@@ -6402,6 +7024,7 @@ export interface ApiParamsMap {
     "window.sendMessage": WindowSendMessageParams;
     "window.setAcrylic": WindowSetAcrylicParams;
     "window.setAlwaysOnTop": WindowSetAlwaysOnTopParams;
+    "window.setAspectRatio": WindowSetAspectRatioParams;
     "window.setBackdropPolicy": WindowSetBackdropPolicyParams;
     "window.setBackgroundTransparency": WindowSetBackgroundTransparencyParams;
     "window.setBlur": WindowSetBlurParams;

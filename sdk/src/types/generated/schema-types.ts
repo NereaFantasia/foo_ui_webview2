@@ -112,6 +112,52 @@ export interface TrackPartial {
 }
 
 /**
+ * A track row with the location of the playlist row the track started playing from.
+ */
+export interface LocatedTrack extends Track {
+    /** Playlist index of the row the track started from, as `playback.getCurrentTrackIndex` reports it. Absent when the track has no playlist location, in the cases that `playback.getCurrentTrackIndex` describes. */
+    playlist?: number;
+    /** GUID of that playlist, in the format that `playlistGuid` parameters accept. Absent when `playlist` is. */
+    playlistGuid?: string;
+    /** Row in that playlist. Absent when `playlist` is. */
+    index?: number;
+}
+
+/**
+ * Colours of a panel host, each as `#RRGGBB`. Keys that only one host defines are absent on the other.
+ */
+export interface HostColours {
+    /** Text. */
+    text: string;
+    /** Background. */
+    background: string;
+    /** Background of selected items: Default UI's selection colour, or Columns UI's selection background. */
+    selectionBackground: string;
+    /** Default UI's highlight colour. Default UI only. */
+    highlight?: string;
+    /** Text of selected items. Columns UI only. */
+    selectionText?: string;
+    /** Text of selected items in a window without keyboard focus. Columns UI only. */
+    inactiveSelectionText?: string;
+    /** Background of selected items in a window without keyboard focus. Columns UI only. */
+    inactiveSelectionBackground?: string;
+    /** Frame around the focused item. Columns UI only. */
+    activeItemFrame?: string;
+}
+
+/**
+ * Colour scheme of the host that holds a panel: foobar2000's Default UI or Columns UI.
+ */
+export interface HostColourScheme {
+    /** `dui` for a Default UI element, `cui` for a Columns UI panel. */
+    host: "dui" | "cui";
+    /** Whether the host's dark mode is on. Always `false` on Columns UI before 2.0. */
+    darkMode: boolean;
+    /** The colours, each as `#RRGGBB`. Columns UI panels report the global colours. */
+    colours: HostColours;
+}
+
+/**
  * One registered method.
  */
 export interface SystemApiInfo {
@@ -413,6 +459,31 @@ export interface ConfigDspPreset {
 }
 
 /**
+ * One input in the dialog of `credential.create`.
+ */
+export interface CredentialField {
+    /** Field name under which `credential.get` returns the value; at most 64 characters, unique within the call. */
+    key: string;
+    /** Label shown next to the input; at most 64 characters. */
+    label: string;
+    /**
+     * Whether the input hides what the user types, as for an API key or a password.
+     * @default false
+     */
+    masked?: boolean;
+}
+
+/**
+ * A credential saved for the page, without its values.
+ */
+export interface CredentialEntry {
+    /** Name of the credential. */
+    name: string;
+    /** When the credential was last saved, in milliseconds since the Unix epoch. */
+    updatedAt: number;
+}
+
+/**
  * One entry in the dialog's file type list.
  */
 export interface FileFilter {
@@ -666,6 +737,94 @@ export interface DiscoverySearchResult extends MenuNodeState {
     executable: boolean;
     /** Why it cannot be executed; empty when it can. */
     unaddressableReason: "" | "separator" | "dynamicParent" | "noStableIdentifier" | "emptyNode";
+}
+
+export interface DndHoverCounts {
+    /** Files recognized by an installed input's path predicate, not successful decodes. */
+    mediaCandidates: number;
+    /** Files matching an installed playlist loader's declared extension. */
+    playlists: number;
+    /** Files matching extensions declared by installed archive readers. */
+    archives: number;
+    /** Files matching the SDK picture-picker mask, not successful image decodes. */
+    imageCandidates: number;
+    /** Directories identified from attributes without expansion. */
+    directories: number;
+    /** Entries whose type could not be classified without content access. */
+    unknown: number;
+}
+
+export interface DndReceiveRect {
+    /** Inclusive CSS-pixel left edge. */
+    left: number;
+    /** Inclusive CSS-pixel top edge. */
+    top: number;
+    /** Exclusive CSS-pixel right edge. */
+    right: number;
+    /** Exclusive CSS-pixel bottom edge. */
+    bottom: number;
+}
+
+export interface DndReceiveViewport {
+    /** Window innerWidth in CSS pixels. */
+    width: number;
+    /** Window innerHeight in CSS pixels. */
+    height: number;
+    /** Window devicePixelRatio at measurement. */
+    devicePixelRatio: number;
+    /** visualViewport.scale; must equal 1. */
+    scale: number;
+    /** visualViewport.offsetLeft; must equal 0. */
+    offsetX: number;
+    /** visualViewport.offsetTop; must equal 0. */
+    offsetY: number;
+    /** Window scrollX; must equal 0. */
+    scrollX: number;
+    /** Window scrollY; must equal 0. */
+    scrollY: number;
+}
+
+export interface DndPlaylistItem {
+    /** Zero-based playlist position. */
+    index: number;
+    /** Public handle including the subsong suffix when needed. */
+    handle: string;
+    /** Canonical media location. */
+    path: string;
+    /** Decoder-assigned subsong identifier. */
+    subsong: number;
+}
+
+export interface ResolveHandle {
+    /** Media location without a |subsong:N suffix. */
+    path: string;
+    /**
+     * Decoder-assigned subsong identifier; zero for an ordinary single-track file.
+     * @default 0
+     */
+    subsong?: number;
+}
+
+export interface DndRowSource {
+    /** Source playlist GUID. */
+    playlistGuid: string;
+    /** contentVersion of the dnd.getPlaylistSnapshot pages the rows were read from. */
+    contentVersion: string;
+    /** Rows in ascending order, without duplicates. At most 2048 items. */
+    indices: number[];
+}
+
+export interface ResolvedItem {
+    /** Stable zero-based position in the result. */
+    index: number;
+    /** Public handle key, including the subsong suffix when needed. */
+    handle: string;
+    /** Canonical media location. */
+    path: string;
+    /** Decoder-assigned subsong identifier; not necessarily a consecutive index. */
+    subsong: number;
+    /** Metadata cache availability, not a playback or decoding guarantee. */
+    metadataAvailable: boolean;
 }
 
 /**
@@ -1147,17 +1306,17 @@ export interface ContainerTrack {
     rotation?: number;
     /** Declared or average frame rate, in frames per second; not a VFR maximum. */
     frameRate?: number;
-    /** Declared average bit rate in bits per second. */
+    /** Average bit rate in bits per second; the declared value, or for an MP4 video track without one, total sample size divided by track duration. */
     bitrate?: number;
     /** Declared sample precision in bits. */
     bitDepth?: number;
-    /** Colour primaries identifier from the container or codec configuration. */
+    /** Colour primaries identifier; the container's value, otherwise the codec configuration's, including the VUI of an H.264 or HEVC sequence parameter set. */
     colorPrimaries?: number;
-    /** Transfer characteristic identifier, including HDR transfer functions. */
+    /** Transfer characteristic identifier, including HDR transfer functions; sourced like colorPrimaries. */
     colorTransfer?: number;
-    /** Matrix coefficients identifier. */
+    /** Matrix coefficients identifier; sourced like colorPrimaries. */
     colorMatrix?: number;
-    /** Full-range video flag when explicitly present. */
+    /** Full-range video flag when explicitly present; sourced like colorPrimaries. */
     fullRange?: boolean;
     /** Audio sampling frequency in hertz. */
     sampleRate?: number;
@@ -1195,6 +1354,15 @@ export interface ContainerChapter {
     edition?: number;
     /** foobar2000 subsong that plays this chapter, for `path|subsong:N`. Present only when foobar2000 splits the file into as many subsongs as there are chapters and their durations agree. */
     subsong?: number;
+}
+
+export interface VideoKeyframe {
+    /** Presentation time on the container timeline, in seconds. */
+    time: number;
+    /** Byte offset of the frame data in the file. */
+    offset: number;
+    /** Frame data length in bytes. */
+    size: number;
 }
 
 /**
@@ -1326,6 +1494,15 @@ export interface MetadataWriteBatchError {
     path: string;
     /** Why it failed: `Missing tags`, or the error `metadata.write` gives for that path. */
     error: string;
+}
+
+export interface BrowseInfoEntry {
+    /** Path or URL of the track; a `|subsong:N` suffix selects a subsong. */
+    path: string;
+    /** Field values keyed by name, such as `title`, `artist` and `album`. Names are case-insensitive; empty values are left out. A name that foobar2000 does not accept as a field name fails the call with `INVALID_PARAMS` before any track changes. */
+    fields: Record<string, string>;
+    /** Length in seconds, used until foobar2000 reads the file's own length. */
+    duration?: number;
 }
 
 /**
@@ -1464,6 +1641,8 @@ export interface PlaylistInfo {
     isPlaying: boolean;
     /** Whether the playlist carries a lock. */
     isLocked: boolean;
+    /** Whether the playlist allows reordering its tracks: `reorder` is absent from its `blockedOperations` in `playlist.getLockInfo`. `true` when it carries no lock. */
+    canReorder: boolean;
     /** Whether the playlist is an autoplaylist, as `playlist.isAutoplaylist` reports it. */
     isAutoplaylist: boolean;
 }
@@ -1656,6 +1835,13 @@ export interface QueueListRef {
     expectedPlaylistVersion?: string;
 }
 
+export interface QueueHostList {
+    /** `listId` from `library.createList`. A list the calling document does not hold fails with `NOT_FOUND` and `details.param` `listId`. */
+    listId: string;
+    /** Positions in the list, in the order to queue; omitted, the whole list. A position outside the list fails with `INVALID_PARAMS` and `details.param` `indices`. More than `max(256, current queue length)` tracks fail with `INVALID_PARAMS`. */
+    indices?: number[];
+}
+
 /**
  * The ReplayGain values of one file. Each value appears only when the file stores it.
  */
@@ -1831,7 +2017,7 @@ export interface TrayMenuItem {
     segments?: TraySegment[];
     /** Child rows of a `submenu` row. */
     submenu?: TrayMenuItem[];
-    /** A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended (minimized, hidden to the tray, session locked). Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. */
+    /** A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. */
     playbackAction?: "play-pause" | "previous" | "next" | "stop" | "toggle-mute" | "volume-up" | "volume-down";
     /** A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. */
     playbackOrder?: "default" | "repeat-playlist" | "repeat-track" | "random" | "shuffle-tracks" | "shuffle-albums" | "shuffle-folders";

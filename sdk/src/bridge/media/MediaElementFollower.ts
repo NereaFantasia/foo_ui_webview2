@@ -26,11 +26,20 @@ export interface MediaSourceOptions {
      * `media.getContainerInfo`. Added to offsetSeconds.
      */
     timelineOffset?: number;
+    /**
+     * Resolves with a fresh http(s) address after a network error on an http(s) source,
+     * for example when an upstream link expires. Called at most twice per setSource call;
+     * a result arriving after a track change or another setSource call is discarded.
+     * A rejection or a result that is not an http(s) address is reported as a source
+     * failure. Without renew, network errors on an http(s) source are reported. Not used
+     * for local files.
+     */
+    renew?: () => Promise<string>;
 }
 
 type MediaElement = Pick<HTMLMediaElement,
     'src' | 'srcObject' | 'preload' | 'currentSrc' | 'crossOrigin' | 'muted' | 'currentTime' | 'duration' |
-    'playbackRate' | 'paused' | 'readyState' | 'error' | 'play' | 'pause' | 'load' |
+    'playbackRate' | 'paused' | 'seeking' | 'readyState' | 'error' | 'play' | 'pause' | 'load' |
     'removeAttribute' | 'addEventListener' | 'removeEventListener'> & {
         querySelector(selectors: string): Element | null;
     };
@@ -39,20 +48,29 @@ const INTERVAL_MS = 100;
 const SMALL_DRIFT_SECONDS = 0.05;
 const LARGE_DRIFT_SECONDS = 0.25;
 const MAX_RENEWALS = 2;
+const MAX_SEEK_LEAD_SECONDS = 5;
+const MIN_CATCH_UP_RATE = 0.25;
+const MAX_CATCH_UP_RATE = 4;
 
 // foobar2000 addresses a subsong as `path|subsong:N`; all subsongs share the file's resource.
 const containerOf = (path: string): string => path.replace(/\|subsong:\d+$/, '');
+const isDirectUrl = (source: string): boolean => /^https?:\/\//i.test(source);
 
 /**
  * Keep a muted media element on foobar2000's timeline using PlaybackClock.
  * Every 100 ms during playback, drift up to 50 ms leaves time unchanged, drift
  * below 250 ms adjusts playbackRate within 0.95–1.05, and larger drift or a seek
- * aligns time. While the host is paused or stopped, only drift of 50 ms or more
- * or a seek aligns time. A track change pauses the element until the next
+ * aligns time. Larger drift adjusts playbackRate within 0.25–4 instead while the
+ * element is behind by at most three times, or ahead by at most, the time the
+ * previous seek of the source took. While the host is paused or stopped, only drift
+ * of 50 ms or more or a seek aligns time. Drift does not interrupt a seek in
+ * progress, and during playback a seek lands ahead of the clock by the time the
+ * previous seek took, at most 5 seconds. A track change pauses the element until the next
  * setSource call. Selecting the same file again, with or without another
  * `|subsong:N` suffix, keeps a loaded resource and only moves to the new
  * timelineOffset; another file or null replaces it. Without that call the element stays paused on its last frame.
- * Network errors renew the URL at most twice per explicit setSource call.
+ * Network errors renew the source at most twice per explicit setSource call: a local
+ * file through the host, an http(s) address through MediaSourceOptions.renew.
  * The element must have no srcObject or source children. Do not change its
  * source externally while following. preload is set to 'metadata'.
  * Playback begins only after a complete host read, including at construction.
@@ -70,10 +88,13 @@ export class MediaElementFollower {
     private refreshGeneration = 0;
     private playAttempt = 0;
     private path: string | null = null;
+    private renew: (() => Promise<string>) | null = null;
     private container: string | null = null;
     private issuing: Promise<void> | null = null;
     private timelineOffset = 0;
     private renewals = 0;
+    private seekStartedAt: number | null = null;
+    private seekSeconds = 0;
     private disposed = false;
     private suspended = false;
     private clockReady = false;
@@ -101,6 +122,13 @@ export class MediaElementFollower {
         element.crossOrigin = 'anonymous';
         element.muted = true;
         element.preload = 'metadata';
+        const onSeeked = (): void => {
+            if (this.seekStartedAt === null) return;
+            this.seekSeconds = Math.max(0, (performance.now() - this.seekStartedAt) / 1000);
+            this.seekStartedAt = null;
+        };
+        element.addEventListener('seeked', onSeeked);
+        this.unsubscribers.push(() => element.removeEventListener('seeked', onSeeked));
         this.unsubscribers.push(this.clock.onChange((change) => {
             if (change.reason === 'track') {
                 // A loaded resource may serve the next track of the same file; a pending one is dropped.
@@ -143,7 +171,10 @@ export class MediaElementFollower {
     }
 
     /**
-     * Issue and assign a local container URL; null pauses and clears the source.
+     * Assign a source; null pauses and clears it. An http(s) address is assigned
+     * as given. Its server must allow anonymous CORS for the page's origin and should
+     * answer Range requests, or seeking fails. Any other string is a local foobar2000
+     * path, served through a URL the host issues.
      * Resolves after assignment, before metadata or playback. A superseded call
      * resolves without changing the new source; a current host failure rejects.
      * The same file as the current resource, ignoring a `|subsong:N` suffix, keeps
@@ -152,27 +183,29 @@ export class MediaElementFollower {
      * network retry budget. Decode errors and exhausted retries require an explicit
      * new call; resync alone cannot repair the source.
      * @throws Error if disposed, or ApiCallError for a host failure envelope.
+     * @throws TypeError if an http(s) address is malformed.
      * @throws RangeError if timelineOffset is not finite.
      */
-    async setSource(path: string | null, options: MediaSourceOptions = {}): Promise<void> {
+    async setSource(source: string | null, options: MediaSourceOptions = {}): Promise<void> {
         this.assertActive();
         const timelineOffset = options.timelineOffset ?? 0;
         if (!Number.isFinite(timelineOffset)) throw new RangeError('timelineOffset must be finite');
-        const reuse = path !== null && !this.terminal && this.container === containerOf(path) && this.element.error === null;
-        this.path = path;
+        const reuse = source !== null && !this.terminal && this.container === containerOf(source) && this.element.error === null;
+        this.path = source;
+        this.renew = options.renew ?? null;
         this.timelineOffset = timelineOffset;
         this.renewals = 0;
         this.playBlocked = false;
         this.currentError = null;
         if (reuse) {
             // The next chapter continues from the current frame. A jump to any other chapter
-            // exceeds the drift limit and still seeks.
+            // is corrected like drift of the same size.
             this.synchronize(false);
             return this.issuing ?? undefined;
         }
         this.terminal = false;
         this.clearSource();
-        if (path !== null) await this.request(path);
+        if (source !== null) await this.request(source);
     }
 
     /**
@@ -271,14 +304,16 @@ export class MediaElementFollower {
         this.metadataReady = false;
         this.container = null;
         this.issuing = null;
+        this.seekStartedAt = null;
+        this.seekSeconds = 0;
         for (const unsubscribe of this.sourceUnsubscribers.splice(0)) unsubscribe();
         this.pause();
         this.element.removeAttribute('src');
         this.element.load();
     }
 
-    private request(path: string): Promise<void> {
-        const issuing = this.issue(path, this.generation);
+    private request(path: string, renew?: () => Promise<string>): Promise<void> {
+        const issuing = this.issue(path, this.generation, renew);
         this.issuing = issuing;
         const settle = (): void => {
             if (this.issuing === issuing) this.issuing = null;
@@ -287,12 +322,21 @@ export class MediaElementFollower {
         return issuing;
     }
 
-    private async issue(path: string, generation: number): Promise<void> {
+    private async issue(path: string, generation: number, renew?: () => Promise<string>): Promise<void> {
         this.container = containerOf(path);
         try {
-            const response = await media.getStreamUrl(path);
-            if (!this.isCurrent(generation)) return;
-            const { url } = unwrap(response);
+            let url: string;
+            if (isDirectUrl(path)) {
+                const address = renew ? await renew() : path;
+                if (!this.isCurrent(generation)) return;
+                if (!isDirectUrl(address)) throw new TypeError('renew must resolve with an http(s) address');
+                // Normalize as the element's src getter does, so matches() can compare them.
+                url = new URL(address).href;
+            } else {
+                const response = await media.getStreamUrl(path);
+                if (!this.isCurrent(generation)) return;
+                url = unwrap(response).url;
+            }
             // DOM events carry no source generation. Ignore callbacks whose assigned
             // or selected resource no longer matches this URL.
             const matches = (): boolean => this.isCurrent(generation) && this.element.src === url
@@ -330,11 +374,13 @@ export class MediaElementFollower {
         if (!error) return;
         // HTMLMediaElement hides HTTP status. A network error can mean an invalidated
         // token, so renew within a fixed budget; decode errors do not justify renewal.
-        if (error.code === 2 && this.renewals < MAX_RENEWALS) {
+        const direct = isDirectUrl(this.path);
+        const renew = direct ? this.renew ?? undefined : undefined;
+        if (error.code === 2 && this.renewals < MAX_RENEWALS && (!direct || renew)) {
             const path = this.path;
             this.renewals += 1;
             this.clearSource();
-            void this.request(path).catch(() => {});
+            void this.request(path, renew).catch(() => {});
             return;
         }
         this.fail(new Error(error.message || `Media playback failed (code ${error.code})`));
@@ -347,15 +393,28 @@ export class MediaElementFollower {
         const target = Math.max(0, Number.isFinite(duration) ? Math.min(rawTarget, duration) : rawTarget);
         const shouldPlay = this.clock.state === 'playing' && rawTarget >= 0 && (!Number.isFinite(duration) || rawTarget < duration);
         if (!shouldPlay) this.pause();
+        // Assigning currentTime aborts a seek in progress, so drift checks on a source slower to
+        // seek than the drift limit would restart the seek forever.
+        if (this.element.seeking && !hard) return;
         const drift = target - this.element.currentTime;
         // Assigning currentTime seeks even to the same position and drops readyState to
         // HAVE_METADATA until the frame is ready again, so a paused element tolerates the
         // same small drift as a playing one instead of seeking on every tick.
         const limit = shouldPlay ? LARGE_DRIFT_SECONDS : SMALL_DRIFT_SECONDS;
+        // Every seek decodes from the preceding keyframe, which can be minutes away, and the clock
+        // moves on meanwhile. Seeking again would leave a similar gap, so a gap that a rate change
+        // closes about as fast as the last seek took is not worth another seek.
+        const closable = shouldPlay && drift >= -this.seekSeconds
+            && drift <= this.seekSeconds * (MAX_CATCH_UP_RATE - 1);
         try {
-            if (hard || Math.abs(drift) >= limit) {
-                this.element.currentTime = target;
+            if (hard || (Math.abs(drift) >= limit && !closable)) {
+                // During playback the clock moves on while the seek runs.
+                const landing = shouldPlay ? target + Math.min(MAX_SEEK_LEAD_SECONDS, this.seekSeconds) : target;
+                this.element.currentTime = Number.isFinite(duration) ? Math.min(landing, duration) : landing;
+                this.seekStartedAt = performance.now();
                 this.element.playbackRate = 1;
+            } else if (shouldPlay && Math.abs(drift) >= limit) {
+                this.element.playbackRate = Math.min(MAX_CATCH_UP_RATE, Math.max(MIN_CATCH_UP_RATE, 1 + drift));
             } else if (shouldPlay) {
                 this.element.playbackRate = Math.abs(drift) <= SMALL_DRIFT_SECONDS
                     ? 1 : Math.min(1.05, Math.max(0.95, 1 + drift * 0.5));

@@ -8,7 +8,7 @@ import type { FbStopDetail } from './types.js';
  * Visual contract:
  * - One default slot for the icon (defaults to U+23F9 `⏹`).
  *
- * Emits `fb-stop` after the host call resolves.
+ * Emits `fb-stop` when the host reports success.
  */
 export class FbStopButton extends FbBaseElement {
     private _btn!: HTMLButtonElement;
@@ -38,7 +38,8 @@ export class FbStopButton extends FbBaseElement {
 
     private async _handleClick(): Promise<void> {
         try {
-            await getFb().player.stop();
+            const result = await getFb().player.stop();
+            if (result.success === false) return;
             this._emit<FbStopDetail>('fb-stop', {});
         } catch {
             /* A rejected host call does not emit `fb-stop`. */

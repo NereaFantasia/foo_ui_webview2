@@ -1,6 +1,7 @@
 import { FbBaseElement } from './FbBaseElement.js';
 import { formatTime } from './constants.js';
 import { getFb } from './runtime.js';
+import { trackKeyOf } from './trackKey.js';
 import type { JsonObject } from '../types/json.js';
 
 /**
@@ -55,7 +56,7 @@ export class FbPropertiesPanel extends FbBaseElement {
             let path = this.getAttribute('path');
             if (!path) {
                 const current = await fb.player.getCurrentTrack();
-                path = (current.success !== false && current.track?.path) || null;
+                path = (current.success !== false && trackKeyOf(current.track)) || null;
             }
             if (!path || path === this._trackPath) return;
             this._trackPath = path;

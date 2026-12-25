@@ -36,7 +36,9 @@ export type { ApiMethodMap } from './generated/index.js';
 export type { NativeFb2k } from './native.js';
 // The track row shared by every declared endpoint that returns whole tracks, from
 // src/api/schema/common.ts.
-export type { Track, TrackPartial } from './generated/schema-types.js';
+export type { LocatedTrack, Track, TrackPartial } from './generated/schema-types.js';
+// Colours of the Default UI or Columns UI host that holds a panel.
+export type { HostColours, HostColourScheme } from './generated/schema-types.js';
 export type {
     JitSessionSnapshot, JitSessionOperation, JitSessionAttempt,
     JitSessionNextEntry, JitSessionDiscovery,

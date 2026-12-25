@@ -64,10 +64,9 @@ interface ResizeState {
  * - {@link FbResizableHeader.columnIds} — column id list in current
  *   visual order.
  *
- * **Note**: drag/resize listeners are attached to `document` directly
- * (not via {@link FbBaseElement._listen}) so the cursor stays pinned
- * even when the mouse exits the component during a drag. The
- * paired `onUp` handler removes them.
+ * Both drags work with a mouse or a finger and continue outside the
+ * component. A long press with a finger opens the context menu without
+ * sorting.
  */
 export class FbResizableHeader extends FbBaseElement {
     private _cols: ColumnDescriptor[] = [];
@@ -90,6 +89,8 @@ export class FbResizableHeader extends FbBaseElement {
         startX: 0,
         startW: 0,
     };
+    /** Column that the `click` ending the current press sorts by; -1 for none. */
+    private _clickIdx = -1;
     private _ro: ResizeObserver | null = null;
 
     private _headerEl!: HTMLDivElement;
@@ -142,7 +143,7 @@ export class FbResizableHeader extends FbBaseElement {
             //     and colours (themes opt into opacity animations themselves)
             `<style>${FbBaseElement.baseCSS}` +
             `:host{display:block;user-select:none}` +
-            `[part=header]{display:grid;align-items:center;position:relative}` +
+            `[part=header]{display:grid;align-items:center;position:relative;touch-action:none}` +
             `[part~=cell]{display:flex;align-items:center;min-width:0;position:relative;cursor:default;box-sizing:border-box}` +
             `[part=resize-handle]{position:absolute;top:0;right:-4px;width:8px;height:100%;cursor:col-resize;z-index:5}` +
             `[part=sort-icon]{display:inline-flex;flex-shrink:0}` +
@@ -205,14 +206,14 @@ export class FbResizableHeader extends FbBaseElement {
     }
 
     protected override _setupEvents(): void {
-        this._listen<MouseEvent>(this._headerEl, 'mousedown', (e) => {
+        this._listen<PointerEvent>(this._headerEl, 'pointerdown', (e) => {
+            this._clickIdx = -1;
             if (e.button !== 0) return;
 
             const handle = (e.target as HTMLElement | null)?.closest<HTMLElement>(
                 '[part=resize-handle]',
             );
             if (handle) {
-                e.preventDefault();
                 this._startResize(e, parseInt(handle.dataset.index || '-1', 10));
                 return;
             }
@@ -226,6 +227,18 @@ export class FbResizableHeader extends FbBaseElement {
                 if (!col || col.fixed) return;
                 this._startDrag(e, idx);
             }
+        });
+
+        // A long press with a finger is released too, but no `click` follows it.
+        this._listen(this._headerEl, 'click', () => {
+            const col = this._cols[this._clickIdx];
+            this._clickIdx = -1;
+            if (col) this._toggleSort(col);
+        });
+
+        // Keeps the focus where it is while a column is resized.
+        this._listen<MouseEvent>(this._headerEl, 'mousedown', (e) => {
+            if ((e.target as HTMLElement | null)?.closest('[part=resize-handle]')) e.preventDefault();
         });
 
         this._listen<MouseEvent>(this._headerEl, 'contextmenu', (e) => {
@@ -267,12 +280,7 @@ export class FbResizableHeader extends FbBaseElement {
             .join(' ');
     }
 
-    /**
-     * `document`-level listeners are bound here (not via `_listen`) so
-     * the drag tracks cursor motion outside the component's bounding
-     * box. Cleanup happens in the paired `onUp` handler.
-     */
-    private _startResize(e: MouseEvent, idx: number): void {
+    private _startResize(e: PointerEvent, idx: number): void {
         this._resolveWidths();
         this._rz.active = true;
         this._rz.colIdx = idx;
@@ -282,7 +290,7 @@ export class FbResizableHeader extends FbBaseElement {
         document.body.style.cursor = 'col-resize';
         document.body.style.userSelect = 'none';
 
-        const onMove = (ev: MouseEvent): void => {
+        const onMove = (ev: PointerEvent): void => {
             const delta = ev.clientX - this._rz.startX;
             const newW = Math.max(50, this._rz.startW + delta);
             this._colWidths[this._rz.colIdx] = newW;
@@ -293,33 +301,32 @@ export class FbResizableHeader extends FbBaseElement {
                 gridTemplate: this.gridTemplate,
             });
         };
-        const onUp = (): void => {
+        const onEnd = (): void => {
             this._rz.active = false;
             this.removeAttribute('resizing');
             document.body.style.cursor = '';
             document.body.style.userSelect = '';
-            document.removeEventListener('mousemove', onMove);
-            document.removeEventListener('mouseup', onUp);
         };
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onUp);
+        this._trackPress(e, onMove, onEnd);
     }
 
-    private _startDrag(e: MouseEvent, idx: number): void {
+    private _startDrag(e: PointerEvent, idx: number): void {
         const d = this._drag;
         d.active = true;
         d.colIdx = idx;
         d.startX = e.clientX;
         d.startY = e.clientY;
         d.isDragging = false;
+        this._clickIdx = idx;
 
-        const onMove = (ev: MouseEvent): void => {
+        const onMove = (ev: PointerEvent): void => {
             const dx = Math.abs(ev.clientX - d.startX);
             const dy = Math.abs(ev.clientY - d.startY);
 
             // 5 px threshold: distinguish click from drag.
             if (!d.isDragging && (dx > 5 || dy > 5)) {
                 d.isDragging = true;
+                this._clickIdx = -1;
                 this.setAttribute('reordering', '');
                 document.body.style.cursor = 'grabbing';
                 document.body.style.userSelect = 'none';
@@ -355,9 +362,7 @@ export class FbResizableHeader extends FbBaseElement {
             }
         };
 
-        const onUp = (): void => {
-            document.removeEventListener('mousemove', onMove);
-            document.removeEventListener('mouseup', onUp);
+        const onEnd = (release: PointerEvent | null): void => {
             document.body.style.cursor = '';
             document.body.style.userSelect = '';
 
@@ -371,6 +376,7 @@ export class FbResizableHeader extends FbBaseElement {
             this.removeAttribute('reordering');
             d.active = false;
             d.isDragging = false;
+            if (!release) return;
 
             if (wasDragging && dropTarget >= 0 && fromIdx !== dropTarget) {
                 let toIdx = dropTarget;
@@ -395,30 +401,27 @@ export class FbResizableHeader extends FbBaseElement {
                         columns: this._cols.map((c) => c.id),
                     });
                 }
-            } else if (!wasDragging) {
-                // Click — toggle sort.
-                const col = this._cols[fromIdx];
-                if (col && col.sortable !== false && !col.fixed) {
-                    if (this._sortCol === col.id) {
-                        this._sortDir =
-                            this._sortDir === 'asc' ? 'desc' : 'asc';
-                    } else {
-                        this._sortCol = col.id;
-                        this._sortDir = 'asc';
-                    }
-                    this.setAttribute('sort-column', this._sortCol);
-                    this.setAttribute('sort-direction', this._sortDir);
-                    this._updateSortAttrs();
-                    this._emit<FbColumnSortDetail>('fb-column-sort', {
-                        column: this._sortCol,
-                        direction: this._sortDir,
-                    });
-                }
             }
         };
 
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onUp);
+        this._trackPress(e, onMove, onEnd);
+    }
+
+    private _toggleSort(col: ColumnDescriptor): void {
+        if (col.sortable === false || col.fixed) return;
+        if (this._sortCol === col.id) {
+            this._sortDir = this._sortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+            this._sortCol = col.id;
+            this._sortDir = 'asc';
+        }
+        this.setAttribute('sort-column', this._sortCol);
+        this.setAttribute('sort-direction', this._sortDir);
+        this._updateSortAttrs();
+        this._emit<FbColumnSortDetail>('fb-column-sort', {
+            column: this._sortCol,
+            direction: this._sortDir,
+        });
     }
 
     private _updateSortAttrs(): void {

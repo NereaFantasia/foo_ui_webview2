@@ -8,7 +8,7 @@ import type { FbPrevDetail } from './types.js';
  * Visual contract:
  * - One default slot for the icon (defaults to U+23EE `⏮`).
  *
- * Emits `fb-prev` after the host call resolves.
+ * Emits `fb-prev` when the host reports success.
  */
 export class FbPrevButton extends FbBaseElement {
     private _btn!: HTMLButtonElement;
@@ -38,7 +38,8 @@ export class FbPrevButton extends FbBaseElement {
 
     private async _handleClick(): Promise<void> {
         try {
-            await getFb().player.prev();
+            const result = await getFb().player.prev();
+            if (result.success === false) return;
             this._emit<FbPrevDetail>('fb-prev', {});
         } catch {
             /* A rejected host call does not emit `fb-prev`. */

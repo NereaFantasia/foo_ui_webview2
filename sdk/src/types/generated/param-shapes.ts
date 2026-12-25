@@ -542,6 +542,57 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "args": null
         }
     },
+    "credential.create": {
+        "keys": {
+            "name": null,
+            "label": null,
+            "fields": {
+                "keys": {
+                    "key": null,
+                    "label": null,
+                    "masked": null
+                },
+                "required": [
+                    "key",
+                    "label"
+                ]
+            }
+        },
+        "required": [
+            "name",
+            "label",
+            "fields"
+        ]
+    },
+    "credential.get": {
+        "keys": {
+            "name": null
+        },
+        "required": [
+            "name"
+        ]
+    },
+    "credential.list": {
+        "keys": {}
+    },
+    "credential.remove": {
+        "keys": {
+            "name": null
+        },
+        "required": [
+            "name"
+        ]
+    },
+    "credential.store": {
+        "keys": {
+            "name": null,
+            "fields": null
+        },
+        "required": [
+            "name",
+            "fields"
+        ]
+    },
     "cursor.isHidden": {
         "keys": {}
     },
@@ -671,13 +722,102 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "query"
         ]
     },
+    "dnd.cancelCopy": {
+        "keys": {
+            "copyId": null
+        },
+        "required": [
+            "copyId"
+        ]
+    },
+    "dnd.cancelResolve": {
+        "keys": {
+            "operationId": null
+        },
+        "required": [
+            "operationId"
+        ]
+    },
+    "dnd.commitCopy": {
+        "keys": {
+            "copyId": null
+        },
+        "required": [
+            "copyId"
+        ]
+    },
     "dnd.getCapabilities": {
         "keys": {}
+    },
+    "dnd.getCopyState": {
+        "keys": {
+            "copyId": null
+        },
+        "required": [
+            "copyId"
+        ]
+    },
+    "dnd.getHoverSummary": {
+        "keys": {
+            "sessionId": null
+        },
+        "required": [
+            "sessionId"
+        ]
     },
     "dnd.getPathsAsync": {
         "keys": {
             "sessionId": null
         }
+    },
+    "dnd.getPlaylistSnapshot": {
+        "keys": {
+            "playlistGuid": null,
+            "start": null,
+            "count": null
+        },
+        "required": [
+            "playlistGuid"
+        ]
+    },
+    "dnd.getReceiveState": {
+        "keys": {}
+    },
+    "dnd.getResolvedItems": {
+        "keys": {
+            "operationId": null,
+            "start": null,
+            "count": null
+        },
+        "required": [
+            "operationId"
+        ]
+    },
+    "dnd.getResolveState": {
+        "keys": {
+            "operationId": null
+        },
+        "required": [
+            "operationId"
+        ]
+    },
+    "dnd.prepareCopy": {
+        "keys": {
+            "resolveOperationId": null,
+            "playlistGuid": null,
+            "placement": null,
+            "position": null,
+            "contentVersion": null,
+            "effect": null,
+            "clearSelection": null,
+            "selectInserted": null,
+            "focusInserted": null
+        },
+        "required": [
+            "resolveOperationId",
+            "playlistGuid",
+            "placement"
+        ]
     },
     "dnd.prepareDrag": {
         "keys": {
@@ -687,8 +827,142 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "paths"
         ]
     },
+    "dnd.prepareNewPlaylistCopy": {
+        "keys": {
+            "resolveOperationId": null,
+            "name": null,
+            "clearSelection": null,
+            "selectInserted": null,
+            "focusInserted": null
+        },
+        "required": [
+            "resolveOperationId",
+            "name"
+        ]
+    },
+    "dnd.releaseCopy": {
+        "keys": {
+            "copyId": null
+        },
+        "required": [
+            "copyId"
+        ]
+    },
+    "dnd.releaseResolved": {
+        "keys": {
+            "operationId": null
+        },
+        "required": [
+            "operationId"
+        ]
+    },
+    "dnd.resolveAsync": {
+        "keys": {
+            "paths": null,
+            "handles": {
+                "keys": {
+                    "path": null,
+                    "subsong": null
+                },
+                "required": [
+                    "path"
+                ]
+            },
+            "rows": {
+                "keys": {
+                    "playlistGuid": null,
+                    "contentVersion": null,
+                    "indices": null
+                },
+                "required": [
+                    "playlistGuid",
+                    "contentVersion",
+                    "indices"
+                ]
+            },
+            "noFilter": null
+        }
+    },
+    "dnd.revokeReceiveRegion": {
+        "keys": {
+            "sessionId": null,
+            "layoutVersion": null
+        },
+        "required": [
+            "sessionId",
+            "layoutVersion"
+        ]
+    },
+    "dnd.setReceiveEnabled": {
+        "keys": {
+            "enabled": null
+        },
+        "required": [
+            "enabled"
+        ]
+    },
+    "dnd.setReceiveRegion": {
+        "keys": {
+            "sessionId": null,
+            "requestId": null,
+            "layoutVersion": null,
+            "targetId": null,
+            "rect": {
+                "keys": {
+                    "left": null,
+                    "top": null,
+                    "right": null,
+                    "bottom": null
+                },
+                "required": [
+                    "left",
+                    "top",
+                    "right",
+                    "bottom"
+                ]
+            },
+            "viewport": {
+                "keys": {
+                    "width": null,
+                    "height": null,
+                    "devicePixelRatio": null,
+                    "scale": null,
+                    "offsetX": null,
+                    "offsetY": null,
+                    "scrollX": null,
+                    "scrollY": null
+                },
+                "required": [
+                    "width",
+                    "height",
+                    "devicePixelRatio",
+                    "scale",
+                    "offsetX",
+                    "offsetY",
+                    "scrollX",
+                    "scrollY"
+                ]
+            }
+        },
+        "required": [
+            "sessionId",
+            "requestId",
+            "layoutVersion",
+            "targetId",
+            "rect",
+            "viewport"
+        ]
+    },
     "dnd.startDrag": {
         "keys": {}
+    },
+    "dnd.suggestPlaylistName": {
+        "keys": {
+            "operationId": null
+        },
+        "required": [
+            "operationId"
+        ]
     },
     "dsp.addDsp": {
         "keys": {
@@ -709,6 +983,9 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         "keys": {}
     },
     "dsp.getChain": {
+        "keys": {}
+    },
+    "dsp.getEqualizer": {
         "keys": {}
     },
     "dsp.getPresets": {
@@ -745,6 +1022,21 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         },
         "required": [
             "dsps"
+        ]
+    },
+    "dsp.setEqualizer": {
+        "keys": {
+            "gains": null,
+            "enabled": null
+        }
+    },
+    "dsp.showConfig": {
+        "keys": {
+            "index": null,
+            "guid": null
+        },
+        "required": [
+            "index"
         ]
     },
     "event.emit": {
@@ -954,6 +1246,28 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "saveTo"
         ]
     },
+    "http.fetch": {
+        "keys": {
+            "url": null,
+            "method": null,
+            "headers": null,
+            "body": null,
+            "bodyBase64": null,
+            "bodyFile": null,
+            "saveTo": null,
+            "connectTimeout": null,
+            "idleTimeout": null,
+            "totalTimeout": null,
+            "redirect": null,
+            "insecureTls": null,
+            "maxBytes": null,
+            "username": null,
+            "password": null
+        },
+        "required": [
+            "url"
+        ]
+    },
     "http.get": {
         "keys": {
             "url": null,
@@ -1024,6 +1338,16 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         },
         "required": [
             "url"
+        ]
+    },
+    "http.requestLocalAccess": {
+        "keys": {
+            "origin": null,
+            "reason": null
+        },
+        "required": [
+            "origin",
+            "reason"
         ]
     },
     "jitQueue.clear": {
@@ -1363,7 +1687,11 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "listId": null,
             "indices": null,
             "playlist": null,
-            "playlistGuid": null
+            "playlistGuid": null,
+            "clearSelection": null,
+            "selectInserted": null,
+            "focusInserted": null,
+            "replace": null
         },
         "required": [
             "listId"
@@ -1373,7 +1701,11 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         "keys": {
             "paths": null,
             "playlist": null,
-            "playlistGuid": null
+            "playlistGuid": null,
+            "clearSelection": null,
+            "selectInserted": null,
+            "focusInserted": null,
+            "replace": null
         },
         "required": [
             "paths"
@@ -1630,12 +1962,31 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "path"
         ]
     },
+    "media.getKeyframes": {
+        "keys": {
+            "path": null,
+            "trackId": null
+        },
+        "required": [
+            "path"
+        ]
+    },
     "media.getStreamUrl": {
         "keys": {
             "path": null
         },
         "required": [
             "path"
+        ]
+    },
+    "media.readSubtitleTrack": {
+        "keys": {
+            "path": null,
+            "trackId": null
+        },
+        "required": [
+            "path",
+            "trackId"
         ]
     },
     "menu.close": {
@@ -1808,6 +2159,24 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "tags"
         ]
     },
+    "metadata.setBrowseInfo": {
+        "keys": {
+            "tracks": {
+                "keys": {
+                    "path": null,
+                    "fields": null,
+                    "duration": null
+                },
+                "required": [
+                    "path",
+                    "fields"
+                ]
+            }
+        },
+        "required": [
+            "tracks"
+        ]
+    },
     "metadata.write": {
         "keys": {
             "path": null,
@@ -1878,6 +2247,9 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         "keys": {}
     },
     "output.getSettings": {
+        "keys": {}
+    },
+    "panel.getColours": {
         "keys": {}
     },
     "panel.getConfig": {
@@ -2037,7 +2409,10 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         "keys": {
             "playlist": null,
             "playlistGuid": null,
-            "handles": null
+            "handles": null,
+            "clearSelection": null,
+            "selectInserted": null,
+            "focusInserted": null
         },
         "required": [
             "handles"
@@ -2251,13 +2626,22 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "rows"
         ]
     },
+    "playlist.getUndoState": {
+        "keys": {
+            "playlist": null,
+            "playlistGuid": null
+        }
+    },
     "playlist.insertTracks": {
         "keys": {
             "playlist": null,
             "playlistGuid": null,
             "position": null,
             "handles": null,
-            "expectedVersion": null
+            "expectedVersion": null,
+            "clearSelection": null,
+            "selectInserted": null,
+            "focusInserted": null
         },
         "required": [
             "handles"
@@ -2273,6 +2657,13 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         "keys": {
             "playlist": null,
             "playlistGuid": null
+        }
+    },
+    "playlist.lock": {
+        "keys": {
+            "playlist": null,
+            "playlistGuid": null,
+            "operations": null
         }
     },
     "playlist.moveTracks": {
@@ -2450,6 +2841,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "playlistGuid": null
         }
     },
+    "playlist.unlock": {
+        "keys": {
+            "playlist": null,
+            "playlistGuid": null
+        }
+    },
     "port.connect": {
         "keys": {
             "name": null
@@ -2537,6 +2934,15 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 },
                 "required": [
                     "item"
+                ]
+            },
+            "list": {
+                "keys": {
+                    "listId": null,
+                    "indices": null
+                },
+                "required": [
+                    "listId"
                 ]
             },
             "position": null,
@@ -3463,7 +3869,9 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         }
     },
     "window.getBounds": {
-        "keys": {}
+        "keys": {
+            "windowId": null
+        }
     },
     "window.getCaptionButtonsWidth": {
         "keys": {}
@@ -3580,6 +3988,15 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "enabled": null
         }
     },
+    "window.setAspectRatio": {
+        "keys": {
+            "windowId": null,
+            "ratio": null
+        },
+        "required": [
+            "ratio"
+        ]
+    },
     "window.setBackdropPolicy": {
         "keys": {
             "windowId": null,
@@ -3603,6 +4020,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     },
     "window.setBounds": {
         "keys": {
+            "windowId": null,
             "x": null,
             "y": null,
             "width": null,

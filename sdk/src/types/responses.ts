@@ -39,8 +39,8 @@ import type {
     LibraryBrowseTreeSuccess,
 } from './generated/responses.js';
 import type {
-    AudioGenerateFullWaveformParams, HttpGetParams, LyricsGetParams, LyricsSaveParams, ShellExecParams,
-    ShellSpawnParams, WindowSetPopupBehaviorParams,
+    AudioGenerateFullWaveformParams, HttpGetParams, LyricsGetParams, LyricsSaveParams, PlaylistInsertTracksParams,
+    ShellExecParams, ShellSpawnParams, WindowSetPopupBehaviorParams,
 } from './generated/params.js';
 import type { SpectrumChannels, SpectrumOutput, SpectrumScale } from './overrides/audio.js';
 import type {
@@ -177,6 +177,13 @@ export type SelectionInfo = PlaylistGetSelectionResponse;
  * a path with an optional `|subsong:N` suffix, or the path and subsong apart.
  */
 export type PlaylistHandleRef = string | { path: string; subsong?: number };
+
+/**
+ * Selection and focus once `playlist.insertTracks`, `playlist.addHandles`,
+ * `library.addToPlaylist` or `library.addListToPlaylist` has inserted its tracks.
+ * Each option defaults to `false`; with none set, the selection and focus stay as they were.
+ */
+export type InsertedRowOptions = Pick<PlaylistInsertTracksParams, 'clearSelection' | 'selectInserted' | 'focusInserted'>;
 
 /**
  * Result of `selection.get`. The selection-manager API works on
@@ -500,11 +507,15 @@ export type ApiErrorCode =
     | 'NOT_FOUND'         // Target resource does not exist.
     | 'LOCKED'            // Playlist locked, etc.
     | 'NOT_SUPPORTED'     // The environment or the data does not support the operation.
-    | 'PANEL_MODE_UNSUPPORTED' // Called from a DUI/CUI panel; the method needs the standalone window.
+    | 'PANEL_MODE_UNSUPPORTED' // The operation requires a standalone window.
     | 'LIBRARY_DISABLED'  // Media library not enabled.
     | 'NO_ACTIVE_ITEM'    // No active playlist or track.
     | 'CONFLICT'          // Session state changed or a request ID cannot be reused.
     | 'NOT_OWNER'         // This document does not hold the current session control token.
+    | 'BUSY'              // Another operation is using the resource.
+    | 'RESOURCE_LIMIT'    // The request exceeds a host limit.
+    | 'OPERATION_PENDING' // The operation has not reached the required state.
+    | 'STALE_TARGET'      // The target no longer matches the expected state.
     // Operation failures
     | 'OPERATION_FAILED'  // Generic operation failure.
     | 'CANCELLED'         // The caller cancelled an async task.

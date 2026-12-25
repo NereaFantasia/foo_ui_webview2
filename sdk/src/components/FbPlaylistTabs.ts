@@ -73,6 +73,8 @@ export class FbPlaylistTabs extends FbBaseElement {
     private _loadQuery = 0;
     private _dragState: DragState | null = null;
     private _resizeState: ResizeState | null = null;
+    /** The current press moved a tab or its edge, so the `click` that ends it does not activate the tab. */
+    private _dragged = false;
     private _tabWidths: Record<string, number> = {};
 
     private _container!: HTMLDivElement;
@@ -85,7 +87,7 @@ export class FbPlaylistTabs extends FbBaseElement {
         root.innerHTML =
             `<style>${FbBaseElement.baseCSS}` +
             `:host{display:flex;overflow:hidden;align-items:stretch;width:100%;min-width:0}` +
-            `[part=tabs-container]{display:flex;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}` +
+            `[part=tabs-container]{display:flex;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;touch-action:none}` +
             `[part=tabs-container]::-webkit-scrollbar{display:none}` +
             `[part=tab]{cursor:pointer;display:inline-flex;align-items:center;flex-shrink:0;position:relative;box-sizing:border-box;user-select:none}` +
             `[part=drop-indicator]{position:absolute;top:0;bottom:0;width:2px;pointer-events:none;display:none;z-index:1}` +
@@ -110,7 +112,7 @@ export class FbPlaylistTabs extends FbBaseElement {
     protected override _setupEvents(): void {
         // ── Click activation ──
         this._listen<MouseEvent>(this._container, 'click', (e) => {
-            if (this._dragState?.started) return; // suppress click after drag
+            if (this._dragged) return;
             const tab = (e.target as HTMLElement | null)?.closest<HTMLElement>(
                 '[part=tab]',
             );
@@ -157,6 +159,7 @@ export class FbPlaylistTabs extends FbBaseElement {
 
         // ── Pointer-down dispatches resize vs drag ──
         this._listen<PointerEvent>(this._container, 'pointerdown', (e) => {
+            this._dragged = false;
             if (e.button !== 0) return;
             const tab = (e.target as HTMLElement | null)?.closest<HTMLElement>(
                 '[part=tab]',
@@ -201,6 +204,7 @@ export class FbPlaylistTabs extends FbBaseElement {
                 const delta = e.clientX - startX;
                 const newWidth = Math.max(40, startWidth + delta);
                 tabEl.style.width = newWidth + 'px';
+                if (Math.abs(delta) >= FbPlaylistTabs.DRAG_THRESHOLD) this._dragged = true;
                 return;
             }
             // Drag-reorder path
@@ -219,6 +223,7 @@ export class FbPlaylistTabs extends FbBaseElement {
                 )
                     return;
                 this._dragState.started = true;
+                this._dragged = true;
                 this.setAttribute('dragging', '');
                 this._dragState.tabEl.setPointerCapture(e.pointerId);
             }

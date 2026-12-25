@@ -3,16 +3,21 @@ import { getFb } from './runtime.js';
 import type { FbPauseDetail, FbPlayDetail } from './types.js';
 
 /**
- * `<fb-play-button>` — toggles between play and pause.
+ * `<fb-play-button>` toggles playback and shows the action available on the next click.
  *
- * Visual contract:
- * - Two slots, `play-icon` and `pause-icon`. The host shows whichever
- *   one matches the current playback state; the other is `hidden`.
- * - The host attribute `playing` is set/unset to mirror state, so
- *   themes can style via `fb-play-button[playing] { ... }`.
+ * On connection the button subscribes to `playback:stateChanged` and calls
+ * `fb.player.getState()`. It updates on every notification and when the
+ * initial read resolves, even if the state repeats. Each update emits a
+ * bubbling, composed event.
  *
- * Emits `fb-play` when entering the playing state, `fb-pause`
- * otherwise. Both events bubble through the Shadow DOM boundary.
+ * - For `playing`, the button shows `pause-icon` and emits `fb-play`.
+ *   The selector `fb-play-button[playing]` matches this state.
+ * - For `paused`, `stopped` or a failure response without a state, the
+ *   button clears `playing`, shows `play-icon` and emits `fb-pause`.
+ *
+ * A rejected initial read leaves the display unchanged and emits no event.
+ * Activating the button calls `fb.player.toggle()`. The result of that call
+ * never triggers either event directly.
  */
 export class FbPlayButton extends FbBaseElement {
     private _btn!: HTMLButtonElement;

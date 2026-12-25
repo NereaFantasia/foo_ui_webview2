@@ -12,7 +12,7 @@ import type { JsonValue } from '../json.js';
 
 import type { ApiFailure } from '../responses.js';
 
-import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ContainerAttachment, ContainerChapter, ContainerTrack, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, SpectrumDebugSubscription, SpectrumDebugTarget, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
+import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ContainerAttachment, ContainerChapter, ContainerTrack, CredentialEntry, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DndHoverCounts, DndPlaylistItem, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, HostColours, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, ResolvedItem, SpectrumDebugSubscription, SpectrumDebugTarget, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, VideoKeyframe, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
 
 /**
  * Successful response from `artwork.getAvailableArtwork`.
@@ -1435,6 +1435,81 @@ export interface ConsoleWarnSuccess {
 export type ConsoleWarnResponse = ConsoleWarnSuccess | ApiFailure;
 
 /**
+ * Successful response from `credential.create`.
+ */
+export interface CredentialCreateSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether the user saved the credential; `false` when they cancelled. */
+    saved: boolean;
+}
+
+/**
+ * Response from `credential.create`: `CredentialCreateSuccess`, or `ApiFailure` when the call failed.
+ */
+export type CredentialCreateResponse = CredentialCreateSuccess | ApiFailure;
+
+/**
+ * Successful response from `credential.get`.
+ */
+export interface CredentialGetSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether the credential is saved and could be decrypted. */
+    found: boolean;
+    /** Field names and values. Absent when `found` is `false`. */
+    fields?: Record<string, string>;
+    /** When the credential was last saved, in milliseconds since the Unix epoch. Absent when `found` is `false`. */
+    updatedAt?: number;
+}
+
+/**
+ * Response from `credential.get`: `CredentialGetSuccess`, or `ApiFailure` when the call failed.
+ */
+export type CredentialGetResponse = CredentialGetSuccess | ApiFailure;
+
+/**
+ * Successful response from `credential.list`.
+ */
+export interface CredentialListSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** The saved credentials, ordered by name. */
+    credentials: CredentialEntry[];
+}
+
+/**
+ * Response from `credential.list`: `CredentialListSuccess`, or `ApiFailure` when the call failed.
+ */
+export type CredentialListResponse = CredentialListSuccess | ApiFailure;
+
+/**
+ * Successful response from `credential.remove`.
+ */
+export interface CredentialRemoveSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+}
+
+/**
+ * Response from `credential.remove`: `CredentialRemoveSuccess`, or `ApiFailure` when the call failed.
+ */
+export type CredentialRemoveResponse = CredentialRemoveSuccess | ApiFailure;
+
+/**
+ * Successful response from `credential.store`.
+ */
+export interface CredentialStoreSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+}
+
+/**
+ * Response from `credential.store`: `CredentialStoreSuccess`, or `ApiFailure` when the call failed.
+ */
+export type CredentialStoreResponse = CredentialStoreSuccess | ApiFailure;
+
+/**
  * Successful response from `cursor.isHidden`.
  */
 export interface CursorIsHiddenSuccess {
@@ -1470,7 +1545,7 @@ export type CursorSetHiddenResponse = CursorSetHiddenSuccess | ApiFailure;
 export interface DialogConfirmSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Zero-based index of the clicked button in `buttons`. `-1` only when not even the fallback message box could be shown. */
+    /** Zero-based index of the clicked button in `buttons`. `-1` only when the dialog could not be shown. */
     response: number;
 }
 
@@ -1844,6 +1919,65 @@ export interface DiscoverySearchCommandsSuccess {
 export type DiscoverySearchCommandsResponse = DiscoverySearchCommandsSuccess | ApiFailure;
 
 /**
+ * Successful response from `dnd.cancelCopy`.
+ * @experimental
+ */
+export interface DndCancelCopySuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Recorded cancellation request; terminal calls leave it unchanged. */
+    cancellationRequested: boolean;
+    /** Creation or backup was already entered; zero-side-effect cancellation is no longer guaranteed. */
+    tooLate: boolean;
+    /** Actual current state. */
+    status: "prepared" | "pending" | "committing" | "completed" | "partial" | "cancelled" | "failed" | "unknown";
+}
+
+/**
+ * Response from `dnd.cancelCopy`: `DndCancelCopySuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndCancelCopyResponse = DndCancelCopySuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.cancelResolve`.
+ * @experimental
+ */
+export interface DndCancelResolveSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether result cancellation has been requested. */
+    cancellationRequested: boolean;
+    /** Whether an actual native callback is still outstanding. */
+    nativePending: boolean;
+}
+
+/**
+ * Response from `dnd.cancelResolve`: `DndCancelResolveSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndCancelResolveResponse = DndCancelResolveSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.commitCopy`.
+ * @experimental
+ */
+export interface DndCommitCopySuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Opaque COPY ticket. */
+    copyId: string;
+    /** Current state; pending is acceptance, not completion. */
+    status: "prepared" | "pending" | "committing" | "completed" | "partial" | "cancelled" | "failed" | "unknown";
+}
+
+/**
+ * Response from `dnd.commitCopy`: `DndCommitCopySuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndCommitCopyResponse = DndCommitCopySuccess | ApiFailure;
+
+/**
  * Successful response from `dnd.getCapabilities`.
  */
 export interface DndGetCapabilitiesSuccess {
@@ -1869,6 +2003,98 @@ export interface DndGetCapabilitiesSuccess {
 export type DndGetCapabilitiesResponse = DndGetCapabilitiesSuccess | ApiFailure;
 
 /**
+ * Successful response from `dnd.getCopyState`.
+ * @experimental
+ */
+export interface DndGetCopyStateSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Opaque COPY ticket. */
+    copyId: string;
+    /** Recorded state; unknown must never be automatically retried. */
+    status: "prepared" | "pending" | "committing" | "completed" | "partial" | "cancelled" | "failed" | "unknown";
+    /** Whether cancellation was requested. */
+    cancellationRequested: boolean;
+    /** Requested source count, not proof of inserted count. */
+    count: number;
+    /** Requested target GUID; empty for a new-playlist ticket. */
+    playlistGuid: string;
+    /** Entered the native undo backup call. */
+    backupAttempted: boolean;
+    /** Backup returned normally, without proving undo history is reversible. */
+    backupReturned: boolean;
+    /** Undo history may have changed, even if insertion failed. */
+    undoHistoryMayHaveChanged: boolean;
+    /** Requested selection combination was confirmed; false is not proof of no effect. */
+    selectionApplied: boolean;
+    /** Requested focus was confirmed; false is not proof of no effect. */
+    focusApplied: boolean;
+    /** Confirmed target, omitted when unknown. */
+    actualPlaylistGuid?: string;
+    /** Observed inserted count, never inferred from the requested count. */
+    insertedCount?: number;
+    /** Confirmed zero-based insertion position; absent for empty sources. */
+    position?: number;
+    /** Failure code when known. */
+    failureCode?: string;
+    /** Exact requested name, present only for a new-playlist ticket. */
+    newPlaylistName?: string;
+    /** Entered the native playlist creation call. */
+    creationAttempted: boolean;
+    /** Creation returned normally; later verification can still fail. */
+    creationReturned: boolean;
+    /** Creation and its GUID were confirmed; false does not rule out an unknown creation effect. */
+    playlistCreated: boolean;
+    /** Requested effect. */
+    effect: "copy" | "move";
+    /** Rows a same-playlist MOVE was observed to move; insertedCount stays absent. */
+    movedCount?: number;
+    /** Entered the source playlist's undo backup; its undo history may have changed. */
+    sourceRemovalAttempted: boolean;
+    /** The source row removal call returned. */
+    sourceRemovalReturned: boolean;
+    /** Source rows confirmed removed; 0 when none were. Absent with sourceFailureCode when the removal call was entered but its effect could not be confirmed, so rows may have been removed. */
+    sourceRemovedCount?: number;
+    /** Why source removal did not complete after a confirmed insertion; the status is then partial. sourceRemovedCount tells whether the rows were kept. */
+    sourceFailureCode?: string;
+}
+
+/**
+ * Response from `dnd.getCopyState`: `DndGetCopyStateSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndGetCopyStateResponse = DndGetCopyStateSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.getHoverSummary`.
+ * @experimental
+ */
+export interface DndGetHoverSummarySuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Actual Enter session belonging to this document. */
+    sessionId: string;
+    /** Query again while pending; unavailable does not mean an empty payload. */
+    state: "pending" | "ready" | "unavailable";
+    /** Counts describe only the CF_HDROP snapshot captured at Enter. */
+    basis: "enter-file-list";
+    /** User filtering and successful decoding are not established by this query. */
+    addability: "unknown";
+    /** File-list entries, not expanded track count; omitted when the count is unknown. */
+    total?: number;
+    /** Mutually exclusive categories whose sum equals total; present only when ready. */
+    counts?: DndHoverCounts;
+    /** Why classification was unavailable, without disclosing paths. */
+    reason?: "no-file-list" | "input-limit" | "classification-failed";
+}
+
+/**
+ * Response from `dnd.getHoverSummary`: `DndGetHoverSummarySuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndGetHoverSummaryResponse = DndGetHoverSummarySuccess | ApiFailure;
+
+/**
  * Successful response from `dnd.getPathsAsync`.
  */
 export interface DndGetPathsAsyncSuccess {
@@ -1890,6 +2116,147 @@ export interface DndGetPathsAsyncSuccess {
 export type DndGetPathsAsyncResponse = DndGetPathsAsyncSuccess | ApiFailure;
 
 /**
+ * Successful response from `dnd.getPlaylistSnapshot`.
+ * @experimental
+ */
+export interface DndGetPlaylistSnapshotSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Confirmed playlist GUID. */
+    playlistGuid: string;
+    /** Opaque content version; selection and focus do not advance it. */
+    contentVersion: string;
+    /** Requested start, unchanged. */
+    start: number;
+    /** Actual continuous item count, limited by a 64 KiB response budget. */
+    count: number;
+    /** Total playlist item count. */
+    total: number;
+    /** Continuous page; MediaRead rejection fails the whole page. */
+    items: DndPlaylistItem[];
+}
+
+/**
+ * Response from `dnd.getPlaylistSnapshot`: `DndGetPlaylistSnapshotSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndGetPlaylistSnapshotResponse = DndGetPlaylistSnapshotSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.getReceiveState`.
+ * @experimental
+ */
+export interface DndGetReceiveStateSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether subsequent Enter callbacks use native reception. */
+    enabled: boolean;
+    /** Accepted means owned input was queued, not that parsing or COPY completed. */
+    status: "idle" | "hovering" | "accepted" | "rejected" | "ended";
+    /** Format check only; does not guarantee readable media. */
+    supported: boolean;
+    /** SDK format classification, not source authorization. */
+    nativeSource: boolean;
+    /** Highest retired layout version. */
+    retiredThrough: number;
+    /** Latest gesture in this document. */
+    sessionId?: string;
+    /** Query to answer; absent when no query is pending. */
+    requestId?: string;
+    /** Remaining query lifetime; reads do not extend it. */
+    requestExpiresInMs?: number;
+    /** Last authorized layout; its grant may have expired. */
+    layoutVersion?: number;
+    /** Last authorized page target. */
+    targetId?: string;
+    /** Use existing resolve methods to query this document-owned operation. */
+    operationId?: string;
+    /** Reason for rejection when known. */
+    failureCode?: string;
+}
+
+/**
+ * Response from `dnd.getReceiveState`: `DndGetReceiveStateSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndGetReceiveStateResponse = DndGetReceiveStateSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.getResolvedItems`.
+ * @experimental
+ */
+export interface DndGetResolvedItemsSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Opaque operation identifier. */
+    operationId: string;
+    /** Requested zero-based start, echoed unchanged. */
+    start: number;
+    /** Actual item count; advance by start + count to read the next page. */
+    count: number;
+    /** Total number of items in the ready collection. */
+    total: number;
+    /** Continuous prefix fitting the requested count and response budget. */
+    items: ResolvedItem[];
+}
+
+/**
+ * Response from `dnd.getResolvedItems`: `DndGetResolvedItemsSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndGetResolvedItemsResponse = DndGetResolvedItemsSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.getResolveState`.
+ * @experimental
+ */
+export interface DndGetResolveStateSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Current operation state. */
+    status: "pending" | "ready" | "cancelled" | "failed";
+    /** Whether result cancellation has been requested. */
+    cancellationRequested: boolean;
+    /** True until an actual native callback reaches the main thread. False does not imply the work slot is free: result validation can still be pending. */
+    nativePending: boolean;
+    /** Item count, present only for ready results. */
+    count?: number;
+    /** Failure reason, present only for failed results. */
+    failureCode?: string;
+}
+
+/**
+ * Response from `dnd.getResolveState`: `DndGetResolveStateSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndGetResolveStateResponse = DndGetResolveStateSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.prepareCopy`.
+ * @experimental
+ */
+export interface DndPrepareCopySuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Opaque COPY ticket. */
+    copyId: string;
+    /** Prepared without playlist writes. */
+    status: "prepared";
+    /** Requested source count. */
+    count: number;
+    /** Target playlist GUID. */
+    playlistGuid: string;
+    /** Remaining lifetime in milliseconds; reads do not extend it. */
+    expiresInMs: number;
+}
+
+/**
+ * Response from `dnd.prepareCopy`: `DndPrepareCopySuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndPrepareCopyResponse = DndPrepareCopySuccess | ApiFailure;
+
+/**
  * Successful response from `dnd.prepareDrag`.
  */
 export interface DndPrepareDragSuccess {
@@ -1905,6 +2272,197 @@ export interface DndPrepareDragSuccess {
 export type DndPrepareDragResponse = DndPrepareDragSuccess | ApiFailure;
 
 /**
+ * Successful response from `dnd.prepareNewPlaylistCopy`.
+ * @experimental
+ */
+export interface DndPrepareNewPlaylistCopySuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Opaque COPY ticket accepted by commitCopy and the other COPY methods. */
+    copyId: string;
+    /** Prepared without creating a playlist. */
+    status: "prepared";
+    /** Requested source count; zero will not create a playlist. */
+    count: number;
+    /** Exact requested playlist name. */
+    name: string;
+    /** Remaining lifetime in milliseconds; reads do not extend it. */
+    expiresInMs: number;
+}
+
+/**
+ * Response from `dnd.prepareNewPlaylistCopy`: `DndPrepareNewPlaylistCopySuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndPrepareNewPlaylistCopyResponse = DndPrepareNewPlaylistCopySuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.releaseCopy`.
+ * @experimental
+ */
+export interface DndReleaseCopySuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+}
+
+/**
+ * Response from `dnd.releaseCopy`: `DndReleaseCopySuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndReleaseCopyResponse = DndReleaseCopySuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.releaseResolved`.
+ * @experimental
+ */
+export interface DndReleaseResolvedSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+}
+
+/**
+ * Response from `dnd.releaseResolved`: `DndReleaseResolvedSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndReleaseResolvedResponse = DndReleaseResolvedSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.resolveAsync`.
+ * @experimental
+ */
+export interface DndResolveAsyncSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Opaque operation identifier. */
+    operationId: string;
+    /** Current operation state. */
+    status: "pending";
+}
+
+/**
+ * Response from `dnd.resolveAsync`: `DndResolveAsyncSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndResolveAsyncResponse = DndResolveAsyncSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.revokeReceiveRegion`.
+ * @experimental
+ */
+export interface DndRevokeReceiveRegionSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether subsequent Enter callbacks use native reception. */
+    enabled: boolean;
+    /** Accepted means owned input was queued, not that parsing or COPY completed. */
+    status: "idle" | "hovering" | "accepted" | "rejected" | "ended";
+    /** Format check only; does not guarantee readable media. */
+    supported: boolean;
+    /** SDK format classification, not source authorization. */
+    nativeSource: boolean;
+    /** Highest retired layout version. */
+    retiredThrough: number;
+    /** Latest gesture in this document. */
+    sessionId?: string;
+    /** Query to answer; absent when no query is pending. */
+    requestId?: string;
+    /** Remaining query lifetime; reads do not extend it. */
+    requestExpiresInMs?: number;
+    /** Last authorized layout; its grant may have expired. */
+    layoutVersion?: number;
+    /** Last authorized page target. */
+    targetId?: string;
+    /** Use existing resolve methods to query this document-owned operation. */
+    operationId?: string;
+    /** Reason for rejection when known. */
+    failureCode?: string;
+}
+
+/**
+ * Response from `dnd.revokeReceiveRegion`: `DndRevokeReceiveRegionSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndRevokeReceiveRegionResponse = DndRevokeReceiveRegionSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.setReceiveEnabled`.
+ * @experimental
+ */
+export interface DndSetReceiveEnabledSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether subsequent Enter callbacks use native reception. */
+    enabled: boolean;
+    /** Accepted means owned input was queued, not that parsing or COPY completed. */
+    status: "idle" | "hovering" | "accepted" | "rejected" | "ended";
+    /** Format check only; does not guarantee readable media. */
+    supported: boolean;
+    /** SDK format classification, not source authorization. */
+    nativeSource: boolean;
+    /** Highest retired layout version. */
+    retiredThrough: number;
+    /** Latest gesture in this document. */
+    sessionId?: string;
+    /** Query to answer; absent when no query is pending. */
+    requestId?: string;
+    /** Remaining query lifetime; reads do not extend it. */
+    requestExpiresInMs?: number;
+    /** Last authorized layout; its grant may have expired. */
+    layoutVersion?: number;
+    /** Last authorized page target. */
+    targetId?: string;
+    /** Use existing resolve methods to query this document-owned operation. */
+    operationId?: string;
+    /** Reason for rejection when known. */
+    failureCode?: string;
+}
+
+/**
+ * Response from `dnd.setReceiveEnabled`: `DndSetReceiveEnabledSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndSetReceiveEnabledResponse = DndSetReceiveEnabledSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.setReceiveRegion`.
+ * @experimental
+ */
+export interface DndSetReceiveRegionSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether subsequent Enter callbacks use native reception. */
+    enabled: boolean;
+    /** Accepted means owned input was queued, not that parsing or COPY completed. */
+    status: "idle" | "hovering" | "accepted" | "rejected" | "ended";
+    /** Format check only; does not guarantee readable media. */
+    supported: boolean;
+    /** SDK format classification, not source authorization. */
+    nativeSource: boolean;
+    /** Highest retired layout version. */
+    retiredThrough: number;
+    /** Latest gesture in this document. */
+    sessionId?: string;
+    /** Query to answer; absent when no query is pending. */
+    requestId?: string;
+    /** Remaining query lifetime; reads do not extend it. */
+    requestExpiresInMs?: number;
+    /** Last authorized layout; its grant may have expired. */
+    layoutVersion?: number;
+    /** Last authorized page target. */
+    targetId?: string;
+    /** Use existing resolve methods to query this document-owned operation. */
+    operationId?: string;
+    /** Reason for rejection when known. */
+    failureCode?: string;
+}
+
+/**
+ * Response from `dnd.setReceiveRegion`: `DndSetReceiveRegionSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndSetReceiveRegionResponse = DndSetReceiveRegionSuccess | ApiFailure;
+
+/**
  * Successful response from `dnd.startDrag`.
  */
 export interface DndStartDragSuccess {
@@ -1916,6 +2474,25 @@ export interface DndStartDragSuccess {
  * Response from `dnd.startDrag`: `DndStartDragSuccess`, or `ApiFailure` when the call failed.
  */
 export type DndStartDragResponse = DndStartDragSuccess | ApiFailure;
+
+/**
+ * Successful response from `dnd.suggestPlaylistName`.
+ * @experimental
+ */
+export interface DndSuggestPlaylistNameSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether foobar2000 suggested a name. */
+    available: boolean;
+    /** Suggested name, or an empty string when unavailable. */
+    name: string;
+}
+
+/**
+ * Response from `dnd.suggestPlaylistName`: `DndSuggestPlaylistNameSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type DndSuggestPlaylistNameResponse = DndSuggestPlaylistNameSuccess | ApiFailure;
 
 /**
  * Successful response from `dsp.addDsp`.
@@ -1986,6 +2563,27 @@ export interface DspGetChainSuccess {
  * Response from `dsp.getChain`: `DspGetChainSuccess`, or `ApiFailure` when the call failed.
  */
 export type DspGetChainResponse = DspGetChainSuccess | ApiFailure;
+
+/**
+ * Successful response from `dsp.getEqualizer`.
+ */
+export interface DspGetEqualizerSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether the built-in equalizer is installed and stores its settings in the 18-band format this API reads and writes. */
+    available: boolean;
+    /** Whether the active chain holds an equalizer entry. */
+    enabled: boolean;
+    /** Gain of each band in dB, in the order of `frequencies`; `null` when the equalizer is not enabled or not available. Reported as the equalizer applies its stored settings, which other writers can place outside −20 to 20. */
+    gains: number[] | null;
+    /** Center frequency of each band in Hz, from 55 to 20000. */
+    frequencies: number[];
+}
+
+/**
+ * Response from `dsp.getEqualizer`: `DspGetEqualizerSuccess`, or `ApiFailure` when the call failed.
+ */
+export type DspGetEqualizerResponse = DspGetEqualizerSuccess | ApiFailure;
 
 /**
  * Successful response from `dsp.getPresets`.
@@ -2060,12 +2658,50 @@ export interface DspSetChainSuccess {
 export type DspSetChainResponse = DspSetChainSuccess | ApiFailure;
 
 /**
+ * Successful response from `dsp.setEqualizer`.
+ */
+export interface DspSetEqualizerSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether the built-in equalizer is installed and stores its settings in the 18-band format this API reads and writes. */
+    available: boolean;
+    /** Whether the active chain holds an equalizer entry. */
+    enabled: boolean;
+    /** Gain of each band in dB, in the order of `frequencies`; `null` when the equalizer is not enabled or not available. Reported as the equalizer applies its stored settings, which other writers can place outside −20 to 20. */
+    gains: number[] | null;
+    /** Center frequency of each band in Hz, from 55 to 20000. */
+    frequencies: number[];
+}
+
+/**
+ * Response from `dsp.setEqualizer`: `DspSetEqualizerSuccess`, or `ApiFailure` when the call failed.
+ */
+export type DspSetEqualizerResponse = DspSetEqualizerSuccess | ApiFailure;
+
+/**
+ * Successful response from `dsp.showConfig`.
+ */
+export interface DspShowConfigSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether the last preset accepted by the dialog session differs from the initial preset. */
+    changed: boolean;
+    /** Whether an attempt to apply settings found that the index was out of range or held a different processor GUID. The host discards that change and subsequent changes. */
+    targetGone: boolean;
+}
+
+/**
+ * Response from `dsp.showConfig`: `DspShowConfigSuccess`, or `ApiFailure` when the call failed.
+ */
+export type DspShowConfigResponse = DspShowConfigSuccess | ApiFailure;
+
+/**
  * Successful response from `event.emit`.
  */
 export interface EventEmitSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** How many windows the event was sent to, counted from the open windows. */
+    /** Number of windows targeted by the broadcast, excluding the sender when requested and identified. */
     recipients: number;
 }
 
@@ -2403,6 +3039,21 @@ export interface HttpDownloadSuccess {
 export type HttpDownloadResponse = HttpDownloadSuccess | ApiFailure;
 
 /**
+ * Successful response from `http.fetch`.
+ */
+export interface HttpFetchSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Id of the request. Its events and `http.abort` use it. */
+    requestId: string;
+}
+
+/**
+ * Response from `http.fetch`: `HttpFetchSuccess`, or `ApiFailure` when the call failed.
+ */
+export type HttpFetchResponse = HttpFetchSuccess | ApiFailure;
+
+/**
  * Successful response from `http.get`.
  */
 export interface HttpGetSuccess {
@@ -2528,6 +3179,21 @@ export interface HttpPutSuccess {
  * Response from `http.put`: `HttpPutSuccess`, or `ApiFailure` when the call failed.
  */
 export type HttpPutResponse = HttpPutSuccess | ApiFailure;
+
+/**
+ * Successful response from `http.requestLocalAccess`.
+ */
+export interface HttpRequestLocalAccessSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Whether the page may reach the endpoint through `http.fetch`. */
+    granted: boolean;
+}
+
+/**
+ * Response from `http.requestLocalAccess`: `HttpRequestLocalAccessSuccess`, or `ApiFailure` when the call failed.
+ */
+export type HttpRequestLocalAccessResponse = HttpRequestLocalAccessSuccess | ApiFailure;
 
 /**
  * Successful response from `jitQueue.clear`.
@@ -3599,7 +4265,7 @@ export interface LibraryGetStatusSuccess {
     success: true;
     /** Whether the media library is enabled. */
     enabled: boolean;
-    /** Whether foobar2000 has finished loading the library at startup. Prior to completion, `library:itemsAdded` announces loaded tracks rather than newly added ones. */
+    /** Whether foobar2000 has finished loading the library at startup. Until then, `library.*` methods see only the tracks loaded so far, so an empty result does not mean an empty library, and `library:itemsAdded` announces loaded tracks rather than newly added ones. */
     initialized: boolean;
     /** Always `false`; the host does not report scanning. */
     scanning: boolean;
@@ -3898,6 +4564,29 @@ export interface MediaGetContainerInfoSuccess {
 export type MediaGetContainerInfoResponse = MediaGetContainerInfoSuccess | ApiFailure;
 
 /**
+ * Successful response from `media.getKeyframes`.
+ * @experimental
+ */
+export interface MediaGetKeyframesSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Track the keyframes belong to. */
+    trackId: string;
+    /** RFC 6381 codecs value, for VideoDecoderConfig.codec. */
+    codec: string;
+    /** Base64 of the avcC, hvcC or av1C record, for VideoDecoderConfig.description; absent for other codecs. */
+    description?: string;
+    /** Keyframes in presentation order. */
+    keyframes: VideoKeyframe[];
+}
+
+/**
+ * Response from `media.getKeyframes`: `MediaGetKeyframesSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type MediaGetKeyframesResponse = MediaGetKeyframesSuccess | ApiFailure;
+
+/**
  * Successful response from `media.getStreamUrl`.
  * @experimental
  */
@@ -3917,6 +4606,25 @@ export interface MediaGetStreamUrlSuccess {
  * @experimental
  */
 export type MediaGetStreamUrlResponse = MediaGetStreamUrlSuccess | ApiFailure;
+
+/**
+ * Successful response from `media.readSubtitleTrack`.
+ * @experimental
+ */
+export interface MediaReadSubtitleTrackSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Format of text. */
+    format: "srt" | "ass" | "vtt";
+    /** The complete subtitle file. */
+    text: string;
+}
+
+/**
+ * Response from `media.readSubtitleTrack`: `MediaReadSubtitleTrackSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type MediaReadSubtitleTrackResponse = MediaReadSubtitleTrackSuccess | ApiFailure;
 
 /**
  * Successful response from `menu.close`.
@@ -4275,6 +4983,19 @@ export interface MetadataRemoveTagSuccess {
 export type MetadataRemoveTagResponse = MetadataRemoveTagSuccess | ApiFailure;
 
 /**
+ * Successful response from `metadata.setBrowseInfo`.
+ */
+export interface MetadataSetBrowseInfoSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+}
+
+/**
+ * Response from `metadata.setBrowseInfo`: `MetadataSetBrowseInfoSuccess`, or `ApiFailure` when the call failed.
+ */
+export type MetadataSetBrowseInfoResponse = MetadataSetBrowseInfoSuccess | ApiFailure;
+
+/**
  * Successful response from `metadata.write`.
  */
 export interface MetadataWriteSuccess {
@@ -4503,6 +5224,25 @@ export interface OutputGetSettingsSuccess {
  * Response from `output.getSettings`: `OutputGetSettingsSuccess`, or `ApiFailure` when the call failed.
  */
 export type OutputGetSettingsResponse = OutputGetSettingsSuccess | ApiFailure;
+
+/**
+ * Successful response from `panel.getColours`.
+ */
+export interface PanelGetColoursSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** `dui` for a Default UI element, `cui` for a Columns UI panel. */
+    host: "dui" | "cui";
+    /** Whether the host's dark mode is on. Always `false` on Columns UI before 2.0. */
+    darkMode: boolean;
+    /** The colours, each as `#RRGGBB`. Columns UI panels report the global colours. */
+    colours: HostColours;
+}
+
+/**
+ * Response from `panel.getColours`: `PanelGetColoursSuccess`, or `ApiFailure` when the call failed.
+ */
+export type PanelGetColoursResponse = PanelGetColoursSuccess | ApiFailure;
 
 /**
  * Successful response from `panel.getConfig`.
@@ -5331,6 +6071,8 @@ export interface PlaylistGetActiveSuccess {
     isPlaying?: boolean;
     /** Whether it carries a lock. */
     isLocked?: boolean;
+    /** Whether it allows reordering its tracks: `reorder` is absent from its `blockedOperations` in `playlist.getLockInfo`. `true` when it carries no lock. */
+    canReorder?: boolean;
     /** Total length of its tracks in seconds; tracks of unknown length count as `0`. */
     duration?: number;
 }
@@ -5549,6 +6291,12 @@ export interface PlaylistGetLockInfoSuccess {
     playlistGuid: string;
     /** Whether it carries a lock. */
     isLocked: boolean;
+    /** Whether it allows reordering its tracks: `reorder` is absent from its `blockedOperations` in `playlist.getLockInfo`. `true` when it carries no lock. */
+    canReorder: boolean;
+    /** Operations covered by the playlist lock. Empty for an unlocked playlist. `replace` means replacing a track in place. With `defaultAction`, the lock can handle a track's default action or let normal playback proceed. Only the host can change tracks on the `jitQueue` shadow playlist and `__webview_restore__` playlists, so these also block `add`, `remove`, `reorder` and `replace`. */
+    blockedOperations: Array<"add" | "remove" | "reorder" | "replace" | "rename" | "removePlaylist" | "defaultAction">;
+    /** Whether the lock was placed by `playlist.lock`, so that `playlist.unlock` can remove it. */
+    pageLock: boolean;
 }
 
 /**
@@ -5603,6 +6351,8 @@ export interface PlaylistGetPlayingSuccess {
     isPlaying?: boolean;
     /** Whether it carries a lock. */
     isLocked?: boolean;
+    /** Whether it allows reordering its tracks: `reorder` is absent from its `blockedOperations` in `playlist.getLockInfo`. `true` when it carries no lock. */
+    canReorder?: boolean;
     /** Total length of its tracks in seconds; tracks of unknown length count as `0`. */
     duration?: number;
 }
@@ -5726,6 +6476,27 @@ export interface PlaylistGetTracksAtSuccess {
 export type PlaylistGetTracksAtResponse = PlaylistGetTracksAtSuccess | ApiFailure;
 
 /**
+ * Successful response from `playlist.getUndoState`.
+ */
+export interface PlaylistGetUndoStateSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Index of the playlist. */
+    playlist: number;
+    /** Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. */
+    playlistGuid: string;
+    /** Whether the playlist has a change to undo. */
+    canUndo: boolean;
+    /** Whether the playlist has a change to redo. */
+    canRedo: boolean;
+}
+
+/**
+ * Response from `playlist.getUndoState`: `PlaylistGetUndoStateSuccess`, or `ApiFailure` when the call failed.
+ */
+export type PlaylistGetUndoStateResponse = PlaylistGetUndoStateSuccess | ApiFailure;
+
+/**
  * Successful response from `playlist.insertTracks`.
  */
 export interface PlaylistInsertTracksSuccess {
@@ -5791,6 +6562,19 @@ export interface PlaylistIsLockedSuccess {
  * Response from `playlist.isLocked`: `PlaylistIsLockedSuccess`, or `ApiFailure` when the call failed.
  */
 export type PlaylistIsLockedResponse = PlaylistIsLockedSuccess | ApiFailure;
+
+/**
+ * Successful response from `playlist.lock`.
+ */
+export interface PlaylistLockSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+}
+
+/**
+ * Response from `playlist.lock`: `PlaylistLockSuccess`, or `ApiFailure` when the call failed.
+ */
+export type PlaylistLockResponse = PlaylistLockSuccess | ApiFailure;
 
 /**
  * Successful response from `playlist.moveTracks`.
@@ -6118,6 +6902,19 @@ export interface PlaylistUndoSuccess {
 export type PlaylistUndoResponse = PlaylistUndoSuccess | ApiFailure;
 
 /**
+ * Successful response from `playlist.unlock`.
+ */
+export interface PlaylistUnlockSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+}
+
+/**
+ * Response from `playlist.unlock`: `PlaylistUnlockSuccess`, or `ApiFailure` when the call failed.
+ */
+export type PlaylistUnlockResponse = PlaylistUnlockSuccess | ApiFailure;
+
+/**
  * Successful response from `port.connect`.
  */
 export interface PortConnectSuccess {
@@ -6170,7 +6967,7 @@ export type PortGetPortsResponse = PortGetPortsSuccess | ApiFailure;
 export interface PortPostMessageSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** How many of the other ports' windows took the event. */
+    /** Number of other ports that received the message. Each port counts separately, even in the same window. */
     recipients: number;
 }
 
@@ -6198,7 +6995,7 @@ export type PortPostMessageToResponse = PortPostMessageToSuccess | ApiFailure;
 export interface QueueAddSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** How many rows were queued. */
+    /** Number of rows the queue accepted. A full queue accepts no rows and returns `0`. */
     addedCount: number;
     /** Queue length afterwards. */
     queueCount: number;
@@ -6215,7 +7012,7 @@ export type QueueAddResponse = QueueAddSuccess | ApiFailure;
 export interface QueueAddPathsSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** How many tracks were appended and queued. */
+    /** Number of tracks the queue accepted. Tracks that did not fit remain in the playlist. */
     addedCount: number;
     /** Entries of `paths` dropped: empty ones, ones longer than 2048 characters, a `|subsong:N` no track could be made for, and the plain paths when none of them resolved. A plain path that resolves to nothing while another plain path of the call resolves is not counted, so a call that succeeds can have dropped more than this. */
     invalidCount: number;
@@ -6599,9 +7396,9 @@ export interface SelectionGetSuccess {
     handles: string[];
     /** The `offset` that applied. */
     offset: number;
-    /** Whether entries remain after this page. */
+    /** Whether any handles remain after this page. Use this field to decide whether to request another page. */
     hasMore: boolean;
-    /** Present, and true, only when `limit` was omitted and the selection exceeds 100. */
+    /** Present and `true` when `limit` is omitted and the selection exceeds 100 tracks, even on the last page. */
     truncated?: boolean;
 }
 
@@ -7484,7 +8281,7 @@ export type UiShowToastResponse = UiShowToastSuccess | ApiFailure;
 export interface WebviewGetSourceSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Where the page came from. `devServer`: the development server. `url`: a URL from the panel's configuration, or an absolute URL passed to `window.createPopup`. `panelTemplate`: the panel's own template. `activeTemplate`: the global active template. `componentDirectory`: `foo_ui_webview2_resources\dist` in the component's folder. `defaultTemplate`: `webview-ui\default`, reached because the folders before it had no `index.html`. `builtInPage`: the page shown when no folder had an `index.html`. */
+    /** Where the page came from. `devServer`: the development server. `url`: a URL from the panel's configuration, or an absolute URL passed to `window.createPopup`. `panelTemplate`: the panel's own template. `activeTemplate`: the global active template. `componentDirectory`: `foo_ui_webview2_resources\dist` in the component's folder. `defaultTemplate`: `webview-ui\default`, reached because the folders before it had no `index.html`. `builtInPage`: the main window's theme installer or the missing-template page. */
     source: "devServer" | "url" | "panelTemplate" | "activeTemplate" | "componentDirectory" | "defaultTemplate" | "builtInPage";
     /** Folder mapped to `https://foo-ui-webview2.local/`; present for the four folder sources. */
     directory?: string;
@@ -7802,9 +8599,9 @@ export type WindowGetBackdropPolicyResponse = WindowGetBackdropPolicySuccess | A
 export interface WindowGetBoundsSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Left edge in screen coordinates. */
+    /** Left edge in screen coordinates, in physical pixels. */
     x: number;
-    /** Top edge in screen coordinates. */
+    /** Top edge in screen coordinates, in physical pixels. */
     y: number;
     /** Width in physical pixels, frame included. */
     width: number;
@@ -8008,9 +8805,9 @@ export interface WindowGetStateSuccess {
     width: number;
     /** Height in physical pixels, frame included. */
     height: number;
-    /** Left edge in screen coordinates. */
+    /** Left edge in screen coordinates, in physical pixels. */
     x: number;
-    /** Top edge in screen coordinates. */
+    /** Top edge in screen coordinates, in physical pixels. */
     y: number;
 }
 
@@ -8330,6 +9127,21 @@ export interface WindowSetAlwaysOnTopSuccess {
  * Response from `window.setAlwaysOnTop`: `WindowSetAlwaysOnTopSuccess`, or `ApiFailure` when the call failed.
  */
 export type WindowSetAlwaysOnTopResponse = WindowSetAlwaysOnTopSuccess | ApiFailure;
+
+/**
+ * Successful response from `window.setAspectRatio`.
+ */
+export interface WindowSetAspectRatioSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Id of the window the call acted on. */
+    windowId: string;
+}
+
+/**
+ * Response from `window.setAspectRatio`: `WindowSetAspectRatioSuccess`, or `ApiFailure` when the call failed.
+ */
+export type WindowSetAspectRatioResponse = WindowSetAspectRatioSuccess | ApiFailure;
 
 /**
  * Successful response from `window.setBackdropPolicy`.
@@ -8920,6 +9732,11 @@ export interface ApiResponseMap {
     "console.error": ConsoleErrorResponse;
     "console.log": ConsoleLogResponse;
     "console.warn": ConsoleWarnResponse;
+    "credential.create": CredentialCreateResponse;
+    "credential.get": CredentialGetResponse;
+    "credential.list": CredentialListResponse;
+    "credential.remove": CredentialRemoveResponse;
+    "credential.store": CredentialStoreResponse;
     "cursor.isHidden": CursorIsHiddenResponse;
     "cursor.setHidden": CursorSetHiddenResponse;
     "dialog.confirm": DialogConfirmResponse;
@@ -8941,18 +9758,57 @@ export interface ApiResponseMap {
     "discovery.getPreferencePages": DiscoveryGetPreferencePagesResponse;
     "discovery.getUIElements": DiscoveryGetUIElementsResponse;
     "discovery.searchCommands": DiscoverySearchCommandsResponse;
+    /** @experimental */
+    "dnd.cancelCopy": DndCancelCopyResponse;
+    /** @experimental */
+    "dnd.cancelResolve": DndCancelResolveResponse;
+    /** @experimental */
+    "dnd.commitCopy": DndCommitCopyResponse;
     "dnd.getCapabilities": DndGetCapabilitiesResponse;
+    /** @experimental */
+    "dnd.getCopyState": DndGetCopyStateResponse;
+    /** @experimental */
+    "dnd.getHoverSummary": DndGetHoverSummaryResponse;
     "dnd.getPathsAsync": DndGetPathsAsyncResponse;
+    /** @experimental */
+    "dnd.getPlaylistSnapshot": DndGetPlaylistSnapshotResponse;
+    /** @experimental */
+    "dnd.getReceiveState": DndGetReceiveStateResponse;
+    /** @experimental */
+    "dnd.getResolvedItems": DndGetResolvedItemsResponse;
+    /** @experimental */
+    "dnd.getResolveState": DndGetResolveStateResponse;
+    /** @experimental */
+    "dnd.prepareCopy": DndPrepareCopyResponse;
     "dnd.prepareDrag": DndPrepareDragResponse;
+    /** @experimental */
+    "dnd.prepareNewPlaylistCopy": DndPrepareNewPlaylistCopyResponse;
+    /** @experimental */
+    "dnd.releaseCopy": DndReleaseCopyResponse;
+    /** @experimental */
+    "dnd.releaseResolved": DndReleaseResolvedResponse;
+    /** @experimental */
+    "dnd.resolveAsync": DndResolveAsyncResponse;
+    /** @experimental */
+    "dnd.revokeReceiveRegion": DndRevokeReceiveRegionResponse;
+    /** @experimental */
+    "dnd.setReceiveEnabled": DndSetReceiveEnabledResponse;
+    /** @experimental */
+    "dnd.setReceiveRegion": DndSetReceiveRegionResponse;
     "dnd.startDrag": DndStartDragResponse;
+    /** @experimental */
+    "dnd.suggestPlaylistName": DndSuggestPlaylistNameResponse;
     "dsp.addDsp": DspAddDspResponse;
     "dsp.applyPreset": DspApplyPresetResponse;
     "dsp.getAvailable": DspGetAvailableResponse;
     "dsp.getChain": DspGetChainResponse;
+    "dsp.getEqualizer": DspGetEqualizerResponse;
     "dsp.getPresets": DspGetPresetsResponse;
     "dsp.moveDsp": DspMoveDspResponse;
     "dsp.removeDsp": DspRemoveDspResponse;
     "dsp.setChain": DspSetChainResponse;
+    "dsp.setEqualizer": DspSetEqualizerResponse;
+    "dsp.showConfig": DspShowConfigResponse;
     "event.emit": EventEmitResponse;
     "event.emitTo": EventEmitToResponse;
     "file.cancelOp": FileCancelOpResponse;
@@ -8972,11 +9828,13 @@ export interface ApiResponseMap {
     "http.abort": HttpAbortResponse;
     "http.delete": HttpDeleteResponse;
     "http.download": HttpDownloadResponse;
+    "http.fetch": HttpFetchResponse;
     "http.get": HttpGetResponse;
     "http.head": HttpHeadResponse;
     "http.patch": HttpPatchResponse;
     "http.post": HttpPostResponse;
     "http.put": HttpPutResponse;
+    "http.requestLocalAccess": HttpRequestLocalAccessResponse;
     "jitQueue.clear": JitQueueClearResponse;
     "jitQueue.enqueueNext": JitQueueEnqueueNextResponse;
     "jitQueue.getState": JitQueueGetStateResponse;
@@ -9069,7 +9927,11 @@ export interface ApiResponseMap {
     /** @experimental */
     "media.getContainerInfo": MediaGetContainerInfoResponse;
     /** @experimental */
+    "media.getKeyframes": MediaGetKeyframesResponse;
+    /** @experimental */
     "media.getStreamUrl": MediaGetStreamUrlResponse;
+    /** @experimental */
+    "media.readSubtitleTrack": MediaReadSubtitleTrackResponse;
     "menu.close": MenuCloseResponse;
     "menu.getContextMenu": MenuGetContextMenuResponse;
     "menu.getMainMenu": MenuGetMainMenuResponse;
@@ -9088,6 +9950,7 @@ export interface ApiResponseMap {
     "metadata.removeEmbeddedArt": MetadataRemoveEmbeddedArtResponse;
     "metadata.removeField": MetadataRemoveFieldResponse;
     "metadata.removeTag": MetadataRemoveTagResponse;
+    "metadata.setBrowseInfo": MetadataSetBrowseInfoResponse;
     "metadata.write": MetadataWriteResponse;
     "metadata.writeBatch": MetadataWriteBatchResponse;
     "misc.exit": MiscExitResponse;
@@ -9102,6 +9965,7 @@ export interface ApiResponseMap {
     "output.getDevices": OutputGetDevicesResponse;
     "output.getEntries": OutputGetEntriesResponse;
     "output.getSettings": OutputGetSettingsResponse;
+    "panel.getColours": PanelGetColoursResponse;
     "panel.getConfig": PanelGetConfigResponse;
     "panel.setConfig": PanelSetConfigResponse;
     "playback.getCurrentTrack": PlaybackGetCurrentTrackResponse;
@@ -9165,9 +10029,11 @@ export interface ApiResponseMap {
     "playlist.getTrackCount": PlaylistGetTrackCountResponse;
     "playlist.getTracks": PlaylistGetTracksResponse;
     "playlist.getTracksAt": PlaylistGetTracksAtResponse;
+    "playlist.getUndoState": PlaylistGetUndoStateResponse;
     "playlist.insertTracks": PlaylistInsertTracksResponse;
     "playlist.isAutoplaylist": PlaylistIsAutoplaylistResponse;
     "playlist.isLocked": PlaylistIsLockedResponse;
+    "playlist.lock": PlaylistLockResponse;
     "playlist.moveTracks": PlaylistMoveTracksResponse;
     "playlist.playTrack": PlaylistPlayTrackResponse;
     "playlist.redo": PlaylistRedoResponse;
@@ -9189,6 +10055,7 @@ export interface ApiResponseMap {
     "playlist.shuffle": PlaylistShuffleResponse;
     "playlist.sort": PlaylistSortResponse;
     "playlist.undo": PlaylistUndoResponse;
+    "playlist.unlock": PlaylistUnlockResponse;
     "port.connect": PortConnectResponse;
     "port.disconnect": PortDisconnectResponse;
     "port.getPorts": PortGetPortsResponse;
@@ -9327,6 +10194,7 @@ export interface ApiResponseMap {
     "window.sendMessage": WindowSendMessageResponse;
     "window.setAcrylic": WindowSetAcrylicResponse;
     "window.setAlwaysOnTop": WindowSetAlwaysOnTopResponse;
+    "window.setAspectRatio": WindowSetAspectRatioResponse;
     "window.setBackdropPolicy": WindowSetBackdropPolicyResponse;
     "window.setBackgroundTransparency": WindowSetBackgroundTransparencyResponse;
     "window.setBlur": WindowSetBlurResponse;

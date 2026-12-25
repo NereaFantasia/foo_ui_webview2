@@ -19,8 +19,8 @@ export type ThumbnailButton = TaskbarSetThumbnailButtonsParams['buttons'][number
  */
 export const taskbar = {
     /**
-     * Install the thumbnail toolbar (max 7 buttons). Windows permits this only
-     * once per window; use {@link updateButton} afterwards to change state.
+     * Replace all thumbnail buttons with up to seven entries in display order.
+     * Use {@link taskbar.updateButton} to change a single button.
      */
     setThumbnailButtons: (buttons: ThumbnailButton[]) =>
         call('taskbar.setThumbnailButtons', {

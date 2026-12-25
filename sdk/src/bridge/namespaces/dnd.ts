@@ -1,6 +1,44 @@
 import { subscribe } from '../subscribe.js';
 import { call } from '../call.js';
-import type { DndDragEndedPayload } from '../../types/events.js';
+import type { DndDragCompletedPayload, DndDragEndedPayload } from '../../types/events.js';
+import type { PlaylistHandleRef } from '../../types/responses.js';
+import type { DndRowSource, ResolveHandle } from '../../types/generated/schema-types.js';
+import type { DndResolveAsyncResponse } from '../../types/generated/responses.js';
+import type { DndResolveCompletedPayload } from '../../types/generated/events.js';
+import type { DndCopyCompletedPayload } from '../../types/generated/events.js';
+import type { DndReceiveChangedPayload } from '../../types/generated/events.js';
+import type { DndSetReceiveRegionParams } from '../../types/generated/params.js';
+import type { DndPrepareCopyParams, DndPrepareNewPlaylistCopyParams } from '../../types/generated/params.js';
+
+/**
+ * Choose explicit paths to expand, handles whose order and subsongs must be retained,
+ * or playlist rows read at a snapshot version. Only a rows result can be moved.
+ * @experimental
+ */
+export type DndResolveOptions =
+    | { paths: string[]; handles?: never; rows?: never; noFilter?: boolean }
+    | { handles: PlaylistHandleRef[]; paths?: never; rows?: never; noFilter?: never }
+    | { rows: DndRowSource; paths?: never; handles?: never; noFilter?: never };
+
+function resolveHandle(ref: PlaylistHandleRef): ResolveHandle | null {
+    let path: string;
+    let subsong: number;
+    if (typeof ref === 'string') {
+        const marker = ref.lastIndexOf('|subsong:');
+        path = marker < 0 ? ref : ref.slice(0, marker);
+        const suffix = marker < 0 ? '0' : ref.slice(marker + 9);
+        if (!/^\d+$/.test(suffix)) return null;
+        subsong = Number(suffix);
+    } else if (ref && typeof ref === 'object') {
+        path = ref.path;
+        subsong = ref.subsong ?? 0;
+    } else {
+        return null;
+    }
+    if (typeof path !== 'string' || !path || path.includes('\0') || path.includes('|subsong:') ||
+        !Number.isInteger(subsong) || subsong < 0 || subsong > 4294967295) return null;
+    return { path, subsong };
+}
 
 /**
  * Marks the `text/plain` entry of a drag as carrying a drag token rather than
@@ -39,7 +77,13 @@ function readSnapshot(): DndSessionSnapshot | null {
 }
 
 /**
- * `dnd` — external file drop.
+ * `dnd` — file and native track drag and drop.
+ *
+ * Enable {@link dnd.setReceiveEnabled} to receive native objects in the Visual
+ * main window. Those gestures use region queries and resolve operations instead
+ * of HTML5 drop events. Drags started in the page itself, and data foobar2000
+ * cannot import, are not taken over. The path side channel below applies to
+ * those drags and to every drag while native reception is disabled.
  *
  * Windows hands a dropped file list to the native window, not to the page, and
  * the HTML5 `File` object deliberately hides its filesystem path. This
@@ -78,6 +122,143 @@ function readSnapshot(): DndSessionSnapshot | null {
  * {@link dnd.applyDragToken}; see those for the handshake.
  */
 export const dnd = {
+    /**
+     * Query type counts for an actual Enter session; pending results can be polled and never
+     * promise addability.
+     * @experimental
+     */
+    getHoverSummary: (sessionId: string) => call('dnd.getHoverSummary', { sessionId }),
+    /**
+     * Enable native COPY reception in the Visual main window; disabling revokes the current region.
+     * @experimental
+     */
+    setReceiveEnabled: (enabled: boolean) => call('dnd.setReceiveEnabled', { enabled }),
+    /**
+     * Recover this document's latest receive state and pending region query.
+     * @experimental
+     */
+    getReceiveState: () => call('dnd.getReceiveState'),
+    /**
+     * Authorize a stable rectangle; await revocation before changing its layout or meaning.
+     * @experimental
+     */
+    setReceiveRegion: (options: DndSetReceiveRegionParams) => call('dnd.setReceiveRegion', options),
+    /**
+     * Retire a layout and wait for the reply before changing the page.
+     * @experimental
+     */
+    revokeReceiveRegion: (sessionId: string, layoutVersion: number) =>
+        call('dnd.revokeReceiveRegion', { sessionId, layoutVersion }),
+    /**
+     * Subscribe before enabling reception; accepted input still requires resolve-state checks.
+     * @experimental
+     */
+    onReceiveChanged: (handler: (payload: DndReceiveChangedPayload) => void) =>
+        subscribe('dnd:receiveChanged', handler),
+    /**
+     * Read a continuous playlist page with the version required for precise insertion.
+     * @experimental
+     */
+    getPlaylistSnapshot: (playlistGuid: string, start = 0, count = 100) =>
+        call('dnd.getPlaylistSnapshot', { playlistGuid, start, count }),
+    /**
+     * Prepare a document-owned COPY or MOVE ticket without changing playlist content or undo history.
+     * MOVE takes a rows result. Moving rows out of their playlist keeps playback and queue entries,
+     * but they lose their playlist position.
+     * @experimental
+     */
+    prepareCopy: (options: DndPrepareCopyParams) => call('dnd.prepareCopy', options),
+    /**
+     * Prepare a COPY into a named new playlist; commit separately, and create nothing for an
+     * empty source.
+     * @experimental
+     */
+    prepareNewPlaylistCopy: (options: DndPrepareNewPlaylistCopyParams) =>
+        call('dnd.prepareNewPlaylistCopy', options),
+    /**
+     * Accept COPY once; repeated calls return its recorded state without writing again.
+     * @experimental
+     */
+    commitCopy: (copyId: string) => call('dnd.commitCopy', { copyId }),
+    /**
+     * Read the actual outcome, including backup effects and unconfirmed insertion results.
+     * @experimental
+     */
+    getCopyState: (copyId: string) => call('dnd.getCopyState', { copyId }),
+    /**
+     * Cancel steps not yet entered; calls already inside the native host cannot be revoked.
+     * @experimental
+     */
+    cancelCopy: (copyId: string) => call('dnd.cancelCopy', { copyId }),
+    /**
+     * Release a prepared or terminal ticket; pending and committing tickets cannot be released.
+     * @experimental
+     */
+    releaseCopy: (copyId: string) => call('dnd.releaseCopy', { copyId }),
+    /**
+     * Observe this document's COPY terminal results; query state if completion preceded subscription.
+     * @experimental
+     */
+    onCopyCompleted: (handler: (payload: DndCopyCompletedPayload) => void) =>
+        subscribe('dnd:copyCompleted', handler),
+    /**
+     * Resolve explicit input without changing playlists, the queue, or file tags.
+     * Strings split only a final `|subsong:N`; `#` remains part of the path.
+     * Completion may precede this receipt. Subscribe first and use getResolveState
+     * after acceptance to recover the state. Native reads may populate metadata caches.
+     * @experimental
+     */
+    resolveAsync: async (options: DndResolveOptions): Promise<DndResolveAsyncResponse> => {
+        if (options.handles !== undefined) {
+            const handles: ResolveHandle[] = [];
+            for (const ref of options.handles) {
+                const handle = resolveHandle(ref);
+                if (!handle) return { success: false, code: 'INVALID_PARAMS', error: 'Invalid resolve handle.' };
+                handles.push(handle);
+            }
+            return call('dnd.resolveAsync', { ...options, handles });
+        }
+        return call('dnd.resolveAsync', options);
+    },
+
+    /**
+     * Query the operation owned by this document, even if its completion event was missed.
+     * @experimental
+     */
+    getResolveState: (operationId: string) => call('dnd.getResolveState', { operationId }),
+
+    /**
+     * Read a continuous page; advance by the returned count, which can be smaller than requested.
+     * @experimental
+     */
+    getResolvedItems: (operationId: string, start = 0, count = 100) =>
+        call('dnd.getResolvedItems', { operationId, start, count }),
+
+    /**
+     * Give up the host result without promising to stop native work or revoke previously read handles.
+     * @experimental
+     */
+    cancelResolve: (operationId: string) => call('dnd.cancelResolve', { operationId }),
+
+    /**
+     * Release a terminal operation; pending operations must complete before they can be released.
+     * @experimental
+     */
+    releaseResolved: (operationId: string) => call('dnd.releaseResolved', { operationId }),
+
+    /**
+     * Suggest a name from the ready collection without creating a playlist or parsing again.
+     * @experimental
+     */
+    suggestPlaylistName: (operationId: string) => call('dnd.suggestPlaylistName', { operationId }),
+
+    /**
+     * Subscribe before resolving; only the originating document receives its first terminal state.
+     * @experimental
+     */
+    onResolveCompleted: (handler: (payload: DndResolveCompletedPayload) => void) =>
+        subscribe('dnd:resolveCompleted', handler),
+
     /**
      * Paths of the current drag session from the page-side snapshot.
      *
@@ -279,13 +460,16 @@ export const dnd = {
      * drag-out. Text-oriented drop targets receive an empty string, never the
      * token.
      *
-     * Once the host accepts the token, the drag proceeds like any other page
-     * drag: it draws the drag image, and the page's `dragend` reports the
-     * outcome through `dataTransfer.dropEffect`. When the host refuses the
-     * token or the effects, the drag still proceeds, as a page drag carrying no
-     * files, and `dnd:dragEnded` says why. While a drag is in progress the host
-     * window waits for the drop target, exactly as it does for a plain HTML5
-     * drag.
+     * Once the host accepts the token, the host runs the drag with the page's
+     * drag image and data, and the element's `dragend` reports the outcome
+     * through `dataTransfer.dropEffect`: `copy` when a target took the files,
+     * `none` otherwise. {@link dnd.onDragCompleted} receives the same outcome,
+     * and is authoritative in the rare case that it arrives after `dragend`,
+     * which then reports `none`. When the host refuses
+     * the token or the effects, the drag still proceeds, as a page drag
+     * carrying no files, and `dnd:dragEnded` says why. While a drag is in
+     * progress the host window waits for the drop target, exactly as it does
+     * for a plain HTML5 drag.
      *
      * @param dataTransfer `event.dataTransfer` of the `dragstart` event.
      * @param token        Token from {@link dnd.prepareDrag}.
@@ -296,23 +480,37 @@ export const dnd = {
     },
 
     /**
-     * Subscribes to `dnd:dragEnded`, which fires only when the host declines,
-     * at the moment the drag starts, to attach files to a drag-out. The drag
-     * itself goes on as an ordinary page drag without files, so a drop inside
-     * the page still works; it is cancelled only in the rare case that the
-     * host cannot remove the token text from the drag data.
+     * Subscribes to `dnd:dragEnded`, sent when the host declines, at the moment
+     * a drag-out starts, to attach files to it.
      *
-     * A successful hand-over produces no event; watch the element's own
-     * `dragend` for the outcome. The payload's `code` tells the page whether
-     * to mint a new token (`PERMISSION_DENIED`) or fix its `dragstart`
-     * handler (`INVALID_PARAMS`). `OPERATION_FAILED` means the file list
-     * could not be attached. A valid token is consumed before these last
-     * two checks, so request a fresh token before retrying either failure.
+     * The drag goes on as an ordinary page drag without files, so a drop inside
+     * the page still works; it is cancelled only in the rare case that the host
+     * cannot remove the token text from the drag data. An accepted drag-out does
+     * not raise this event; {@link dnd.onDragCompleted} reports how it ended.
+     *
+     * The payload's `code` tells the page whether to mint a new token
+     * (`PERMISSION_DENIED`) or fix its `dragstart` handler (`INVALID_PARAMS`).
+     * `OPERATION_FAILED` means the file list could not be attached. A valid
+     * token is consumed before these last two checks, so request a fresh token
+     * before retrying either failure.
      *
      * @returns Unsubscribe function.
      */
     onDragEnded: (handler: (payload: DndDragEndedPayload) => void) =>
         subscribe('dnd:dragEnded', handler),
+
+    /**
+     * Subscribes to `dnd:dragCompleted`, sent when a drag-out whose token the
+     * host accepted ends. `result` is `copy` when a target took the files, and
+     * `none` when the drag was cancelled or no target accepted it.
+     *
+     * Hosts before 2.4.0 do not send it; there, read `dataTransfer.dropEffect`
+     * in the element's `dragend`.
+     *
+     * @returns Unsubscribe function.
+     */
+    onDragCompleted: (handler: (payload: DndDragCompletedPayload) => void) =>
+        subscribe('dnd:dragCompleted', handler),
 
     /**
      * Report that programmatically starting a native drag is unsupported.

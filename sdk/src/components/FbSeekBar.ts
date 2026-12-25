@@ -15,22 +15,16 @@ import type { FbSeekDetail, FbSeekingDetail } from './types.js';
  *
  * Interaction:
  * - Click anywhere on the track → `fb.player.seek(position)`.
- * - Mouse-down + drag → continuous `fb-seeking` events; mouse-up →
- *   single `fb-seek` event.
+ * - Press + drag, by mouse or finger → continuous `fb-seeking` events;
+ *   release → single `fb-seek` event.
  * - Arrow / Home / End keys → ±5s / 0 / duration seek.
- *
- * Lifecycle:
- * - A dedicated `_dragController` drives `mousemove` / `mouseup`
- *   listeners so a fast disconnect during a drag aborts cleanly.
- *   Overrides `disconnectedCallback` to abort the drag controller
- *   *before* delegating to {@link FbBaseElement.disconnectedCallback}.
+ * - A drag that ends without a release does not seek; the bar returns to
+ *   the position it had before.
  */
 export class FbSeekBar extends FbBaseElement {
     private _position = 0;
     private _duration = 0;
     private _isDragging = false;
-    /** Drag-only AbortController; recreated per drag, aborted on mouse-up or disconnect. */
-    private _dragController: AbortController | null = null;
 
     private _track!: HTMLDivElement;
     private _fill!: HTMLDivElement;
@@ -44,7 +38,7 @@ export class FbSeekBar extends FbBaseElement {
             `:host{display:flex;align-items:center;width:100%}` +
             // `padding:6px 0` widens the click target for the thin
             // seek track — hit-target only, not a visual decision.
-            `[part=track]{position:relative;flex:1;cursor:pointer;padding:6px 0}` +
+            `[part=track]{position:relative;flex:1;cursor:pointer;touch-action:none;padding:6px 0}` +
             `[part=fill]{position:absolute;top:50%;left:0;transform:translateY(-50%);pointer-events:none}` +
             `[part=thumb]{position:absolute;top:50%;transform:translateY(-50%);pointer-events:none}` +
             `</style>` +
@@ -59,42 +53,31 @@ export class FbSeekBar extends FbBaseElement {
     }
 
     protected override _setupEvents(): void {
-        this._listen<MouseEvent>(this._track, 'click', (e) => {
-            if (this._isDragging) return;
-            this._seekToEvent(e);
-        });
+        // Keeps a drag from selecting text or moving the focus.
+        this._listen(this._track, 'mousedown', (e) => e.preventDefault());
 
-        this._listen<MouseEvent>(this._track, 'mousedown', (e) => {
-            e.preventDefault();
+        this._listen<PointerEvent>(this._track, 'pointerdown', (e) => {
+            if (e.button !== 0) return;
+            const before = this._position;
             this._isDragging = true;
-            this._dragController = new AbortController();
-            const signal = this._dragController.signal;
-
-            document.addEventListener(
-                'mousemove',
-                (ev) => {
-                    const me = ev as MouseEvent;
-                    const pct = this._calcPercent(me);
-                    this._position = pct * this._duration;
+            this._trackPress(
+                e,
+                (move) => {
+                    this._position = this._calcPercent(move) * this._duration;
                     this._updateVisual();
                     this._emit<FbSeekingDetail>('fb-seeking', {
                         position: this._position,
                     });
                 },
-                { signal },
-            );
-
-            document.addEventListener(
-                'mouseup',
-                (ev) => {
+                (release) => {
                     this._isDragging = false;
-                    if (this._dragController) {
-                        this._dragController.abort();
-                        this._dragController = null;
+                    if (release) {
+                        this._seekToEvent(release);
+                    } else {
+                        this._position = before;
+                        this._updateVisual();
                     }
-                    this._seekToEvent(ev as MouseEvent);
                 },
-                { signal },
             );
         });
 
@@ -178,14 +161,6 @@ export class FbSeekBar extends FbBaseElement {
             .catch(() => {
                 /* silent */
             });
-    }
-
-    override disconnectedCallback(): void {
-        if (this._dragController) {
-            this._dragController.abort();
-            this._dragController = null;
-        }
-        super.disconnectedCallback();
     }
 
     /** Mouse X relative to the track, clamped to 0-1. */

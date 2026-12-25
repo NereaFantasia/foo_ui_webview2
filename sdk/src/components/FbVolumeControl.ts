@@ -17,8 +17,9 @@ import type {
  *
  * Interaction:
  * - Click anywhere on the track → `fb.player.setVolume(level)`.
- * - Mouse-down + drag → continuous visual updates, host call on
- *   mouse-up.
+ * - Press + drag, by mouse or finger → continuous visual updates, host
+ *   call on release. A drag that ends without a release restores the
+ *   displayed volume.
  * - Wheel → ±5 step (passive: false to allow `preventDefault`).
  * - Arrow / Home / End keys → ±5 / 0 / 100.
  * - Mute button click / Enter / Space → `fb.player.toggleMute()`.
@@ -26,8 +27,6 @@ import type {
 export class FbVolumeControl extends FbBaseElement {
     private _volume = 100;
     private _muted = false;
-    private _isDragging = false;
-    private _dragController: AbortController | null = null;
 
     private _muteBtn!: HTMLButtonElement;
     private _trackEl!: HTMLDivElement;
@@ -67,7 +66,7 @@ export class FbVolumeControl extends FbBaseElement {
             `:host([no-icon]) [part=mute-button]{display:none}` +
             // `padding:6px 0` widens the click target for the thin
             // volume track — hit-target only, not a visual decision.
-            `[part=track]{position:relative;cursor:pointer;padding:6px 0}` +
+            `[part=track]{position:relative;cursor:pointer;touch-action:none;padding:6px 0}` +
             `[part=fill]{position:absolute;pointer-events:none}` +
             `:host(:not([vertical])) [part=fill]{top:50%;left:0;transform:translateY(-50%)}` +
             `:host([vertical]) [part=fill]{bottom:0;left:0;width:100%}` +
@@ -98,37 +97,26 @@ export class FbVolumeControl extends FbBaseElement {
             }
         });
 
-        this._listen<MouseEvent>(this._trackEl, 'click', (e) => {
-            if (this._isDragging) return;
-            void this._setVolumeFromEvent(e);
-        });
+        // Keeps a drag from selecting text or moving the focus.
+        this._listen(this._trackEl, 'mousedown', (e) => e.preventDefault());
 
-        this._listen<MouseEvent>(this._trackEl, 'mousedown', (e) => {
-            e.preventDefault();
-            this._isDragging = true;
-            this._dragController = new AbortController();
-            const signal = this._dragController.signal;
-
-            document.addEventListener(
-                'mousemove',
-                (ev) => {
-                    this._volume = this._calcVolume(ev as MouseEvent);
+        this._listen<PointerEvent>(this._trackEl, 'pointerdown', (e) => {
+            if (e.button !== 0) return;
+            const before = this._volume;
+            this._trackPress(
+                e,
+                (move) => {
+                    this._volume = this._calcVolume(move);
                     this._updateVisual();
                 },
-                { signal },
-            );
-
-            document.addEventListener(
-                'mouseup',
-                (ev) => {
-                    this._isDragging = false;
-                    if (this._dragController) {
-                        this._dragController.abort();
-                        this._dragController = null;
+                (release) => {
+                    if (release) {
+                        void this._setVolumeFromEvent(release);
+                    } else {
+                        this._volume = before;
+                        this._updateVisual();
                     }
-                    void this._setVolumeFromEvent(ev as MouseEvent);
                 },
-                { signal },
             );
         });
 
@@ -189,14 +177,6 @@ export class FbVolumeControl extends FbBaseElement {
             .catch(() => {
                 /* silent */
             });
-    }
-
-    override disconnectedCallback(): void {
-        if (this._dragController) {
-            this._dragController.abort();
-            this._dragController = null;
-        }
-        super.disconnectedCallback();
     }
 
     /** Compute the 0-100 volume implied by a mouse event on the track. */

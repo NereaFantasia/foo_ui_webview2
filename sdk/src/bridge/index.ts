@@ -13,12 +13,14 @@ import { state } from './state.js';
 import { ApiCallError, unwrap } from './unwrap.js';
 import { PlaybackClock } from './media/PlaybackClock.js';
 import { MediaElementFollower } from './media/MediaElementFollower.js';
+import { KeyframePreview } from './media/KeyframePreview.js';
 import { canPlay } from './media/canPlay.js';
 
 import { artwork } from './namespaces/artwork.js';
 import { audio } from './namespaces/audio.js';
 import { clipboard } from './namespaces/clipboard.js';
 import { config } from './namespaces/config.js';
+import { credential } from './namespaces/credential.js';
 import { consoleApi } from './namespaces/consoleApi.js';
 import { cursor } from './namespaces/cursor.js';
 import { dialog } from './namespaces/dialog.js';
@@ -84,6 +86,8 @@ export type { PcmSegment, PcmSegmentReason } from './pcm/PcmSegments.js';
 export { PlaybackClock } from './media/PlaybackClock.js';
 export { MediaElementFollower } from './media/MediaElementFollower.js';
 export type { MediaElementFollowerOptions, MediaFollowerClock, MediaSourceOptions } from './media/MediaElementFollower.js';
+export { KeyframePreview } from './media/KeyframePreview.js';
+export type { KeyframePreviewFrame, KeyframePreviewOptions } from './media/KeyframePreview.js';
 export { canPlay } from './media/canPlay.js';
 export type { MediaCapability, MediaCanPlayResult, MediaVideoDecodingLimits } from './media/canPlay.js';
 export type {
@@ -95,11 +99,13 @@ export type {
 } from './media/PlaybackClock.js';
 export { clipboard } from './namespaces/clipboard.js';
 export { config } from './namespaces/config.js';
+export { credential } from './namespaces/credential.js';
 export { consoleApi } from './namespaces/consoleApi.js';
 export { cursor } from './namespaces/cursor.js';
 export { dialog } from './namespaces/dialog.js';
 export { discovery } from './namespaces/discovery.js';
 export { dnd } from './namespaces/dnd.js';
+export type { DndResolveOptions } from './namespaces/dnd.js';
 export { dsp } from './namespaces/dsp.js';
 export { event } from './namespaces/event.js';
 export { file } from './namespaces/file.js';
@@ -147,6 +153,8 @@ export { taskbar } from './namespaces/taskbar.js';
 export { titleformat } from './namespaces/titleformat.js';
 export { tray } from './namespaces/tray.js';
 export { ui } from './namespaces/ui.js';
+export { OPEN_CHILD_WINDOW_TIMEOUT_MS } from './namespaces/childWindow.js';
+export type { ChildWindowHandle, ChildWindowOptions } from './namespaces/childWindow.js';
 export { utils } from './namespaces/utils.js';
 export { webview } from './namespaces/webview.js';
 
@@ -184,6 +192,7 @@ export const fb = {
     // Also a class: the `<script>` bundle creates it as `new fb.PlaybackClock()`
     PlaybackClock,
     MediaElementFollower,
+    KeyframePreview,
     JitSessionClient,
     canPlay,
 
@@ -193,6 +202,7 @@ export const fb = {
     clipboard,
     config,
     console: consoleApi,
+    credential,
     cursor,
     dialog,
     discovery,

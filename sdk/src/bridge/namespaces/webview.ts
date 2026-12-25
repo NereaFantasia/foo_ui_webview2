@@ -5,10 +5,9 @@ import { call } from '../call.js';
  */
 export const webview = {
     /**
-     * Report where the host loaded this page from: the development server, a URL, a
-     * template folder, or the built-in "Frontend not found" page. The answer is the record
-     * the host made when it submitted the navigation; only `activeTemplateName` is read at
-     * the time of the call.
+     * Report the page source recorded when the host started navigation. `builtInPage` covers
+     * the theme installer and the missing-template page. Only `activeTemplateName` reflects
+     * the current selection at the time of the call.
      */
     getSource: () => call('webview.getSource'),
     /** List the templates that `setTemplate` accepts and name the global active template. */

@@ -13,10 +13,10 @@ import type { FbTitlebarDblclickDetail } from './types.js';
  * no-drag }` so child clicks still register normally.
  *
  * Pointer behaviour:
- * - Left-button mousedown on `[part=drag-region]` → `fb.ui.startDrag()`.
+ * - Left-button or finger press on `[part=drag-region]` → `fb.ui.startDrag()`.
  * - Double-click → `fb.ui.toggleMaximize()` and emit
  *   `fb-titlebar-dblclick` so themes can override.
- * - Right-click → `fb.ui.showSystemMenu(screenX, screenY)`.
+ * - Right-click → `fb.ui.showSystemMenu()` at the pointer.
  *
  * Subscribes to `window:stateChanged` and to a one-shot
  * `fb.ui.isMaximized()` query at connect time so the host attribute
@@ -45,7 +45,7 @@ export class FbTitlebar extends FbBaseElement {
     }
 
     protected override _setupEvents(): void {
-        this._listen<MouseEvent>(this._dragRegion, 'mousedown', (e) => {
+        this._listen<PointerEvent>(this._dragRegion, 'pointerdown', (e) => {
             if (e.button === 0) {
                 try {
                     void getFb().ui.startDrag();
@@ -64,12 +64,23 @@ export class FbTitlebar extends FbBaseElement {
         });
         this._listen<MouseEvent>(this._dragRegion, 'contextmenu', (e) => {
             e.preventDefault();
-            try {
-                void getFb().ui.showSystemMenu(e.screenX, e.screenY);
-            } catch {
+            void this._showSystemMenu(e.screenX, e.screenY).catch(() => {
                 /* silent */
-            }
+            });
         });
+    }
+
+    /**
+     * The menu takes physical pixels, while `screenX` and `screenY` are divided by
+     * the display scale. `devicePixelRatio` is that scale times the page zoom. The
+     * result is exact while all monitors share one scale.
+     */
+    private async _showSystemMenu(screenX: number, screenY: number): Promise<void> {
+        const { ui } = getFb();
+        const zoom = await ui.getZoom();
+        if (zoom.success === false) return;
+        const scale = window.devicePixelRatio / zoom.zoom;
+        await ui.showSystemMenu(screenX * scale, screenY * scale);
     }
 
     protected override _subscribe(): void {

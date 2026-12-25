@@ -9,30 +9,61 @@ import type {
 
 /** Control a document-owned JIT playback session; methods return host response envelopes. */
 export const jitSession = {
-    /** Read protocol capabilities before requesting playback or native adoption. */
+    /**
+     * Read protocol capabilities before requesting playback or native adoption.
+     * @experimental
+     */
     getCapabilities: () => call('jitSession.getCapabilities'),
-    /** Acquire a session without changing playback; retry with the same requestId. */
+    /**
+     * Acquire a session without changing playback. Reuse `requestId` to retry from the same page.
+     * @experimental
+     */
     create: (params: JitSessionCreateParams) => call('jitSession.create', params),
-    /** Find a resumable session without granting control or returning a token. */
+    /**
+     * Find a resumable session without granting control or returning a token.
+     * @experimental
+     */
     discover: () => call('jitSession.discover'),
-    /** Read a consistent snapshot without the control token. */
+    /**
+     * Read a consistent snapshot without the control token.
+     * @experimental
+     */
     getState: (params: JitSessionGetStateParams) => call('jitSession.getState', params),
-    /** Resume after a reload or hand over using the observed ownerEpoch, without replaying. */
+    /**
+     * Use the observed `ownerEpoch` to resume after a reload or take over without replaying.
+     * @experimental
+     */
     claimControl: (params: JitSessionClaimControlParams) => call('jitSession.claimControl', params),
-    /** Accept a new playback attempt; operationCompleted reports its execution result. */
+    /**
+     * Start a playback attempt. Listen for `jitSession:operationCompleted` for the outcome.
+     * @experimental
+     */
     play: (params: JitSessionPlayParams) => call('jitSession.play', params),
-    /** Replace the next entry, or omit entryId to withdraw it while the current entry continues. */
+    /**
+     * Replace the next entry or omit `entryId` to withdraw it while the current entry continues.
+     * @experimental
+     */
     setNext: (params: JitSessionSetNextParams) => call('jitSession.setNext', params),
     /**
-     * Skip to a prepared next entry, preserving the native queue. Without one, returns
-     * NO_ACTIVE_ITEM without changing the current attempt or revision.
+     * Skip to the prepared entry. If none is ready, `NO_ACTIVE_ITEM` leaves the current
+     * attempt, session revision and native queue unchanged.
+     * @experimental
      */
     skip: (params: JitSessionSkipParams) => call('jitSession.skip', params),
-    /** Stop playback and pending operations while retaining the session for queries. */
+    /**
+     * Stop playback and pending operations while retaining the session for queries.
+     * @experimental
+     */
     stop: (params: JitSessionStopParams) => call('jitSession.stop', params),
-    /** Read pending operations or the latest 64 finished records within the retention period. */
+    /**
+     * Read pending operations or the latest 64 finished records within the retention period.
+     * @experimental
+     */
     getOperation: (params: JitSessionGetOperationParams) => call('jitSession.getOperation', params),
-    /** Release control and the buffer without stopping the resource currently decoding. */
+    /**
+     * Release control and the buffer without stopping the resource currently decoding.
+     * @experimental
+     */
     release: (params: JitSessionReleaseParams) => call('jitSession.release', params),
     /**
      * Snapshot native playback and its queue for a later adoption without changing either; the

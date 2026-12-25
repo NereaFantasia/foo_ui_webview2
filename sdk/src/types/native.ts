@@ -25,8 +25,8 @@ export interface NativeFb2k {
      * @param method Canonical API name in dot notation (e.g. `playback.play`).
      * @param params Optional parameter object; structure determined by the
      *               registered C++ handler.
-     * @returns Promise resolving to the handler's JSON-serialised return
-     *          value, or rejecting with an `ErrorEnvelope`-shaped object.
+     * @returns The handler's JSON result, including any failure envelope. Bridge errors
+     *          reject the promise with an `Error` that can carry a `code` property.
      */
     invoke<TResp = unknown>(
         method: string,

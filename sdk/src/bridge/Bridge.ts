@@ -212,9 +212,9 @@ export class Bridge {
     }
 
     /**
-     * Promise that resolves once the native bridge is reachable. Resolves
-     * immediately if the host is already present; otherwise resolves when
-     * {@link Bridge.checkAvailability} succeeds via late injection.
+     * Resolve as soon as the native bridge is available. If the SDK never detects
+     * the bridge, the promise remains pending. Use `fb.isAvailable()` before
+     * calling host methods in a browser preview.
      */
     ready(): Promise<void> {
         if (this._isAvailable) return Promise.resolve();

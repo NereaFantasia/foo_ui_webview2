@@ -81,7 +81,8 @@ export class FbQueueView extends FbBaseElement {
 
     private async _removeItem(index: number): Promise<void> {
         try {
-            await getFb().queue.remove(index);
+            const result = await getFb().queue.remove(index);
+            if (result.success === false) return;
             this._emit<FbQueueRemoveDetail>('fb-queue-remove', { index });
         } catch {
             /* fb-queue-view removeItem error — silent */

@@ -115,6 +115,39 @@ export class FbBaseElement extends HTMLElement {
     }
 
     /**
+     * Follow a press by mouse, finger or pen until it ends, also outside the
+     * component. `onEnd` receives the release, or `null` when the press ended
+     * without one: the browser cancelled it, or the component was removed.
+     *
+     * Without `touch-action: none` on the pressed element, the browser takes a
+     * moving finger for a scroll and cancels the press.
+     */
+    protected _trackPress(
+        press: PointerEvent,
+        onMove: (e: PointerEvent) => void,
+        onEnd: (release: PointerEvent | null) => void,
+    ): void {
+        const ended = new AbortController();
+        const { signal } = ended;
+        const end = (release: PointerEvent | null): void => {
+            ended.abort();
+            onEnd(release);
+        };
+        const on = (type: string, handler: (e: PointerEvent) => void): void =>
+            document.addEventListener(
+                type,
+                (e) => {
+                    if ((e as PointerEvent).pointerId === press.pointerId) handler(e as PointerEvent);
+                },
+                { capture: true, signal },
+            );
+        on('pointermove', onMove);
+        on('pointerup', end);
+        on('pointercancel', () => end(null));
+        this._abortController.signal.addEventListener('abort', () => end(null), { signal });
+    }
+
+    /**
      * Dispatch a CustomEvent that bubbles through the Shadow DOM
      * boundary (`composed: true`). All `fb-*` events follow this
      * pattern so theme code can listen at any ancestor.
@@ -176,6 +209,7 @@ export class FbBaseElement extends HTMLElement {
                 ':host{display:inline-flex;box-sizing:border-box}' +
                 ':host([hidden]){display:none}' +
                 'button{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}' +
+                'button[hidden]{display:none}' +
                 'button:disabled{cursor:not-allowed;pointer-events:none}';
         }
         return FbBaseElement._baseCSSCache;

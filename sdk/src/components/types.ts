@@ -18,10 +18,13 @@ import type { AlbumTrackRef } from '../types/generated/schema-types.js';
 
 // A. Playback control events ─────────────────────────────────────────
 
-/** `<fb-play-button>` entered the *playing* state (or user clicked while paused). */
+/** `<fb-play-button>` received `playing` from the initial read or a state notification, including repeats. */
 export interface FbPlayDetail {}
 
-/** `<fb-play-button>` entered the *paused* state. */
+/**
+ * `<fb-play-button>` received `paused` or `stopped`, including initial and repeated updates.
+ * An initial failure response without a state also triggers this event.
+ */
 export interface FbPauseDetail {}
 
 /** `<fb-stop-button>` was activated (after host stop succeeded). */
