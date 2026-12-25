@@ -2,6 +2,108 @@
 
 `fb.http` 由宿主进程发出请求，因此不受 WebView2 的 CORS 规则限制。只允许 `http` 和 `https` URL；请求本地或私有网络地址会以 `PERMISSION_DENIED` 失败，除非宿主的高级设置允许。
 
+## fetch(input, init?)
+
+需要 2.4.0 或更高版本的组件和 [SDK](../how-to/load-sdk.md)。
+
+签名：`fb.http.fetch(input: RequestInfo | URL, init?: HttpFetchInit): Promise<Response>`
+
+宿主发送请求，SDK 返回原生 `Response`。流式响应收到响应头后即可通过 `response.body` 逐步读取内容。此方法可用作 OpenAI 等 SDK 的 `fetch` 选项。
+
+在主题项目中运行 `npm install openai`。下例使用 [凭据 API](./credential.md#create-options) 保存在 `deepseek` 下的 `apiKey`。只在可信主题中使用用户自己提供的密钥。
+
+```javascript @ts-nocheck
+import OpenAI from 'openai';
+import fb from 'foo-webview-sdk';
+
+const saved = fb.unwrap(await fb.credential.get('deepseek'));
+const apiKey = saved.fields?.apiKey;
+if (!apiKey) throw new Error('请先保存 DeepSeek API 密钥');
+const client = new OpenAI({
+  apiKey,
+  baseURL: 'https://api.deepseek.com',
+  fetch: fb.http.fetch,
+  dangerouslyAllowBrowser: true,
+});
+```
+
+自己读取流：
+
+```javascript
+const response = await fb.http.fetch('https://api.example.com/v1/stream', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ stream: true }),
+  fb2k: { idleTimeout: 600000 },
+});
+const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+for (;;) {
+  const { value, done } = await reader.read();
+  if (done) break;
+  console.log(value);
+}
+```
+
+与浏览器 `fetch` 的区别：
+
+- 只允许 `http` 和 `https` URL。除非宿主高级设置允许本地网络，访问本机、私有网段与 `100.64.0.0/10` 的请求会失败。本机上的服务可经 [`requestLocalAccess()`](#requestlocalaccess-origin-reason) 获准。
+- 除 `CONNECT`、`TRACE`、`TRACK` 以外，任何方法 token 都能发送，例如 WebDAV 的 `PROPFIND`。`PATCH` 与 `GET` 等标准方法一样转成大写。
+- 请求体可以是字符串、`ArrayBuffer`、类型化数组、`Blob`、`URLSearchParams` 或 `FormData`。`ReadableStream` 请求体以 `TypeError` 拒绝。要发送文件而不读进页面，用 `init.fb2k.bodyFile`。
+- `Cookie`、`User-Agent` 等请求头按给出的值发送。跨源重定向去掉 `Authorization`、`Proxy-Authorization`、`Cookie` 与 `Host`，从 HTTPS 重定向到 HTTP 一律拒绝。
+- `response.headers.get('set-cookie')` 为 `null`，Cookie 用 `response.headers.getSetCookie()` 读取。
+- `mode`、`credentials`、`cache`、`integrity`、`keepalive` 与 `referrer` 被忽略。`credentials` 管的是浏览器 Cookie，与 HTTP 认证无关。
+- 宿主不向服务器自动发送当前 Windows 用户的凭据。
+
+网络失败以 `TypeError` 拒绝，它的 `cause` 是带 `error` 与 `code` 的 `http:fetchEnd` 载荷。`init.signal` 触发时，SDK 取消宿主上的请求，并以信号的原因拒绝。页面导航或关闭时，宿主同样取消请求。
+
+`init.fb2k` 放宿主选项。超时单位为毫秒，0 或负数表示不限。
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `connectTimeout` | `30000` | 每一跳从解析、连接到开始发送请求的时限 |
+| `idleTimeout` | `300000` | 两次进展之间的时限，例如等待响应或等待下一段响应体 |
+| `totalTimeout` | `0` | 整个请求的时限，包括排队等待的时间 |
+| `maxBytes` | `104857600` | 可接受的响应体上限，单位字节 |
+| `insecureTls` | `false` | 宿主设置同时允许时，接受无效证书 |
+| `username` | | HTTP 认证的用户名 |
+| `password` | | `username` 对应的密码 |
+| `bodyFile` | | 作为请求体发送的文件 |
+| `saveTo` | | 2xx 响应体写入的文件 |
+| `onProgress` | | 发送 `bodyFile` 或写入 `saveTo` 期间调用，参数为 `{ phase, bytes, total }` |
+
+给出 `username` 时，服务器返回要求 Negotiate、NTLM、Digest 或 Basic 认证的 401，宿主按此顺序择一应答一次并重发请求。再次返回 401，或者重定向到其他来源之后返回 401，都作为响应兑现。密码请存进 [`fb.credential`](./credential.md)，不要写在页面代码里。
+
+`bodyFile` 与 `saveTo` 在磁盘与网络之间直接传输文件内容。使用 `bodyFile` 发送文件时，请在 `headers` 中设置 `Content-Type`。
+
+指定 `saveTo` 后，宿主将 2xx 响应写入 `<saveTo>.part`，保存成功后才替换目标文件。用 `await response.arrayBuffer()` 等待保存完成，返回的缓冲区为空。状态码为 204 或 205 时，`response.body` 为 null，`fetch()` 本身会等待保存完成，保存失败时以 `TypeError` 拒绝。非 2xx 响应仍可照常读取。各项限制见 [`http.fetch`](../api/http.md#http-fetch)。
+
+```javascript
+const response = await fb.http.fetch('https://dav.example.com/music/album.flac', {
+  fb2k: {
+    saveTo: 'C:\\Music\\album.flac',
+    onProgress: ({ bytes, total }) => console.log(bytes, total),
+  },
+});
+if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+await response.arrayBuffer(); // 文件就位后兑现
+```
+
+## requestLocalAccess(origin, reason)
+
+签名：`fb.http.requestLocalAccess(origin: string, reason: string): Promise<HttpRequestLocalAccessResponse>`
+
+请用户允许本页面经 `fetch()` 访问本机上的服务，例如本地 AI 模型。端点已获准时立即兑现；否则宿主弹出对话框，以页面的原话显示 `reason`，用户作答后兑现 `granted`。获准的端点按模板、开发服务器与 URL 页面分别保存，用户可在 首选项 > 显示 > WebView2 UI 中撤销。拒绝不会被记住。
+
+`origin` 按页面请求地址的写法给出：`http://localhost:11434` 与 `http://127.0.0.1:11434` 是两个端点。
+
+```javascript
+const res = await fb.http.requestLocalAccess('http://127.0.0.1:11434', '与本机运行的 AI 模型对话');
+if (res.success && res.granted) {
+  const reply = await fb.http.fetch('http://127.0.0.1:11434/api/tags');
+  console.log(await reply.json());
+}
+```
+
 ## get(url, options?)
 
 签名：`fb.http.get(url: string, options?: HttpRequestOptions): Promise<HttpResponse | HttpBinaryResponse>`
@@ -69,6 +171,10 @@ console.log(res.status, res.contentLength);
 
 签名：`fb.http.request(url: string, options?: HttpRequestOptions): Promise<HttpGetSuccess | HttpBinarySuccess>`
 
+::: warning 已弃用
+请改用 [`fetch()`](#fetch-input-init)，它支持所有请求方法，并以流的形式读取响应体。`request()` 在 2.x 内照常可用。
+:::
+
 发起事件驱动的 GET 请求，等到对应的 `http:response` 事件到达后兑现；宿主同步返回的应答同样可以处理。`options.timeout` 只限制宿主上每个网络阶段的时长。整个请求由客户端超时限制，时长为 `options.timeout` 加 5000 毫秒，默认 35 秒。要自行设定这个上限，传 `options.signal`，例如为大响应或慢响应传 `AbortSignal.timeout(300000)`：此时不再使用客户端超时，信号触发时 SDK 取消宿主上的请求，并以信号的原因拒绝（2.3.0+）。SDK 在每条完成路径上都会移除事件监听并清除超时。
 
 与其他方法不同，`request()` 仅在收到成功响应时 resolve，发生错误时一律 reject：若宿主同步返回错误，则抛出以 `error` 为消息的 `Error`；若通过 `http:response` 事件接收到失败，则将完整载荷附加在错误对象的 `response` 属性上；客户端看门狗超时同样触发 reject。
@@ -86,7 +192,7 @@ try {
 
 签名：`fb.http.download(url: string, saveTo: string, options?: HttpDownloadOptions): Promise<HttpDownloadResponse>`
 
-将 URL 下载到本地路径。不传 `async` 时，文件写完后 Promise 以 `status`、`bytesWritten`、`path` resolve，失败时以失败信封 resolve，不受下载时长限制（2.3.0+）。传入 `{ async: true }` 时立即返回回执，完成结果通过 `http:downloadComplete` 发出，并用 `requestId` 关联。传入 `{ async: false }` 时调用在文件写完后才返回，页面最多等待 30 秒。
+省略 `async` 时，SDK 会等待下载完成，返回 `status`、`bytesWritten` 和 `path` 或失败信封，不受下载时长限制（2.3.0+）。传入 `{ async: true }` 后请先检查 `success`。准备阶段失败时没有回执。收到 `requestId` 后，用它匹配 `http:downloadComplete` 事件，获取最终结果。传入 `{ async: false }` 时，页面最多等待 30 秒。
 
 ```javascript
 const receipt = await fb.http.download(
@@ -100,7 +206,7 @@ const receipt = await fb.http.download(
 
 签名：`fb.http.abort(requestId: string): Promise<HttpAbortResponse>`
 
-根据回执中的 `requestId` 取消进行中的异步请求或下载。若请求已结束，返回结果中的 `cancelled` 为 `false`。
+用回执中的 `requestId` 取消排队中或正在执行的异步请求或下载。排队中的请求无需等待工作线程空闲，即可通过完成事件报告 `CANCELLED`。请求已结束或 ID 不存在时，返回 `cancelled: false`。
 
 ```javascript
 const receipt = await fb.http.download(
@@ -144,4 +250,5 @@ fb.on('http:downloadComplete', (e) => {
 ## 事件
 
 - `http:response` 携带回执中的 `requestId` 与结果：成功时包含 `status`、`headers`、`body`、`responseType`（HEAD 请求额外包含 `contentLength`）；失败时包含 `error` 与 `code`（若被 `abort()` 取消，则包含 `cancelled: true`）。
+- `http:fetchHead`、`http:fetchChunk`、`http:fetchEnd` 与 `http:fetchProgress` 承载 `fetch()` 的响应，由 `fetch()` 自行处理，见[事件](../api/events.md#http-fetchhead)。
 - `http:downloadComplete` 携带 `requestId`：成功时包含 `status`、`bytesWritten`、`path`；失败时包含 `error` 与 `code`（若被 `abort()` 取消，则包含 `cancelled: true`）。

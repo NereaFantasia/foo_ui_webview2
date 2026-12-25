@@ -75,7 +75,7 @@ Read playlists: the list of playlists (index, guid, name, track count, whether a
 | [`playlist.getSelectedTracks`](../api/playlist.md#playlist-getselectedtracks) | `playlist?`, `playlistGuid?` | The selected rows of a playlist in playlist order, without the play statistics. |
 | [`playlist.getSelection`](../api/playlist.md#playlist-getselection) | `playlist?`, `playlistGuid?` | List the selected rows of a playlist. |
 | [`playlist.getFocusedTrack`](../api/playlist.md#playlist-getfocusedtrack) | `playlist?`, `playlistGuid?` | Report the focused row of a playlist. |
-| [`playlist.getLockInfo`](../api/playlist.md#playlist-getlockinfo) | `playlist?`, `playlistGuid?` | Report whether a playlist carries a lock, such as an autoplaylist's. |
+| [`playlist.getLockInfo`](../api/playlist.md#playlist-getlockinfo) | `playlist?`, `playlistGuid?` | Report whether a playlist carries a lock, such as an autoplaylist's, and which operations the lock blocks. |
 | [`playlist.getAutoplaylistInfo`](../api/playlist.md#playlist-getautoplaylistinfo) | `playlist?`, `playlistGuid?` | Describe a playlist's autoplaylist status and native editor availability without opening UI. |
 | [`playlist.getAutoplaylistConfig`](../api/playlist.md#playlist-getautoplaylistconfig) | `playlist?`, `playlistGuid?` | Read the configuration of an autoplaylist managed by this component. |
 | [`playlist.getAvailableColumns`](../api/playlist.md#playlist-getavailablecolumns) | — | List the playlist columns that foobar2000 and the installed components define for the Default UI playlist view. |
@@ -109,9 +109,9 @@ Change the tracks of a playlist: add files, folders or tracks, insert, remove, m
 |--------|--------|-------------|
 | [`playlist.addPaths`](../api/playlist.md#playlist-addpaths) | `playlist?`, `playlistGuid?`, `paths` | Append files, folders or URLs to a playlist, saving an undo point first. |
 | [`playlist.addPathsSequential`](../api/playlist.md#playlist-addpathssequential) | `playlist?`, `playlistGuid?`, `paths` | Append paths to a playlist in the given order, saving an undo point first; a path that expands to several tracks (a folder, a cue sheet) keeps its place. |
-| [`playlist.addHandles`](../api/playlist.md#playlist-addhandles) | `playlist?`, `playlistGuid?`, `handles` | Append tracks to a playlist, saving an undo point first. |
-| [`playlist.insertTracks`](../api/playlist.md#playlist-inserttracks) | `playlist?`, `playlistGuid?`, `position?`, `handles`, `expectedVersion?` | Insert tracks at a position of a playlist, saving an undo point first. |
-| [`playlist.replaceAllAndPlay`](../api/playlist.md#playlist-replaceallandplay) | `playlist?`, `playlistGuid?`, `paths`, `playIndex?`, `stopFirst?`, `autoPlay?` | Replace the whole content of a playlist and play it: stop playback, clear the playlist (saving an undo point), add the paths in the given order as `playlist.addPathsSequential` does, make the playlist active and play or focus `playIndex`. |
+| [`playlist.addHandles`](../api/playlist.md#playlist-addhandles) | `playlist?`, `playlistGuid?`, `handles`, `clearSelection?`, `selectInserted?`, `focusInserted?` | Append tracks to a playlist, saving an undo point first. |
+| [`playlist.insertTracks`](../api/playlist.md#playlist-inserttracks) | `playlist?`, `playlistGuid?`, `position?`, `handles`, `expectedVersion?`, `clearSelection?`, `selectInserted?`, `focusInserted?` | Insert tracks at a position of a playlist, saving an undo point first. |
+| [`playlist.replaceAllAndPlay`](../api/playlist.md#playlist-replaceallandplay) | `playlist?`, `playlistGuid?`, `paths`, `playIndex?`, `stopFirst?`, `autoPlay?` | Replace the playlist in the order of `paths`, activate it and play or focus `playIndex`. |
 | [`playlist.removeTracks`](../api/playlist.md#playlist-removetracks) | `playlist?`, `playlistGuid?`, `items`, `expectedVersion?` | Remove rows from a playlist, saving an undo point first. |
 | [`playlist.removeSelectedTracks`](../api/playlist.md#playlist-removeselectedtracks) | `playlist?`, `playlistGuid?` | Remove the selected rows from a playlist, saving an undo point first. |
 | [`playlist.clear`](../api/playlist.md#playlist-clear) | `playlist?`, `playlistGuid?` | Remove every track from a playlist, saving an undo point first. |
@@ -160,7 +160,7 @@ Change the playback queue: add playlist rows or files, insert tracks to play nex
 |--------|--------|-------------|
 | [`queue.add`](../api/queue.md#queue-add) | `playlist?`, `playlistGuid?`, `tracks?`, `track?`, `expectedPlaylistVersion?` | Queue one or more tracks by their position in a playlist. |
 | [`queue.addPaths`](../api/queue.md#queue-addpaths) | `paths`, `useQueuePlaylist?`, `playlist?`, `playlistGuid?` | Queue tracks by path. |
-| [`queue.insertNext`](../api/queue.md#queue-insertnext) | `paths?`, `items?`, `position?`, `expectedVersion?` | Insert tracks so they play next, ahead of everything already queued. |
+| [`queue.insertNext`](../api/queue.md#queue-insertnext) | `paths?`, `items?`, `list?`, `position?`, `expectedVersion?` | Insert tracks so they play next, ahead of everything already queued. |
 | [`queue.setContents`](../api/queue.md#queue-setcontents) | `items`, `expectedVersion?` | Replace the whole queue with an ordered list of references. |
 | [`queue.moveToTop`](../api/queue.md#queue-movetotop) | `index`, `expectedVersion?` | Move a queued entry to the front so it plays next. |
 | [`queue.playNow`](../api/queue.md#queue-playnow) | `index?`, `expectedVersion?` | Play the queue entry at `index` now, moving it to the front first when it is not already there. |
@@ -191,7 +191,7 @@ Change track files: write tags to one file or many (a `null` value removes a tag
 | Action | Params | Description |
 |--------|--------|-------------|
 | [`metadata.write`](../api/metadata.md#metadata-write) | `path`, `tags`, `cueIndex?` | Queue a tag write to one track and return at once. |
-| [`metadata.writeBatch`](../api/metadata.md#metadata-writebatch) | `items` | Queue one `metadata.write` per entry and report how many went through. |
+| [`metadata.writeBatch`](../api/metadata.md#metadata-writebatch) | `items` | Submit each entry to `metadata.write`. |
 | [`rating.set`](../api/rating.md#rating-set) | `path?`, `rating`, `cueIndex?` | Set a track's rating through foo_playcount's context menu, or write the file's `RATING` tag when that menu is not available. |
 | [`metadata.embedArtwork`](../api/metadata.md#metadata-embedartwork) | `path`, `imageData`, `type?`, `target?`, `filename?` | Write a picture into a track's tags, into an image file next to it, or both. |
 | [`metadata.removeEmbeddedArt`](../api/metadata.md#metadata-removeembeddedart) | `path`, `type?`, `removeAll?` | Remove embedded pictures from a file: one type, or every picture when `type` is omitted or `removeAll` is set. |

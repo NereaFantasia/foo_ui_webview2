@@ -1,5 +1,7 @@
 # C. Track Information
 
+[Register the components](./index.md) before running these examples. Each script runs independently after its HTML and selects the first matching element on the page.
+
 ## `<fb-track-text>` {#fb-track-text}
 
 General-purpose track text display. It replaces the legacy `fb-title`, `fb-artist`, and `fb-album` elements; use a built-in field or a Title Formatting expression.
@@ -39,6 +41,10 @@ Cover-art display. Add `use-fb2k` to try the SDK's `getFb2kUrl()` helper first; 
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbCoverArt | null} */
+const el = document.querySelector('fb-cover-art');
+if (!el) throw new Error('Missing <fb-cover-art>.');
+
 el.addEventListener('fb-cover-load', e => { /* artwork loaded */ });
 el.addEventListener('fb-cover-error', e => { /* artwork failed to load */ });
 ```

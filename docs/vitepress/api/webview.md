@@ -7,7 +7,7 @@ The `webview` namespace provides diagnostic inspection of the calling WebView2 i
 ### webview.getSource
 
 <!-- api-schema:begin webview.getSource -->
-Report where the host loaded the calling WebView's page from: the development server, a URL, a template folder, or the built-in "Frontend not found" page. The host records this when it submits the navigation; a page that later navigates elsewhere by itself is still reported by that record. Fails with `NOT_FOUND` when the caller is not a WebView of this plugin or the host has not loaded a page into it.
+Report the source the host used to load this WebView. A later navigation by the page does not change this record. The call fails with `NOT_FOUND` if the caller is not a WebView of this plugin or the host has not yet loaded a page into it.
 
 This method takes no parameters.
 
@@ -15,7 +15,7 @@ This method takes no parameters.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `source` | `"devServer" \| "url" \| "panelTemplate" \| "activeTemplate" \| "componentDirectory" \| "defaultTemplate" \| "builtInPage"` | Where the page came from. `devServer`: the development server. `url`: a URL from the panel's configuration, or an absolute URL passed to `window.createPopup`. `panelTemplate`: the panel's own template. `activeTemplate`: the global active template. `componentDirectory`: `foo_ui_webview2_resources\dist` in the component's folder. `defaultTemplate`: `webview-ui\default`, reached because the folders before it had no `index.html`. `builtInPage`: the page shown when no folder had an `index.html`. |
+| `source` | `"devServer" \| "url" \| "panelTemplate" \| "activeTemplate" \| "componentDirectory" \| "defaultTemplate" \| "builtInPage"` | Where the page came from. `devServer`: the development server. `url`: a URL from the panel's configuration, or an absolute URL passed to `window.createPopup`. `panelTemplate`: the panel's own template. `activeTemplate`: the global active template. `componentDirectory`: `foo_ui_webview2_resources\dist` in the component's folder. `defaultTemplate`: `webview-ui\default`, reached because the folders before it had no `index.html`. `builtInPage`: the main window's theme installer or the missing-template page. |
 | `directory` | `string` | Folder mapped to `https://foo-ui-webview2.local/`; present for the four folder sources. |
 | `templateName` | `string` | Name of the template folder that was loaded; present for `panelTemplate`, `activeTemplate` and `defaultTemplate`. |
 | `url` | `string` | Address the host navigated to; present for `devServer` and `url`. |

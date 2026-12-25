@@ -4,7 +4,7 @@
 
 Signature: `fb.utils.ping(): Promise<TestPingResponse>`
 
-Tests the bridge connection. Resolves to `{ pong, timestamp }` from `test.ping`; `timestamp` is the host's Unix time in seconds.
+Check the bridge connection with `test.ping`. A successful reply contains `pong: true` and `timestamp`, the host’s Unix time in seconds. Check `pong` directly because the reply has no `success` field.
 
 ```javascript
 const { pong } = await fb.utils.ping(); // pong === true

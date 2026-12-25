@@ -285,7 +285,7 @@ const result = await fb2k.invoke('playback.playOrPause');
 ### playback.playPath
 
 <!-- api-schema:begin playback.playPath -->
-追加单个文件至活动播放列表并立即播放；无活动列表时自动创建。支持以 `|subsong:N` 后缀指定子曲目序号。若活动列表已锁定，以 `LOCKED` 失败且不修改列表或起播。路径未通过媒体根安全检查时以 `PERMISSION_DENIED` 失败；若宿主无法解析为有效曲目，以 `NOT_FOUND` 失败（附带 `path` 与 `subsong`）。
+追加单个文件至活动播放列表并立即播放；无活动列表时自动创建。支持以 `|subsong:N` 后缀指定子曲目序号。若活动列表拦下添加曲目（见 `playlist.getLockInfo`）或其锁拒绝加入，以 `LOCKED` 失败且不修改列表或起播。路径未通过媒体根安全检查时以 `PERMISSION_DENIED` 失败；若宿主无法解析为有效曲目，以 `NOT_FOUND` 失败（附带 `path` 与 `subsong`）。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -311,7 +311,7 @@ await fb2k.invoke('playback.playPath', { path: 'C:\\Music\\song.flac' });
 ### playback.playPaths
 
 <!-- api-schema:begin playback.playPaths -->
-批量添加文件至活动播放列表并起播其中一首。非字符串或未通过媒体根检查的项被跳过并计入 `skippedPaths`（仅成功响应包含此项）；全部项被跳过时以 `INVALID_PARAMS` 失败。其余路径按字面添加为曲目（不展开目录或播放列表文件，亦不校验文件是否存在）。若无法生成任何曲目以 `NOT_FOUND` 失败。活动列表锁定则以 `LOCKED` 失败，不执行任何清空、添加或播放。
+批量添加文件至活动播放列表并起播其中一首。非字符串或未通过媒体根检查的项被跳过并计入 `skippedPaths`（仅成功响应包含此项）；全部项被跳过时以 `INVALID_PARAMS` 失败。其余路径按字面添加为曲目（不展开目录或播放列表文件，亦不校验文件是否存在）。若无法生成任何曲目以 `NOT_FOUND` 失败。活动列表拦下这次改动（见 `playlist.getLockInfo`：添加曲目，`replace` 时还有删除曲目）时以 `LOCKED` 失败，不执行任何清空、添加或播放。锁拒绝清空或加入时同样以 `LOCKED` 失败，不起播。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

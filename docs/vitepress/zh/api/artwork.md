@@ -295,7 +295,7 @@ const { available, dataUrl, source } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 否 | 目标曲目路径；省略时默认检测当前播放曲目 |
+| `path` | `string` | 否 | 目标曲目路径；剥离 `\|subsong:N` 后缀。省略时检测当前播放曲目 |
 
 **返回值**
 
@@ -432,11 +432,17 @@ const { available, dataUrl, source } = res;
 请迁移到 `artwork.getFb2kUrlByPathBatch`。此 API 仍返回 Base64 dataUrl，性能较差。
 :::
 
-```javascript
-// ❌ 旧方式
-const result = await fb2k.invoke('artwork.getBatch', { paths });
+旧方法直接返回图片数据。
 
-// ✅ 新方式
+```javascript
+const paths = ['C:\\Music\\a.flac', 'C:\\Music\\b.flac'];
+const result = await fb2k.invoke('artwork.getBatch', { paths });
+```
+
+改用以下方法，页面可以按需加载每张图片。
+
+```javascript
+const paths = ['C:\\Music\\a.flac', 'C:\\Music\\b.flac'];
 const result = await fb2k.invoke('artwork.getFb2kUrlByPathBatch', { paths, type: 'front' });
 ```
 

@@ -49,7 +49,7 @@ foobar2000 正在退出。该事件在组件的所有窗口及面板关闭前向
 ### audio:dspPresetChanged
 
 <!-- api-schema:begin event:audio:dspPresetChanged -->
-foobar2000 的播放 DSP 链变了，比如加了一个 DSP 或载入了预设。
+foobar2000 的播放 DSP 链或其中某一项的设置发生了变化，例如增加了 DSP、载入了预设或修改了均衡器的增益。经 `dsp` 方法所做的改动同样发出该事件。
 
 发给所有窗口。
 
@@ -249,7 +249,7 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 ### dnd:enter
 
 <!-- api-schema:begin event:dnd:enter -->
-拖动进入了窗口。只发给光标下的窗口，不发给别的窗口，因为真实路径属于敏感信息。拖动不带 `CF_HDROP` 文件列表（浏览器链接、虚拟 shell 对象、压缩包内条目）或文档 origin 不受信时，`paths` 为空。
+外部拖拽光标进入窗口客户区事件（由于真实路径属于敏感信息，事件仅定向投递给光标所在的当前窗口；若拖动不包含 CF_HDROP 文件列表（如浏览器超链接、虚拟 Shell 对象、压缩包内部条目）或当前文档源 origin 不受信，paths 数组为空）
 
 发给它所涉及的窗口或面板里的页面。
 
@@ -257,19 +257,19 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `sessionId` | `string` | 把同一次拖动的 `dnd:enter`、`dnd:leave` 与 `dnd:drop` 关联起来。在整个宿主进程内唯一，因此也能看出拖动属于哪个窗口。 |
-| `paths` | `string[]` | 绝对路径，顺序同 `DataTransfer.files`；拖动不带文件列表或文档 origin 不受信时为空。 |
-| `resolvedPaths` | `(string \| null)[]` | `paths` 同下标处 `.lnk` 快捷方式的目标，或 `null`；长度恒等于 `paths`，两者都被隐去而为空时也一样。只解析 `.lnk`：指向 shell 对象的快捷方式、目标太长读不完整（Windows 以 `MAX_PATH` 为上限）、COM 套间不可用、为保持放下响应而跳过的条目，都报 `null`，从不为空串。失效的快捷方式报它记录的路径，所以非 null 只说明快捷方式指向哪里，不保证那里有文件。 |
-| `hasFiles` | `boolean` | 拖动是否带 `CF_HDROP` 文件列表；即使 `paths` 被隐去也如实报告，因为它本身不泄露任何信息。 |
-| `source` | `"self" \| "other-window" \| "external"` | 拖动从哪里来：从本窗口的页面拖出为 `self`；从同一个 foobar2000 的另一个窗口（主窗口或 popup）拖出为 `other-window`；其余都是 `external`，例如资源管理器、别的程序、另一个 foobar2000 进程，以及从 Default UI 或 Columns UI 面板拖出的拖动。宿主给它承载的窗口里开始的每次拖动加一个标记，据此判断；任何程序都能仿造这个标记，所以只把它当作来源提示，不要当作安全检查。 |
-| `x` | `integer` | 光标在客户区内的横坐标，单位物理像素；除以 `devicePixelRatio` 得到 CSS 像素。 |
-| `y` | `integer` | 光标在客户区内的纵坐标，单位物理像素；除以 `devicePixelRatio` 得到 CSS 像素。 |
+| `sessionId` | `string` | 关联同一次拖拽交互会话标识 sessionId（串联同一手势的 dnd:enter、dnd:leave 与 dnd:drop 事件；在宿主进程全局唯一） |
+| `paths` | `string[]` | 文件绝对路径列表（顺序与 DataTransfer.files 保持一致；若拖拽未携带文件列表或文档源 origin 不受信则为空数组） |
+| `resolvedPaths` | `(string \| null)[]` | 与 paths 对应下标的 .lnk 快捷方式解析目标路径（若非快捷方式或解析失败则为 null；数组长度恒等于 paths；仅解析 .lnk 文件；对于指向 Shell 对象的快捷方式、路径超出 MAX_PATH 限制、COM 套间不可用或为维持响应超时跳过的条目均返回 null；失效的快捷方式返回其记录的原始目标路径，非 null 仅代表目标指向，不保证目标文件实际存在） |
+| `hasFiles` | `boolean` | 拖拽手势是否携带系统 CF_HDROP 文件列表（即使 paths 数组因安全限制被置空亦如实返回） |
+| `source` | `"self" \| "other-window" \| "external"` | 拖拽手势来源分类：从本窗口页面拖出为 self；从同进程另一窗口（主窗口或弹窗）拖出为 other-window；其余均为 external（如文件资源管理器、其他应用、其他 foobar2000 进程、Default UI 或 Columns UI 面板；来源依据宿主内部标记判定，仅作为来源提示，不可用作安全授权校验） |
+| `x` | `integer` | 光标在窗口客户区内的横坐标（单位为物理像素；除以 devicePixelRatio 可换算为 CSS 像素） |
+| `y` | `integer` | 光标在窗口客户区内的纵坐标（单位为物理像素；除以 devicePixelRatio 可换算为 CSS 像素） |
 <!-- api-schema:end -->
 
 ### dnd:leave
 
 <!-- api-schema:begin event:dnd:leave -->
-拖动没有放下就离开了窗口。
+外部拖拽光标离开窗口客户区事件（拖动未在窗口内释放放下）
 
 发给它所涉及的窗口或面板里的页面。
 
@@ -277,13 +277,13 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `sessionId` | `string` | 这次拖动的会话，同 `dnd:enter`。 |
+| `sessionId` | `string` | 本次拖拽交互的会话标识 sessionId（与 dnd:enter 保持一致） |
 <!-- api-schema:end -->
 
 ### dnd:drop
 
 <!-- api-schema:begin event:dnd:drop -->
-拖动在窗口上放下。只有页面接受的地方才能放下，即页面在 HTML5 `dragover` 处理函数里调了 `preventDefault()`；别处只有在进入后半秒内、页面还没答复时松手才会放下。`paths` 是最终的列表，拖动源可能在 `dnd:enter` 之后改过它。此事件可能早于也可能晚于页面自己的 HTML5 `drop` 处理函数到达；需要与放下同时拿到路径时，在那个处理函数里调 `dnd.getPathsAsync`。
+外部拖拽在窗口客户区释放放下事件（仅当页面在 HTML5 dragover 事件处理中调用 preventDefault() 明确接受拖放时方可释放，或在光标进入后 500 毫秒内且页面尚未答复时松开鼠标才会触发放下；paths 为最终确定的文件路径列表（拖拽发起源可能在 dnd:enter 后修改过列表）；该事件可能早于或晚于页面内部的 HTML5 drop 处理回调到达；若需在 drop 回调触发瞬间同步获取路径，请在回调中调用 dnd.getPathsAsync）
 
 发给它所涉及的窗口或面板里的页面。
 
@@ -291,19 +291,19 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `sessionId` | `string` | 这次拖动的会话，同 `dnd:enter`。 |
-| `paths` | `string[]` | 绝对路径，顺序同 `DataTransfer.files`；拖动不带文件列表或文档 origin 不受信时为空。 |
-| `resolvedPaths` | `(string \| null)[]` | `paths` 同下标处 `.lnk` 快捷方式的目标，或 `null`；长度与规则同 `dnd:enter` 的同名字段。 |
-| `x` | `integer` | 光标在客户区内的横坐标，单位物理像素。 |
-| `y` | `integer` | 光标在客户区内的纵坐标，单位物理像素。 |
-| `keyState` | `integer` | 放下时的 Win32 修饰键与鼠标按键掩码（`MK_*` 标志），供需要按修饰键区分行为的页面使用。它不影响报告给拖动源的放置效果：来自其他程序的拖动报告复制，本组件页面发起的拖动按页面的答复报告。 |
-| `source` | `"self" \| "other-window" \| "external"` | 拖动从哪里来：从本窗口的页面拖出为 `self`；从同一个 foobar2000 的另一个窗口（主窗口或 popup）拖出为 `other-window`；其余都是 `external`，例如资源管理器、别的程序、另一个 foobar2000 进程，以及从 Default UI 或 Columns UI 面板拖出的拖动。宿主给它承载的窗口里开始的每次拖动加一个标记，据此判断；任何程序都能仿造这个标记，所以只把它当作来源提示，不要当作安全检查。 |
+| `sessionId` | `string` | 本次拖拽交互的会话标识 sessionId（与 dnd:enter 保持一致） |
+| `paths` | `string[]` | 文件绝对路径列表（顺序与 DataTransfer.files 保持一致；拖拽未带文件列表或文档源 origin 不受信时为空数组） |
+| `resolvedPaths` | `(string \| null)[]` | 与 paths 对应下标的 .lnk 快捷方式目标路径（规则与 dnd:enter 的 targets 字段完全一致） |
+| `x` | `integer` | 释放放下时光标在窗口客户区内的横坐标（单位物理像素） |
+| `y` | `integer` | 释放放下时光标在窗口客户区内的纵坐标（单位物理像素） |
+| `keyState` | `integer` | 释放放下时的 Win32 修饰键与鼠标按键状态掩码（MK_* 标志，供按修饰键分流操作逻辑使用；不影响向拖动源报告的放置效果） |
+| `source` | `"self" \| "other-window" \| "external"` | 拖拽手势来源分类：从本窗口页面拖出为 self；从同进程另一窗口（主窗口或弹窗）拖出为 other-window；其余均为 external（如文件资源管理器、其他应用、其他 foobar2000 进程、Default UI 或 Columns UI 面板；来源依据宿主内部标记判定，仅作为来源提示，不可用作安全授权校验） |
 <!-- api-schema:end -->
 
 ### dnd:capabilitiesChanged
 
 <!-- api-schema:begin event:dnd:capabilitiesChanged -->
-页面加载之后，窗口的拖放集成能提供的能力变了，例如导航改变了文档 origin。载荷与 `dnd.getCapabilities` 的返回字段相同。
+窗口拖放集成能力变化通知（例如页面发生导航改变了文档源 origin；事件载荷结构与 dnd.getCapabilities 返回字段相同）
 
 发给它所涉及的窗口或面板里的页面。
 
@@ -311,18 +311,18 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `html5` | `boolean` | 页面收得到标准的 HTML5 拖放事件；`false` 表示窗口完全没有拖放支持。 |
-| `paths` | `boolean` | 能经 `dnd.getPathsAsync` 与 `dnd:*` 事件拿到真实路径。在窗口生命周期内并非恒定：导航或 Chromium 重新注册自己的放置目标都会收回它，由 `dnd:capabilitiesChanged` 通知。 |
-| `hosting` | `"visual" \| "standard"` | 窗口承载 WebView 的方式：主窗口与弹出窗口为 `visual`，DUI / CUI 面板为 `standard`。 |
-| `pathsUnavailableReason` | `"register-failed" \| "forward-unavailable" \| "inner-target-not-found" \| "chain-failed" \| "origin-untrusted"` | `paths` 为 `false` 的原因；出现即表示 `paths` 为 `false`。 |
-| `dragOut` | `boolean` | 能经 `dnd.prepareDrag` 把文件拖出窗口。与 `paths` 无关。 |
-| `dragOutUnavailableReason` | `"not-visual-hosting" \| "runtime-too-old" \| "register-failed"` | `dragOut` 为 `false` 的原因；出现即表示 `dragOut` 为 `false`。 |
+| `html5` | `boolean` | 页面是否可正常接收标准 HTML5 拖放事件（false 表示窗口宿主未启用拖放支持） |
+| `paths` | `boolean` | 是否支持通过 dnd.getPathsAsync 与 dnd:* 事件获取真实路径（该能力在窗口生命周期内可能因页面导航或放置目标重新注册而变化，变更时由 dnd:capabilitiesChanged 派发通知） |
+| `hosting` | `"visual" \| "standard"` | 窗口承载 WebView 的工作模式（主窗口与独立弹出窗口为 visual，DUI / CUI 宿主面板为 standard） |
+| `pathsUnavailableReason` | `"register-failed" \| "forward-unavailable" \| "inner-target-not-found" \| "chain-failed" \| "origin-untrusted"` | 无法获取真实路径 paths 的原因代码（字段出现即代表 paths 为 false） |
+| `dragOut` | `boolean` | 是否支持通过 dnd.prepareDrag 向窗口外部拖出文件（独立于 paths 能力） |
+| `dragOutUnavailableReason` | `"not-visual-hosting" \| "runtime-too-old" \| "register-failed"` | 不支持向外拖出文件 dragOut 的原因代码（字段出现即代表 dragOut 为 false） |
 <!-- api-schema:end -->
 
 ### dnd:dragEnded
 
 <!-- api-schema:begin event:dnd:dragEnded -->
-宿主在拖出开始时决定不给这次拖动附带文件。拖动本身照常进行，成为不带文件的普通页面拖动，所以在页面内放下仍然有效；宿主会先抹掉 token 文本，极少数抹不掉的情况下改为取消这次拖动。它不是完成通知：宿主接受 token 并交出文件时不会有后续事件，结果由页面自己的 `dragend` 经 `dataTransfer.dropEffect` 给出（目标收下文件为 `copy`，拖动被取消或拒绝为 `none`）。只有带 drag token 的拖动才会引发它；页面拖自己的文字、图片或链接永远不会。
+宿主在拖出开始时拒绝为本次拖拽附带文件。拖拽照常进行，作为不带文件的页面拖拽，页面内的放置仍然有效。宿主会先清除 token 文本，极少数情况下无法清除时改为取消本次拖拽。宿主接受 token 时不发送本事件，结果由 `dnd:dragCompleted` 报告。只有携带 drag token 的拖拽才会触发，页面拖动自身的文字、图片或链接不会触发。
 
 发给它所涉及的窗口或面板里的页面。
 
@@ -330,9 +330,23 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `result` | `"failed"` | 恒为 `failed`：宿主只报告拒绝。 |
-| `code` | `"PERMISSION_DENIED" \| "INVALID_PARAMS" \| "OPERATION_FAILED"` | 没有附带文件的原因：token 未知、过期、已用过、被之后的 `prepareDrag` 取代或属于别的窗口时为 `PERMISSION_DENIED`；`dataTransfer.effectAllowed` 不恰好是 `copy` 时为 `INVALID_PARAMS`（`dnd.applyDragToken` 会正确设置它）；文件列表无法附到拖动上时为 `OPERATION_FAILED`。 |
-| `error` | `string` | 人类可读的错误描述信息（已剥离文件系统物理路径） |
+| `result` | `"failed"` | 恒为 `failed`，本事件只报告拒绝。 |
+| `code` | `"PERMISSION_DENIED" \| "INVALID_PARAMS" \| "OPERATION_FAILED"` | 未能附带文件的原因。token 未知、已过期、已消费、被后续 `prepareDrag` 顶替或属于其他窗口时为 `PERMISSION_DENIED`；`dataTransfer.effectAllowed` 不是 `copy` 时为 `INVALID_PARAMS`；文件列表无法附加到拖拽时为 `OPERATION_FAILED`。 |
+| `error` | `string` | 可读的错误说明，不含文件系统路径。 |
+<!-- api-schema:end -->
+
+### dnd:dragCompleted
+
+<!-- api-schema:begin event:dnd:dragCompleted -->
+宿主已接受 token 的拖出结束。这类拖拽由宿主带着文件执行，宿主先发送本事件，再结束页面的拖拽，随后的 `dragend` 在 `dataTransfer.dropEffect` 中报告相同的结果。本事件与 `dragend` 经不同通道送达，本事件晚于 `dragend` 到达时，该次 `dragend` 报告 `none`，结果以本事件为准。
+
+发给它所涉及的窗口或面板里的页面。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `result` | `"copy" \| "none"` | 目标接受了文件时为 `copy`。拖拽被取消或没有目标接受时为 `none`。 |
 <!-- api-schema:end -->
 
 ## file 事件
@@ -340,7 +354,7 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 ### file:opProgress
 
 <!-- api-schema:begin event:file:opProgress -->
-分批推送 `file.copyAsync`、`file.moveAsync` 或 `file.deleteAsync` 的批量操作结果；待推送结果达到 64 条或距上次推送已满 100 ms 时发送一批，最后一批残余结果在 `file:opComplete` 之前送达；事件发送给发起操作的页面，若该窗口已销毁则转投主窗口页面
+分批报告 `file.copyAsync`、`file.moveAsync` 或 `file.deleteAsync` 的结果。每完成一项，宿主检查本批是否已满 64 条，或距上次发送是否已满 100 毫秒。满足任一条件就发送本批结果。剩余结果在 `file:opComplete` 前发送。事件发往调用窗口，若该窗口已关闭则转发至主窗口
 
 发给发起调用的页面。
 
@@ -423,6 +437,80 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 | `error` | `string` | 下载失败的具体错误原因描述（仅在失败时提供） |
 | `code` | `"INVALID_PARAMS" \| "PERMISSION_DENIED" \| "CANCELLED" \| "OPERATION_FAILED"` | 错误码代码（规则同 http:response；仅在失败时提供） |
 | `cancelled` | `boolean` | 下载任务是否由 http.abort 主动中止（仅在被取消时为 true，其余情况缺省） |
+<!-- api-schema:end -->
+
+### http:fetchHead
+
+<!-- api-schema:begin event:http:fetchHead -->
+http.fetch 的响应状态与响应头（在响应体之前发送一次；收到响应之前就失败的请求没有此事件）
+
+发给发起调用的页面。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `requestId` | `string` | 回执中的 requestId |
+| `status` | `integer` | HTTP 状态码 |
+| `headers` | `Record<string, string>` | 响应头（键名为小写；同名响应头的值以 ", " 连接；set-cookie 放在 setCookie 中） |
+| `setCookie` | `string[]` | 各个 Set-Cookie 响应头的值，每行一项（响应没有 Set-Cookie 时应答里没有此字段） |
+| `url` | `string` | 响应的地址（跟随重定向之后的最终地址） |
+| `redirected` | `boolean` | 是否跟随过重定向 |
+| `protocol` | `"http/1.1" \| "h2" \| "h3"` | 响应实际使用的 HTTP 版本 |
+<!-- api-schema:end -->
+
+### http:fetchChunk
+
+<!-- api-schema:begin event:http:fetchChunk -->
+http.fetch 响应体的一段（宿主合并零碎的读取：攒满 64 KiB，或距第一个未发出的字节满 30 毫秒时发出一段）
+
+发给发起调用的页面。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `requestId` | `string` | 回执中的 requestId |
+| `seq` | `integer` | 本段的序号（从 0 开始） |
+| `data` | `string` | Base64 编码的字节 |
+<!-- api-schema:end -->
+
+### http:fetchEnd
+
+<!-- api-schema:begin event:http:fetchEnd -->
+`http.fetch` 的最终结果，在所有响应分块之后发送一次。工作线程启动失败时，直接通过此事件报告 `OPERATION_FAILED`，此前没有 `http:fetchHead`
+
+发给发起调用的页面。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `requestId` | `string` | 回执中的 requestId |
+| `success` | `boolean` | 响应体是否完整收到（收到 404 等 HTTP 错误状态码也算成功） |
+| `bytes` | `integer` | 收到的响应体字节数 |
+| `status` | `integer` | redirect: "error" 拒绝的重定向的状态码（其余情况应答里没有此字段） |
+| `path` | `string` | 展开路径变量后的 saveTo（响应体已写入该文件时提供） |
+| `error` | `string` | 请求失败的原因（仅在失败时提供） |
+| `code` | `"INVALID_PARAMS" \| "PERMISSION_DENIED" \| "CANCELLED" \| "OPERATION_FAILED"` | 错误码（URL 不是 http 或 https 时为 INVALID_PARAMS；访问宿主设置不允许的网络地址为 PERMISSION_DENIED；被 http.abort 中止或页面导航、关闭时为 CANCELLED；其余为 OPERATION_FAILED；仅在失败时提供） |
+| `cancelled` | `boolean` | 请求被取消时为 true（其余情况应答里没有此字段） |
+<!-- api-schema:end -->
+
+### http:fetchProgress
+
+<!-- api-schema:begin event:http:fetchProgress -->
+带 bodyFile 或 saveTo 的 http.fetch 请求的进度（最多每 100 毫秒发送一次，每个阶段结束时另发一次；页面挂起期间不发送）
+
+发给发起调用的页面。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `requestId` | `string` | 回执中的 requestId |
+| `phase` | `"send" \| "receive"` | send 表示正在发送 bodyFile，receive 表示正在写入 saveTo |
+| `bytes` | `integer` | 本阶段已传输的字节数（请求重发时，send 阶段从 0 重新计数） |
+| `total` | `integer` | 本阶段的总字节数（send 时为文件大小，receive 时取响应的 Content-Length；响应没有 Content-Length 时应答里没有此字段，宿主解压过的响应也是如此） |
 <!-- api-schema:end -->
 
 ## jitQueue 事件
@@ -668,7 +756,7 @@ foobar2000 启动阶段载入媒体库完毕且宿主完成缓存清理后触发
 ### metadata:probeProgress
 
 <!-- api-schema:begin event:metadata:probeProgress -->
-`metadata.probeBatchAsync` 异步探测任务的进度批次事件；每累积 64 条结果或距上一批超过 100 毫秒即分批推送，最终未满批次在 `metadata:probeComplete` 前推送完毕；被取消或未处理的路径不予上报；定向投递给发起探测的页面窗口（窗口已销毁时退至主窗口页面）
+分批报告 `metadata.probeBatchAsync` 的结果。每完成一项，宿主检查本批是否已满 64 条，或距上次发送是否已满 100 毫秒。满足任一条件就发送本批结果。剩余结果在 `metadata:probeComplete` 前发送，不含取消或未处理的路径。事件发往调用窗口，若该窗口已关闭则转发至主窗口
 
 发给发起调用的页面。
 
@@ -714,7 +802,7 @@ foobar2000 启动阶段载入媒体库完毕且宿主完成缓存清理后触发
 ### metadata:writeComplete
 
 <!-- api-schema:begin event:metadata:writeComplete -->
-由 `metadata.write`、`metadata.writeBatch`、`metadata.removeTag` 或 `metadata.removeField` 排入的后台标签写入完成事件；广播通告所有打开的窗口
+后台标签写入结束时向所有窗口广播。`lyrics.save` 写入内嵌歌词和 `rating.set` 回退到文件标签写入评分时也会触发此事件
 
 发给所有窗口。
 
@@ -722,8 +810,8 @@ foobar2000 启动阶段载入媒体库完毕且宿主完成缓存清理后触发
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `operation` | `"write" \| "removeTag"` | 完成的写入操作类型：`write` 或 `removeTag` |
-| `path` | `string` | 请求传入的原样文件路径（包含后缀） |
+| `operation` | `"write" \| "removeTag"` | `metadata.removeTag` 和 `metadata.removeField` 对应 `removeTag`。`metadata.write`、`metadata.writeBatch`、内嵌歌词和评分标签写入对应 `write` |
+| `path` | `string` | 提交写入时的路径，保留子曲目后缀。评分写入文件标签时，即使回执显示 `(current)`，事件也会给出实际曲目路径 |
 | `subsong` | `integer` | 实际写入的目标子曲目序号（`cueIndex >= 0` 时取该值，否则取路径解析值，均无时为 `0`） |
 | `code` | `integer` | foobar2000 宿主完成状态码：`0` 成功，`1` 中止，`2` 出错 |
 | `success` | `boolean` | 写入是否完全成功（当且仅当 `code === 0` 时为 `true`） |
@@ -840,13 +928,13 @@ DUI 元素可见性发生切换时派发（例如选项卡容器中切换标签�
 ### playback:trackChanged
 
 <!-- api-schema:begin event:playback:trackChanged -->
-一首曲目开始播放了：播放开始，或切到了另一首。载荷就是这首曲目，与 `playback.getCurrentTrack` 应答里的曲目行相同。流报出新标题（网络电台就会这样）时发的是 `playback:dynamicInfoTrack`。
+一首曲目开始播放了：播放开始，或切到了另一首。载荷就是这首曲目，与 `playback.getCurrentTrack` 应答里的曲目行相同。曲目从播放列表的某一行起播时，载荷还带上这一行的位置。流报出新标题（网络电台就会这样）时发的是 `playback:dynamicInfoTrack`。
 
 发给所有窗口。
 
 **载荷**
 
-载荷是一个 [Track](../reference/types.md#track)。
+载荷是一个 [LocatedTrack](../reference/types.md#locatedtrack)。
 <!-- api-schema:end -->
 
 ### playback:edited
@@ -1333,6 +1421,23 @@ foobar2000 报告它的默认播放列表格式变了。
 | `locked` | `boolean` | 现在是否有锁。 |
 <!-- api-schema:end -->
 
+### playlist:undoStateChanged
+
+<!-- api-schema:begin event:playlist:undoStateChanged -->
+播放列表的 `canUndo` 或 `canRedo` 发生了变化。宿主在列表曲目每次变动后检查，包括 foobar2000 或其他组件造成的变动。本事件在这些变动的事件之后发出。
+
+发给所有窗口。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `playlist` | `integer` | 播放列表的序号。 |
+| `playlistGuid` | `string` | 播放列表的唯一标识，格式为 `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`。后续可作为 `playlistGuid` 稳定引用该列表。 |
+| `canUndo` | `boolean` | 播放列表现在是否有可撤销的改动。 |
+| `canRedo` | `boolean` | 播放列表现在是否有可重做的改动。 |
+<!-- api-schema:end -->
+
 ### playlist:addComplete
 
 <!-- api-schema:begin event:playlist:addComplete -->
@@ -1348,8 +1453,8 @@ foobar2000 报告它的默认播放列表格式变了。
 | `playlistGuid` | `string` | 调用加入的那张播放列表的 GUID，取调用解析出的那张；期间被挪动仍指向它，期间被删掉就不再属于任何列表。 |
 | `success` | `boolean` | 恒为 `true`；调用如何结束看 `status`。 |
 | `status` | `"completed" \| "partial" \| "failed" \| "cancelled"` | `completed` 表示路径解析出的曲目全部加入。`partial`、`failed` 表示其中部分或全部被丢弃，原因见 `reason`；被丢弃的通常是从播放列表文件与 cue 展开的曲目，因为普通文件在调用返回前已加入。`cancelled` 表示用户取消了展开，此前加入的曲目留在列表里。 |
-| `reason` | `"targetRemoved" \| "locked"` | 曲目被丢弃的原因：加入之前列表被删掉（`targetRemoved`）或上锁（`locked`）。`status` 为 `partial`、`failed` 时才有。 |
-| `addedCount` | `integer` | 展开播放列表与 cue 之后加入的曲目数。展开完成前列表被删掉或上锁而丢弃的曲目不计入。 |
+| `reason` | `"targetRemoved" \| "locked"` | 曲目被丢弃的原因：加入之前列表被删掉（`targetRemoved`），或列表的锁拒绝加入（`locked`）。`status` 为 `partial`、`failed` 时才有。 |
+| `addedCount` | `integer` | 展开播放列表与 cue 之后加入的曲目数。因列表被删掉或锁拒绝加入而丢弃的曲目不计入。 |
 | `totalCount` | `integer` | 调用受理的路径数。 |
 <!-- api-schema:end -->
 
@@ -1555,7 +1660,7 @@ foobar2000 默认界面（Default UI）配色或深浅色模式发生变更时�
 ### tray:doubleClick
 
 <!-- api-schema:begin event:tray:doubleClick -->
-系统托盘图标被鼠标左键双击时广播（仅在 event 点击模式下派发）
+左键双击托盘图标时广播。双击动作设为 `event` 时直接派发。双击动作设为 `followClick` 时，仅在单击动作是 `event` 时派发
 
 发给所有窗口。
 
@@ -1587,13 +1692,13 @@ foobar2000 默认界面（Default UI）配色或深浅色模式发生变更时�
 ### ui:coloursChanged
 
 <!-- api-schema:begin event:ui:coloursChanged -->
-foobar2000 Default UI 宿主配色方案变更事件；仅投递给承载于 Default UI 面板中的页面（与 `system:themeChanged` 联动派发；Columns UI 面板与插件独立弹窗不接收此事件）
+面板所在宿主的配色或深色模式变更时派发，载荷是变更后的配色，与 panel.getColours 的返回值一致。只有本插件的 Default UI 与 Columns UI 面板中的页面会收到，插件自己的窗口不会收到。Default UI 面板同时收到 system:themeChanged
 
 发给它所涉及的窗口或面板里的页面。
 
 **载荷**
 
-事件不带字段。
+载荷是一个 [HostColourScheme](../reference/types.md#hostcolourscheme)。
 <!-- api-schema:end -->
 
 ### ui:fontChanged

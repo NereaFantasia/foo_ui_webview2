@@ -273,7 +273,7 @@ await fb.playlist.addSequential(0, paths); // 保证文件顺序
 
 ## addHandles(index, handles)
 
-签名：`fb.playlist.addHandles(index: PlaylistRef, handles: PlaylistHandleRef[]): Promise<PlaylistAddHandlesResponse>`
+签名：`fb.playlist.addHandles(playlist: PlaylistRef, handles: PlaylistHandleRef[], options?: InsertedRowOptions): Promise<PlaylistAddHandlesResponse>`
 
 精确添加轨道，不自动展开 CUE。
 
@@ -281,6 +281,7 @@ await fb.playlist.addSequential(0, paths); // 保证文件顺序
 | --- | --- | --- |
 | index | number | 播放列表索引 |
 | handles | PlaylistHandleRef[] | 每项是路径（可带 `\|subsong:N` 后缀）或 `{ path, subsong }` |
+| options | InsertedRowOptions | 可选。`clearSelection` 清除原有选区，`selectInserted` 选中新插入的行，`focusInserted` 把焦点移到第一条新行，不激活播放列表，也不开始播放。均缺省为 `false` |
 
 ```javascript
 await fb.playlist.addHandles(0, [
@@ -291,7 +292,7 @@ await fb.playlist.addHandles(0, [
 
 ## insertTracks(index, insertIndex, handles)
 
-签名：`fb.playlist.insertTracks(playlist: PlaylistRef, insertIndex: number, handles: PlaylistHandleRef[], expectedVersion?: string): Promise<PlaylistInsertTracksResponse>`
+签名：`fb.playlist.insertTracks(playlist: PlaylistRef, insertIndex: number, handles: PlaylistHandleRef[], expectedVersion?: string, options?: InsertedRowOptions): Promise<PlaylistInsertTracksResponse>`
 
 在 `insertIndex` 行之前插入轨道，超出最后一行时追加到末尾。返回 `PlaylistInsertTracksResponse`。
 
@@ -300,6 +301,7 @@ await fb.playlist.addHandles(0, [
 | index | number | 播放列表索引 |
 | insertIndex | number | 插入位置 |
 | handles | PlaylistHandleRef[] | 要插入的曲目，写法同 `addHandles` |
+| options | InsertedRowOptions | 可选。`clearSelection` 清除原有选区，`selectInserted` 选中新插入的行，`focusInserted` 把焦点移到第一条新行，不激活播放列表，也不开始播放。均缺省为 `false` |
 
 ```javascript
 await fb.playlist.insertTracks(0, 5, handles);
@@ -309,7 +311,7 @@ await fb.playlist.insertTracks(0, 5, handles);
 
 签名：`fb.playlist.removeSelectedTracks(index: PlaylistRef): Promise<PlaylistRemoveSelectedTracksResponse>`
 
-从播放列表移除选中的行，事先保存撤销点。已上锁的列表以 `LOCKED` 失败。
+从播放列表移除选中的行，事先保存撤销点。列表拦下删除曲目或其锁拒绝这次改动时以 `LOCKED` 失败。
 
 ```javascript
 await fb.playlist.removeSelectedTracks(0);
@@ -432,6 +434,21 @@ await fb.playlist.reverse(0);
 ```javascript
 await fb.playlist.undo(0);
 await fb.playlist.redo(0);
+```
+
+## getUndoState(index)
+
+签名：`fb.playlist.getUndoState(index: PlaylistRef): Promise<PlaylistGetUndoStateResponse>`
+
+报告播放列表是否有可撤销的改动（`canUndo`）与可重做的改动（`canRedo`）。`canUndo` 或 `canRedo` 为 `true` 时，列表上的锁仍可能拒绝 `undo` 或 `redo`。这两个值变化时，[`playlist:undoStateChanged`](../api/events.md#playlist-undostatechanged) 事件带来同样的字段，页面以外造成的变化也会通知。
+
+```javascript
+const state = await fb.playlist.getUndoState(0);
+if (state.success) console.log(state.canUndo, state.canRedo);
+
+fb.on('playlist:undoStateChanged', ({ playlistGuid, canUndo, canRedo }) => {
+  console.log(playlistGuid, canUndo, canRedo);
+});
 ```
 
 ## 智能播放列表
@@ -625,18 +642,33 @@ await fb.playlist.removeAutoplaylist(0);
 
 签名：`fb.playlist.getLockInfo(index: PlaylistRef): Promise<PlaylistGetLockInfoResponse>`
 
-获取播放列表锁定状态。
+`isLocked` 报告列表是否加锁。`getLockInfo` 的 `blockedOperations` 列出锁控制的操作。`defaultAction` 表示锁可以接管默认动作，也可以允许正常播放。`canReorder` 为 `true` 时允许重排曲目。自动播放列表在保持排序时禁止重排。JIT 影子列表和 `__webview_restore__` 列表只允许宿主添加、删除、重排或替换曲目。`pageLock` 表示锁是否由 `lock()` 设置。
 
 ```javascript
 const locked = await fb.playlist.isLocked(0);   // {isLocked}
-const info = await fb.playlist.getLockInfo(0);   // {playlist, isLocked}
+const info = await fb.playlist.getLockInfo(0);   // {playlist, playlistGuid, isLocked, canReorder, blockedOperations, pageLock}
+```
+
+## lock(index, operations?) / unlock(index)
+
+签名：`fb.playlist.lock(index: PlaylistRef, operations?: readonly PageLockOperation[]): Promise<PlaylistLockResponse>`
+
+签名：`fb.playlist.unlock(index: PlaylistRef): Promise<PlaylistUnlockResponse>`
+
+`lock` 让 foobar2000 拒绝对播放列表执行给出的操作，无论请求来自 foobar2000 的界面、其他组件还是 API 方法。`operations` 取 `add`、`remove`、`reorder`、`replace`、`rename` 与 `removePlaylist`；省略时六种操作都拒绝。锁在重启后保留。再次加锁会替换要拒绝的操作。列表已带其他组件的锁时（例如自动播放列表）以 `LOCKED` 失败。
+
+`unlock` 解除锁。foobar2000 自带界面不标出哪些列表带锁，所以用户也可以在 视图 > WebView2 UI > 解锁播放列表 中解除。
+
+```javascript
+await fb.playlist.lock(0, ['add', 'remove', 'rename', 'removePlaylist']);
+await fb.playlist.unlock(0);
 ```
 
 ## replaceAllAndPlay(options)
 
 签名：`fb.playlist.replaceAllAndPlay(options: PlaylistReplaceAllAndPlayParams): Promise<PlaylistReplaceAllAndPlayResponse>`
 
-清空播放列表，按传入顺序加入 `paths`，把它设为活动列表，再播放或聚焦 `playIndex`。返回值与失败情形见 [`playlist.replaceAllAndPlay`](../api/playlist.md#playlist-replaceallandplay)。
+宿主**先清空列表，再解析路径**。若未解析出任何曲目，调用以 `NOT_FOUND` 失败，列表保持为空。设置 `stopFirst: false` 可跳过最初的停止播放步骤。成功时，宿主按 `paths` 的顺序加入曲目，激活列表并播放或聚焦 `playIndex`。其他失败情形见 [`playlist.replaceAllAndPlay`](../api/playlist.md#playlist-replaceallandplay)。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |

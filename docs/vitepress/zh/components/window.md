@@ -1,5 +1,7 @@
 # E. 窗口管理
 
+请先[注册组件](./index.md)，再在对应的 HTML 后运行示例。每段脚本独立使用，默认选取页面中第一个匹配的组件。
+
 ## `<fb-titlebar>` {#fb-titlebar}
 
 自定义窗口标题栏拖拽区域组件。双击切换最大化与还原状态，右键呼出系统窗口菜单。
@@ -21,6 +23,10 @@
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbTitlebar | null} */
+const el = document.querySelector('fb-titlebar');
+if (!el) throw new Error('找不到 <fb-titlebar>');
+
 el.addEventListener('fb-titlebar-dblclick', e => {
   console.log('双击标题栏');
 });
@@ -49,6 +55,10 @@ el.addEventListener('fb-titlebar-dblclick', e => {
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbWindowControls | null} */
+const el = document.querySelector('fb-window-controls');
+if (!el) throw new Error('找不到 <fb-window-controls>');
+
 el.addEventListener('fb-window-minimize', e => { /* 最小化 */ });
 el.addEventListener('fb-window-maximize', e => { /* 最大化/还原 */ });
 el.addEventListener('fb-window-close', e => { /* 关闭 */ });
@@ -81,9 +91,15 @@ el.addEventListener('fb-window-close', e => { /* 关闭 */ });
 
 **Slots:** 默认 slot（触发弹窗的按钮内容）
 
-**JS API：**
+**JS API**
+
+下例使用顶层 `await`，请在模块脚本中运行。若要接收这次打开弹窗的 `fb-popup-open` 事件，请在调用 `open()` 前绑定监听器。
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPopupPanel | null} */
+const el = document.querySelector('fb-popup-panel');
+if (!el) throw new Error('找不到 <fb-popup-panel>');
+
 const windowId = await el.open();  // 打开弹窗；返回窗口 ID 或 null
 await el.close();                  // 请求关闭；已关闭时无操作
 console.log(el.windowId);          // 当前窗口 ID 或 null
@@ -92,6 +108,10 @@ console.log(el.windowId);          // 当前窗口 ID 或 null
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPopupPanel | null} */
+const el = document.querySelector('fb-popup-panel');
+if (!el) throw new Error('找不到 <fb-popup-panel>');
+
 el.addEventListener('fb-popup-open', e => {
   console.log('弹窗打开:', e.detail.windowId);
 });

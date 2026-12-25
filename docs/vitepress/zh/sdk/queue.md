@@ -44,6 +44,18 @@ console.log(result.insertedCount, result.movedCount);
 await fb.queue.insertNext([{ playlist: 0, item: 12 }]);
 ```
 
+## insertNextFromList(listId, indices?, position?)
+
+签名：`fb.queue.insertNextFromList(listId: string, indices?: number[], position?: number, expectedVersion?: string): Promise<QueueInsertNextResponse>`
+
+把 [`library.createList`](./library.md#createlist-query-sort) 创建的列表中的曲目插入为下一首播放，不必先加入播放列表。`indices` 是曲目在列表中的序号，按入队顺序排列；省略时整个列表入队。去重规则、`position` 与返回值同 `insertNext`。与路径条目一样，这些条目不携带播放列表位置。页面不持有 `listId` 对应的列表时以 `NOT_FOUND` 失败，序号超出列表范围时以 `INVALID_PARAMS` 失败。曲目超过 `max(256, 当前队列长度)` 首时以 `INVALID_PARAMS` 失败。
+
+```javascript
+const created = await fb.library.createList('genre IS jazz', '%album% | %tracknumber%');
+if (created.success === false) throw new Error(created.error);
+await fb.queue.insertNextFromList(created.listId, [0, 1, 2]);
+```
+
 ## playNow(index?)
 
 签名：`fb.queue.playNow(index?: number, expectedVersion?: string): Promise<QueuePlayNowResponse>`
@@ -117,9 +129,9 @@ console.log(result.addedCount, result.queueCount);
 
 按路径或 URL 把曲目加入队列。入队需要曲目先在某个播放列表里，所以路径会先追加到一个播放列表，默认是专用的 `[WebView Queue]` 列表。每条路径或 URL 最多 2048 字符，超长的条目跳过并计入 `invalidCount`。
 
-目标播放列表已锁定时以 `LOCKED` 失败，不执行添加与入队。若同时指定 `playlist` 与 `playlistGuid`，或 GUID 格式无效，以 `INVALID_PARAMS` 失败；目标列表不存在时以 `NOT_FOUND` 失败。解析路径后重新定位目标播放列表：若期间列表被移动，曲目仍将追加至该列表并返回更新后的 `playlist` 索引；若期间列表被删除，调用以 `OPERATION_FAILED` 失败且不入队。
+目标播放列表拦下添加曲目或其锁拒绝加入时以 `LOCKED` 失败，不执行添加与入队。若同时指定 `playlist` 与 `playlistGuid`，或 GUID 格式无效，以 `INVALID_PARAMS` 失败；目标列表不存在时以 `NOT_FOUND` 失败。解析路径后重新定位目标播放列表：若期间列表被移动，曲目仍将追加至该列表并返回更新后的 `playlist` 索引；若期间列表被删除，调用以 `OPERATION_FAILED` 失败且不入队。
 
-返回值带 `addedCount`（追加并入队的曲目数）、`invalidCount`（`paths` 里没有解析出曲目的条数，含超长条目）、`playlist`（曲目被追加到的播放列表）和 `queueCount`。
+返回值包含目标播放列表索引 `playlist`、实际入队的曲目数 `addedCount`、入队后的队列长度 `queueCount` 和宿主统计的无效路径数 `invalidCount`。因队列已满而未入队的曲目仍保留在播放列表中。
 
 ```javascript
 const result = await fb.queue.addPaths(['E:\\Music\\song.flac'], { useQueuePlaylist: true });

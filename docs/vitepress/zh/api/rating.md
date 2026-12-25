@@ -56,4 +56,4 @@ await fb2k.invoke('rating.set', { rating: 0 }); // 清除当前播放曲目评�
 
 ## 评分存储机制 {#使用说明}
 
-- `rating.set` 评分范围为 `0` 至 `5` 整数，传入 `0` 表示清除评分。宿主优先检索并执行 foo_playcount 上下文菜单命令将评分记录至统计数据库；若未安装该组件或未匹配到菜单，则回退派发写入音频文件元数据 `RATING` 标签。`rating.get` 通过 `storage` 字段标识当前读取来源（`stats` 或 `file`）。
+- `rating.set` 评分范围为 `0` 至 `5` 整数，传入 `0` 表示清除评分。宿主优先检索并执行 foo_playcount 上下文菜单命令将评分记录至统计数据库；若未安装该组件或其中没有评分命令，则回退派发写入音频文件元数据 `RATING` 标签。`rating.get` 通过 `storage` 字段标识当前读取来源（`stats` 或 `file`）。

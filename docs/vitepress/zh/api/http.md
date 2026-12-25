@@ -1,6 +1,6 @@
 # HTTP API
 
-提供基于 WinHTTP 的网络请求能力，支持 GET、POST、PUT、DELETE、PATCH、HEAD、文件下载及任务中止控制。
+提供基于 WinHTTP 的网络请求能力，支持 GET、POST、PUT、DELETE、PATCH、HEAD、流式响应、文件下载及任务中止控制。新代码建议使用 `http.fetch`，经 SDK 的 [`fb.http.fetch`](../sdk/http.md#fetch-input-init) 调用。
 
 ::: warning 安全限制
 
@@ -8,7 +8,7 @@
 - 默认禁止访问内网地址（SSRF 防护），包括 IPv4/IPv6 私有地址
 - **重定向安全**: 每次重定向跳转都会重新检查 SSRF 规则，最多 10 次跳转
 - 单次响应体上限 100MB，单次下载上限 500MB
-- 最多同时执行 10 个请求（含下载与 `async: false` 的调用），其余请求排队；已有 64 个请求在排队时，新请求以 `OPERATION_FAILED` 失败
+- 最多同时执行 10 个请求（含下载与 `async: false` 的调用），其余请求排队；已有 64 个请求在排队时，新请求以 `OPERATION_FAILED` 失败。`http.fetch` 单独计数：同时执行 16 个，排队 64 个
 - TLS 连接失败时返回详细诊断信息
 - 可在 foobar2000 高级设置中启用相应选项，允许访问本机与局域网地址；页面无法修改这一选项
 - 建议仅用于访问可信的外部 API
@@ -259,7 +259,7 @@ const result = await fb2k.invoke('http.get', {
 ### http.abort
 
 <!-- api-schema:begin http.abort -->
-中止正在执行的异步 HTTP 请求或下载任务（中止后请求将以报告 CANCELLED 状态的事件结束）
+取消排队中或正在执行的异步 HTTP 请求或下载。完成事件会报告 `CANCELLED`。取消排队中的请求无需等待工作线程空闲
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -301,7 +301,7 @@ if (result.cancelled) {
 ### http.download
 
 <!-- api-schema:begin http.download -->
-将指定 URL 资源下载并写入本地文件（自动展开路径变量并创建缺失的父级目录；默认阻塞至文件写入完成；传 async: true 时立即返回回执并随后派发 http:downloadComplete 事件；超过 500 MB 的下载将以 OPERATION_FAILED 失败）
+将指定 URL 的内容下载到文件。宿主展开路径变量并创建缺失的父目录。默认等待文件写入完成。设置 `async: true` 后，准备阶段的错误仍由调用直接返回。收到回执后，通过 `http:downloadComplete` 获取最终结果。下载超过 500 MB 时以 `OPERATION_FAILED` 失败
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -327,35 +327,110 @@ if (result.cancelled) {
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
 
+### http.fetch
+
+需要 2.4.0 或更高版本的组件。
+
+<!-- api-schema:begin http.fetch -->
+发送 HTTP 请求并流式接收响应。立即返回回执，用其中的 `requestId` 关联事件。响应以 `http:fetchHead` 开始，随后可能收到多个 `http:fetchChunk`。即使没有收到响应头，也要等待 `http:fetchEnd`。带 `bodyFile` 或 `saveTo` 的请求另发 `http:fetchProgress`。事件仅发给发起请求的页面，页面导航或关闭时请求随之取消。访问本机、私有网段或 `100.64.0.0/10` 地址时，宿主须允许本地网络，或已通过 `http.requestLocalAccess` 授权对应的本机端点，否则以 `PERMISSION_DENIED` 失败。宿主不会自动向服务器发送当前 Windows 用户的凭据。SDK 的 `fb.http.fetch` 按 WHATWG Fetch 封装本方法
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `url` | `string` | 是 | 目标请求 URL（仅支持 http 与 https 协议）。不能为空。 |
+| `method` | `string` | 否 | 请求方法（RFC 9110 的 token，CONNECT、TRACE、TRACK 除外，例如 WebDAV 的 PROPFIND；DELETE、GET、HEAD、OPTIONS、PATCH、POST、PUT 不区分大小写，按大写发送；其他方法原样发送；不合规的值以 INVALID_PARAMS 失败）。默认 `"GET"`。 |
+| `headers` | `Record<string, string>` | 否 | 请求头（键名或键值含换行符的请求头不发送；同源重定向后保留；跨源重定向去掉 Authorization、Proxy-Authorization、Cookie 与 Host） |
+| `body` | `string` | 否 | 以 UTF-8 文本发送的请求体（body、bodyBase64 与 bodyFile 最多给一个） |
+| `bodyBase64` | `string` | 否 | Base64 编码的二进制请求体（body、bodyBase64 与 bodyFile 最多给一个） |
+| `bodyFile` | `string` | 否 | 作为请求体发送的文件（支持路径变量展开；宿主不设 Content-Type，由 headers 给出；应答认证质询或跟随保留请求体的重定向而重发时，从文件开头重读；文件无法读取、不小于 4 GiB 或在发送期间变短时，请求以 OPERATION_FAILED 结束；body、bodyBase64 与 bodyFile 最多给一个）。不能为空。 |
+| `saveTo` | `string` | 否 | 2xx 响应体写入的文件，此时不发 http:fetchChunk（支持路径变量展开并自动创建缺失的父级目录；响应体先写入 `<saveTo>.part`，在 http:fetchEnd 发出之前替换目标文件；失败或取消后已有文件保持不变；其他状态码的响应体不写入文件，照常以 http:fetchChunk 送达；HEAD 请求给出本参数时以 INVALID_PARAMS 失败）。不能为空。 |
+| `connectTimeout` | `integer` | 否 | 每一跳从解析、连接到开始发送请求的时限（单位毫秒；0 或负数表示不限）。默认 `30000`。 |
+| `idleTimeout` | `integer` | 否 | 请求开始发送之后两次进展之间的时限，例如等待响应或等待下一段响应体（单位毫秒；0 或负数表示不限；宿主等待页面取走已发出的数据而暂停读取的时间不计入）。默认 `300000`。 |
+| `totalTimeout` | `integer` | 否 | 整个请求的时限，从调用到响应体结束，包括排队等待的时间（单位毫秒；0 或负数表示不限）。默认 `0`。 |
+| `redirect` | `"follow" \| "error" \| "manual"` | 否 | 重定向处理策略（follow 最多跟随 10 次；error 遇到重定向时以 OPERATION_FAILED 结束；manual 原样返回重定向响应；从 HTTPS 重定向到 HTTP 一律拒绝；303 把 GET、HEAD 以外的方法改成 GET，301 与 302 只把 POST 改成 GET，改成 GET 时不再发送请求体）。默认 `"follow"`。 |
+| `insecureTls` | `boolean` | 否 | 是否接受无效或自签名 TLS 证书（仅在宿主高级设置中同时启用了不安全 TLS 选项时方可生效）。默认 `false`。 |
+| `maxBytes` | `integer` | 否 | 可接受的响应体上限（单位字节；超出时请求以 OPERATION_FAILED 结束）。不小于 `1`。默认 `104857600`。 |
+| `username` | `string` | 否 | HTTP 认证的用户名，同 XMLHttpRequest.open（服务器返回 401 且接受 Negotiate、NTLM、Digest 或 Basic 时，宿主按此顺序择一，用 username 与 password 应答一次并重发请求；再次返回 401 时，该响应交给页面；重定向到其他来源之后不再应答；带用户名的请求按模板或页面、来源与用户名使用各自的连接）。不能为空。 |
+| `password` | `string` | 否 | username 对应的密码（须同时给出 username） |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `requestId` | `string` | 请求的唯一标识符（事件与 http.abort 都用它） |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+建议经 SDK 的 [`fb.http.fetch`](../sdk/http.md#fetch-input-init) 调用，它把回执与事件转成标准的 `Response`。直接调用时：
+
+```js
+let requestId;
+fb2k.on('http:fetchChunk', (e) => {
+    if (e.requestId === requestId) console.log(atob(e.data));
+});
+fb2k.on('http:fetchEnd', (e) => {
+    if (e.requestId === requestId) console.log('done', e.success, e.bytes);
+});
+const receipt = await fb2k.invoke('http.fetch', {
+    url: 'https://api.example.com/v1/stream',
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stream: true }),
+});
+if (receipt.success === false) throw new Error(receipt.error);
+requestId = receipt.requestId;
+```
+
+### http.requestLocalAccess
+
+<!-- api-schema:begin http.requestLocalAccess -->
+请用户允许本页面经 http.fetch 访问本机上的服务，例如 http://127.0.0.1:11434 上的 Ollama（本页面已获准访问该端点时立即返回；否则宿主弹出对话框，写明模板或页面、端点与 reason，用户选择后返回；每个模板、开发服务器与 URL 页面各有一份获准端点的列表，用户可在首选项中撤销；拒绝不会被记住；origin 不是本机端点时以 INVALID_PARAMS 失败；内置页面、组件目录中的页面以及离开了宿主加载地址的页面以 PERMISSION_DENIED 失败；已有同类对话框打开时以 OPERATION_FAILED 失败；宿主高级设置允许本地网络时，http.fetch 无需本方法即可访问所有本地地址）
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `origin` | `string` | 是 | 端点：协议为 http 或 https，主机为 localhost、127.0.0.0/8 中的地址或 [::1]，可带端口，不带路径，例如 http://127.0.0.1:11434（http://localhost:11434 与 http://127.0.0.1:11434 是两个端点，请申请页面请求地址里用的那个）。不能为空。 |
+| `reason` | `string` | 是 | 主题需要访问该端点的理由（以主题的原话显示在对话框中；最多 200 个字符）。不能为空。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `granted` | `boolean` | 本页面是否可以经 http.fetch 访问该端点 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+第一次请求之前申请一次，之后用同一来源调用 `http.fetch`：
+
+```js
+const res = await fb2k.invoke('http.requestLocalAccess', {
+    origin: 'http://127.0.0.1:11434',
+    reason: '与本机运行的 AI 模型对话',
+});
+if (res.success === false) throw new Error(res.error);
+if (!res.granted) console.log('用户没有允许');
+```
+
 ## 错误处理
 
-下例显式使用同步模式，因为默认 `async: true` 时当前返回值只是
-`{ success: true, requestId, async: true }` 派发回执，不包含最终 HTTP
-状态与 body。默认异步模式应按 `requestId` 等待 `http:response`，或使用
-SDK 的 `fb.http.request()` awaited helper。
+传入 `async: false` 后，调用直接返回 HTTP 状态和响应体。默认的异步调用只返回回执，
+需要按 `requestId` 等待 `http:response` 事件。使用 SDK 时也可以调用 [`fb.http.fetch()`](../sdk/http.md#fetch-input-init)。
 
 ```javascript
+async function getData(url) {
+    const result = await fb2k.invoke('http.get', { url, async: false });
+    if (result.success === false) {
+        throw new Error(`${result.code} ${result.error}`);
+    }
+    if (result.status !== 200) throw new Error(`HTTP ${result.status}`);
+    return JSON.parse(result.body);
+}
+
 try {
-    const result = await fb2k.invoke('http.get', {
-        url: 'https://api.example.com/data',
-        async: false
-    });
-
-    if (!result.success) {
-        console.error('请求失败');
-        return;
-    }
-
-    if (result.status !== 200) {
-        console.error('HTTP 错误:', result.status);
-        return;
-    }
-
-    // 处理响应
-    const data = JSON.parse(result.body);
-
+    const data = await getData('https://api.example.com/data');
+    console.log(data);
 } catch (error) {
-    console.error('异常:', error.message);
+    console.error(error.message);
 }
 ```
 
@@ -377,10 +452,11 @@ try {
 
 ## 请求生命周期与安全
 
+- `http.fetch` 与其他方法不同：事件只发给发起请求的页面，该页面导航或关闭时请求随之取消。重定向按 Fetch 标准处理，拒绝从 HTTPS 重定向到 HTTP；服务器支持时使用 HTTP/2；响应头键名为小写；不向服务器自动发送当前 Windows 用户的凭据。
 - `http.get`、`http.post`、`http.put`、`http.delete`、`http.patch` 和 `http.head` 默认异步执行。立即返回的 `success: true` 只表示派发成功，并包含 `requestId`；它不是 HTTP 最终结果。最终结果会以 `http:response` 发回调用窗口，调用方必须按 `requestId` 关联。
 - 若需同步执行，传入 `async: false`。成功的非下载响应包含 `status`、`headers`、`body` 和 `responseType`。当响应包含 `Content-Length` 时，成功的同步或异步 HEAD 结果还可能包含数值 `contentLength`。
 - `http.download` 默认同步。传入 `async: true` 后，最终结果会作为带 `requestId` 的 `http:downloadComplete` 发出；`http.abort` 用于请求取消活跃的异步请求。
 - 仅接受 `http` 与 `https` URL。除非 host 的 Advanced Settings 显式允许，否则私有或本地网络目标会被拒绝；每次重定向都会重新检查，最多允许 10 跳。
 - 失败带 `code`，直接返回的结果与 `http:response`、`http:downloadComplete` 事件一致：本地或私有网络目标被拒为 `PERMISSION_DENIED`；URL 无法解析或协议不是 `http`、`https` 为 `INVALID_PARAMS`；被 `http.abort` 取消为 `CANCELLED`，并带 `cancelled: true`；网络错误、`redirect: "error"` 遇到重定向（带 `status`）以及超过大小上限为 `OPERATION_FAILED`。
 - 只有调用方传入 `insecureTls: true` **且** host 的无效证书设置已启用时，才会跳过 TLS 校验。该绕过方式不适用于公网流量。
-- 响应体上限为 100 MB，下载上限为 500 MB。`http.download.saveTo` 是受 Bridge 安全策略保护的写入路径参数。
+- 响应体上限为 100 MB，下载上限为 500 MB。`http.download.saveTo` 按 [`FileWrite`](/zh/reference/permissions#filewrite) 级别校验，与 `file.*` 的写入目标相同。

@@ -1,5 +1,7 @@
 # G. 评分与音频设置
 
+请先[注册组件](./index.md)，再在对应的 HTML 后运行示例。每段脚本独立使用，默认选取页面中第一个匹配的组件。
+
 ## `<fb-rating>` {#fb-rating}
 
 星级曲目评分组件。点击当前已选中的星级可重置取消评分为 0。
@@ -21,6 +23,10 @@
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbRating | null} */
+const el = document.querySelector('fb-rating');
+if (!el) throw new Error('找不到 <fb-rating>');
+
 el.addEventListener('fb-rating-change', e => {
   console.log('评分:', e.detail.value, '路径:', e.detail.path);
 });
@@ -43,6 +49,10 @@ el.addEventListener('fb-rating-change', e => {
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbOutputSelector | null} */
+const el = document.querySelector('fb-output-selector');
+if (!el) throw new Error('找不到 <fb-output-selector>');
+
 el.addEventListener('fb-output-change', e => {
   console.log('输出设备:', e.detail.index, e.detail.name);
   console.log('outputId:', e.detail.outputId, 'deviceId:', e.detail.deviceId);
@@ -66,6 +76,10 @@ DSP 效果预设下拉选择器组件。
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbDspPresetSelector | null} */
+const el = document.querySelector('fb-dsp-preset-selector');
+if (!el) throw new Error('找不到 <fb-dsp-preset-selector>');
+
 el.addEventListener('fb-dsp-change', e => {
   console.log('DSP 预设:', e.detail.index, e.detail.name);
 });
@@ -88,6 +102,10 @@ el.addEventListener('fb-dsp-change', e => {
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbReplaygainSelector | null} */
+const el = document.querySelector('fb-replaygain-selector');
+if (!el) throw new Error('找不到 <fb-replaygain-selector>');
+
 el.addEventListener('fb-replaygain-change', e => {
   console.log('ReplayGain 模式:', e.detail.mode);
 });

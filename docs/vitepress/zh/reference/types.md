@@ -41,6 +41,48 @@
 包含 [Track](./types.md#track) 的全部字段，每个都可选。
 <!-- api-schema:end -->
 
+## LocatedTrack
+
+<!-- api-schema:begin type:LocatedTrack -->
+曲目行，并附带曲目起播行在播放列表中的位置。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `…` | [Track](./types.md#track) | 包含 [Track](./types.md#track) 的全部字段。 |
+| `playlist` | `integer` | 曲目起播行所在播放列表的序号，与 `playback.getCurrentTrackIndex` 返回的一致。曲目没有播放列表位置时载荷里没有此字段，这些情形见 `playback.getCurrentTrackIndex`。 |
+| `playlistGuid` | `string` | 该播放列表的 GUID，格式与 `playlistGuid` 参数接受的相同。没有 `playlist` 时载荷里也没有此字段。 |
+| `index` | `integer` | 在该播放列表中的行号。没有 `playlist` 时载荷里也没有此字段。 |
+<!-- api-schema:end -->
+
+## HostColourScheme
+
+<!-- api-schema:begin type:HostColourScheme -->
+面板所在宿主（foobar2000 Default UI 或 Columns UI）的配色
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `host` | `"dui" \| "cui"` | 宿主类型（dui 表示 Default UI 元素，cui 表示 Columns UI 面板） |
+| `darkMode` | `boolean` | 宿主是否处于深色模式。Columns UI 2.0 之前的版本恒为 false |
+| `colours` | [HostColours](./types.md#hostcolours) | 各项颜色，格式均为 #RRGGBB。Columns UI 面板报告的是全局颜色 |
+<!-- api-schema:end -->
+
+## HostColours
+
+<!-- api-schema:begin type:HostColours -->
+面板宿主的各项颜色，格式均为 #RRGGBB。只有一种宿主定义的键，在另一种宿主上不出现
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `text` | `string` | 文字 |
+| `background` | `string` | 背景 |
+| `selectionBackground` | `string` | 选中项的背景：Default UI 的 selection 颜色，或 Columns UI 的 selection background |
+| `highlight` | `string` | Default UI 的 highlight 颜色。仅 Default UI |
+| `selectionText` | `string` | 选中项的文字。仅 Columns UI |
+| `inactiveSelectionText` | `string` | 窗口没有键盘焦点时选中项的文字。仅 Columns UI |
+| `inactiveSelectionBackground` | `string` | 窗口没有键盘焦点时选中项的背景。仅 Columns UI |
+| `activeItemFrame` | `string` | 焦点项的边框。仅 Columns UI |
+<!-- api-schema:end -->
+
 ## SystemApiInfo
 
 <!-- api-schema:begin type:SystemApiInfo -->

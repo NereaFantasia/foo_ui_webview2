@@ -1,5 +1,7 @@
 # D. 播放列表
 
+请先[注册组件](./index.md)，再在对应的 HTML 后运行示例。每段脚本独立使用，默认选取页面中第一个匹配的组件。
+
 ## `<fb-playlist-tabs>` {#fb-playlist-tabs}
 
 播放列表选项卡标签栏组件，支持 ArrowLeft 与 ArrowRight 键盘切换、边缘拖拽调宽、拖拽重排与溢出滚动。
@@ -25,6 +27,10 @@
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPlaylistTabs | null} */
+const el = document.querySelector('fb-playlist-tabs');
+if (!el) throw new Error('找不到 <fb-playlist-tabs>');
+
 el.addEventListener('fb-playlist-select', e => {
   console.log('选中播放列表:', e.detail.index, e.detail.guid);
 });
@@ -47,6 +53,7 @@ el.addEventListener('fb-playlist-reorder', e => {
 
 ```html
 <fb-resizable-header columns='[{"id":"title","label":"Title","width":"2fr"}]'></fb-resizable-header>
+<fb-playlist-view columns="title"></fb-playlist-view>
 ```
 
 | 属性 | 类型 | 默认值 | 说明 |
@@ -67,11 +74,16 @@ el.addEventListener('fb-playlist-reorder', e => {
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbResizableHeader | null} */
+const el = document.querySelector('fb-resizable-header');
+if (!el) throw new Error('找不到 <fb-resizable-header>');
+const playlistView = document.querySelector('fb-playlist-view');
+
 // 列宽调整
 el.addEventListener('fb-column-resize', e => {
   console.log('列宽:', e.detail.column, e.detail.width);
   // 同步到 playlist-view
-  playlistView.setAttribute('grid-template', e.detail.gridTemplate);
+  playlistView?.setAttribute('grid-template', e.detail.gridTemplate);
 });
 
 // 列重排序
@@ -125,6 +137,10 @@ el.addEventListener('fb-header-context', e => {
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPlaylistView | null} */
+const el = document.querySelector('fb-playlist-view');
+if (!el) throw new Error('找不到 <fb-playlist-view>');
+
 el.addEventListener('fb-track-select', e => {
   console.log('选中:', e.detail.index, e.detail.indices, e.detail.playlistGuid);
 });
@@ -158,6 +174,10 @@ el.addEventListener('fb-track-context', e => {
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbQueueView | null} */
+const el = document.querySelector('fb-queue-view');
+if (!el) throw new Error('找不到 <fb-queue-view>');
+
 el.addEventListener('fb-queue-context', e => {
   console.log('右键菜单:', e.detail.index, e.detail.x, e.detail.y);
 });
@@ -184,6 +204,10 @@ el.addEventListener('fb-queue-remove', e => {
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPlaylistSelector | null} */
+const el = document.querySelector('fb-playlist-selector');
+if (!el) throw new Error('找不到 <fb-playlist-selector>');
+
 el.addEventListener('fb-playlist-pick', e => {
   console.log('选择:', e.detail.index, e.detail.guid, e.detail.name);
 });

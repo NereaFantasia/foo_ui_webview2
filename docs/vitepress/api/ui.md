@@ -77,19 +77,19 @@ await fb2k.invoke('ui.setModule', { guid: '{6EBCE8DE-A55C-4E09-9EFE-A8B6A66D69FD
 ### ui.showContextMenu
 
 <!-- api-schema:begin ui.showContextMenu -->
-Open the main window's own context menu. Coordinates that are omitted, not positive, or more than 50 px away from the real cursor are replaced by the cursor position.
+Open the main window's context menu. The menu opens at the pointer if either coordinate is missing, nonpositive or more than 50 physical pixels from the pointer on that axis.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `x` | `integer` | No | Screen x in pixels. Default: `-1`. |
-| `y` | `integer` | No | Screen y in pixels. Default: `-1`. |
+| `x` | `integer` | No | Horizontal screen coordinate in physical pixels. Default: `-1`. |
+| `y` | `integer` | No | Vertical screen coordinate in physical pixels. Default: `-1`. |
 
 **Returns**
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
-A right-click that the page does not handle opens this menu as well: a script the host adds to every page listens for `contextmenu` on `document` and calls this method unless the event was canceled with `preventDefault()`. To keep the menu out of an area, call `preventDefault()` on an element in that area or in the capture phase. A bubble-phase listener on `window` runs after the host's script and has no effect.
+A right-click that the page does not handle opens this menu as well: a script the host adds to every page listens for `contextmenu` on `document` and calls this method unless the event was canceled with `preventDefault()`. To keep the menu out of an area, call `preventDefault()` on an element in that area or in the capture phase. Bubble-phase listeners on `document` and `window` run after the host's script and have no effect.
 
 ```js
 // No native menu when right-clicking the playlist area
@@ -138,16 +138,22 @@ Show a native popup menu at the system cursor position and wait for the choice. 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
+Use `selectedId` for the choice from this menu. If you also need the label, subscribe to `ui:menuItemClicked` before opening the menu.
+
 ```js
+const off = fb2k.on('ui:menuItemClicked', ({ id, label }) => {
+    console.log(id, label);
+});
 const res = await fb2k.invoke('ui.showCustomMenu', {
     items: [
         { id: 'play', label: 'Play' },
         { type: 'separator' },
         { id: 'remove', label: 'Remove', enabled: false },
     ],
-});
+}).finally(off);
 if (res.success === false) throw new Error(res.error);
 const { selectedId } = res;
+if (selectedId === 'play') await fb2k.invoke('playback.play');
 ```
 
 ### ui.showNotification
@@ -196,6 +202,15 @@ Ask the calling window's page to show a toast: nothing is painted natively, the 
 <!-- api-schema:end -->
 
 ```js
+fb2k.on('ui:toast', ({ message, type, position, duration }) => {
+    const toast = document.createElement('output');
+    toast.textContent = message;
+    toast.dataset.type = type;
+    toast.dataset.position = position;
+    document.body.append(toast);
+    setTimeout(() => toast.remove(), duration);
+});
+
 await fb2k.invoke('ui.showToast', { message: 'Playlist saved', type: 'success' });
 ```
 

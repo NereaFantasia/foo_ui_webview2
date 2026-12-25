@@ -56,6 +56,22 @@ if (res.success === false) throw new Error(res.error);
 const { dsps, activePreset } = res;
 ```
 
+## getEqualizer()
+
+签名：`fb.dsp.getEqualizer(): Promise<DspGetEqualizerResponse>`
+
+读取内置均衡器。均衡器未安装，或以其他格式保存设置时，`available` 为 `false`。`enabled` 表示当前链中有没有均衡器。`gains` 是 18 段增益，单位 dB，顺序与 `frequencies`（Hz）一致；均衡器未启用时为 `null`。链中有多个均衡器时读取第一个。
+
+要跟上原生均衡器面板、DSP 管理器和其他页面的改动，在收到 `audio:dspPresetChanged` 时重新读取。页面自己调用 `setEqualizer()` 也会发出该事件，因此用户拖动滑块期间不要按读取结果刷新。
+
+```javascript
+const res = await fb.dsp.getEqualizer();
+if (res.success === false) throw new Error(res.error);
+if (res.enabled && res.gains) {
+    res.frequencies.forEach((hz, i) => console.log(`${hz} Hz: ${res.gains[i]} dB`));
+}
+```
+
 ## getPresets()
 
 签名：`fb.dsp.getPresets(): Promise<DspGetPresetsResponse>`
@@ -116,4 +132,44 @@ const available = await fb.dsp.getAvailable();
 if (available.success === false) throw new Error(available.error);
 const eq = available.dsps.find((d) => d.name === 'Equalizer');
 if (eq) await fb.dsp.setChain([{ guid: eq.guid }]);
+```
+
+## setEqualizer(params)
+
+签名：`fb.dsp.setEqualizer(params: DspSetEqualizerParams): Promise<DspSetEqualizerResponse>`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| params.gains | number[] | 否 | 18 段增益，−20 到 20 的整数分贝，顺序与 `frequencies` 一致 |
+| params.enabled | boolean | 否 | `true` 启用均衡器，`false` 停用 |
+
+至少传一个键。启用时把均衡器插到链首，增益取 `gains`，不传则各段为 0 dB。停用时把均衡器从链中移除，增益随之丢失，重新启用时须再传 `gains`。只传 `gains` 不会启用均衡器：链中没有均衡器时，调用以 `NOT_FOUND` 失败。响应带写入后的状态，形状同 `getEqualizer()`。
+
+拖动滑块时，某一段的整数分贝值每变化一次就调用一次。foobar2000 2.25 及以上版本中，宿主以较低延迟应用这些写入，直到 5 秒内没有新的写入。较低延迟在第一次写入之后不久才生效，因此拖动开始时先用未改动的增益调用一次。
+
+```javascript
+await fb.dsp.setEqualizer({
+    enabled: true,
+    gains: [6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+});
+```
+
+## showConfig(index, guid?)
+
+签名：`fb.dsp.showConfig(index: number, guid?: string): Promise<DspShowConfigResponse>`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| index | number | 是 | 该项在当前链中的索引，取自 `getChain()` |
+| guid | string | 否 | 该项在 `getChain()` 中的 `guid`。`index` 处的项不是这个 GUID 时，调用以 `STALE_TARGET` 失败 |
+
+只为 `getAvailable()` 中 `hasConfig` 为 `true` 的处理器提供设置按钮。调用在对话框关闭后返回。对话框打开期间再次调用会以 `BUSY` 失败。
+
+设置改动即时写入。`changed` 表示对话框最后接受的预设与初始预设是否不同。写入时如果索引已越界或该位置的处理器 GUID 已变，`targetGone` 为 `true`，宿主丢弃这次及后续改动。同一处理器的多个实例共用一个 GUID。
+
+```javascript
+const chain = await fb.dsp.getChain();
+if (chain.success === false) throw new Error(chain.error);
+const entry = chain.dsps[0];
+if (entry) await fb.dsp.showConfig(entry.index, entry.guid);
 ```

@@ -12,11 +12,11 @@
 | --- | --- | --- | --- |
 | `options.title` | `string` | 否 | 窗口标题；默认“确认”，随界面语言本地化 |
 | `options.message` | `string` | 否 | 确认文本 |
-| `options.type` | `string` | 否 | 图标：`info`、`warning`、`error` 或 `question`；默认 `question`，TaskDialog 没有问号图标，显示为信息图标 |
+| `options.type` | `string` | 否 | 图标：`info`、`warning`、`error` 或 `question`；默认 `question`，显示为信息图标 |
 | `options.defaultButton` | `number` | 否 | 默认聚焦的按钮索引；默认 `0` |
 | `options.buttons` | `string[]` | 否 | 自定义按钮文本，按顺序排列 |
 
-`response` 返回所点击按钮的从 0 开始的数字索引。默认按钮组为“确定”与“取消”，其中 `0` 表示确认、`1` 表示取消；响应中不包含 `confirmed` 字段。Esc 键与窗口关闭按钮均无法直接关闭对话框，返回值始终来源于按钮点击；仅当连宿主的后备消息框也无法弹出时，`response` 返回 `-1`。
+`response` 返回所点击按钮的从 0 开始的数字索引。默认按钮组为“确定”与“取消”，其中 `0` 表示确认、`1` 表示取消；响应中不包含 `confirmed` 字段。对话框跟随 foobar2000 的深浅色。它没有关闭按钮，Esc 键也不能关闭它，所以返回值都来自按钮点击。仅当宿主无法弹出对话框时，`response` 返回 `-1`。
 
 ```javascript
 const res = await fb.dialog.confirm({

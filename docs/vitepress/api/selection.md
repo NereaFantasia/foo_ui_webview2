@@ -22,8 +22,8 @@ Read the current global selection as a page of handles. Observes state only; not
 | `type` | `"now_playing" \| "active_playlist_selection" \| "active_playlist" \| "playlist_manager" \| "media_library_viewer" \| "unknown"` | Where the selection comes from. |
 | `handles` | `string[]` | Handles of this page: native paths with `\|subsong:N` appended when the subsong is not `0`. |
 | `offset` | `integer` | The `offset` that applied. |
-| `hasMore` | `boolean` | Whether entries remain after this page. |
-| `truncated` | `boolean` | Present, and true, only when `limit` was omitted and the selection exceeds 100. |
+| `hasMore` | `boolean` | Whether any handles remain after this page. Use this field to decide whether to request another page. |
+| `truncated` | `boolean` | Present and `true` when `limit` is omitted and the selection exceeds 100 tracks, even on the last page. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->

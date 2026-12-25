@@ -2,7 +2,7 @@
 
 `fb.ui` is the SDK facade over the native `window.*` APIs plus `ui.showContextMenu`, `ui.getModules` and `ui.setModule`. It covers window management and switching the user interface module. Methods return promises and act on the calling window unless their entry says otherwise.
 
-`isFullscreen`, `isResizable`, `getMinSize` / `setMinSize`, `getMaxSize` / `setMaxSize`, `setResizable`, `setDarkMode`, `setFrameless`, and fullscreen methods support an optional `windowId` parameter targeting `main` or a specific popup window; omitted, they default to the calling window.
+`isFullscreen`, `isResizable`, `getMinSize` / `setMinSize`, `getMaxSize` / `setMaxSize`, `setAspectRatio`, `setResizable`, `setDarkMode`, `setFrameless`, and fullscreen methods support an optional `windowId` parameter targeting `main` or a specific popup window; omitted, they default to the calling window.
 
 ## Basic window controls
 
@@ -82,17 +82,17 @@ await fb.ui.reload();
 
 Signature: `fb.ui.startDrag(): Promise<WindowStartDragResponse>`
 
-Starts dragging the window, for a custom titlebar. Call it from a `mousedown` handler.
+Starts dragging the window, for a custom titlebar. Call it from a `pointerdown` handler, which covers the mouse and touch. For a finger, `mousedown` fires only after the finger is lifted, and the call then has no effect.
 
 ```javascript
-document.getElementById('titlebar').addEventListener('mousedown', () => {
-    fb.ui.startDrag();
+document.getElementById('titlebar').addEventListener('pointerdown', (e) => {
+    if (e.button === 0) fb.ui.startDrag();
 });
 ```
 
 ### startResize(edge)
 
-Starts resizing the window. `edge` is the edge or corner to drag. Like `startDrag`, call it from a `mousedown` handler.
+Starts resizing the window. `edge` is the edge or corner to drag. Like `startDrag`, call it from a `pointerdown` handler.
 
 Signature: `fb.ui.startResize(edge: string): Promise<WindowStartResizeResponse>`
 
@@ -101,8 +101,8 @@ Signature: `fb.ui.startResize(edge: string): Promise<WindowStartResizeResponse>`
 | `edge` | `string` | Yes | Edge or corner to drag: `left`, `right`, `top`, `bottom`, `topleft`, `topright`, `bottomleft` or `bottomright`; any other value drags the bottom-right corner |
 
 ```javascript
-document.getElementById('resize-grip')?.addEventListener('mousedown', () => {
-    fb.ui.startResize('bottomright');
+document.getElementById('resize-grip')?.addEventListener('pointerdown', (e) => {
+    if (e.button === 0) fb.ui.startResize('bottomright');
 });
 ```
 
@@ -205,11 +205,11 @@ Sets the window size.
 await fb.ui.setSize(1280, 720);
 ```
 
-### getBounds()
+### getBounds(windowId?)
 
-Gets the window bounds, `{x, y, width, height}`.
+Gets the window bounds, `{x, y, width, height}`. `windowId` is `main` or a popup id; omitted, the calling window.
 
-Signature: `fb.ui.getBounds(): Promise<WindowGetBoundsResponse>`
+Signature: `fb.ui.getBounds(windowId?: string): Promise<WindowGetBoundsResponse>`
 
 ```javascript
 const res = await fb.ui.getBounds();
@@ -221,10 +221,17 @@ const { x, y, width, height } = res;
 
 Signature: `fb.ui.setBounds(opts: WindowSetBoundsParams): Promise<WindowSetBoundsResponse>`
 
-Sets the window position and dimensions in one call. The wrapper sends only `x`, `y`, `width`, and `height`, so an object returned by `getBounds()` can be modified and passed back as is.
+Move or resize the calling window, or pass `windowId` to target a specific window. A panel can move a popup or child window this way. `getBounds(windowId)` returns the rectangle without the ID, so pass the same ID again when writing it back. The SDK sends only `windowId`, `x`, `y`, `width` and `height`.
 
 ```javascript
 await fb.ui.setBounds({ x: 100, y: 100, width: 1280, height: 720 });
+```
+
+```javascript
+async function movePopup(windowId) {
+    const bounds = fb.unwrap(await fb.ui.getBounds(windowId));
+    return fb.ui.setBounds({ ...bounds, windowId, x: bounds.x + 20 });
+}
 ```
 
 ### center()
@@ -281,6 +288,21 @@ Signature: `fb.ui.getMaxSize(windowId?: string): Promise<WindowGetMaxSizeRespons
 ```javascript
 await fb.ui.setMaxSize(1920, 1080);
 const max = await fb.ui.getMaxSize(); // {success, width, height, windowId}
+```
+
+### setAspectRatio(ratio, windowId?)
+
+Keeps the client area at a width-to-height ratio while the user resizes the window; `0` removes the lock. See [`window.setAspectRatio`](../api/window.md#window-setaspectratio) for how it interacts with other constraints.
+
+Signature: `fb.ui.setAspectRatio(ratio: number, windowId?: string): Promise<WindowSetAspectRatioResponse>`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `ratio` | `number` | Yes | Client-area width divided by height; `0` removes the lock |
+| `windowId` | `string` | No | Target window ID; omitted, the calling window |
+
+```javascript
+await fb.ui.setAspectRatio(16 / 9);
 ```
 
 ### setResizable(resizable, windowId?)
@@ -404,20 +426,23 @@ await fb.ui.flashTaskbar(3); // Flash 3 times
 
 ### showSystemMenu(x, y, w?, h?)
 
-Shows the system menu at a given position, in screen pixels. With positive `w` and `h`, the menu opens below the rectangle `x`, `y`, `w`, `h` and keeps clear of it; otherwise it opens at `x`, `y`. When `w` is provided, the wrapper sends both `w` and `h`.
+Shows the system menu at a given position, in physical screen pixels. With positive `w` and `h`, the menu opens below the rectangle `x`, `y`, `w`, `h` and keeps clear of it; otherwise it opens at `x`, `y`. When `w` is provided, the wrapper sends both `w` and `h`.
 
 Signature: `fb.ui.showSystemMenu(x: number, y: number, w?: number, h?: number): Promise<WindowShowSystemMenuResponse>`
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `x` | `number` | Yes | Screen X coordinate |
-| `y` | `number` | Yes | Screen Y coordinate |
-| `w` | `number` | No | Titlebar region width |
-| `h` | `number` | No | Titlebar region height |
+| `x` | `number` | Yes | Screen X coordinate in physical pixels |
+| `y` | `number` | Yes | Screen Y coordinate in physical pixels |
+| `w` | `number` | No | Width of the area to keep clear, in physical pixels |
+| `h` | `number` | No | Height of the area to keep clear, in physical pixels |
 
 ```javascript
-await fb.ui.showSystemMenu(100, 32);
+const { x, y } = fb.unwrap(await fb.ui.getBounds());
+await fb.ui.showSystemMenu(x + 100, y + 32);
 ```
+
+See [`window.showSystemMenu`](../api/window.md#window-showsystemmenu) for converting from CSS pixels.
 
 ### showContextMenu(x?, y?)
 
@@ -790,6 +815,55 @@ Field resolution precedence, from highest to lowest:
 4. Host defaults
 
 For every `behavior` field see [`WindowPopupBehaviorPatch`](../api/window#window-setpopupbehavior); for `backdropPolicy` see [`WindowBackdropPolicyPatch`](../api/window#window-getbackdroppolicy).
+
+### openChildWindow(options?) {#open-child-window}
+
+Signature: `fb.ui.openChildWindow(options?: ChildWindowOptions): Promise<ChildWindowHandle>`
+
+Opens a native window that the current page renders directly, for windows that belong to the page, such as a settings dialog or an editor. The child window has no page or bridge of its own: the current page renders components into its `document`, state and callbacks stay in one JavaScript realm, and no messages pass between the two windows. The host controls the frame, the backdrop and the owner window.
+
+| Option | Type | Description |
+| --- | --- | --- |
+| width / height | number | Outer size in CSS pixels, frame included; defaults to 400 × 300 |
+| left / top | number | Screen position in CSS pixels; omitted, the window is centered on its owner |
+| frame | boolean | Draw the native frame and caption; defaults to `true`. Frameless windows mark drag areas with CSS `app-region: drag` |
+| backdrop | `'mica'` \| `'acrylic'` \| `'none'` | Backdrop material; omitted, the popup default applies |
+| resizable | boolean | Whether the user can resize the window; defaults to `true` |
+| modal | boolean | When `true`, the owner window is disabled while the child window is shown |
+| title | string | Window title |
+
+The resolved `ChildWindowHandle`:
+
+| Field | Description |
+| --- | --- |
+| window | The child's `Window`; it starts as an empty document of the current page's origin |
+| windowId | The child's id, accepted by `setBounds`, `getBounds`, `focus`, `closePopup` and other methods that take `windowId` |
+| closed | Settles once the child window has closed, whoever closed it |
+
+- The child window is owned by the current page's top-level window: it stays above that window and has no taskbar button.
+- The child window closes when the current page navigates or reloads.
+- Close it with `handle.window.close()` or `fb.ui.closePopup(handle.windowId)`.
+- Child windows count toward the limit of 8 popups. The call rejects when the host has not created the window within 10 seconds, for example when 8 popups are already open.
+- The child window shares the current page's rendering thread, so a long task in the page blocks the child window too. Use `createPopup` for windows that animate continuously or must outlive a page reload.
+
+```javascript
+const child = await fb.ui.openChildWindow({
+    width: 560, height: 640,
+    frame: false, backdrop: 'mica', modal: true,
+    title: 'Settings',
+});
+child.window.document.body.textContent = 'Settings';
+await child.closed;
+```
+
+#### Rendering into the child window
+
+- **React**: use `createPortal(content, child.window.document.body)`. The components stay in the current page's tree, so stores and context work as usual. Unmount once `child.closed` settles.
+- **Fluent UI React v9**: wrap the content in `RendererProvider` (`createDOMRenderer(child.window.document)`) and `FluentProvider targetDocument={child.window.document}` so component styles are written into the child window.
+- **Other styles**: clone the `link[rel=stylesheet]` and `style` elements of the current document's `<head>` into the child window and follow later changes with a `MutationObserver`; copy the classes and data attributes of `<html>` and `<body>`.
+- **Globals**: keyboard listeners, light dismiss, `matchMedia`, `requestAnimationFrame` and `ResizeObserver` must use the element's own `ownerDocument.defaultView`, not the global `window` and `document`.
+- **Cross-realm checks**: elements created in the child window belong to its JavaScript realm, so `instanceof HTMLElement` in the current page returns `false` for them.
+- **Web Components**: custom element registries are per window, so the SDK's Web Components cannot be placed in a child window directly.
 
 ### closePopup(windowId) / closeAllPopups()
 

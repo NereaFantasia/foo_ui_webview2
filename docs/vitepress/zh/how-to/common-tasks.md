@@ -28,6 +28,7 @@ async function initPlayer() {
         if (current.success === false) throw new Error(current.error);
         const track = current.track;
         if (!track) return;
+        currentDuration = track.duration;
         updateTrackInfo(track);
         
         if (isStaticLocalFile(track.absolutePath)) {
@@ -182,6 +183,9 @@ async function loadAlbums() {
 
 ## 场景 4：窗口与外观控制
 
+Mica 要求 Windows 11 内部版本 22000 或更高版本，Acrylic 要求内部版本 22621 或更高版本。
+要显示窗口材质，页面对应区域的背景须透明。
+
 ```javascript
 // ========== 窗口控制 ==========
 document.getElementById('btn-minimize').onclick = () => fb2k.invoke('window.minimize');
@@ -191,7 +195,7 @@ document.getElementById('btn-close').onclick = () => fb2k.invoke('window.close')
 // ========== Mica/毛玻璃效果 ==========
 async function applyMicaEffect() {
     await fb2k.invoke('window.setMica', { enabled: true });
-    // Windows 10 可用 Acrylic:
+    // 若要使用 Acrylic，请用下面的调用替换上一行
     // await fb2k.invoke('window.setAcrylic', { enabled: true });
 }
 
@@ -209,12 +213,27 @@ fb2k.on('panel:focus', () => {
 fb2k.on('panel:blur', () => {
     document.body.classList.add('window-inactive');
 });
+```
 
-// ========== 自定义标题栏拖拽 ==========
-document.getElementById('titlebar').setAttribute('data-webview-drag', 'true');
-document.querySelectorAll('.titlebar-button').forEach(btn => {
-    btn.setAttribute('data-webview-drag', 'false');
-});
+### 标题栏
+
+主窗口启动时没有原生标题栏和标题栏按钮，需要由页面自己绘制。[`<fb-titlebar>`](../components/window.md#fb-titlebar) 与 [`<fb-window-controls>`](../components/window.md#fb-window-controls) 提供可拖动的标题栏以及最小化、最大化和关闭按钮。自绘标题栏用 CSS 标出拖动区域，区域内需要响应点击的元素（如按钮）要设为 `no-drag`。要改用原生边框，调用 [`window.setFrameless`](../api/window.md#window-setframeless) 并传 `frameless: false`。
+
+```css
+#titlebar { -webkit-app-region: drag; }
+#titlebar button { -webkit-app-region: no-drag; }
+```
+
+### 右键菜单
+
+页面没有取消的右键会弹出原生菜单，内容是 foobar2000 主菜单的命令。SDK 组件在自己处理右键的位置已经取消了它。要让某个区域不弹菜单，在该区域的 `contextmenu` 监听里调用 `preventDefault()`。要让整个页面都不弹，在捕获阶段调用。`document` 和 `window` 上的冒泡阶段监听晚于宿主的监听，不起作用。详见 [`ui.showContextMenu`](../api/ui.md#ui-showcontextmenu)。
+
+```javascript
+// 播放列表区域右键时不弹原生菜单
+document.getElementById('playlist')?.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// 整个页面都不弹原生菜单
+document.addEventListener('contextmenu', (e) => e.preventDefault(), { capture: true });
 ```
 
 ## 场景 5：全局快捷键
@@ -285,25 +304,31 @@ async function exportPlaylistToFile() {
 
 ## 场景 7：路径处理与封面获取最佳实践
 
+便携版可能返回以 `file-relative://` 开头的路径。如果宿主无法将路径解析为本地文件，`artwork.getForTrack` 会以 `PERMISSION_DENIED` 失败。
+
 ```javascript
-// ❌ 错误：使用 path 可能因相对路径或非文件协议失败
+const result = await fb2k.invoke('artwork.getForTrack', { path: 'file-relative://Music/song.flac' });
+if (result.success === false) console.log(result.code);
+```
+
+本地文件请使用 `absolutePath`。
+
+```javascript
 const tracks = await fb2k.invoke('playlist.getTracks', { count: 1 });
 if (tracks.success === false) throw new Error(tracks.error);
-const artwork = await fb2k.invoke('artwork.getForTrack', {
-    path: tracks.tracks[0].path  // 可能是 file-relative://...
-});
-
-// ✅ 正确：使用 absolutePath 绝对路径
-const t = tracks.tracks[0];
-if (getFileType(t.absolutePath) !== 'stream') {
+const [track] = tracks.tracks;
+if (track?.absolutePath && !track.absolutePath.includes('://')) {
     const artwork = await fb2k.invoke('artwork.getForTrack', {
-        path: t.absolutePath
+        path: track.absolutePath
     });
 }
+```
 
-// ✅ 推荐：使用 getByPlaylistItem，无需路径并自动处理定位
+按播放列表行号获取封面时，可以让宿主解析路径。下例读取活动播放列表的第一行。
+
+```javascript
 const artwork = await fb2k.invoke('artwork.getByPlaylistItem', {
-    playlist: 0, index: 0, type: 'front'
+    index: 0, type: 'front'
 });
 
 // ========== 批量获取封面 ==========

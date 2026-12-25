@@ -11,7 +11,20 @@ When no template can be loaded, the main window shows a built-in page. Drag a th
 - One item is installed at a time. A folder that contains `node_modules` is refused, since it is usually an unbuilt project; choose its build output folder instead. Themes that contain symbolic links or junctions, and `.zip` files with entries that point outside the extraction folder, are refused as well.
 - `.zip` files are extracted with the `tar.exe` that ships with Windows 10 version 1803 and later. Where it is missing, extract the file yourself and install the folder.
 
+`Download and install` under "Get the default theme" downloads from CNB the latest default theme that is compatible with this component version. The publisher's signature and the file's SHA-256 are verified before the theme is installed by the rules above. If any step fails, the message links to the download page, so you can download the `.zip` file manually and drop it onto the window.
+
 Themes have the same access as foobar2000 components: they can run programs and read or write local files. Install themes only from sources you trust.
+
+## Install another theme {#install-another-theme}
+
+The built-in page no longer appears once a theme is active. Install further themes in one of these ways, in the standalone window as well as in Default UI and Columns UI:
+
+- **Main menu**: choose `View → WebView2 UI → Install Theme...` and pick a `.zip` file. After the installation, a dialog asks whether to use the theme now. Choosing `Later` keeps the current theme.
+- **Preferences**: on `File → Preferences → Display → WebView2 UI`, drop the `.zip` file or folder on the page, or click `Choose .zip File...` or `Choose Folder...` under `Install theme`. The new template is selected in the `Template` list and takes effect after `Apply`.
+
+The naming and file rules are those of the built-in page. A newer version of an installed theme becomes a separate template and does not replace the old one. [Credentials](../api/credential.md) and allowed local services belong to the old template and are not carried over.
+
+When foobar2000 runs as administrator, Windows blocks files dragged from File Explorer. Use the menus instead.
 
 ## Create a template and deploy theme assets {#create-a-template-and-copy-the-theme-into-it}
 

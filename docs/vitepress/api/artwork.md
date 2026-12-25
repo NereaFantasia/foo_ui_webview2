@@ -51,7 +51,7 @@ List the picture types embedded in a file, in the fixed probe order front, back,
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | `string` | No | Track path; omitted for the playing track. |
+| `path` | `string` | No | Track path; a `\|subsong:N` suffix is dropped. Omitted for the playing track. |
 
 **Returns**
 

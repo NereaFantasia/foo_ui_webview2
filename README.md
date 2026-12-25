@@ -35,7 +35,6 @@ A modern UI component for foobar2000 built on WebView2 (C++ DLL). It turns the e
 - Web Components library (fb-* elements) and a typed TypeScript SDK on npm
 - SMP compatibility layer — Spider Monkey Panel knowledge and much existing code carry over
 - MCP Server — AI agent integration via CDP
-- Plugin extension system (PluginRegistry) — other components can expose APIs to your UI
 
 ---
 
@@ -52,7 +51,7 @@ foobar2000 already has excellent customization stacks; this component occupies a
 | Skill / code reuse | Web skills; SMP knowledge via the compatibility layer | Existing SMP / JScript scripts and skills | Web skills |
 | AI tooling | MCP server included | — | — |
 
-These stacks compose rather than exclude each other: this component itself runs as a CUI/DUI panel next to your existing layout, and other foobar2000 components can register APIs into its bridge through PluginRegistry.
+These stacks compose rather than exclude each other: this component itself runs as a CUI/DUI panel next to your existing layout.
 
 ---
 
@@ -134,31 +133,6 @@ fb2k.on('playback:trackChanged', (track) => { /* ... */ });
 
 ---
 
-## Plugin Extensions
-
-Other foobar2000 plugins can register APIs through PluginRegistry for the frontend to call:
-
-```cpp
-#include "api/PluginRegistry.h"
-
-void RegisterMyApis() {
-    auto& registry = PluginRegistry::GetInstance();
-    registry.RegisterPlugin("my_plugin", "My Plugin", "1.0.0", "Author", "Description");
-    registry.RegisterExternalApi("my_plugin", "doSomething",
-        [](const json& params) -> json {
-            return {{"result", "done"}};
-        },
-        "Perform an operation"
-    );
-}
-```
-
-```javascript
-const result = await fb2k.invoke('my_plugin.doSomething', { param1: 'value' });
-```
-
----
-
 ## Security Restrictions
 
 **Threat model.** This is a dedicated, domain-specific UI host for foobar2000 — themes come from you or trusted sources, so installing a theme carries the same trust as installing any foobar2000 component. The goal is therefore *fail-safe* (stop a buggy theme from accidentally harming the system), **not** *sandboxing untrusted code*; over-locking-down such a specialized component would only tie its own hands. The real guardrails are page-origin checks, path validation and protocol checks:
@@ -169,7 +143,7 @@ const result = await fb2k.invoke('my_plugin.doSomething', { param1: 'value' });
 | shell.exec / shell.spawn | No command / executable allowlist — commands run as given; `cwd` and absolute paths are validated by PathSecurity (trusts the theme author; this is not a sandbox) |
 | shell.openWith | Blocklist — opening 29 executable / script extensions (`.exe`, `.bat`, `.ps1`, `.dll`, `.lnk`, …) is refused |
 | file.read/write | Path restrictions — system directories (`C:\Windows`, `C:\Program Files`, `C:\Program Files (x86)`, `C:\ProgramData`) are inaccessible, except the foobar2000 profile directory (a portable install inside them can still use its own profile). `file.*` writes are accepted in the foobar2000 config dir and `%TEMP%`, inside media-library watch folders, on any non-system drive, and on library or playlist tracks |
-| http.get/post | SSRF protection — localhost / private / link-local addresses are blocked (including post-DNS-resolution checks against rebinding) |
+| http.* | Local-network protection — loopback, private, link-local, multicast and reserved addresses are refused. Host names are checked against every resolved address and direct connections against the address actually connected to, again on every redirect. The user can allow local network access under Preferences → Advanced; a page can ask the user for one service on this computer with `http.requestLocalAccess` |
 | CDP remote debugging | Off by default — must be enabled manually, bound to localhost only |
 
 Full details: [security notes](https://nereafantasia.github.io/foo_ui_webview2/reference/security) and [permissions reference](https://nereafantasia.github.io/foo_ui_webview2/reference/permissions).

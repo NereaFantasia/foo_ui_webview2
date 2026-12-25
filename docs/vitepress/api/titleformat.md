@@ -80,7 +80,7 @@ Evaluate several named patterns against one track in a single pass. The patterns
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | Path of the track to evaluate against; a `\|subsong:N` suffix selects a subsong. Must not be empty. |
-| `fields` | `Record<string, string>` | Yes | Map from output key to title formatting pattern, such as `{ "year": "$year(%date%)" }`. |
+| `fields` | `Record<string, string>` | Yes | Map from output key to title formatting pattern, such as `{ "year": "$year(%date%)" }`. An empty pattern produces an empty string for its key. |
 
 **Returns**
 
@@ -108,7 +108,7 @@ Evaluate several named patterns against many tracks. The merged pattern is compi
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `paths` | `string[]` | Yes | Paths of the tracks to evaluate against; a `\|subsong:N` suffix selects a subsong. |
-| `fields` | `Record<string, string>` | Yes | Map from output key to title formatting pattern. |
+| `fields` | `Record<string, string>` | Yes | Map from output key to title formatting pattern. An empty pattern produces an empty string for its key. |
 
 **Returns**
 

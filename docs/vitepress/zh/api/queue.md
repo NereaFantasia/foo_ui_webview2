@@ -7,11 +7,11 @@
 ### queue.addPaths
 
 <!-- api-schema:begin queue.addPaths -->
-按文件路径或 URL 将曲目加入待播队列；宿主会先将曲目追加至播放列表（默认专用 `[WebView Queue]` 列表，不存在则自动创建）后再入队；目标列表已锁定时以 `LOCKED` 失败且不执行追加与入队；路径解析后重新定位目标列表，若期间被删除则以 `OPERATION_FAILED` 失败；未通过媒体根目录安全检查时整次调用以 `PERMISSION_DENIED` 失败；解析失败的无效路径自动丢弃，无任一有效曲目时以 `NOT_FOUND` 失败并在 `invalidCount` 中注明
+按文件路径或 URL 将曲目加入待播队列；宿主会先将曲目追加至播放列表（默认专用 `[WebView Queue]` 列表，不存在则自动创建）后再入队；目标列表拦下添加曲目（见 `playlist.getLockInfo`）或其锁拒绝加入时以 `LOCKED` 失败，不执行追加与入队；路径解析后重新定位目标列表，若期间被删除则以 `OPERATION_FAILED` 失败；未通过媒体根目录安全检查时整次调用以 `PERMISSION_DENIED` 失败；解析失败的无效路径自动丢弃，无任一有效曲目时以 `NOT_FOUND` 失败并在 `invalidCount` 中注明
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 是 | 待追加的文件路径或 URL 列表，单项可附加 `\|subsong:N` 后缀；超过 2048 字符的条目将被丢弃并计入 `invalidCount`。不能为空。 |
+| `paths` | `string[]` | 是 | 待追加的文件路径或 URL 列表，单项可附加 `\|subsong:N` 后缀；超过 2048 字符的条目将被丢弃并计入 `invalidCount`。带后缀的路径直接作为该曲目加入，不打开；不带后缀的路径由 foobar2000 打开解析，URL 会因此向服务器发出请求。不能为空。 |
 | `useQueuePlaylist` | `boolean` | 否 | 是否追加至专用的 `[WebView Queue]` 播放列表（不存在则自动创建）；设为 `false` 时使用 `playlist` 或当前活动列表。默认 `true`。 |
 | `playlist` | `integer` | 否 | 目标播放列表索引；仅在 `useQueuePlaylist: false` 时读取；越界以 `INVALID_INDEX` 失败，缺省且无活动列表时以 `NO_ACTIVE_ITEM` 失败。不小于 `0`。 |
 | `playlistGuid` | `string` | 否 | 目标播放列表的唯一标识 `guid`；仅在 `useQueuePlaylist: false` 时读取 |
@@ -20,7 +20,7 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `addedCount` | `integer` | 成功追加并加入待播队列的曲目总数 |
+| `addedCount` | `integer` | 实际入队的曲目数。因队列已满而未入队的曲目仍保留在播放列表中 |
 | `invalidCount` | `integer` | 丢弃的无效路径数量（包含空路径、超长路径、无对应曲目的 subsong 或全量解析失败项） |
 | `playlist` | `integer` | 曲目最终追加到的目标播放列表索引 |
 | `playlistGuid` | `string` | 播放列表的唯一标识，格式为 `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`。后续可作为 `playlistGuid` 稳定引用该列表。 |
@@ -54,7 +54,7 @@ await fb2k.invoke('queue.addPaths', {
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `addedCount` | `integer` | 成功加入待播队列的曲目行数 |
+| `addedCount` | `integer` | 实际入队的曲目行数。队列已满时为 0 |
 | `queueCount` | `integer` | 本次操作完成后待播队列的总长度 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
@@ -268,16 +268,19 @@ await fb2k.invoke('queue.setContents', { items: [] });
 ### queue.insertNext
 
 <!-- api-schema:begin queue.insertNext -->
-将指定曲目插入待播队列前端以便下一首播放；已存在于队列中的曲目直接前移而不重复入队；`items` 列表排在 `paths` 列表之前，各自保持输入顺序；未提供 `paths` 与 `items` 时以 `INVALID_PARAMS` 失败；在解析路径前预检所有 `items` 引用，任一项非法立即失败且不写入变更；路径未通过媒体根目录安全检查以 `PERMISSION_DENIED` 失败；无效路径自动丢弃并计入 `invalidCount`，无任一有效曲目插入时以 `NOT_FOUND` 失败；路径解析期间播放列表发生变动或队列重建失败以 `OPERATION_FAILED` 失败；在路径解析完成后写入队列前校验 `expectedVersion`
+将指定曲目插入待播队列前端以便下一首播放；已存在于队列中的曲目直接前移而不重复入队；依次放入 `items`、`list` 与 `paths`，各自保持输入顺序；`paths`、`items` 与 `list` 都未提供时以 `INVALID_PARAMS` 失败；在解析路径前预检所有 `items` 引用与 `list`，任一项非法立即失败且不写入变更；路径未通过媒体根目录安全检查以 `PERMISSION_DENIED` 失败；无效路径自动丢弃并计入 `invalidCount`，无任一有效曲目插入时以 `NOT_FOUND` 失败；插入后队列长度将超过 `max(256, 当前队列长度)` 时以 `INVALID_PARAMS` 失败，队列不变；路径解析期间播放列表发生变动或队列重建失败以 `OPERATION_FAILED` 失败；在路径解析完成后写入队列前校验 `expectedVersion`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 否 | 待插入的文件路径或 URL 列表，可附加 `\|subsong:N` 后缀；由此入队的条目不携带播放列表位置信息 |
+| `paths` | `string[]` | 否 | 待插入的文件路径或 URL 列表，可附加 `\|subsong:N` 后缀；由此入队的条目不携带播放列表位置信息。带后缀的路径直接作为该曲目入队，不打开；不带后缀的路径由 foobar2000 打开解析，URL 会因此向服务器发出请求 |
 | `items` | `QueueListRef[]` | 否 | 待插入的播放列表行引用列表；由此入队的条目附带列表位置且播放游标会跟随；最多支持 `max(256, 当前队列长度)` 项 |
 | `items[].playlist` | `integer` | 否 | 目标播放列表的索引序号；与 `playlistGuid` 二选一传入。不小于 `0`。 |
 | `items[].playlistGuid` | `string` | 否 | 目标播放列表的唯一标识 `guid`，替代易变序号 |
 | `items[].item` | `integer` | 是 | 目标播放列表中的行号索引。不小于 `0`。 |
 | `items[].expectedPlaylistVersion` | `string` | 否 | 播放列表预期内容版本号；仅在行所属播放列表的版本与此匹配时执行变更，版本冲突时不修改并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本），省略时不校验 |
+| `list` | `QueueHostList` | 否 | `library.createList` 创建的列表中的曲目。由此入队的条目不携带播放列表位置。加入时不再核对曲目是否仍在媒体库中 |
+| `list.listId` | `string` | 是 | `library.createList` 返回的 `listId`。调用方文档不持有该列表时以 `NOT_FOUND` 失败，`details.param` 为 `listId` |
+| `list.indices` | `integer[]` | 否 | 要入队的曲目在列表中的序号，按入队顺序排列；省略时为整个列表。有序号超出列表范围时以 `INVALID_PARAMS` 失败，`details.param` 为 `indices`。曲目超过 `max(256, 当前队列长度)` 首时以 `INVALID_PARAMS` 失败。每一项不小于 `0`。 |
 | `position` | `integer` | 否 | 插入的目标队列位置（按移出既有移动条目后的队列计算）；`0` 表示队首。不小于 `0`。默认 `0`。 |
 | `expectedVersion` | `string` | 否 | 预期内容版本，用于乐观并发控制。版本不匹配时不执行变更并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本）。省略时不校验。 |
 

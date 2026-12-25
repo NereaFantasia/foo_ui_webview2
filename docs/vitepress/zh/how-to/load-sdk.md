@@ -15,7 +15,9 @@
 npm install foo-webview-sdk
 ```
 
-无法访问 npm 仓库时，从发布页面下载 `foo-webview-sdk-<version>.tgz`，再安装这个文件，例如 `npm install ./foo-webview-sdk-2.3.0.tgz`。它与 npm 上发布的包相同，2.3.0 起每个版本的发布页面都附有它。
+用 `npm ls foo-webview-sdk` 查看实际安装的版本。无法访问 npm 仓库时，可从对应版本（2.3.0 及以上）的[发布页](https://github.com/NereaFantasia/foo_ui_webview2/releases)下载 `foo-webview-sdk-x.y.z.tgz`，将文件放入主题项目根目录，在那里运行 `npm install ./foo-webview-sdk-x.y.z.tgz`。
+
+使用 `fb.credential` 或 `fb.http.fetch` 时，组件和 SDK 都需要 2.4.0 或更高版本。
 
 在前端源码中导入并注册。`registerComponents()` 负责注册 `fb-*` 自定义元素，并将其绑定至当前 SDK 实例：
 

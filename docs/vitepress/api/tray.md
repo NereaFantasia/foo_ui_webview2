@@ -7,7 +7,7 @@ Provides Windows system tray integration, including icon management, context men
 ### tray.appendMenuItems
 
 <!-- api-schema:begin tray.appendMenuItems -->
-Append rows to one menu zone; the same validation as `setContextMenu`.
+Append items to one menu zone using the validation rules of `setContextMenu`. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -37,7 +37,7 @@ Append rows to one menu zone; the same validation as `setContextMenu`.
 | `items[].segments[].iconSvg.content` | `string` | Yes | The SVG inner markup. |
 | `items[].segments[].enabled` | `boolean` | No | `false` greys the segment out so it cannot be picked. Default: `true`. |
 | `items[].submenu` | `TrayMenuItem[]` | No | Child rows of a `submenu` row. |
-| `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended (minimized, hidden to the tray, session locked). Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
+| `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
 | `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
 | `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
 | `items[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
@@ -63,7 +63,7 @@ await fb2k.invoke('tray.appendMenuItems', {
 ### tray.clearMenuItems
 
 <!-- api-schema:begin tray.clearMenuItems -->
-Clear one zone, or every zone when `position` is omitted.
+Clear custom items from one menu zone. Omit `position` to clear all three zones. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -85,7 +85,7 @@ await fb2k.invoke('tray.clearMenuItems');
 ### tray.create
 
 <!-- api-schema:begin tray.create -->
-Create the tray icon. It must exist to receive input or display notifications. Keeps the click action previously set with `setClickAction`, including on repeated calls. Fails in panel mode, when the main window has no handle, and when the shell refuses the icon.
+Create the tray icon to receive input or display notifications. Repeated calls preserve the actions configured with `setClickAction`. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`. The call also fails if the shell refuses to register the icon.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -106,7 +106,7 @@ Call `tray.create` during frontend initialization to register the icon before re
 ### tray.destroy
 
 <!-- api-schema:begin tray.destroy -->
-Remove the tray icon, cancel pending clicks and restore the default action of every icon gesture (see `setClickAction`). A main window hidden to the tray is shown again, since nothing else could bring it back.
+Remove the icon, cancel pending clicks and reset every gesture to its default action. If the main window is hidden in the tray, the host restores it. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 This method takes no parameters.
 
@@ -122,7 +122,7 @@ const result = await fb2k.invoke('tray.destroy');
 ### tray.getMenuItems
 
 <!-- api-schema:begin tray.getMenuItems -->
-List the user rows of every zone, flattened in `top`, `playback`, `bottom` order, as they were stored. The rows the runtime injects for `showPlaybackControls` and `showSystemItems` are not included.
+List stored custom items in `top`, `playback`, `bottom` order as a single array. The list excludes items added at runtime by `showPlaybackControls` and `showSystemItems`. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 This method takes no parameters.
 
@@ -156,7 +156,7 @@ This method takes no parameters.
 | `items[].segments[].iconSvg.content` | `string` | The SVG inner markup. |
 | `items[].segments[].enabled` | `boolean` | `false` greys the segment out so it cannot be picked. |
 | `items[].submenu` | `TrayMenuItem[]` | Child rows of a `submenu` row. |
-| `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended (minimized, hidden to the tray, session locked). Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
+| `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
 | `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
 | `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
 | `items[].states` | `Record<string, TrayStateLook>` | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
@@ -173,7 +173,7 @@ const result = await fb2k.invoke('tray.getMenuItems');
 ### tray.isVisible
 
 <!-- api-schema:begin tray.isVisible -->
-Report whether the tray icon exists.
+Check whether the tray icon exists. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 This method takes no parameters.
 
@@ -193,7 +193,7 @@ const result = await fb2k.invoke('tray.isVisible');
 ### tray.removeMenuItems
 
 <!-- api-schema:begin tray.removeMenuItems -->
-Remove rows by id from every zone, submenus included.
+Remove items with the given IDs from all zones, including submenus. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -219,7 +219,7 @@ const { removed } = res;
 ### tray.setCloseToTray
 
 <!-- api-schema:begin tray.setCloseToTray -->
-Hide the window to the tray instead of quitting when it is closed. Without a tray icon from `create` the window is minimized instead, so it can still be found on the taskbar. `create` resets this from the preferences, so call it afterwards.
+Hide the main window in the tray when closed. Without a tray icon the window minimizes to the taskbar. Call this after `tray.create`, which restores the preference setting. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -237,7 +237,7 @@ await fb2k.invoke('tray.setCloseToTray', { enabled: true });
 ### tray.setContextMenu
 
 <!-- api-schema:begin tray.setContextMenu -->
-Replace the user rows of one menu zone (`config.customPosition`, default `top`); the other zones are left as they are. Nothing is stored when any row is rejected or the resource limits are exceeded. An ordinary row reports its click through `tray:menuItemClicked`; the built-in playback and system rows, and rows declaring `playbackAction`, `playbackOrder` or `bind`, run natively and do not. To replace every zone at once, use `setMenuZones`.
+Replace the custom items in one menu zone. `config.customPosition` defaults to `top`. Other zones are unchanged. An invalid item or a resource limit violation prevents the entire update. Selecting a custom item emits `tray:menuItemClicked` unless it declares `playbackAction`, `playbackOrder` or `bind`. These items and the built-in playback and system items run natively without emitting the event. Use `setMenuZones` to replace all zones at once. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -267,7 +267,7 @@ Replace the user rows of one menu zone (`config.customPosition`, default `top`);
 | `items[].segments[].iconSvg.content` | `string` | Yes | The SVG inner markup. |
 | `items[].segments[].enabled` | `boolean` | No | `false` greys the segment out so it cannot be picked. Default: `true`. |
 | `items[].submenu` | `TrayMenuItem[]` | No | Child rows of a `submenu` row. |
-| `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended (minimized, hidden to the tray, session locked). Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
+| `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
 | `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
 | `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
 | `items[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
@@ -321,7 +321,7 @@ await fb2k.invoke('tray.setContextMenu', {
 ### tray.setIcon
 
 <!-- api-schema:begin tray.setIcon -->
-Replace the tray icon image; fails while no icon is created.
+Replace the image of an existing tray icon. Create the icon with `tray.create` first. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -344,7 +344,7 @@ Top-level `icon` parameters in `taskbar.*` and `tray.create` / `tray.setIcon` ar
 ### tray.setMenuItemState
 
 <!-- api-schema:begin tray.setMenuItemState -->
-Change one row's `checked` or `enabled` state in place, searching every zone and submenu for the id. Giving `checked` (even `false`) makes the row checkable. The native menu is rebuilt each time it opens, so the change shows on the next opening.
+Update `checked` or `enabled` by item ID across all zones and submenus. Setting `checked`, even to `false`, makes the item checkable. Changes appear the next time the menu opens. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -370,7 +370,7 @@ await fb2k.invoke('tray.setMenuItemState', { id: 'settings', enabled: true });
 ### tray.setMenuZones
 
 <!-- api-schema:begin tray.setMenuZones -->
-Replace the user rows of all three zones in one call; a zone that is not given is cleared. Rows and `config` follow the rules of `setContextMenu`, and nothing is stored, `config` included, when any row is rejected or the resource limits are exceeded. Use it when the whole menu changes, instead of `clearMenuItems` followed by `appendMenuItems`: the menu can open between separate calls and show only part of the update, and two such updates that interleave add their rows twice.
+Replace all three menu zones at once. Omitted zones are cleared. Items and `config` follow the rules of `setContextMenu`. If any item is invalid or exceeds a resource limit, the menu and its configuration stay unchanged. Use this call for a complete update to avoid displaying a partial menu or duplicating rows when separate clear and append calls overlap. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -400,7 +400,7 @@ Replace the user rows of all three zones in one call; a zone that is not given i
 | `top[].segments[].iconSvg.content` | `string` | Yes | The SVG inner markup. |
 | `top[].segments[].enabled` | `boolean` | No | `false` greys the segment out so it cannot be picked. Default: `true`. |
 | `top[].submenu` | `TrayMenuItem[]` | No | Child rows of a `submenu` row. |
-| `top[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended (minimized, hidden to the tray, session locked). Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
+| `top[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
 | `top[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
 | `top[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
 | `top[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
@@ -432,7 +432,7 @@ Replace the user rows of all three zones in one call; a zone that is not given i
 | `playback[].segments[].iconSvg.content` | `string` | Yes | The SVG inner markup. |
 | `playback[].segments[].enabled` | `boolean` | No | `false` greys the segment out so it cannot be picked. Default: `true`. |
 | `playback[].submenu` | `TrayMenuItem[]` | No | Child rows of a `submenu` row. |
-| `playback[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended (minimized, hidden to the tray, session locked). Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
+| `playback[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
 | `playback[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
 | `playback[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
 | `playback[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
@@ -464,7 +464,7 @@ Replace the user rows of all three zones in one call; a zone that is not given i
 | `bottom[].segments[].iconSvg.content` | `string` | Yes | The SVG inner markup. |
 | `bottom[].segments[].enabled` | `boolean` | No | `false` greys the segment out so it cannot be picked. Default: `true`. |
 | `bottom[].submenu` | `TrayMenuItem[]` | No | Child rows of a `submenu` row. |
-| `bottom[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended (minimized, hidden to the tray, session locked). Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
+| `bottom[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
 | `bottom[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
 | `bottom[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
 | `bottom[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
@@ -507,7 +507,7 @@ await fb2k.invoke('tray.setMenuZones', {
 ### tray.setMinimizeToTray
 
 <!-- api-schema:begin tray.setMinimizeToTray -->
-Hide the window to the tray instead of the taskbar when it is minimized. Without a tray icon from `create` the window is minimized as usual. `create` resets this from the preferences, so call it afterwards.
+Hide the main window in the tray when minimized. Without a tray icon the window minimizes normally. Call this after `tray.create`, which restores the preference setting. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -525,7 +525,7 @@ await fb2k.invoke('tray.setMinimizeToTray', { enabled: true });
 ### tray.setTooltip
 
 <!-- api-schema:begin tray.setTooltip -->
-Update the icon's hover text; fails while no icon is created.
+Set the tooltip of an existing tray icon. Create the icon with `tray.create` first. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -543,7 +543,7 @@ await fb2k.invoke('tray.setTooltip', { tooltip: 'Artist - Title' });
 ### tray.showBalloon
 
 <!-- api-schema:begin tray.showBalloon -->
-Show a balloon notification from the tray icon; fails while no icon is created.
+Show a balloon notification from an existing tray icon. Create the icon with `tray.create` first. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -599,11 +599,10 @@ bottom zone, in this order:
 | `_sys_show` | Show Main Window | Restores and foregrounds the main window, preserving its maximized / normal placement. |
 | `_sys_exit` | Exit foobar2000 | Quits the application, bypassing `setCloseToTray`. |
 
-Both run natively and therefore do **not** fire `tray:menuItemClicked`. This is
-load-bearing for `_sys_show`: hiding to the tray applies `put_IsVisible(FALSE)`
-plus a deep suspend to the main page, so a `tray:menuItemClicked` handler cannot
-run to call `window.focus` itself. A frontend-event route would be dead in
-exactly the state the item exists for.
+Both run natively and therefore do **not** fire `tray:menuItemClicked`. When the
+user has turned on deep suspend, page scripts stop while the main window is
+hidden to the tray, so a `tray:menuItemClicked` handler could not bring the
+window back.
 
 To render your own row instead of the injected one, use the exact,
 case-sensitive id `_sys_show` (or `_sys_exit`). It receives the same native
@@ -649,7 +648,7 @@ instead of the page. It accepts one of `'play-pause' | 'previous' | 'next' |
 | Aspect | Behavior |
 | --- | --- |
 | Execution | Translated at composition time to the matching built-in command and run natively by the plugin. |
-| Background reliability | Works while the window is minimized, hidden to tray, or the session is locked — states where the page is deep-suspended. |
+| Background reliability | Works while the window is minimized, hidden to the tray, or the session is locked, including while the page is deep-suspended. |
 | Event | A declared item does **not** fire `tray:menuItemClicked`; reflect button state from `playback:*` events. |
 | Appearance | The caller keeps full control of `label` / `icon` / `id`; only routing changes. |
 | Validation | Fail-loud: an unknown token, or a declaration on a separator / submenu / rich control, rejects the whole `setContextMenu` / `appendMenuItems` call with `INVALID_PARAMS`. |
@@ -659,7 +658,7 @@ instead of the page. It accepts one of `'play-pause' | 'previous' | 'next' |
 
 Without this field, a user item that forwards `tray:menuItemClicked` to
 `playback.*` depends on the main WebView's JavaScript and will not run while the
-page is deep-suspended (minimize / tray / lock). Use `playbackAction` (or the
+page is deep-suspended. Use `playbackAction` (or the
 built-in `showPlaybackControls` items) for background-reliable tray playback
 control. This mirrors the declarative native action pattern of Electron
 `MenuItem.role` and Tauri `PredefinedMenuItem`.
@@ -690,11 +689,11 @@ await fb2k.invoke('tray.setContextMenu', {
 ## tray.setClickAction
 
 <!-- api-schema:begin tray.setClickAction -->
-Set the process-wide action of one icon gesture, even before `create`; `gesture` defaults to `click`, the left click. `event` is the default and emits the existing click events. `toggleMainWindow` hides a visible, non-minimized standalone main window, or shows, restores and requests focus otherwise; `showMainWindow` only shows, restores and requests focus. The playback actions are those of `TrayMenuItem.playbackAction`. Native actions run without page execution and without the old click events. Pending clicks are cancelled on every setter call; the latest successful caller wins. Shell recreation preserves the settings; `destroy` resets every gesture. Fails with `PANEL_MODE_UNSUPPORTED` in panels. Remove legacy click handlers that issue window commands before enabling native actions; already queued page events cannot be recalled. The OS may refuse foreground activation.
+Set the process-wide action for a tray gesture, even before `create`. The default gesture is a left click (`click`) and its default action is `event`. Native actions run without page scripts and emit no click event for that gesture. `toggleMainWindow` hides a visible, non-minimized window and otherwise shows it. `showMainWindow` only shows it. Both restore a minimized window when showing it and request focus, which Windows may decline. Playback actions match `TrayMenuItem.playbackAction`. Each call cancels pending clicks. The latest successful setting survives shell recreation until `destroy` resets all gestures. Remove conflicting window commands from page listeners before switching to native actions. Events already queued on the page still run. Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `action` | `"event" \| "followClick" \| "none" \| "toggleMainWindow" \| "showMainWindow" \| "play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | Yes | The action of the gesture. Every gesture accepts `toggleMainWindow`, `showMainWindow` and the playback actions. `click` also accepts `event`; `doubleClick` accepts `event` and `followClick`, its default, which runs the click action once (or sends `tray:doubleClick` while the click action is `event`); `middleClick` accepts `none`, its default. A native `click` action runs after the system double-click interval, so that a double click can replace it. Any other combination fails with `INVALID_PARAMS`. |
+| `action` | `"event" \| "followClick" \| "none" \| "toggleMainWindow" \| "showMainWindow" \| "play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | Yes | The action of the gesture. Every gesture accepts `toggleMainWindow`, `showMainWindow` and the playback actions. `click` also accepts `event`; `doubleClick` accepts `event` and `followClick`, its default, which runs the click action once (or sends `tray:doubleClick` while the click action is `event`); `middleClick` accepts `none`, its default. Any other combination fails with `INVALID_PARAMS`. While `doubleClick` is set to an action other than `followClick`, a native `click` action waits the system double-click interval so that a double click can replace it. Otherwise it runs at once. |
 | `gesture` | `"click" \| "doubleClick" \| "middleClick"` | No | The icon gesture: the left click, the left double click or the middle click. Default: `"click"`. |
 
 **Returns**

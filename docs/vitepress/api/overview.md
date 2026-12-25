@@ -3,7 +3,7 @@
 The methods a page calls with `fb2k.invoke('namespace.method', params)`, by namespace. Events are listed in [Events API](./events.md). The SDK wraps these methods as `fb.*`; see [SDK namespaces](../sdk/namespaces.md).
 
 <!-- api-schema:begin index:namespaces -->
-482 methods in 42 namespaces.
+518 methods in 43 namespaces.
 
 | Namespace | Methods | Documented on |
 | --- | ---: | --- |
@@ -12,29 +12,30 @@ The methods a page calls with `fb2k.invoke('namespace.method', params)`, by name
 | `clipboard` | 4 | [Clipboard API](./clipboard.md) |
 | `config` | 29 | [Config API](./config.md) |
 | `console` | 3 | [Console API](./console.md) |
+| `credential` | 5 | [Credential API](./credential.md) |
 | `cursor` | 2 | [Cursor API](./cursor.md) |
 | `dialog` | 4 | [Dialog API](./dialog.md) |
 | `discovery` | 15 | [Discovery API](./discovery.md) |
-| `dnd` | 4 | [Drag and Drop API](./dnd.md) |
-| `dsp` | 8 | [DSP API](./dsp.md) |
+| `dnd` | 22 | [Drag and Drop API](./dnd.md) |
+| `dsp` | 11 | [DSP API](./dsp.md) |
 | `event` | 2 | [Event API](./event.md) |
 | `file` | 14 | [File API](./file.md) |
-| `http` | 8 | [Http API](./http.md) |
+| `http` | 10 | [Http API](./http.md) |
 | `jitQueue` | 8 | [JIT Queue API](./jit-queue.md) |
 | `jitSession` | 17 | [JIT Session API](./jit-session.md) |
 | `keyboard` | 5 | [Keyboard API](./keyboard.md) |
 | `library` | 31 | [Library API](./library.md) |
 | `log` | 3 | [Log API](./log.md) |
 | `lyrics` | 3 | [Lyrics API](./lyrics.md) |
-| `media` | 2 | [Media API](./media.md) |
+| `media` | 4 | [Media API](./media.md) |
 | `menu` | 8 | [Menu API](./menu.md) |
-| `metadata` | 12 | [Metadata API](./metadata.md) |
+| `metadata` | 13 | [Metadata API](./metadata.md) |
 | `misc` | 9 | [Misc API](./misc.md) |
 | `output` | 3 | [Output API](./output.md) |
-| `panel` | 2 | [Panel API](./panel.md) |
+| `panel` | 3 | [Panel API](./panel.md) |
 | `playback` | 27 | [Playback API](./playback.md) |
 | `playcount` | 4 | [Playcount API](./playcount.md) |
-| `playlist` | 54 | [Playlist API](./playlist.md) |
+| `playlist` | 57 | [Playlist API](./playlist.md) |
 | `port` | 5 | [Port API](./port.md) |
 | `queue` | 11 | [Queue API](./queue.md) |
 | `rating` | 2 | [Rating API](./rating.md) |
@@ -48,7 +49,7 @@ The methods a page calls with `fb2k.invoke('namespace.method', params)`, by name
 | `tray` | 16 | [Tray API](./tray.md) |
 | `ui` | 7 | [UI API](./ui.md) |
 | `webview` | 3 | [WebView API](./webview.md) |
-| `window` | 82 | [Window API](./window.md) |
+| `window` | 83 | [Window API](./window.md) |
 <!-- api-schema:end -->
 
 Two further methods, `test.echo` and `test.ping`, exist for testing the bridge itself and are described under [Test API](./test.md#test).

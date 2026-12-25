@@ -1,5 +1,7 @@
 # B. Progress and Volume
 
+[Register the components](./index.md) before running these examples. Each script runs independently after its HTML and selects the first matching element on the page.
+
 ## `<fb-seek-bar>` {#fb-seek-bar}
 
 Playback seek bar with mouse, drag, and keyboard controls.
@@ -21,6 +23,10 @@ Playback seek bar with mouse, drag, and keyboard controls.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbSeekBar | null} */
+const el = document.querySelector('fb-seek-bar');
+if (!el) throw new Error('Missing <fb-seek-bar>.');
+
 el.addEventListener('fb-seek', e => {
   console.log(e.detail.position); // committed position in seconds
 });
@@ -61,6 +67,10 @@ Volume slider with a mute button.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbVolumeControl | null} */
+const el = document.querySelector('fb-volume-control');
+if (!el) throw new Error('Missing <fb-volume-control>.');
+
 el.addEventListener('fb-volume-change', e => {
   console.log(e.detail.volume); // 0–100
 });
@@ -87,6 +97,10 @@ Seven-state playback-order picker with dropdown and cycling-button modes.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPlaybackOrder | null} */
+const el = document.querySelector('fb-playback-order');
+if (!el) throw new Error('Missing <fb-playback-order>.');
+
 el.addEventListener('fb-order-change', e => {
   console.log(e.detail.order, e.detail.name);
 });

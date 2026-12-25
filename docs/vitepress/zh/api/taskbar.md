@@ -13,11 +13,11 @@
 ### taskbar.setThumbnailButtons
 
 <!-- api-schema:begin taskbar.setThumbnailButtons -->
-配置任务栏缩略图预览工具栏按钮（Windows 系统限制每个窗口仅可初始化安装一次；后续状态变更须调用 taskbar.updateButton）
+设置任务栏缩略图工具栏的全部按钮。再次调用会替换整组按钮。更新单个按钮可用 `taskbar.updateButton`。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `buttons` | `ThumbnailButton[]` | 是 | 缩略图按钮配置列表（按显示顺序排列，最多允许 7 个；超出限制将直接报错拒绝而不做截断） |
+| `buttons` | `ThumbnailButton[]` | 是 | 按显示顺序排列的缩略图按钮。超出上限时整次调用失败。最多 7 项。 |
 | `buttons[].id` | `string` | 是 | 按钮唯一标识符（用于 taskbar:buttonClicked 事件派发与 taskbar.updateButton 状态更新）。不能为空。 |
 | `buttons[].icon` | `string \| null` | 否 | 按钮图标（.ico 文件未经前缀修饰的原始 Base64 编码字符串；为空、null 或省略时使用 foobar2000 主程序图标） |
 | `buttons[].tooltip` | `string` | 否 | 鼠标悬停时的提示文本。默认 `""`。 |
@@ -53,7 +53,7 @@ fb2k.on('taskbar:buttonClicked', ({ id }) => {
 ### taskbar.updateButton
 
 <!-- api-schema:begin taskbar.updateButton -->
-更新已安装缩略图按钮的状态与属性（工具栏不支持动态增删按钮）
+按 ID 更新单个缩略图按钮。增删按钮请用 `taskbar.setThumbnailButtons`。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -85,7 +85,7 @@ fb2k.on('playback:stateChanged', ({ state }) => {
 ### taskbar.setProgress
 
 <!-- api-schema:begin taskbar.setProgress -->
-设置任务栏图标上的进度条状态与进度值（主题主动写入进度后，宿主暂停自动镜像播放进度，直至下一次播放状态发生变更）
+设置任务栏按钮上的进度条状态与进度值。主题设置进度后，宿主暂停同步播放进度，直至下一次播放状态变化。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -138,7 +138,7 @@ fb2k.on('playback:time', ({ position }) => {
 ### taskbar.setOverlayIcon
 
 <!-- api-schema:begin taskbar.setOverlayIcon -->
-设置或清除任务栏图标上的状态徽标图标
+设置或清除任务栏按钮上的状态徽标。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -150,12 +150,18 @@ fb2k.on('playback:time', ({ position }) => {
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
 
+将有效的图标文件 `playing.ico` 放在 foobar2000 的配置目录中。以二进制方式读取文件，返回的 Base64 字符串可直接传给 `icon`。
+
 ```javascript
+const file = await fb2k.invoke('file.read', { path: '%profile%\\playing.ico', encoding: 'binary' });
+if (file.success === false) throw new Error(file.error);
+if (!file.content) throw new Error('playing.ico 为空');
+
 fb2k.on('playback:stateChanged', ({ state }) => {
     if (state === 'playing') {
-        fb2k.invoke('taskbar.setOverlayIcon', { description: '正在播放' });
+        fb2k.invoke('taskbar.setOverlayIcon', { icon: file.content, description: '正在播放' });
     } else {
-        fb2k.invoke('taskbar.setOverlayIcon', {});  // 清除
+        fb2k.invoke('taskbar.setOverlayIcon', { icon: '' });
     }
 });
 ```
@@ -165,7 +171,7 @@ fb2k.on('playback:stateChanged', ({ state }) => {
 ### taskbar.flash
 
 <!-- api-schema:begin taskbar.flash -->
-触发任务栏窗口按钮闪烁以提示用户关注
+让任务栏按钮闪烁以提醒用户。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

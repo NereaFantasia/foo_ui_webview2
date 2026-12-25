@@ -59,7 +59,7 @@ The aggregate `fb` object exposes 41 runtime namespaces, plus the reactive `fb.s
 | [`fb.log`](./log.md) | Log-file operations | `fb.log.write(msg)` |
 | [`fb.lyrics`](./lyrics.md) | Lyrics access | `fb.lyrics.get()` |
 | [`fb.notification`](./notification.md) | Toasts and notifications | `fb.notification.showToast()` |
-| [`fb.panel`](./panel.md) | Panel configuration | `fb.panel.getConfig()` |
+| [`fb.panel`](./panel.md) | Panel configuration and host colours | `fb.panel.getConfig()`, `fb.panel.getColours()` |
 | [`fb.webview`](./webview.md) | Where the page was loaded from | `fb.webview.getSource()` |
 | [`fb.misc`](./misc.md) | Miscellaneous host operations | `fb.misc.restart()` |
 | [`fb.dnd`](./dnd.md) | External file drop | `fb.dnd.getPathsAsync()` |

@@ -7,15 +7,16 @@
 <!-- api-schema:begin permissions:counts -->
 | 级别 | spec 条数 | 含义 |
 | --- | ---: | --- |
-| `Read` | 6 | 普通文件系统只读校验 |
-| `Write` | 1 | 严格写入目标（配置/临时目录策略） |
-| `MediaRead` | 56 | 媒体上下文只读校验 |
+| `Read` | 0 | 普通文件系统只读校验 |
+| `Write` | 0 | 严格写入目标（配置/临时目录策略） |
+| `MediaRead` | 66 | 媒体上下文只读校验 |
 | `MediaWrite` | 10 | 媒体上下文写校验 |
-| `FileWrite` | 11 | 通用文件写入（`file.*`） |
-| **合计** | **84** | **79 个唯一 API** |
+| `FileWrite` | 8 | 通用文件写入（`file.*`） |
+| `FileRemove` | 5 | 删除或移走（`FileWrite`，用户文件夹本身及包含它的文件夹除外） |
+| **合计** | **89** | **83 个唯一 API** |
 <!-- api-schema:end -->
 
-## 六级权限模型
+## 七级权限模型
 
 | 级别 | 说明 | 校验逻辑 |
 | --- | --- | --- |
@@ -24,16 +25,17 @@
 | `Write` | 严格写入目标 | 仅允许 PathSecurity 接受的配置/临时等写入目标 |
 | `MediaRead` | 读取媒体元数据/内容 | 先按物理落点应用 Read 规则；媒体库、播放列表与监视目录信任作为回退，仍须通过落点检查 |
 | `MediaWrite` | 修改媒体文件 | 独立校验链：保护目录黑名单，再按严格写入目标／媒体库或播放列表成员／媒体库监视目录／与受信音频同目录的伴生文件依次放行。**仅仅位于非系统盘不构成放行理由** |
-| `FileWrite` | 通用文件写入（`file.*`） | 独立校验链，并非 `MediaWrite` 超集：黑名单后按严格写入目标／媒体库监视目录／非系统卷（含真正远程共享；回环共享按实际本地落点）／媒体库或播放列表成员依次放行——不含伴生文件步。监视目录与非系统卷两步共同让 `file.mkdir` 与 `file.write` 能创建新路径 |
+| `FileWrite` | 通用文件写入（`file.*`、`http.download`） | 独立校验链，并非 `MediaWrite` 超集：黑名单后按严格写入目标／Read 放行的系统盘用户目录（`foobar2000.exe` 所在文件夹除外）／媒体库监视目录／非系统卷（含真正远程共享；回环共享按实际本地落点）／媒体库或播放列表成员依次放行——不含伴生文件步。用户目录、监视目录与非系统卷三步让 `file.mkdir`、`file.write` 与 `http.download` 能创建新路径 |
+| `FileRemove` | 删除或移走（`file.delete`、`file.deleteAsync`、`file.rename`，`file.move` 与 `file.moveAsync` 的源） | 即 `FileWrite`，但 Read 放行的用户文件夹本身与包含用户文件夹的文件夹除外。比较按 canonical 解析之后的落点进行，经 junction 搬到其他盘的用户文件夹同样受保护。这些文件夹里面的内容按 `FileWrite` 放行 |
 
 ::: tip 权限层级关系
 - 普通文件系统通道：`None < Read < Write`
 - 媒体文件通道：`None < Read < MediaRead < MediaWrite`
-- 独立写通道：`Write`、`MediaWrite` 与 `FileWrite` 是三条平行的独立写入通道
+- 独立写通道：`Write`、`MediaWrite` 与 `FileWrite` 是三条平行的独立写入通道；`FileRemove` 是去掉用户文件夹本身的 `FileWrite`
 :::
 
 ::: warning FileWrite 比 MediaWrite 宽
-`FileWrite` 允许写入非系统盘上的任意路径，以及媒体库监视目录内的任意路径（包括系统盘），是当前暴露面最宽的写通道。该通道专为 `file.*` 通用文件操作设计（而非局限于已建库的媒体文件），若套用媒体写入规则将导致无法新建文件或目录。代码审计或审查第三方主题时，应优先审计此通道的调用点。
+`FileWrite` 允许写入非系统盘上的任意路径、Read 在系统盘上放行的用户目录，以及媒体库监视目录内的任意路径（包括系统盘），是当前暴露面最宽的写通道。该通道专为 `file.*` 通用文件操作与 `http.download` 下载设计（而非局限于已建库的媒体文件），若套用媒体写入规则将导致无法新建文件或目录。代码审计或审查第三方主题时，应优先审计 `file.*` 与 `http.download` 的调用点。
 :::
 
 ## 媒体路径的解析
@@ -80,31 +82,34 @@ if (result.success === false) {
 }
 ```
 
+## 对话框选中的路径
+
+页面经 [`dialog.openFile`](../api/dialog.md#dialog-openfile)、[`dialog.saveFile`](../api/dialog.md#dialog-savefile) 或 [`dialog.openFolder`](../api/dialog.md#dialog-openfolder) 让用户选中的路径，即使所在级别的位置规则会拒绝，也对这个页面放行：
+
+- `openFile` 选中的文件可以读取；
+- `saveFile` 选中的文件可以读取、写入和删除；
+- `openFolder` 选中的文件夹及其中的全部内容可以读取、写入、删除和重命名。
+
+授权只属于发起调用的页面：同一窗口里其他来源的框架不能使用，页面导航、重新加载或窗口关闭后失效。系统保护目录即使被选中也照样拒绝，用户文件夹本身与包含用户文件夹的文件夹仍不能删除或移走。授权按路径的实际落点记录，经目录联接或符号链接到达同一位置的路径同样有效。授权作用于各方法声明的路径参数与 `file.rename` 的新路径；歌词与封面写在音频旁边的伴生文件不使用它。
+
 ## API 权限对照表
 
 <!-- api-schema:begin permissions:Read -->
-### Read — 只读文件系统（6 条）
+### Read — 只读文件系统（0 条）
 
 | API | 参数 | 数组 | 嵌套键 |
 | --- | --- | --- | --- |
-| `file.copy` | `source` | — | — |
-| `file.copyAsync` | `items` | 是 | `source` |
-| `file.exists` | `path` | — | — |
-| `file.getInfo` | `path` | — | — |
-| `file.list` | `path` | — | — |
-| `file.read` | `path` | — | — |
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:Write -->
-### Write — 严格写入目标（1 条）
+### Write — 严格写入目标（0 条）
 
 | API | 参数 | 数组 | 嵌套键 |
 | --- | --- | --- | --- |
-| `http.download` | `saveTo` | — | — |
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:MediaRead -->
-### MediaRead — 读取媒体文件（56 条）
+### MediaRead — 读取媒体文件（66 条）
 
 | API | 参数 | 数组 | 嵌套键 |
 | --- | --- | --- | --- |
@@ -127,6 +132,13 @@ if (result.success === false) {
 | `audio.setAudioStream` | `path` | — | — |
 | `clipboard.writeFiles` | `paths` | 是 | — |
 | `discovery.executeContextMenuByPath` | `trackPath` | — | — |
+| `file.copy` | `source` | — | — |
+| `file.copyAsync` | `items` | 是 | `source` |
+| `file.exists` | `path` | — | — |
+| `file.getInfo` | `path` | — | — |
+| `file.list` | `path` | — | — |
+| `file.read` | `path` | — | — |
+| `http.fetch` | `bodyFile` | — | — |
 | `jitQueue.enqueueNext` | `url` | — | — |
 | `jitQueue.playNow` | `url` | — | — |
 | `jitQueue.preloadBatch` | `urls` | 是 | — |
@@ -137,12 +149,15 @@ if (result.success === false) {
 | `lyrics.exists` | `path` | — | — |
 | `lyrics.get` | `path` | — | — |
 | `media.getContainerInfo` | `path` | — | — |
+| `media.getKeyframes` | `path` | — | — |
 | `media.getStreamUrl` | `path` | — | — |
+| `media.readSubtitleTrack` | `path` | — | — |
 | `metadata.probeBatchAsync` | `paths` | 是 | — |
 | `metadata.read` | `path` | — | — |
 | `metadata.readBatch` | `paths` | 是 | — |
 | `metadata.readByPath` | `path` | — | — |
 | `metadata.readRaw` | `path` | — | — |
+| `metadata.setBrowseInfo` | `tracks` | 是 | `path` |
 | `playback.playPath` | `path` | — | — |
 | `playback.playPaths` | `paths` | 是 | — |
 | `playcount.get` | `paths` | 是 | — |
@@ -188,24 +203,33 @@ if (result.success === false) {
 :::
 
 <!-- api-schema:begin permissions:FileWrite -->
-### FileWrite — 通用文件写入（11 条）
+### FileWrite — 通用文件写入（8 条）
 
 | API | 参数 | 数组 | 嵌套键 |
 | --- | --- | --- | --- |
 | `file.copy` | `destination` | — | — |
 | `file.copyAsync` | `items` | 是 | `destination` |
-| `file.delete` | `path` | — | — |
-| `file.deleteAsync` | `paths` | 是 | — |
 | `file.mkdir` | `path` | — | — |
 | `file.move` | `destination` | — | — |
-| `file.move` | `source` | — | — |
 | `file.moveAsync` | `items` | 是 | `destination` |
-| `file.moveAsync` | `items` | 是 | `source` |
-| `file.rename` | `path` | — | — |
 | `file.write` | `path` | — | — |
+| `http.download` | `saveTo` | — | — |
+| `http.fetch` | `saveTo` | — | — |
 <!-- api-schema:end -->
 
-`file.copy` 的 `source` 走 `Read`、`destination` 走 `FileWrite`；`file.move` 两端均走 `FileWrite`。异步族沿用同一套分档：`file.copyAsync` 逐条校验 `items[].source`（`Read`）与 `items[].destination`（`FileWrite`），`file.moveAsync` 两个嵌套键都走 `FileWrite`，`file.deleteAsync` 的 `paths` 逐条走 `FileWrite`。逐条校验是 fail-fast：任一条被拒即整批失败返回 `PERMISSION_DENIED`，不派工。
+<!-- api-schema:begin permissions:FileRemove -->
+### FileRemove — 删除或移走（5 条）
+
+| API | 参数 | 数组 | 嵌套键 |
+| --- | --- | --- | --- |
+| `file.delete` | `path` | — | — |
+| `file.deleteAsync` | `paths` | 是 | — |
+| `file.move` | `source` | — | — |
+| `file.moveAsync` | `items` | 是 | `source` |
+| `file.rename` | `path` | — | — |
+<!-- api-schema:end -->
+
+`file.copy` 的 `source` 走 `MediaRead`、`destination` 走 `FileWrite`；`file.move` 的 `source` 走 `FileRemove`、`destination` 走 `FileWrite`。异步族沿用同一套分档：`file.copyAsync` 逐条校验 `items[].source`（`MediaRead`）与 `items[].destination`（`FileWrite`），`file.moveAsync` 逐条校验 `items[].source`（`FileRemove`）与 `items[].destination`（`FileWrite`），`file.deleteAsync` 的 `paths` 逐条走 `FileRemove`。逐条校验是 fail-fast：任一条被拒即整批失败返回 `PERMISSION_DENIED`，不派工。
 
 ## 自定义策略 API
 
@@ -236,7 +260,7 @@ if (result.success === false) {
 
 foobar2000 的 profile 目录不受上表限制。便携版装在 `C:\Program Files\` 下时，仍能读写自己的 profile，包括其中的模板文件夹。
 
-保护目录以外，系统盘在 Read 下只放行 foobar2000 profile、临时目录、OneDrive，以及用户的音乐、视频、图片、桌面、文档和下载文件夹。
+保护目录以外，系统盘在 Read 下只放行 foobar2000 profile、临时目录、OneDrive、用户的音乐、视频、图片、桌面、文档和下载文件夹，以及 `C:\Users\Public\` 下公共的音乐、视频、图片、文档和下载文件夹。
 
 非系统盘在 Read 下通常放行，以支持 NAS / 便携版场景。
 
@@ -276,10 +300,10 @@ MediaWrite 相对 MediaRead 增加的是黑名单：即使目标确实出现在�
 ### FileWrite
 
 FileWrite 走自己的校验链，并非 MediaWrite 的超集：通用拒绝与保护目录黑名单之后，
-依次按严格写入目标（配置目录 / 临时目录）、媒体库监视目录（`is_path_addable`——
-判配置而非成员性，因此新建路径与 UNC 监视目录同样放行）、以盘符寻址的非系统盘
-（UNC 不在此列）、媒体库 / 播放列表上下文放行；MediaWrite 的伴生文件步在
-FileWrite 中不存在。
+依次按严格写入目标（配置目录 / 临时目录）、[Read](#read) 放行的系统盘用户目录
+（`foobar2000.exe` 所在文件夹除外）、媒体库监视目录（`is_path_addable`——
+判配置而非成员性，因此新建路径与 UNC 监视目录同样放行）、非系统盘（包括远程共享；指向本机的共享按实际落点判定）、媒体库 /
+播放列表上下文放行；MediaWrite 的伴生文件步在 FileWrite 中不存在。
 
 ::: warning FileWrite 放行任意非系统盘
 这是当前暴露面最宽的写通道，`file.delete` 与 `file.write` 会接受 `D:`、`E:`
@@ -294,5 +318,13 @@ junction / 符号链接重定向到非系统盘（例如 `C:\Users\<user>` → `
 放行面 —— 尽管传入的路径以 `C:` 开头。放行与文件扩展名无关。审查主题时不能只看字
 面盘符，需按目标机器的实际重定向情况判断。
 :::
+
+### FileRemove
+
+FileRemove 的放行集合等于 FileWrite，但用户文件夹本身与包含用户文件夹的文件夹除外。
+用户文件夹指音乐、视频、图片、桌面、文档、下载与 OneDrive 文件夹，以及公共的音乐、
+视频、图片、文档和下载文件夹。删除或移走这些文件夹，或者包含它们的文件夹（例如盘符
+根目录），以 `PERMISSION_DENIED` 失败；文件夹里面的文件与子文件夹按 FileWrite 放行。
+比较按 canonical 解析之后的落点进行，经 junction 搬到其他盘的用户文件夹同样受保护。
 
 本页的计数与各级别的表格由 `src/api/schema/*.ts` 里的 `@security` 与 `@pathKey` 声明生成。

@@ -20,7 +20,7 @@ Plain single-track audio files require no suffix; specifying `|subsong:0` is equ
 Cancels an active `metadata.probeBatchAsync` operation.
 
 <!-- api-schema:begin metadata.cancelProbe -->
-Stop a probe started by `metadata.probeBatchAsync`. The read in progress is interrupted, the paths not yet reached are never reported, and the run still ends with `metadata:probeComplete` carrying `cancelled: true`.
+Stop a probe started by `metadata.probeBatchAsync`. An accepted cancellation interrupts the current read. The host reports the results already counted, then sends `metadata:probeComplete` with `cancelled: true`. Once the final path has been counted, cancellation returns `cancelled: false` even if the completion event has not arrived yet.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -50,11 +50,11 @@ Write a picture into a track's tags, into an image file next to it, or both. Wit
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | `string` | Yes | Track path. The `embedded` target writes into this file, which needs a format the album art editor supports; the `file` target writes into its directory with a `\|subsong:N` suffix dropped, so every track of a CUE sheet shares one image. Must not be empty. |
+| `path` | `string` | Yes | Track path; a `\|subsong:N` suffix is dropped, so every track of a CUE sheet or a multi-track file shares one image. The `embedded` target writes into the file, which needs a format the album art editor supports; the `file` target writes into its directory. Must not be empty. |
 | `imageData` | `string` | Yes | The image as plain Base64, without a Data URL header or a `base64:` marker. Characters outside the Base64 alphabet are skipped and decoding stops at the first `=`; input that decodes to no bytes fails with `INVALID_PARAMS`. Must not be empty. |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | No | Picture type. Default: `"front"`. |
 | `target` | `string[]` | No | Where to write: `embedded` (into the file's tags), `file` (an image next to the audio file, named after `type`, `cover` for the front picture, with the extension read from the image bytes), or `all` for both; several entries write to each. Omitted, it writes `embedded`. Any other value fails with `INVALID_PARAMS`. Must not be empty. |
-| `filename` | `string` | No | File name for the `file` target, used as it is instead of the derived one (no extension is added); must be a plain name without separators or traversal. |
+| `filename` | `string` | No | File name for the `file` target, used as it is instead of the derived one (no extension is added); must be a plain name without separators, `:` or traversal. |
 
 **Returns**
 
@@ -81,7 +81,7 @@ await fb2k.invoke('metadata.embedArtwork', {
 Starts a cancellable batch metadata probe; file operations run asynchronously on a worker thread.
 
 <!-- api-schema:begin metadata.probeBatchAsync -->
-Start a cancellable batch probe on a worker thread and return a receipt at once. The results arrive in batches on `metadata:probeProgress`, every 64 results or 100 ms, followed by one `metadata:probeComplete`. Each result says whether its info came from the cache or the disk, and a failure is classified as `not-found`, `unsupported-format` or `read-error`. Values and field names use the same UTF-8 handling as `metadata.read`.
+Start a cancellable probe on a worker thread and return a receipt immediately. Results arrive in batches on `metadata:probeProgress`, followed by one `metadata:probeComplete`. Each result identifies the cache or disk as its source. Failures are classified as `not-found`, `unsupported-format` or `read-error`. Values and field names use the same UTF-8 handling as `metadata.read`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -243,7 +243,7 @@ Remove embedded pictures from a file: one type, or every picture when `type` is 
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | `string` | Yes | Track path; the file needs a format the album art editor supports. Must not be empty. |
+| `path` | `string` | Yes | Track path; a `\|subsong:N` suffix is dropped. The file needs a format the album art editor supports. Must not be empty. |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | No | Picture type to remove; omitted, every picture is removed. |
 | `removeAll` | `boolean` | No | Remove every picture whatever `type` says. Default: `false`. |
 
@@ -328,6 +328,23 @@ await fb2k.invoke('metadata.removeTag', {
 });
 ```
 
+### metadata.setBrowseInfo
+
+<!-- api-schema:begin metadata.setBrowseInfo -->
+Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags: title formatting, foobar2000's views and other components use them for fields the tags leave empty, and tags read when a file is opened do not replace them. Setting a track again replaces all of its fields. Track rows the host returns, such as those of `queue.get`, carry only the files' own information; read these fields through title formatting. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tracks` | `BrowseInfoEntry[]` | Yes | Tracks and their fields. Must not be empty. |
+| `tracks[].path` | `string` | Yes | Path or URL of the track; a `\|subsong:N` suffix selects a subsong. Must not be empty. |
+| `tracks[].fields` | `Record<string, string>` | Yes | Field values keyed by name, such as `title`, `artist` and `album`. Names are case-insensitive; empty values are left out. A name that foobar2000 does not accept as a field name fails the call with `INVALID_PARAMS` before any track changes. |
+| `tracks[].duration` | `number` | No | Length in seconds, used until foobar2000 reads the file's own length. At least `0`. |
+
+**Returns**
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
 ### metadata.write
 
 <!-- api-schema:begin metadata.write -->
@@ -369,7 +386,7 @@ await fb2k.invoke('metadata.write', {
 ### metadata.writeBatch
 
 <!-- api-schema:begin metadata.writeBatch -->
-Queue one `metadata.write` per entry and report how many went through. A dispatched write reports its own outcome later as `metadata:writeComplete`, so a file that does not exist still counts here. When any entry fails, the call fails with `OPERATION_FAILED` and the failure carries the same `successCount`, `failCount` and `errors`; the other entries were queued all the same.
+Submit each entry to `metadata.write`. The count includes entries with nothing to write. Only dispatched writes produce a `metadata:writeComplete` event. A missing file can still count as dispatched. If any entry fails, the call fails with `OPERATION_FAILED` and includes `successCount`, `failCount` and `errors`. Other entries are processed independently.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

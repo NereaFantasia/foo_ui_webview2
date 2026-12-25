@@ -4,6 +4,12 @@ import './style.css';
 
 registerComponents();
 
+fb.ui.getMode().then((res) => {
+  if (res.success && !res.panelMode && res.windowId === 'main') {
+    document.querySelector('fb-titlebar').hidden = false;
+  }
+});
+
 const status = document.querySelector('#status');
 
 function showState(state) {

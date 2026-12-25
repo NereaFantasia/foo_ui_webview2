@@ -7,15 +7,16 @@ Counts are taken from the `@security` and `@pathKey` declarations in `src/api/sc
 <!-- api-schema:begin permissions:counts -->
 | Level | Spec count | Meaning |
 | --- | ---: | --- |
-| `Read` | 6 | Ordinary filesystem read checks |
-| `Write` | 1 | Strict write destinations (config/temp style policy) |
-| `MediaRead` | 56 | Media-context read checks |
+| `Read` | 0 | Ordinary filesystem read checks |
+| `Write` | 0 | Strict write destinations (config/temp style policy) |
+| `MediaRead` | 66 | Media-context read checks |
 | `MediaWrite` | 10 | Media-context write checks |
-| `FileWrite` | 11 | General file writes (`file.*`) |
-| **Total** | **84** | **79 unique APIs** |
+| `FileWrite` | 8 | General file writes (`file.*`) |
+| `FileRemove` | 5 | Deleting or moving away (`FileWrite`, except a user folder itself or a folder that contains one) |
+| **Total** | **89** | **83 unique APIs** |
 <!-- api-schema:end -->
 
-## Six-level model
+## Seven-level model
 
 | Level | Description | Validation summary |
 | --- | --- | --- |
@@ -24,16 +25,17 @@ Counts are taken from the `@security` and `@pathKey` declarations in `src/api/sc
 | `Write` | Write destinations under the strict write policy | Allowed only under foobar2000 profile / temp destinations enforced by PathSecurity |
 | `MediaRead` | Media metadata/content reads | Read rules apply to the physical location first; media-library, playlist and watch-folder trust provide a fallback that still checks the resolved target |
 | `MediaWrite` | Media mutation (tags, lyrics, artwork, counts) | Own chain: protected-directory blacklist, then strict write destination, media-library / playlist membership, media-library watch folders, or a sidecar sharing the directory of a trusted audio file. A non-system drive alone does **not** grant write access |
-| `FileWrite` | General file writes (`file.*`) | Own chain, not a superset of `MediaWrite`: blacklist, then strict write destination, media-library watch folders, a non-system volume (including a true remote share; loopback shares follow their local target), or media-library / playlist membership — no sidecar step. The watch-folder and non-system-volume steps let `file.mkdir` and `file.write` create brand-new paths |
+| `FileWrite` | General file writes (`file.*`, `http.download`) | Own chain, not a superset of `MediaWrite`: blacklist, then strict write destination, the system-drive user folders that Read allows (except the folder that contains `foobar2000.exe`), media-library watch folders, a non-system volume (including a true remote share; loopback shares follow their local target), or media-library / playlist membership — no sidecar step. The user-folder, watch-folder and non-system-volume steps let `file.mkdir`, `file.write` and `http.download` create brand-new paths |
+| `FileRemove` | Deleting or moving away (`file.delete`, `file.deleteAsync`, `file.rename`, the source of `file.move` and `file.moveAsync`) | `FileWrite`, except a user folder that Read allows or a folder that contains one. The comparison uses the location after canonicalization, so a user folder that a junction places on another drive is protected too. The contents of those folders are admitted as under `FileWrite` |
 
 ::: tip Level relationships
 - Standard filesystem channel: `None < Read < Write`
 - Media channel: `None < Read < MediaRead < MediaWrite`
-- Independent write channels: `Write`, `MediaWrite`, and `FileWrite` form three separate write channels
+- Independent write channels: `Write`, `MediaWrite`, and `FileWrite` form three separate write channels; `FileRemove` is `FileWrite` with the user folders themselves taken out
 :::
 
 ::: warning FileWrite is broader than MediaWrite
-`FileWrite` permits writes to arbitrary paths on non-system drives, as well as any path inside a media-library watch folder (including on the system drive). It constitutes the widest write channel exposed by the component, intentionally designed for arbitrary file operations via `file.*` (where imposing media-membership rules would prevent creating new files or folders). Security audits of third-party themes should prioritize reviewing `file.*` invocations.
+`FileWrite` permits writes to arbitrary paths on non-system drives, to the user folders that Read allows on the system drive, and to any path inside a media-library watch folder (including on the system drive). It constitutes the widest write channel exposed by the component, intentionally designed for arbitrary file operations via `file.*` and downloads via `http.download` (where imposing media-membership rules would prevent creating new files or folders). Security audits of third-party themes should prioritize reviewing `file.*` and `http.download` invocations.
 :::
 
 ## Media path resolution
@@ -85,31 +87,34 @@ if (result.success === false) {
 }
 ```
 
+## Paths chosen in a dialog
+
+A path that the user chooses for a page in [`dialog.openFile`](../api/dialog.md#dialog-openfile), [`dialog.saveFile`](../api/dialog.md#dialog-savefile) or [`dialog.openFolder`](../api/dialog.md#dialog-openfolder) is admitted for that page even where the location rules of the level would refuse it:
+
+- a file chosen in `openFile` can be read;
+- a file chosen in `saveFile` can be read, written and deleted;
+- a folder chosen in `openFolder`, and everything in it, can be read, written, deleted and renamed.
+
+The grant belongs to the page that made the call: a frame of another origin in the same window cannot use it, and it ends when the page navigates or reloads or the window closes. System directories stay refused even when chosen, and a user folder itself, or a folder that contains one, still cannot be deleted or moved. The grant is recorded at the path's actual location, so a path that reaches the same place through a junction or symbolic link is covered too. It applies to the path parameters that methods declare and to the new path of `file.rename`; the sidecar files that lyrics and artwork write next to audio do not use it.
+
 ## API permission matrix
 
 <!-- api-schema:begin permissions:Read -->
-### Read — filesystem read (6 specs)
+### Read — filesystem read (0 specs)
 
 | API | Parameter | Array | Nested key |
 | --- | --- | --- | --- |
-| `file.copy` | `source` | — | — |
-| `file.copyAsync` | `items` | yes | `source` |
-| `file.exists` | `path` | — | — |
-| `file.getInfo` | `path` | — | — |
-| `file.list` | `path` | — | — |
-| `file.read` | `path` | — | — |
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:Write -->
-### Write — strict write destinations (1 spec)
+### Write — strict write destinations (0 specs)
 
 | API | Parameter | Array | Nested key |
 | --- | --- | --- | --- |
-| `http.download` | `saveTo` | — | — |
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:MediaRead -->
-### MediaRead — media reads (56 specs)
+### MediaRead — media reads (66 specs)
 
 | API | Parameter | Array | Nested key |
 | --- | --- | --- | --- |
@@ -132,6 +137,13 @@ if (result.success === false) {
 | `audio.setAudioStream` | `path` | — | — |
 | `clipboard.writeFiles` | `paths` | yes | — |
 | `discovery.executeContextMenuByPath` | `trackPath` | — | — |
+| `file.copy` | `source` | — | — |
+| `file.copyAsync` | `items` | yes | `source` |
+| `file.exists` | `path` | — | — |
+| `file.getInfo` | `path` | — | — |
+| `file.list` | `path` | — | — |
+| `file.read` | `path` | — | — |
+| `http.fetch` | `bodyFile` | — | — |
 | `jitQueue.enqueueNext` | `url` | — | — |
 | `jitQueue.playNow` | `url` | — | — |
 | `jitQueue.preloadBatch` | `urls` | yes | — |
@@ -142,12 +154,15 @@ if (result.success === false) {
 | `lyrics.exists` | `path` | — | — |
 | `lyrics.get` | `path` | — | — |
 | `media.getContainerInfo` | `path` | — | — |
+| `media.getKeyframes` | `path` | — | — |
 | `media.getStreamUrl` | `path` | — | — |
+| `media.readSubtitleTrack` | `path` | — | — |
 | `metadata.probeBatchAsync` | `paths` | yes | — |
 | `metadata.read` | `path` | — | — |
 | `metadata.readBatch` | `paths` | yes | — |
 | `metadata.readByPath` | `path` | — | — |
 | `metadata.readRaw` | `path` | — | — |
+| `metadata.setBrowseInfo` | `tracks` | yes | `path` |
 | `playback.playPath` | `path` | — | — |
 | `playback.playPaths` | `paths` | yes | — |
 | `playcount.get` | `paths` | yes | — |
@@ -193,24 +208,33 @@ if (result.success === false) {
 :::
 
 <!-- api-schema:begin permissions:FileWrite -->
-### FileWrite — general file writes (11 specs)
+### FileWrite — general file writes (8 specs)
 
 | API | Parameter | Array | Nested key |
 | --- | --- | --- | --- |
 | `file.copy` | `destination` | — | — |
 | `file.copyAsync` | `items` | yes | `destination` |
-| `file.delete` | `path` | — | — |
-| `file.deleteAsync` | `paths` | yes | — |
 | `file.mkdir` | `path` | — | — |
 | `file.move` | `destination` | — | — |
-| `file.move` | `source` | — | — |
 | `file.moveAsync` | `items` | yes | `destination` |
-| `file.moveAsync` | `items` | yes | `source` |
-| `file.rename` | `path` | — | — |
 | `file.write` | `path` | — | — |
+| `http.download` | `saveTo` | — | — |
+| `http.fetch` | `saveTo` | — | — |
 <!-- api-schema:end -->
 
-`file.copy` validates `source` as `Read` and `destination` as `FileWrite`; `file.move` validates both endpoints as `FileWrite`. The asynchronous family follows the same split: `file.copyAsync` checks every `items[].source` as `Read` and every `items[].destination` as `FileWrite`, `file.moveAsync` checks both nested keys as `FileWrite`, and `file.deleteAsync` checks every entry of `paths` as `FileWrite`. Validation is fail-fast per call: one rejected entry fails the whole batch with `PERMISSION_DENIED` and no operation is dispatched.
+<!-- api-schema:begin permissions:FileRemove -->
+### FileRemove — deleting or moving away (5 specs)
+
+| API | Parameter | Array | Nested key |
+| --- | --- | --- | --- |
+| `file.delete` | `path` | — | — |
+| `file.deleteAsync` | `paths` | yes | — |
+| `file.move` | `source` | — | — |
+| `file.moveAsync` | `items` | yes | `source` |
+| `file.rename` | `path` | — | — |
+<!-- api-schema:end -->
+
+`file.copy` validates `source` as `MediaRead` and `destination` as `FileWrite`; `file.move` validates `source` as `FileRemove` and `destination` as `FileWrite`. The asynchronous family follows the same split: `file.copyAsync` checks every `items[].source` as `MediaRead` and every `items[].destination` as `FileWrite`, `file.moveAsync` checks every `items[].source` as `FileRemove` and every `items[].destination` as `FileWrite`, and `file.deleteAsync` checks every entry of `paths` as `FileRemove`. Validation is fail-fast per call: one rejected entry fails the whole batch with `PERMISSION_DENIED` and no operation is dispatched.
 
 ## Custom / non-decorator policy
 
@@ -243,7 +267,7 @@ System-drive protected directories include:
 
 The foobar2000 profile directory is exempt from this list. A portable installation inside `C:\Program Files\` can still read and write its own profile, including its template folders.
 
-Outside the protected directories, Read on the system drive allows only the foobar2000 profile, the temporary directory, OneDrive, and the user's Music, Videos, Pictures, Desktop, Documents and Downloads folders.
+Outside the protected directories, Read on the system drive allows only the foobar2000 profile, the temporary directory, OneDrive, the user's Music, Videos, Pictures, Desktop, Documents and Downloads folders, and the public Music, Videos, Pictures, Documents and Downloads folders under `C:\Users\Public\`.
 
 Non-system drives are generally allowed for portable / NAS media workflows under Read.
 
@@ -291,10 +315,12 @@ would mean any theme could rewrite arbitrary audio files on `D:` or `E:`.
 FileWrite runs its own chain and is not a superset of MediaWrite. After the
 common rejections and the protected-directory blacklist, the first of these to
 match admits the path: a strict write destination (profile / temp), a
+system-drive user folder that [Read](#read) allows other than the folder that
+contains `foobar2000.exe`, a
 media-library watch folder (`is_path_addable` — configuration, not membership,
-so it admits brand-new paths and UNC folders), a non-system drive addressed by
-drive letter (UNC excluded), or media-library / playlist context. MediaWrite's
-sidecar step is absent here.
+so it admits brand-new paths and UNC folders), a non-system volume (including a
+remote share; a share on this computer follows its local target), or
+media-library / playlist context. MediaWrite's sidecar step is absent here.
 
 ::: warning FileWrite accepts any non-system drive
 This is the widest write channel currently exposed; `file.delete` and
@@ -316,5 +342,16 @@ allowance is independent of file extension. When reviewing a theme, do not rely
 on the literal drive letter; check how the target machine actually redirects
 these directories.
 :::
+
+### FileRemove
+
+FileRemove admits what FileWrite admits, except a user folder itself or a
+folder that contains one. The user folders are the Music, Videos, Pictures,
+Desktop, Documents, Downloads and OneDrive folders, and the public Music, Videos,
+Pictures, Documents and Downloads folders. Deleting or moving such a folder, or a
+folder that contains one such as a drive root, fails with `PERMISSION_DENIED`;
+the files and folders inside it are admitted as under FileWrite. The comparison
+uses the location after canonicalization, so a user folder that a junction places
+on another drive is protected as well.
 
 The counts and the per-level tables on this page are generated from the `@security` and `@pathKey` declarations in `src/api/schema/*.ts`.

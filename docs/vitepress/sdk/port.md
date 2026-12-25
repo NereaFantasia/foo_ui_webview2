@@ -29,7 +29,7 @@ Signature: `fb.port.postMessage(portId: string, message: JsonValue): Promise<Por
 | portId | string | Yes | Sending port, opened by the current window |
 | message | JsonValue | Yes | Any JSON value except `null` |
 
-Broadcasts a message to all other ports registered on the sender's channel, delivered as a `port:message` event to each receiving window. The `recipients` field in the response indicates the number of windows that successfully received the event. If the specified sending port belongs to another window, the call fails with `PERMISSION_DENIED`; if the port does not exist, it fails with `PORT_NOT_FOUND`.
+Send `port:message` to every other port on the same channel. `recipients` counts successful deliveries to ports. Two receiving ports in the same window count as two. A sending port owned by another window fails with `PERMISSION_DENIED`. An unknown sending port fails with `PORT_NOT_FOUND`.
 
 ```javascript
 const res = await fb.port.connect('transport');

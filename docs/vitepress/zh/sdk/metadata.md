@@ -155,6 +155,26 @@ const result = await fb.metadata.writeBatch([
 ]);
 ```
 
+## setBrowseInfo(tracks)
+
+签名：`fb.metadata.setBrowseInfo(tracks: BrowseInfoEntry[]): Promise<MetadataSetBrowseInfoResponse>`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `tracks` | `BrowseInfoEntry[]` | 是 | 逐曲目的 `path`、`fields`，以及可选的 `duration`（秒） |
+
+调用 [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo)。文件自身的标签缺少某个字段时，foobar2000 在各处使用这些字段，包括它自己的视图与标题格式化；`queue.get` 等宿主方法返回的行不含这些字段。全部曲目放在一次调用里传入。
+
+网络服务提供的曲目，先设置字段，再给地址加上 `|subsong:0` 后缀入队，foobar2000 就直接加入，不向服务器请求：
+
+```javascript
+const tracks = [
+	{ path: 'http://127.0.0.1:3000/stream/1.mp3', fields: { title: 'Song', artist: 'Artist' }, duration: 215 },
+];
+await fb.metadata.setBrowseInfo(tracks);
+await fb.queue.insertNext(tracks.map(track => `${track.path}|subsong:0`), 0);
+```
+
 ## 直接读取文件
 
 ### readRaw(path, opts?)
@@ -234,11 +254,11 @@ if (res.success === false) throw new Error(res.error);
 const { cancelled } = res;
 ```
 
-取消操作会立即中断正在执行的磁盘读取。`metadata:probeComplete` 事件仍会派发并携带 `cancelled: true`；尚未开始处理的路径不会包含在后续事件中，被打断的当前条目不计入成功或失败计数。若 `cancelled` 为 `false`，表示指定操作已完成或不存在对应 ID。
+取消生效时，宿主中断当前读取，发完已计入的结果，再发送带 `cancelled: true` 的 `metadata:probeComplete`。被中断的路径和未处理的路径不计入结果。最后一项计入结果后，即使页面尚未收到完成事件，`cancelProbe()` 也会返回 `cancelled: false`。未知 ID 同样返回 `cancelled: false`。
 
 ### 分批与事件量
 
-进度事件采用批量合并策略派发：每累计 64 条结果或距离上次派发达到 100 毫秒时触发一次。例如完全命中缓存的 10000 条路径将聚合为约 `ceil(10000 / 64)` 次事件派发。磁盘读取场景则依靠 100 毫秒的时间窗口保持平滑的进度反馈。最终批次的进度事件始终优先于 `metadata:probeComplete` 事件派发。
+每完成一项，宿主检查本批是否已满 64 条，或距上次发送是否已满 100 毫秒。满足任一条件就发送本批结果。单项处理耗时较长时，检查间隔可能超过 100 毫秒。剩余结果在 `metadata:probeComplete` 前送达。
 
 ### 路径整批校验机制 {#路径校验是整批全过或整批拒绝}
 

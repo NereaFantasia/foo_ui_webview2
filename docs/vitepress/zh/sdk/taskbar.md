@@ -46,7 +46,7 @@ const result = await fb.taskbar.setOverlayIcon({ icon, description: '已暂停' 
 | --- | --- | --- | --- |
 | buttons | ThumbnailButton[] | 是 | 最多七个按钮，每个有 `id`、`tooltip`，可选 `icon` 与状态标志 |
 
-封装 `taskbar.setThumbnailButtons`、`taskbar.updateButton`、`taskbar.setProgress`。缩略图工具栏在每个窗口中只能安装一次，之后应通过 `updateButton(options)` 更新已有按钮，不能增删按钮。单击按钮会发出 `taskbar:buttonClicked`，payload 为 `{ id }`。`setProgress({ state, value? })` 的状态可为 `none`、`indeterminate`、`normal`、`error` 或 `paused`；确定进度状态下的 `value` 是 0 到 1 的比例。
+`setThumbnailButtons()` 每次替换整组缩略图按钮，最多 7 个。`updateButton(options)` 按 ID 更新单个已有按钮。单击按钮会发出 `taskbar:buttonClicked`，载荷为 `{ id }`。`setProgress({ state, value? })` 的状态可为 `none`、`indeterminate`、`normal`、`error` 或 `paused`。进度确定时，`value` 为 0 到 1 的比例。
 
 ```javascript
 const result = await fb.taskbar.setThumbnailButtons([

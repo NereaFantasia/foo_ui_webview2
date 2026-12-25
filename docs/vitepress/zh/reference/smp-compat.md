@@ -141,6 +141,22 @@ plman.ActivePlaylist = 2;
 | fb.IsLibraryEnabled() | boolean | 媒体库是否启用 |
 | fb.IsMetadbInMediaLibrary(handle) | boolean | 文件是否在媒体库中 |
 
+#### 选区
+
+在 SMP 中，`fb.GetSelection()` 返回第一个选中项的句柄，未选中任何曲目时返回 `null`。`fb.GetSelections(flags)` 返回句柄列表。兼容层只提供 `fb.GetSelection()`，即使选区为空也返回列表。要取第一个句柄并在列表为空时得到 `null`，可用 `(await fb.GetSelection())[0] ?? null`。
+
+部分选区来源的 `fb.GetSelectionType()` 编号与 SMP 不同。要区分正在播放的曲目和未知来源，请读取 [`selection.getType`](../api/selection.md#selection-gettype) 返回的 `typeName`。
+
+| 选区来源 | SMP | 兼容层 | `typeName` |
+| --- | --- | --- | --- |
+| 未知 | 0 | 0 | `unknown` |
+| 活动播放列表中的选中行 | 1 | 1 | `active_playlist_selection` |
+| 活动播放列表 | 2 | 2 | `active_playlist` |
+| 播放列表管理器 | 3 | 3 | `playlist_manager` |
+| 正在播放的曲目 | 4 | 0 | `now_playing` |
+| 键盘快捷键列表 | 5 | 0 | `unknown` |
+| 媒体库查看器 | 6 | 5 | `media_library_viewer` |
+
 ### 命令方法（返回 Promise）
 
 | 方法 | 说明 |
@@ -254,6 +270,10 @@ unsub(); // 取消订阅
 | `on_library_items_added` | library:itemsAdded | () |
 | `on_library_items_removed` | library:itemsRemoved | () |
 | `on_library_items_changed` | library:itemsModified | (undefined, fromHook) |
+
+SMP 会向这三个媒体库回调传入句柄列表。兼容层即使只收到一首曲目的变动，也不传入列表。需要识别具体曲目时，请订阅上表对应的 WebView2 事件，例如 `fb.on('library:itemsAdded', handler)`。
+
+事件的 `count` 表示变动的曲目数，`handles` 是这些曲目的句柄字符串数组。单次变动超过 5000 首时，`truncated` 为 `true`，`handles` 为空，此时应重新读取页面显示的全部媒体库数据。
 
 **音频/DSP/UI/窗口：**
 
@@ -394,7 +414,16 @@ await fb.CopyHandleListToClipboard(myHandleList);
 | fb.GetOutputDevices() | string (JSON) | 获取输出设备列表 |
 | fb.SetOutputDevice(guid, deviceId) | void | 设置输出设备 |
 
-> `GetDSPPresets` / `GetOutputDevices` 返回 JSON 字符串（与 SMP 行为一致），需 `JSON.parse()` 解析。
+两个查询方法都返回 JSON 字符串。用 `JSON.parse()` 解析后，数组中每一项的字段与 SMP 有以下差异。
+
+| 查询方法 | SMP 字段 | 兼容层字段 |
+| --- | --- | --- |
+| `fb.GetOutputDevices()` | `name`、`output_id`、`device_id`、`active` | `name`、`outputId`、`deviceId`、`isCurrent`、`id` |
+| `fb.GetDSPPresets()` | `name`、`active` | `name`、`index` |
+
+输出设备的 `isCurrent` 对应 SMP 的 `active`。调用 `fb.SetOutputDevice()` 时，同时传入 `outputId` 和 `deviceId`。额外的 `id` 与 `deviceId` 相同，不同输出模块的设备可能共用同一编号。
+
+DSP 预设的索引从 0 开始。要查找当前预设，请调用 [`config.getActiveDspPreset`](../api/config.md#config-getactivedsppreset)。若 `isActive` 为 `true`，用返回的 `index` 匹配列表中的预设。若为 `false`，表示没有选中预设。
 
 ```javascript
 const devices = JSON.parse(await fb.GetOutputDevices());
@@ -464,7 +493,7 @@ window.NotifyOthers('theme_changed', { theme: 'light' });
 
 > `NotifyOthers` 是 fire-and-forget，payload 格式为 `{ type: 'smp.notifyOthers', name, info }`，通过 `window.broadcast` 发送。
 
-`sdk/smp/utils-compat.js` 提供完整的 SMP `utils` 全局对象。
+先加载 `dist/bridge.global.js`，再加载 `dist/smp-compat.global.js`，即可使用 `window.utils`。使用 ES 模块时，可以从 `foo-webview-sdk/smp-compat` 导入 `smpUtilsNamespace`，也可以读取 `bootstrapSmpCompat(fb)` 返回的 `utils` 属性。
 
 ### 纯 JS 方法（无后端依赖）
 

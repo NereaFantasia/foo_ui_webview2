@@ -37,6 +37,15 @@ fb2k.on('keyboard:hotkey', (data) => {
 });
 ```
 
+按键组合由修饰键 `Ctrl`（或 `Control`）、`Alt`、`Shift`、`Win` 与一个键名组成，以 `+` 连接，不区分大小写。可用的键名：
+
+- 字母、数字、标点与 `F1` 到 `F12`
+- `Space`、`Enter`、`Tab`、`Escape`、`Backspace`、`Delete`、`Insert`、`Home`、`End`、`PageUp`、`PageDown`
+- 方向键 `Up`、`Down`、`Left`、`Right`。2.4.0 起也接受 `KeyboardEvent.key` 的写法 `ArrowUp`、`ArrowDown`、`ArrowLeft`、`ArrowRight`
+- 媒体键 `PlayPause`、`MediaStop`、`NextTrack`、`PrevTrack`、`VolumeUp`、`VolumeDown`、`VolumeMute`
+
+`keyboard.setReservedKeys` 使用同样的写法。
+
 ### keyboard.registerShortcut
 
 <!-- api-schema:begin keyboard.registerShortcut -->

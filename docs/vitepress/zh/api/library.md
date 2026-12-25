@@ -4,6 +4,8 @@
 
 > ⚠️ 绝大多数 Library API 依赖 foobar2000 媒体库处于启用状态；未启用时返回空结果或报错 `error: "Library not enabled"`。枚举物理根目录推荐使用 `library.getRoots`；`library.browseDirectory` 仅保留为旧版路径前缀投影视图。
 
+foobar2000 启动时，媒体库载入完成之前读取的结果可能为空或不完整。[`library.getStatus`](#library-getstatus) 的 `initialized` 为 `false` 时，等 `library:initialized` 事件触发后重新读取。
+
 ## 媒体库状态
 
 ### library.isEnabled
@@ -41,7 +43,7 @@ if (!enabled) console.warn('媒体库未启用');
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `enabled` | `boolean` | 媒体库是否已配置文件夹并启用 |
-| `initialized` | `boolean` | 启动初始化是否已完成媒体库载入；完成前收到的 `library:itemsAdded` 表示存量载入曲目而非新增 |
+| `initialized` | `boolean` | 启动初始化是否已完成媒体库载入。完成之前，`library.*` 方法只能读到已载入的曲目，结果为空不表示媒体库为空；此时收到的 `library:itemsAdded` 表示存量载入曲目而非新增 |
 | `scanning` | `boolean` | 是否正在扫描媒体库；当前实现固定为 `false`（宿主不报告扫描状态） |
 | `itemCount` | `integer` | 媒体库曲目总数；未启用时为 `0` |
 | `count` | `integer` | 与 `itemCount` 完全一致的兼容别名 |
@@ -929,11 +931,11 @@ const paths = await fb2k.invoke('library.query', {
 ### library.getTracks
 
 <!-- api-schema:begin library.getTracks -->
-按传入的 handle 顺序批量获取媒体库曲目行；数据直接从内存读取，不访问媒体文件；未收录或媒体库禁用时的 handle 归入 `missing` 列表；请求超过 5000 个 handle 时以 `INVALID_PARAMS` 失败；数据在后台线程序列化写出
+按传入顺序从内存读取曲目行，不访问媒体文件。未收录的 handle 归入 `missing`，媒体库禁用时全部归入 `missing`。宿主先校验 `fields`，再检查 handle 数量。超出上限时返回 `INVALID_PARAMS`，`details.param` 为 `"handles"`，`details.limit` 为上限。曲目行在后台线程序列化。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `handles` | `string[]` | 是 | 待批量查询的曲目 handle 列表（最多 5000 项） |
+| `handles` | `string[]` | 是 | 要查询的曲目行的 `handle` 列表。最多 5000 项。 |
 | `fields` | `string[]` | 否 | 每行曲目返回的字段白名单（用法同 `library.query`）。不能为空。 |
 
 **返回值**
@@ -971,9 +973,24 @@ const paths = await fb2k.invoke('library.query', {
 
 ### 用法
 
-```js @ts-nocheck
+下例用 `Map` 保存当前页面的副本。要在重启后继续同步，请将曲目行与对应的 `epoch`、`revision` 一起保存到 IndexedDB。
+
+```js
 const PAGE = 5000;
 const FIELDS = ['handle', 'title', 'artist', 'album', 'duration'];
+const rows = new Map();
+/** @type {{ epoch?: string, revision?: number }} */
+let mark = {};
+const store = {
+    getMark() { return mark; },
+    setMark(epoch, revision) { mark = { epoch, revision }; },
+    put(tracks) { for (const track of tracks) rows.set(track.handle, track); },
+    delete(handles) { for (const handle of handles) rows.delete(handle); },
+    clear() {
+        rows.clear();
+        mark = {};
+    }
+};
 
 async function fetchRows(handles) {
     for (let i = 0; i < handles.length; i += PAGE) {
@@ -1010,6 +1027,9 @@ async function sync() {
     }
     await store.setMark(res.epoch, res.revision);
 }
+
+await sync();
+console.log(rows.size);
 ```
 
 - 冷启动时先读取本地副本渲染界面，随后调用 `sync()`。媒体库加载完成前调用会以 `OPERATION_PENDING` 失败；可先检查 `library.getStatus` 的 `initialized` 字段，或等待 `library:initialized` 事件触发。
@@ -1035,7 +1055,7 @@ async function sync() {
 - 选中的若干行、点中那一行前后的一段、打乱后随机取的样本：这些行的位置。
 - 页面自行分组重排的表格：用 `library.getListTracks` 读出 handle，再按每行的 handle 查出它的位置。
 
-```js @ts-nocheck
+```js
 async function sendQuery(query, sort, playlistGuid, descending = false) {
     const made = await fb2k.invoke('library.createList', { query, sort });
     if (made.success === false) return made;
@@ -1053,6 +1073,14 @@ async function sendQuery(query, sort, playlistGuid, descending = false) {
 - 列表是创建时的快照，页面画出表格之后媒体库可能已经变化。按某个位置操作之前，例如从那里起播，先用 `library.getListTracks` 读出该位置的 handle 核对。
 - 用完释放列表。每个文档至多持有 16 份列表，文档导航后全部失效，所以不要跨导航保存 `listId`；遇到 `NOT_FOUND` 时重新创建。
 - 没有这几个方法的宿主以 `METHOD_NOT_FOUND` 拒绝调用，此时退回 `library.query` 加 `library.addToPlaylist`。
+
+### 替换播放列表的内容 {#replacing-the-content-of-a-playlist}
+
+要用新曲目替换播放列表原有的内容，给 `library.addListToPlaylist` 或 `library.addToPlaylist` 传入 `replace: true`。宿主先核对锁，再插入新曲目，最后移除原有的曲目，撤销一次即可恢复。
+
+不要先调用 `playlist.clear` 再添加曲目：列表的锁可能允许删除而禁止添加，添加失败时原有的曲目已经清空。
+
+2.4.0 之前的宿主不认识 `replace`，以 `INVALID_PARAMS` 拒绝调用，播放列表保持不变。此时可以调用 [`playlist.replaceAllAndPlay`](./playlist.md#playlist-replaceallandplay) 并传入 `autoPlay: false` 与 `stopFirst: false`，它只接受路径，并会激活目标列表。
 
 ## 字段投影 {#field-projection}
 
@@ -1136,6 +1164,10 @@ const bad = await fb2k.invoke('library.query', {
 | `indices` | `integer[]` | 否 | 要加入的曲目在列表中的位置，按此次序加入，可以重复；省略时按列表次序加入全部曲目。不能为空。每一项不小于 `0`。 |
 | `playlist` | `integer` | 否 | 目标播放列表的索引，规则同 `library.addToPlaylist`；省略时为活动播放列表。不小于 `0`。 |
 | `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
+| `clearSelection` | `boolean` | 否 | 插入后清除播放列表原有的选区。默认 `false`。 |
+| `selectInserted` | `boolean` | 否 | 选中新插入的行。默认 `false`。 |
+| `focusInserted` | `boolean` | 否 | 把焦点移到第一条新插入的行，不激活播放列表，也不开始播放。默认 `false`。 |
+| `replace` | `boolean` | 否 | 移除播放列表原有的曲目，规则同 `library.addToPlaylist`。列表为空时播放列表被清空。默认 `false`。 |
 
 **返回值**
 
@@ -1151,13 +1183,17 @@ const bad = await fb2k.invoke('library.query', {
 ### library.addToPlaylist
 
 <!-- api-schema:begin library.addToPlaylist -->
-按文件路径将曲目追加至指定播放列表；路径无需存在于媒体库中，不存在的文件亦照常添加；目标播放列表已锁定时以 `LOCKED` 失败且不添加任何曲目
+按文件路径将曲目追加至指定播放列表；路径无需存在于媒体库中，不存在的文件亦照常添加；目标播放列表拦下添加曲目（见 `playlist.getLockInfo`）或其锁拒绝这次改动时以 `LOCKED` 失败，不添加任何曲目
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `paths` | `string[]` | 是 | 待追加的文件路径列表，按传入顺序依次添加；可附加 `\|subsong:N` 后缀指定子曲目。不能为空。 |
 | `playlist` | `integer` | 否 | 目标播放列表的索引序号；省略时默认操作活动播放列表；越界索引以 `INVALID_INDEX` 失败，缺省且无活动列表时以 `NO_ACTIVE_ITEM` 失败。不小于 `0`。 |
 | `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
+| `clearSelection` | `boolean` | 否 | 插入后清除播放列表原有的选区。默认 `false`。 |
+| `selectInserted` | `boolean` | 否 | 选中新插入的行。默认 `false`。 |
+| `focusInserted` | `boolean` | 否 | 把焦点移到第一条新插入的行，不激活播放列表，也不开始播放。默认 `false`。 |
+| `replace` | `boolean` | 否 | 插入新曲目后移除播放列表原有的曲目，两步共用一个撤销点。锁须同时允许添加与删除，否则在任何改动之前以 `LOCKED` 失败。插入失败时原有曲目保留。默认 `false`。 |
 
 **返回值**
 

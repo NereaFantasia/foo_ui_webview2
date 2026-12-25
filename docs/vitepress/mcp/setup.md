@@ -136,13 +136,13 @@ MCP server starts
 
 ### Background behavior & keep-alive
 
-To save memory, the component normally suspends the WebView page (`visibilityState=hidden`, rendering paused, timers throttled) when the window is **minimized**, **hidden to the tray**, or the **session is locked**. A suspended page breaks CDP automation: screenshots stall because no frames are produced, and calls that depend on `requestAnimationFrame` or timers can run into the 30-second invoke timeout.
+To save resources, the component normally hides the WebView page (`visibilityState=hidden`, rendering paused, timers throttled) when the window is **minimized**, **hidden to the tray**, or the **session is locked**. A hidden page breaks CDP automation: screenshots stall because no frames are produced, and calls that depend on `requestAnimationFrame` or timers can run into the 30-second invoke timeout.
 
-When **Enable CDP remote debugging** is on, the companion option **Keep WebView active in background while CDP remote debugging is on (tray/minimize/lock)** under **Preferences → Advanced → Tools → WebView2 UI** (enabled by default) skips that suspension, so CDP tools stay responsive while the window is minimized, in the tray, or the screen is locked. Disable it if you prefer background power savings over automation stability; toggling it takes effect immediately without a restart. CDP mode additionally disables Chromium's background timer throttling.
+When **Enable CDP remote debugging** is on, the companion option **Keep WebView active in background while CDP remote debugging is on (tray/minimize/lock)** under **Preferences → Advanced → Tools → WebView2 UI** (enabled by default) keeps the page visible in these states, so CDP tools stay responsive while the window is minimized, in the tray, or the screen is locked. Disable it if you prefer background power savings over automation stability; toggling it takes effect immediately without a restart. CDP mode additionally disables Chromium's background timer throttling.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| A `fb2k_page_inspect` screenshot times out while the window is minimized / in the tray | Page is suspended (keep-alive disabled) | Restore the window, or enable the keep-alive option |
+| A `fb2k_page_inspect` screenshot times out while the window is minimized / in the tray | The page is hidden (keep-alive disabled) | Restore the window, or enable the keep-alive option |
 | Calls stall after ~5 minutes in the background | Background timer throttling on an older component version | Update the component; CDP mode now disables throttling |
 | Tools act on the wrong window (for example the tray menu overlay) | Several page targets share port 9222 | Set `FB2K_CDP_TARGET_URL` (for example `foo-ui-webview2.local`) |
 

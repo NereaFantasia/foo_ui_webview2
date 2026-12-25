@@ -2,7 +2,9 @@
 
 A small player page for [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2), built with [Vite](https://vite.dev/) and the [`foo-webview-sdk`](https://www.npmjs.com/package/foo-webview-sdk) package. It is the finished result of the tutorial [Build your first theme](https://nereafantasia.github.io/foo_ui_webview2/tutorials/first-theme) ([中文](https://nereafantasia.github.io/foo_ui_webview2/zh/tutorials/first-theme)), which explains every file.
 
-Requires Node.js 20.19 or later, and foobar2000 2.x with the component installed.
+Use Node.js 20.x from 20.19 or Node.js 22.12 and later, plus foobar2000 2.x with the component installed.
+
+In the standalone main window, drag the title bar to move the player. Double-click it to maximize or restore the window. The title bar stays hidden in browser previews, panels and popups.
 
 ```bash
 npm install

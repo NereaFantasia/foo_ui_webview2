@@ -1,8 +1,10 @@
 # A. Playback Controls
 
+[Register the components](./index.md) before running these examples. Each script runs independently after its HTML and selects the first matching element on the page.
+
 ## `<fb-play-button>` {#fb-play-button}
 
-Play/pause toggle button.
+The button pauses or resumes playback. When playback is stopped, it starts playback.
 
 ```html
 <fb-play-button>
@@ -19,11 +21,28 @@ Play/pause toggle button.
 **Slots:** `play-icon` (default: ▶), `pause-icon` (default: ⏸)  
 **ARIA:** `role="button"`; `aria-label` changes between `Play` and `Pause`
 
-**Events:**
+**Events**
+
+On connection the button subscribes to `playback:stateChanged` and calls `fb.player.getState()`. The initial response and each notification trigger an event, even when the state repeats.
+
+| State | Event | Visible slot |
+| --- | --- | --- |
+| `playing` | `fb-play` | `pause-icon` |
+| `paused` or `stopped` | `fb-pause` | `play-icon` |
+
+If the initial read resolves with `success: false` and no `state`, the button shows `play-icon` and emits `fb-pause`. If the promise rejects, the button keeps its current display and emits nothing. In either case, it continues to receive state notifications.
+
+Clicking the button calls `fb.player.toggle()`. Neither success nor failure of that call directly triggers an event. To distinguish a pause from a stop, read `state` from `playback:stateChanged`.
+
+This example listens to a button already on the page. To catch the initial response, attach listeners before inserting the button.
 
 ```js
-el.addEventListener('fb-play', e => { /* entered the playing state */ });
-el.addEventListener('fb-pause', e => { /* entered the paused state */ });
+/** @type {import('foo-webview-sdk/components').FbPlayButton | null} */
+const el = document.querySelector('fb-play-button');
+if (!el) throw new Error('Missing <fb-play-button>.');
+
+el.addEventListener('fb-play', e => { /* pause icon visible */ });
+el.addEventListener('fb-pause', e => { /* play icon visible */ });
 ```
 
 ## `<fb-stop-button>` {#fb-stop-button}
@@ -40,6 +59,10 @@ Stops playback.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbStopButton | null} */
+const el = document.querySelector('fb-stop-button');
+if (!el) throw new Error('Missing <fb-stop-button>.');
+
 el.addEventListener('fb-stop', e => { /* playback stopped */ });
 ```
 
@@ -57,6 +80,10 @@ Skips to the previous track.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPrevButton | null} */
+const el = document.querySelector('fb-prev-button');
+if (!el) throw new Error('Missing <fb-prev-button>.');
+
 el.addEventListener('fb-prev', e => { /* previous track selected */ });
 ```
 
@@ -74,6 +101,10 @@ Skips to the next track.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbNextButton | null} */
+const el = document.querySelector('fb-next-button');
+if (!el) throw new Error('Missing <fb-next-button>.');
+
 el.addEventListener('fb-next', e => { /* next track selected */ });
 ```
 
@@ -96,6 +127,10 @@ Two-state shuffle control. Activating it from any non-shuffle order selects `shu
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbShuffleButton | null} */
+const el = document.querySelector('fb-shuffle-button');
+if (!el) throw new Error('Missing <fb-shuffle-button>.');
+
 el.addEventListener('fb-shuffle-toggle', e => {
   console.log(e.detail.active, e.detail.order);
 });
@@ -123,6 +158,10 @@ Cycles through `off` → `repeat-playlist` → `repeat-track` → `off`. If the 
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbRepeatButton | null} */
+const el = document.querySelector('fb-repeat-button');
+if (!el) throw new Error('Missing <fb-repeat-button>.');
+
 el.addEventListener('fb-repeat-change', e => {
   console.log(e.detail.mode, e.detail.order);
 });
@@ -147,6 +186,10 @@ Toggles the foobar2000 “stop after current track” setting.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbStopAfterCurrent | null} */
+const el = document.querySelector('fb-stop-after-current');
+if (!el) throw new Error('Missing <fb-stop-after-current>.');
+
 el.addEventListener('fb-stop-after-current-toggle', e => {
   console.log(e.detail.active);
 });

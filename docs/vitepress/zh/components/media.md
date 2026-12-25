@@ -1,5 +1,7 @@
 # F. 歌词与可视化
 
+请先[注册组件](./index.md)，然后在对应的 HTML 后运行各段独立示例。
+
 ## `<fb-lyrics-panel>` {#fb-lyrics-panel}
 
 歌词面板组件，支持同步滚动歌词（LRC）与纯文本歌词。同步歌词高亮当前行，点击对应时间戳行可直接跳转定位。
@@ -22,6 +24,10 @@
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbLyricsPanel | null} */
+const el = document.querySelector('fb-lyrics-panel');
+if (!el) throw new Error('找不到 <fb-lyrics-panel>');
+
 el.addEventListener('fb-lyrics-loaded', e => {
   console.log('歌词加载:', e.detail.lineCount, '行, 同步:', e.detail.synced);
 });
@@ -56,16 +62,26 @@ el.addEventListener('fb-lyrics-line-change', e => {
 **JS API：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbSpectrumVisualizer | null} */
+const el = document.querySelector('fb-spectrum-visualizer');
+if (!el) throw new Error('找不到 <fb-spectrum-visualizer>');
+
 const ctx = el.getContext(); // 获取 CanvasRenderingContext2D
 ```
 
 **事件：**
 
+组件接入页面时读取 `mode`。要接收频谱数据，请在插入组件前设置 `mode="raw"`。
+
 ```js
+/** @type {import('foo-webview-sdk/components').FbSpectrumVisualizer} */
+const el = document.createElement('fb-spectrum-visualizer');
+el.setAttribute('mode', 'raw');
+
 el.addEventListener('fb-spectrum-data', e => {
-  // 仅 mode='raw' 时触发
   console.log('频谱数据:', e.detail.bands); // Float32Array
 });
+document.body.append(el);
 ```
 
 ## `<fb-waveform>` {#fb-waveform}
@@ -95,6 +111,10 @@ el.addEventListener('fb-spectrum-data', e => {
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbWaveform | null} */
+const el = document.querySelector('fb-waveform');
+if (!el) throw new Error('找不到 <fb-waveform>');
+
 el.addEventListener('fb-seek', e => {
   console.log('波形 seek:', e.detail.position, e.detail.progress);
 });

@@ -4,7 +4,7 @@
 
 签名：`fb.utils.ping(): Promise<TestPingResponse>`
 
-测试连接。经 `test.ping` 返回 `{ pong, timestamp }`，`timestamp` 是宿主的 Unix 时间（秒）。
+通过 `test.ping` 测试桥接连接。成功响应包含 `pong: true` 和 `timestamp`，后者是宿主的 Unix 时间戳，单位为秒。响应没有 `success` 字段，请直接检查 `pong`。
 
 ```javascript
 const { pong } = await fb.utils.ping(); // pong === true

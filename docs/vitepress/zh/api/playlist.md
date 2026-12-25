@@ -66,6 +66,7 @@ const { count } = res;
 | `playlists[].isActive` | `boolean` | 是否为活动播放列表。 |
 | `playlists[].isPlaying` | `boolean` | 是否为正在播放的播放列表。 |
 | `playlists[].isLocked` | `boolean` | 播放列表是否带锁。 |
+| `playlists[].canReorder` | `boolean` | 播放列表是否允许重排曲目，即 `playlist.getLockInfo` 的 `blockedOperations` 里没有 `reorder`。不带锁时为 `true`。 |
 | `playlists[].isAutoplaylist` | `boolean` | 是否为自动播放列表，口径同 `playlist.isAutoplaylist`。 |
 | `count` | `integer` | `playlists` 的条目数。 |
 
@@ -99,6 +100,7 @@ const { count } = res;
 | `isActive` | `boolean` | 这里总是 `true`。 |
 | `isPlaying` | `boolean` | 它是否同时是正在播放的播放列表。 |
 | `isLocked` | `boolean` | 它是否带锁。 |
+| `canReorder` | `boolean` | 它是否允许重排曲目，即 `playlist.getLockInfo` 的 `blockedOperations` 里没有 `reorder`。不带锁时为 `true`。 |
 | `duration` | `number` | 曲目总时长，单位秒；时长未知的曲目按 `0` 计。 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
@@ -142,6 +144,7 @@ await fb2k.invoke('playlist.setActive', { playlist: 1 });
 | `isActive` | `boolean` | 它是否同时是活动播放列表。 |
 | `isPlaying` | `boolean` | 这里总是 `true`。 |
 | `isLocked` | `boolean` | 它是否带锁。 |
+| `canReorder` | `boolean` | 它是否允许重排曲目，即 `playlist.getLockInfo` 的 `blockedOperations` 里没有 `reorder`。不带锁时为 `true`。 |
 | `duration` | `number` | 曲目总时长，单位秒；时长未知的曲目按 `0` 计。 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
@@ -209,7 +212,7 @@ await fb2k.invoke('playlist.rename', { playlist: 0, name: 'My Favorites' });
 ### playlist.clear
 
 <!-- api-schema:begin playlist.clear -->
-移除播放列表里的全部曲目，事先保存撤销点。已上锁的列表在任何改动之前以 `LOCKED` 失败；清除后仍有曲目时以 `OPERATION_FAILED` 失败，失败里带与成功时相同的字段。
+移除播放列表里的全部曲目，事先保存撤销点。列表拦下删除曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败；因其他原因清除后仍有曲目时以 `OPERATION_FAILED` 失败，失败里带与成功时相同的字段。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -379,7 +382,7 @@ const page = await fb2k.invoke('playlist.getTracks', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `patterns` | `string[]` | 是 | 一个或两个 Title Formatting 模式；第二个在每个游程内再分组。不能为空。 |
+| `patterns` | `string[]` | 是 | 用于分组的标题格式表达式。第二个表达式在每个游程内再分组。不能为空。最多 2 项。 |
 | `playlist` | `integer` | 否 | 播放列表索引；省略时为活动播放列表。不小于 `0`。 |
 | `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
 
@@ -554,7 +557,7 @@ await fb2k.invoke('playlist.playTrack', { playlist: 0, index: 0, deferred: true 
 ### playlist.removeTracks
 
 <!-- api-schema:begin playlist.removeTracks -->
-从播放列表移除行，事先保存撤销点。超出最后一行的行号忽略，负数行号以 `INVALID_PARAMS` 失败。已上锁的列表以 `LOCKED` 失败。
+从播放列表移除行，事先保存撤销点。超出最后一行的行号忽略，负数行号以 `INVALID_PARAMS` 失败。列表拦下删除曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -575,7 +578,7 @@ await fb2k.invoke('playlist.playTrack', { playlist: 0, index: 0, deferred: true 
 ### playlist.removeSelectedTracks
 
 <!-- api-schema:begin playlist.removeSelectedTracks -->
-从播放列表移除选中的行，事先保存撤销点。已上锁的列表以 `LOCKED` 失败。
+从播放列表移除选中的行，事先保存撤销点。列表拦下删除曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -590,7 +593,7 @@ await fb2k.invoke('playlist.playTrack', { playlist: 0, index: 0, deferred: true 
 ### playlist.moveTracks
 
 <!-- api-schema:begin playlist.moveTracks -->
-将播放列表中选中的曲目平移 `delta` 个位置，操作前自动保存撤销历史。若指定 `items`，移动前先用这些行替换现有选区，调用方原有的选区随之丢失。若目标列表已锁定，以 `LOCKED` 失败。
+将播放列表中选中的曲目平移 `delta` 个位置，事先保存撤销点。若指定 `items`，移动前先用这些行替换现有选区，调用方原有的选区随之丢失。列表拦下重排（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -617,7 +620,7 @@ await fb2k.invoke('playlist.moveTracks', { items: [5, 6], delta: -2 });
 ### playlist.addPaths
 
 <!-- api-schema:begin playlist.addPaths -->
-把文件、文件夹或 URL 追加到播放列表，事先保存撤销点。foobar2000 按它自己的「添加文件」处理这批路径：展开文件夹与播放列表文件、去掉重复项，并按用户设置的新增项顺序排序，所以不保持传入顺序（要保序用 `playlist.addPathsSequential`）。超过 2048 个字符的项与解析不出任何曲目的项计入 `invalidCount`。一首都没加上时以 `NOT_FOUND` 失败。已上锁的列表以 `LOCKED` 失败。foobar2000 解析路径时可能显示进度框，解析完会重新查找这张列表：期间被挪动，曲目照样加进它，结果里的 `playlist` 是它的新索引；期间被删掉，以 `OPERATION_FAILED` 失败。
+把文件、文件夹或 URL 追加到播放列表，事先保存撤销点。foobar2000 按它自己的「添加文件」处理这批路径：展开文件夹与播放列表文件、去掉重复项，并按用户设置的新增项顺序排序，所以不保持传入顺序（要保序用 `playlist.addPathsSequential`）。超过 2048 个字符的项与解析不出任何曲目的项计入 `invalidCount`。一首都没加上时以 `NOT_FOUND` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。foobar2000 解析路径时可能显示进度框，解析完会重新查找这张列表：期间被挪动，曲目照样加进它，结果里的 `playlist` 是它的新索引；期间被删掉，以 `OPERATION_FAILED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -646,13 +649,16 @@ await fb2k.invoke('playlist.moveTracks', { items: [5, 6], delta: -2 });
 ### playlist.addHandles
 
 <!-- api-schema:begin playlist.addHandles -->
-把曲目追加到播放列表，事先保存撤销点。`handles` 的项与 `playlist.insertTracks` 相同；一项都不可用时以 `NOT_FOUND` 失败。已上锁的列表以 `LOCKED` 失败。
+把曲目追加到播放列表，事先保存撤销点。`handles` 的项与 `playlist.insertTracks` 相同；一项都不可用时以 `NOT_FOUND` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `playlist` | `integer` | 否 | 播放列表的索引；省略时为活动播放列表。超出最后一个播放列表的索引以 `INVALID_INDEX` 失败；省略且没有活动播放列表时以 `NO_ACTIVE_ITEM` 失败。不小于 `0`。 |
 | `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
 | `handles` | `any[]` | 是 | 要追加的曲目：每项是路径（可带 `\|subsong:N` 后缀）或 `{ path, subsong }`。不能为空。 |
+| `clearSelection` | `boolean` | 否 | 插入后清除播放列表原有的选区。默认 `false`。 |
+| `selectInserted` | `boolean` | 否 | 选中新插入的行。默认 `false`。 |
+| `focusInserted` | `boolean` | 否 | 把焦点移到第一条新插入的行，不激活播放列表，也不开始播放。默认 `false`。 |
 
 **返回值**
 
@@ -677,7 +683,7 @@ await fb2k.invoke('playlist.addHandles', { handles: ['C:\\Music\\song.flac'] });
 ### playlist.addPathsAsync
 
 <!-- api-schema:begin playlist.addPathsAsync -->
-开始向播放列表追加路径，不等它完成：调用返回一张回执，完成情况由带同一 `operationId` 的 `playlist:addComplete` 报告。普通文件与 URL 在调用返回前就已加入；播放列表文件（`.pls`、`.m3u`、`.cue` 等）在后台展开。为空或超过 2048 个字符的项计入 `invalidCount`；一项都不剩时以 `INVALID_PARAMS` 失败。已上锁的列表以 `LOCKED` 失败。展开出的曲目加进同一张列表，期间它被挪动也一样；期间它被删掉或上锁，这些曲目就丢弃。
+开始向播放列表追加路径，不等它完成：调用返回一张回执，完成情况由带同一 `operationId` 的 `playlist:addComplete` 报告。普通文件与 URL 在调用返回前就已加入；播放列表文件（`.pls`、`.m3u`、`.cue` 等）在后台展开。为空或超过 2048 个字符的项计入 `invalidCount`；一项都不剩时以 `INVALID_PARAMS` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）时以 `LOCKED` 失败。展开出的曲目加进同一张列表，期间它被挪动也一样；期间它被删掉，或锁拒绝加入，这些曲目就丢弃。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -708,7 +714,7 @@ const { operationId } = res;
 ### playlist.addPathsSequential
 
 <!-- api-schema:begin playlist.addPathsSequential -->
-按传入顺序把路径追加到播放列表，事先保存撤销点；展开成多首曲目的路径（文件夹、cue）占住它自己的位置。超过 2048 个字符的项与解析不出任何曲目的项跳过。已上锁的列表以 `LOCKED` 失败。解析路径期间列表被挪动或删掉时，处理同 `playlist.addPaths`。
+按传入顺序把路径追加到播放列表，事先保存撤销点；展开成多首曲目的路径（文件夹、cue）占住它自己的位置。超过 2048 个字符的项与解析不出任何曲目的项跳过。列表拦下添加曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。解析路径期间列表被挪动或删掉时，处理同 `playlist.addPaths`。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1043,7 +1049,7 @@ const { index } = res;
 ### playlist.getLockInfo
 
 <!-- api-schema:begin playlist.getLockInfo -->
-报告一个播放列表是否带锁，例如自动播放列表的锁。
+报告一个播放列表是否带锁，以及锁拦截哪些操作。自动播放列表就带有锁。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1057,6 +1063,9 @@ const { index } = res;
 | `playlist` | `integer` | 播放列表的索引。 |
 | `playlistGuid` | `string` | 播放列表的唯一标识，格式为 `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`。后续可作为 `playlistGuid` 稳定引用该列表。 |
 | `isLocked` | `boolean` | 它是否带锁。 |
+| `canReorder` | `boolean` | 它是否允许重排曲目，即 `playlist.getLockInfo` 的 `blockedOperations` 里没有 `reorder`。不带锁时为 `true`。 |
+| `blockedOperations` | `("add" \| "remove" \| "reorder" \| "replace" \| "rename" \| "removePlaylist" \| "defaultAction")[]` | 播放列表锁控制的操作。未加锁时为空数组。`replace` 表示原位替换曲目。`defaultAction` 表示锁可以接管曲目的默认动作，也可以允许正常播放。`jitQueue` 影子列表和 `__webview_restore__` 列表的曲目仅由宿主修改，因此还会禁止 `add`、`remove`、`reorder` 和 `replace` |
+| `pageLock` | `boolean` | 锁是否由 `playlist.lock` 所加，因而能用 `playlist.unlock` 解除。 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
@@ -1135,10 +1144,38 @@ const { items, count } = res;
 ```
 
 
+### playlist.getUndoState
+
+<!-- api-schema:begin playlist.getUndoState -->
+报告播放列表是否有可撤销的改动与可重做的改动。`canUndo` 或 `canRedo` 为 `true` 时，列表上的锁仍可能拒绝 `playlist.undo` 或 `playlist.redo`。之后的变化由 `playlist:undoStateChanged` 通知。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `playlist` | `integer` | 否 | 播放列表的索引；省略时为活动播放列表。超出最后一个播放列表的索引以 `INVALID_INDEX` 失败；省略且没有活动播放列表时以 `NO_ACTIVE_ITEM` 失败。不小于 `0`。 |
+| `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `playlist` | `integer` | 播放列表的索引。 |
+| `playlistGuid` | `string` | 播放列表的唯一标识，格式为 `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`。后续可作为 `playlistGuid` 稳定引用该列表。 |
+| `canUndo` | `boolean` | 播放列表是否有可撤销的改动。 |
+| `canRedo` | `boolean` | 播放列表是否有可重做的改动。 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+```js
+const res = await fb2k.invoke('playlist.getUndoState', { playlist: 0 });
+if (res.success === false) throw new Error(res.error);
+const { canUndo, canRedo } = res;
+```
+
 ### playlist.insertTracks
 
 <!-- api-schema:begin playlist.insertTracks -->
-在播放列表的某个位置插入曲目，事先保存撤销点。`handles` 的每一项是路径（可带 `|subsong:N` 后缀）或 `{ path, subsong }`；两者都不是或指不到任何东西的项计入 `invalidCount`。一项都不可用时以 `NOT_FOUND` 失败。已上锁的列表以 `LOCKED` 失败。
+在播放列表的某个位置插入曲目，事先保存撤销点。`handles` 的每一项是路径（可带 `|subsong:N` 后缀）或 `{ path, subsong }`；两者都不是或指不到任何东西的项计入 `invalidCount`。一项都不可用时以 `NOT_FOUND` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1147,6 +1184,9 @@ const { items, count } = res;
 | `position` | `integer` | 否 | 曲目插在这一行之前；超出最后一行时追加到末尾。不小于 `0`。默认 `0`。 |
 | `handles` | `any[]` | 是 | 要插入的曲目：每项是路径（可带 `\|subsong:N` 后缀）或 `{ path, subsong }`。不能为空。 |
 | `expectedVersion` | `string` | 否 | 预期内容版本，用于乐观并发控制。版本不匹配时不执行变更并以 `STALE_TARGET` 失败（`details.current` 返回当前最新版本）。省略时不校验。 |
+| `clearSelection` | `boolean` | 否 | 插入后清除播放列表原有的选区。默认 `false`。 |
+| `selectInserted` | `boolean` | 否 | 选中新插入的行。默认 `false`。 |
+| `focusInserted` | `boolean` | 否 | 把焦点移到第一条新插入的行，不激活播放列表，也不开始播放。默认 `false`。 |
 
 **返回值**
 
@@ -1229,6 +1269,27 @@ const { isLocked } = res;
 ```
 
 
+### playlist.lock
+
+<!-- api-schema:begin playlist.lock -->
+给播放列表加锁：在 `playlist.unlock` 解除，或用户在 视图 > WebView2 UI > 解锁播放列表 中选中它之前，无论由谁请求，foobar2000 都拒绝对它执行给出的操作。锁在重启后保留。列表已带这种锁时，新给的操作取代原来的；列表带其他组件的锁时以 `LOCKED` 失败。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `playlist` | `integer` | 否 | 要加锁的播放列表的索引。超出最后一个播放列表的索引以 `INVALID_INDEX` 失败。给它或 `playlistGuid` 之一；两个都没给时以 `INVALID_PARAMS` 失败。不小于 `0`。 |
+| `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
+| `operations` | `string[]` | 否 | 要拒绝的操作，取 `add`、`remove`、`reorder`、`replace`、`rename` 与 `removePlaylist`，名称与 `playlist.getLockInfo` 的 `blockedOperations` 相同；省略时为全部六种。其他取值以 `INVALID_PARAMS` 失败。不能为空。 |
+
+**返回值**
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+```js
+const res = await fb2k.invoke('playlist.lock', { playlist: 0, operations: ['add', 'remove', 'rename'] });
+if (res.success === false) throw new Error(res.error);
+```
+
 ### playlist.redo
 
 <!-- api-schema:begin playlist.redo -->
@@ -1279,7 +1340,7 @@ await fb2k.invoke('playlist.removeAutoplaylist', { playlist: 0 });
 ### playlist.reorder
 
 <!-- api-schema:begin playlist.reorder -->
-重排播放列表的曲目，事先保存撤销点：`newOrder[i]` 是移到第 `i` 行的那首曲目的当前行号。已上锁的列表以 `LOCKED` 失败，长度与曲目数不同或同一行出现两次时以 `INVALID_PARAMS` 失败，某一项超出最后一行时以 `INVALID_INDEX` 失败。
+重排播放列表的曲目，事先保存撤销点：`newOrder[i]` 是移到第 `i` 行的那首曲目的当前行号。列表拦下重排（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败，长度与曲目数不同或同一行出现两次时以 `INVALID_PARAMS` 失败，某一项超出最后一行时以 `INVALID_INDEX` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1334,7 +1395,7 @@ await fb2k.invoke('playlist.reorderPlaylists', { newOrder: [2, 0, 1] });
 ### playlist.replaceAllAndPlay
 
 <!-- api-schema:begin playlist.replaceAllAndPlay -->
-替换播放列表的全部内容并播放：停止播放，清空列表（保存撤销点），像 `playlist.addPathsSequential` 那样按传入顺序加入路径，把列表设为活动列表，再播放或聚焦 `playIndex`。与 `playlist.addPaths` 不同，重复项保留，也不按用户设置的新增项顺序排序。超过 2048 个字符的项与解析不出任何曲目的项跳过。一首都没加上时以 `NOT_FOUND` 失败，列表保持为空。已上锁的列表在任何改动之前以 `LOCKED` 失败。路径在清空之后解析，处理同 `playlist.addPaths`：期间被挪动的列表照样被填充和播放；期间被删掉时以 `OPERATION_FAILED` 失败；期间被上锁时以 `LOCKED` 失败，列表保持为空。
+按 `paths` 的顺序替换播放列表内容，激活列表并播放或聚焦 `playIndex` 指定的行。与 `playlist.addPathsSequential` 一样保留重复项。默认先停止播放，设为 `stopFirst: false` 可跳过这一步。若锁禁止删除或添加曲目，调用在任何改动前以 `LOCKED` 失败。若锁在清空时拒绝操作，调用以 `LOCKED` 失败，原曲目保留，但播放可能已经停止。宿主先保存撤销点并清空列表，再解析路径。超过 2048 个字符或无法解析出曲目的路径会被跳过。若未解析出任何曲目，调用以 `NOT_FOUND` 失败，列表保持为空。解析期间列表移动后仍是操作目标。若列表已删除，调用以 `OPERATION_FAILED` 失败。若清空后锁拒绝添加曲目，调用以 `LOCKED` 失败，列表保持为空
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1367,7 +1428,7 @@ await fb2k.invoke('playlist.replaceAllAndPlay', { paths: ['C:\\Music\\song.flac'
 ### playlist.reverse
 
 <!-- api-schema:begin playlist.reverse -->
-反转播放列表中的曲目顺序，操作前自动保存撤销历史。若目标列表已锁定，以 `LOCKED` 失败。
+反转播放列表中的曲目顺序，事先保存撤销点。列表拦下重排（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1456,7 +1517,7 @@ await fb2k.invoke('playlist.setSelection', { playlist: 0, indices: [0, 1, 2] });
 ### playlist.shuffle
 
 <!-- api-schema:begin playlist.shuffle -->
-把播放列表的曲目打乱成随机顺序，事先保存撤销点。已上锁的列表以 `LOCKED` 失败。
+把播放列表的曲目打乱成随机顺序，事先保存撤销点。列表拦下重排（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1476,7 +1537,7 @@ await fb2k.invoke('playlist.shuffle', { playlist: 0 });
 ### playlist.sort
 
 <!-- api-schema:begin playlist.sort -->
-按 Title Formatting 模式给播放列表排序，事先保存撤销点。已上锁的列表以 `LOCKED` 失败。
+按 Title Formatting 模式给播放列表排序，事先保存撤销点。列表拦下重排（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1513,6 +1574,26 @@ await fb2k.invoke('playlist.sort', { playlist: 0, pattern: '%artist% - %title%' 
 
 ```js
 await fb2k.invoke('playlist.undo', { playlist: 0 });
+```
+
+### playlist.unlock
+
+<!-- api-schema:begin playlist.unlock -->
+解除 `playlist.lock` 给播放列表加的锁。列表没有锁时保持不变；锁由其他组件所加时以 `LOCKED` 失败。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `playlist` | `integer` | 否 | 要解锁的播放列表的索引。超出最后一个播放列表的索引以 `INVALID_INDEX` 失败。给它或 `playlistGuid` 之一；两个都没给时以 `INVALID_PARAMS` 失败。不小于 `0`。 |
+| `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
+
+**返回值**
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+```js
+const res = await fb2k.invoke('playlist.unlock', { playlist: 0 });
+if (res.success === false) throw new Error(res.error);
 ```
 
 ## 关联的播放列表事件

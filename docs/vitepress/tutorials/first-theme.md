@@ -7,7 +7,7 @@ The project uses [Vite](https://vite.dev/) for development and production bundli
 ## Prerequisites {#before-you-start}
 
 - foobar2000 v2.0 or later with foo_ui_webview2 installed and `Webview2 UI` selected as the user interface (see [Install the component](/how-to/install))
-- Node.js 20.19 or later (run `node --version` to verify)
+- Node.js 20.19 or later in the 20.x line, or Node.js 22.12 or later. Check with `node --version`.
 - Playable tracks in a foobar2000 playlist
 
 ## Create the project
@@ -28,7 +28,7 @@ In `my-theme`, create `package.json`:
     "preview": "vite preview"
   },
   "dependencies": {
-    "foo-webview-sdk": "2.0.0"
+    "foo-webview-sdk": "^2.0.0"
   },
   "devDependencies": {
     "vite": "8.3.1"
@@ -75,6 +75,10 @@ Next, create the page entry point `index.html`. All `fb-*` elements are standard
     <title>My foobar2000 theme</title>
   </head>
   <body>
+    <fb-titlebar hidden>
+      <fb-window-controls slot="right"></fb-window-controls>
+    </fb-titlebar>
+
     <main class="player">
       <fb-cover-art class="cover"></fb-cover-art>
 
@@ -101,13 +105,22 @@ Next, create the page entry point `index.html`. All `fb-*` elements are standard
 </html>
 ```
 
-Create a `src` directory containing `src/main.js` to register the components and import styles:
+The standalone main window has no system title bar by default. Drag the empty area of `fb-titlebar` to move the window or double-click it to maximize or restore. The `fb-window-controls` on the right let you minimize, maximize or restore, and close the window.
+
+Create `src/main.js` to register the components and import the styles. Show the title bar only in the standalone main window. It stays hidden in browser previews, panels and popups.
 
 ```js
+import fb from 'foo-webview-sdk';
 import { registerComponents } from 'foo-webview-sdk/components';
 import './style.css';
 
 registerComponents();
+
+fb.ui.getMode().then((res) => {
+  if (res.success && !res.panelMode && res.windowId === 'main') {
+    document.querySelector('fb-titlebar').hidden = false;
+  }
+});
 ```
 
 Create `src/style.css`. SDK components follow the zero-style convention; style internal sub-elements using `::part(...)` selectors (such as button surfaces and seek fill tracks):
@@ -128,15 +141,61 @@ body {
   place-items: center;
 }
 
+body:has(fb-titlebar:not([hidden])) {
+  grid-template-rows: auto 1fr;
+}
+
+fb-titlebar[hidden] {
+  display: none;
+}
+
+fb-titlebar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  width: 100%;
+  background: #202020;
+}
+
+fb-window-controls::part(controls) {
+  display: flex;
+}
+
+fb-window-controls::part(minimize-button),
+fb-window-controls::part(maximize-button),
+fb-window-controls::part(restore-icon),
+fb-window-controls::part(close-button) {
+  width: 46px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: inherit;
+}
+
+fb-window-controls:not([maximized])::part(restore-icon),
+fb-window-controls[maximized]::part(maximize-button) {
+  display: none;
+}
+
+fb-window-controls::part(minimize-button):hover,
+fb-window-controls::part(maximize-button):hover,
+fb-window-controls::part(restore-icon):hover {
+  background: #ffffff1a;
+}
+
+fb-window-controls::part(close-button):hover {
+  background: #c42b1c;
+}
+
 .player {
-  width: 320px;
+  width: min(320px, 100%);
   display: grid;
   gap: 16px;
 }
 
 .cover {
-  width: 320px;
-  height: 320px;
+  width: 100%;
+  aspect-ratio: 1;
   border-radius: 8px;
   overflow: hidden;
   background: #2b2b2b;
@@ -252,7 +311,9 @@ In foobar2000, open `File → Preferences → Display → WebView2 UI → Develo
 
 The foobar2000 window reloads and displays the page. Play any track: the album art, track title, and artist populate immediately, playback progress advances, and the play button toggles to pause. Clicking along the seek bar navigates the track, and the transport controls take effect.
 
-If the window shows the theme you had before, foobar2000 could not reach the development server and loaded the theme from the profile instead. Check that `npm run dev` is still running in the terminal, then restart foobar2000.
+If the previous theme appears, check the foobar2000 console for `Dev server navigation failed`. The host loads the local theme when it cannot reach the development server. Check that `npm run dev` is running and that its URL matches the Developer settings, then restart foobar2000 if needed.
+
+This example uses a solid dark background. To let a host backdrop such as Mica show through, set the backgrounds of `:root` and `fb-titlebar` to `transparent` and keep other opaque elements from covering the whole page.
 
 ## Experience hot reload (change accent colour) {#change-the-colour}
 
@@ -273,7 +334,7 @@ Save the file. The play button and the filled part of the seek bar change colour
 
 ## Show the playback state
 
-Up to this point, Web Components have managed state and communication autonomously. Next, call the SDK directly to implement custom logic: displaying live playback state and triggering a random track.
+Next, use the SDK to display the playback state and add a button that plays a random track.
 
 Add this block to `index.html`, inside `<main>` after the `.controls` div:
 
@@ -308,14 +369,20 @@ Add these rules to the end of `src/style.css`:
 }
 ```
 
-Add the marked lines to `src/main.js` to import `fb` and register the event listeners:
+Add the highlighted lines to `src/main.js` to read the playback state and listen for changes.
 
 ```js
-import fb from 'foo-webview-sdk'; // [!code ++]
+import fb from 'foo-webview-sdk';
 import { registerComponents } from 'foo-webview-sdk/components';
 import './style.css';
 
 registerComponents();
+
+fb.ui.getMode().then((res) => {
+  if (res.success && !res.panelMode && res.windowId === 'main') {
+    document.querySelector('fb-titlebar').hidden = false;
+  }
+});
 
 const status = document.querySelector('#status'); // [!code ++:15]
 
@@ -334,7 +401,7 @@ document.querySelector('#random').addEventListener('click', () => {
 });
 ```
 
-`fb.player.getState()` retrieves the initial transport state. `fb.on('playback:stateChanged', ...)` listens for continuous state transitions. SDK calls resolve with a standard result object where `success` indicates host availability; outside foobar2000 it is `false`, keeping the fallback text visible in standard browsers.
+`fb.player.getState()` reads the initial playback state. `fb.on('playback:stateChanged', ...)` keeps it up to date. The `success` flag tells you whether the call succeeded. In a browser without the host, the call returns `success: false` and the fallback text stays visible.
 
 Save the file. The status line updates to "Playing". Pausing in foobar2000 toggles it to "Paused"; clicking `Random track` commands the host to jump to a random item.
 
@@ -354,8 +421,8 @@ Vite outputs production assets into the project's `dist` folder (containing `ind
 
 In foobar2000, navigate to `File → Preferences → Display → WebView2 UI`:
 
-1. Click `Manage...` to open the template menu, select `New...`, enter `my-theme`, and confirm. foobar2000 creates the template directory with a placeholder `index.html` and selects `my-theme`
-2. Click `Open...` to locate the template directory in File Explorer
+1. Click `Manage...` to open the template menu, select `Create...`, enter `my-theme`, and confirm. foobar2000 creates the template directory with a placeholder `index.html` and selects `my-theme`
+2. Click `Open` to locate the template directory in File Explorer
 3. Copy all files and folders from the project's `dist` directory into the template directory, replacing the placeholder `index.html`
 4. Click `Apply`
 

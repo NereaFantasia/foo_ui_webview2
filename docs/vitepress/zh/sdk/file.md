@@ -260,7 +260,7 @@ await fb.file.write('C:\\Config\\icon-copy.ico', `base64:${source.content}`, {
 
 `copyAsync()`、`moveAsync()` 和 `deleteAsync()` 通过两个事件报告结果。两个事件都发给发起操作的页面；发起窗口届时已关闭的，改发给主窗口的页面，主窗口没有挂 WebView 时事件直接丢弃。
 
-- `file:opProgress` 携带 `operationId`、`op`（`copy`、`move` 或 `delete`）、`done`（已处理条目累计计数，含失败项）、`total`（已受理条目总数）及 `results`（当前批次处理结果，与请求顺序一致）。每累计 64 条结果或距上次派发间隔满 100 毫秒派发一次，最终批次在 `file:opComplete` 之前送达。
+- `file:opProgress` 携带 `operationId`、`op`（`copy`、`move` 或 `delete`）、`done`（已处理条目累计计数，含失败项）、`total`（已受理条目总数）及 `results`（当前批次处理结果，与请求顺序一致）。每完成一项，宿主检查本批是否已满 64 条，或距上次发送是否已满 100 毫秒。满足任一条件就发送本批结果。单项处理耗时较长时，检查间隔可能超过 100 毫秒。剩余结果在 `file:opComplete` 前送达。
 - `file:opComplete` 为批次操作的最终事件，携带 `operationId`、`op`、`total`、`successCount`、`skippedCount`、`failureCount` 及 `cancelled`。在取消操作后或部分条目失败时该事件仍会派发；仅在 foobar2000 主程序退出或工作线程异常崩溃时静默终止，依赖该事件进行清理的监听逻辑应设置超时保护。操作结束后调用 [`cancelOp()`](#cancelop-operationid) 返回 `cancelled: false`。
 
 每条结果带请求里原样的 `source` 和 `destination`（不展开路径变量；`deleteAsync()` 的结果没有 `destination`），以及 `status`：`ok`、`skipped` 或 `failed`。条目直接完成时没有 `reason`；否则 `skipped` 配 `already-exists` 或 `cancelled`，`failed` 配 `not-found`、`permission`、`path-too-long` 或 `io-error`，`ok` 配 `cross-volume`。`path-too-long` 的含义见[路径长度](/zh/api/file#路径长度)。

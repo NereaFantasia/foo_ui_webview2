@@ -43,7 +43,7 @@ console.log(r.result);
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `path` | `string` | 是 | 待求值的曲目路径（支持 \|subsong:N 后缀指定子曲目）。不能为空。 |
-| `fields` | `Record<string, string>` | 是 | 输出字段名到 Titleformat 表达式的键值映射字典（例如 { "year": "$year(%date%)" }） |
+| `fields` | `Record<string, string>` | 是 | 各输出字段对应的 Titleformat 表达式，例如 `{ "year": "$year(%date%)" }`。空表达式对应的字段值为空字符串 |
 
 **返回值**
 
@@ -122,7 +122,7 @@ const r = await fb2k.invoke('titleformat.evalFields', {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `paths` | `string[]` | 是 | 待求值的曲目路径列表（支持 \|subsong:N 后缀指定子曲目） |
-| `fields` | `Record<string, string>` | 是 | 输出字段名到 Titleformat 表达式的键值映射字典 |
+| `fields` | `Record<string, string>` | 是 | 各输出字段对应的 Titleformat 表达式。空表达式对应的字段值为空字符串 |
 
 **返回值**
 

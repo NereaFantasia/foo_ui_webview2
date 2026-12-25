@@ -58,6 +58,15 @@ if (res.success === false) throw new Error(res.error);
 const { id } = res;
 ```
 
+A key combination joins the modifiers `Ctrl` (or `Control`), `Alt`, `Shift` and `Win` and one key name with `+`; case does not matter. The key names are:
+
+- Letters, digits, punctuation and `F1` to `F12`
+- `Space`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`
+- The arrow keys `Up`, `Down`, `Left` and `Right`. Since 2.4.0 the `KeyboardEvent.key` names `ArrowUp`, `ArrowDown`, `ArrowLeft` and `ArrowRight` are accepted too
+- The media keys `PlayPause`, `MediaStop`, `NextTrack`, `PrevTrack`, `VolumeUp`, `VolumeDown`, `VolumeMute`
+
+`keyboard.setReservedKeys` takes combinations in the same form.
+
 ### keyboard.registerShortcut
 
 <!-- api-schema:begin keyboard.registerShortcut -->

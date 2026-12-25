@@ -7,7 +7,7 @@
 ### config.get
 
 <!-- api-schema:begin config.get -->
-读取指定键下存储的值；键不存在时不报错，返回 `found: false`，且 `value` 取 `default` 传入值（未提供时为 `null`）
+读取指定键下存储的值；键不存在时不报错，返回 `found: false`，且 `value` 取 `default` 传入值（未提供时为 `null`）。存储无法读取时以 `OPERATION_FAILED` 失败，此时键下可能仍有值，用默认值调用 `config.set` 会覆盖它
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

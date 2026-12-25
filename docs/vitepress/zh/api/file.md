@@ -50,7 +50,7 @@ console.log(bin.encoding); // "base64"
 ### file.write
 
 <!-- api-schema:begin file.write -->
-将文本或 Base64 解码后的字节写入文件；父目录不存在时会自动创建
+将文本或 Base64 解码后的字节写入文件；父目录不存在时会自动创建。写入未能完成时（例如磁盘已满）以 `OPERATION_FAILED` 失败，文件可能已被截断；设置 `atomic` 时保留原内容
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -249,12 +249,12 @@ await fb2k.invoke('file.copy', {
 ### file.rename
 
 <!-- api-schema:begin file.rename -->
-在所在目录内重命名文件或目录；原路径不存在时以 `NOT_FOUND` 失败，新名称已被占用时以 `OPERATION_FAILED` 失败
+在所在目录内重命名文件或目录；新路径同样须通过 `FileWrite` 校验，未通过时以 `PERMISSION_DENIED` 失败；原路径不存在时以 `NOT_FOUND` 失败，新名称已被占用时以 `OPERATION_FAILED` 失败
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `path` | `string` | 是 | 要重命名的文件或目录路径。不能为空。 |
-| `newName` | `string` | 是 | 新名称，仍位于同一目录；包含 `/` 或 `\` 时以 `INVALID_PARAMS` 失败。不能为空。 |
+| `newName` | `string` | 是 | 新名称，仍位于同一目录；包含 `/`、`\` 或 `:`，或者只由句点与空格组成（如 `..`）时以 `INVALID_PARAMS` 失败。不能为空。 |
 
 **返回值**
 
@@ -428,7 +428,7 @@ const { cancelled } = res;
 | `total` | `integer` | 本次调用受理的条目总数，等于回执中的 `totalCount` |
 | `results` | `array<object>` | 当前批次的条目结果列表，非累计数据 |
 
-事件按批次聚合派发，而非单条独立触发：待推送结果达到 64 条或距离上次推送满 100 ms 时触发一次派发。所有残余条目的最终批次一定会排在 `file:opComplete` 事件之前送达。
+每完成一项，宿主检查本批是否已满 64 条，或距上次发送是否已满 100 毫秒。满足任一条件就发送本批结果。单项处理耗时较长时，检查间隔可能超过 100 毫秒。剩余结果在 `file:opComplete` 前送达。
 
 `results` 逐条：
 
@@ -468,7 +468,7 @@ fb2k.on('file:opComplete', ({ operationId, successCount, cancelled }) => {
 
 ## 文件边界
 
-- 路径展开与安全校验：文件 API 在访问前自动展开 `%profile%`、`%component%`、`%music%`、`%APPDATA%` 与 `%TEMP%` 变量。每个端点按照注册的 `SecurityLevel` 进行权限校验：读取端点走 `Read` 级别，所有写入端点走 `FileWrite` 级别，逐端点权限映射详见[权限系统](/zh/reference/permissions)。`file.write` 自动创建缺失的父目录，`file.delete` 默认移入回收站。
+- 文件 API 在访问前展开 `%profile%`、`%component%`、`%music%`、`%APPDATA%` 和 `%TEMP%`。读取路径与复制源路径按 `MediaRead` 校验。删除路径以及移动、重命名的源路径按 `FileRemove` 校验。写入目标按 `FileWrite` 校验。详见[权限系统](/zh/reference/permissions)。`file.write` 自动创建缺失的父目录，`file.delete` 默认将文件移入回收站。
 - 错误与隐私安全：`file.*` 所有调用失败均包含标准错误信息 `error` 与错误码 `code`。底层文件系统抛出的错误还会携带原始 Win32 错误码 `details.value`。`error` 与 `details` 中都不会出现文件路径。
 - 路径与元数据返回形式：`file.list` 在非递归模式下返回文件名列表，递归模式下返回完整路径列表。`file.getInfo` 查询不存在的路径时返回成功响应，结果中 `exists: false` 且不包含其余元数据字段。
 - 异步批量与同步操作边界：异步方法（`copyAsync`、`moveAsync`、`deleteAsync`）仅返回任务回执，逐条处理明细通过 `file:opProgress` 与 `file:opComplete` 事件载荷定向投递至调用窗口；事件载荷中的 `results` 包含具体路径，错误信封与日志则不含路径。同步方法（`copy`、`move`、`delete`）仍可用于需要立即完成的操作。

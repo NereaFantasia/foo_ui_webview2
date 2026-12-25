@@ -1,5 +1,7 @@
 # H. Metadata and Search
 
+[Register the components](./index.md) before running these examples. Each script runs independently after its HTML and selects the first matching element on the page.
+
 ## `<fb-properties-panel>` {#fb-properties-panel}
 
 Read-only track properties panel grouped into metadata, technical information, and file location.
@@ -44,6 +46,10 @@ Debounced media-library search input with a minimum-length filter. Enter searche
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbSearchBar | null} */
+const el = document.querySelector('fb-search-bar');
+if (!el) throw new Error('Missing <fb-search-bar>.');
+
 el.addEventListener('fb-search', e => {
   console.log('Search:', e.detail.query);
 });
@@ -72,6 +78,10 @@ Viewer for the component log file `webview_ui.log`, which holds the lines pages 
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbConsole | null} */
+const el = document.querySelector('fb-console');
+if (!el) throw new Error('Missing <fb-console>.');
+
 el.addEventListener('fb-console-update', e => {
   console.log('Console update:', e.detail.lineCount, 'lines');
 });

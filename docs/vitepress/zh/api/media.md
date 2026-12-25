@@ -77,12 +77,12 @@
 | `tracks[].displayAspectRatio` | `number` | 显示宽高比（显示宽度 / 显示高度） |
 | `tracks[].rotation` | `number` | 顺时针显示旋转角度（变换为纯旋转时提供） |
 | `tracks[].frameRate` | `number` | 声明帧率或平均帧率（单位 fps，不表示可变帧率峰值） |
-| `tracks[].bitrate` | `integer` | 声明的平均码率（单位 bit/s） |
+| `tracks[].bitrate` | `integer` | 平均码率（单位 bit/s）；取容器声明的值，MP4 视频轨未声明时按样本总字节数除以轨道时长算出 |
 | `tracks[].bitDepth` | `integer` | 声明的采样精度（单位 bit） |
-| `tracks[].colorPrimaries` | `integer` | 容器或编码配置中的色彩原色标识 |
-| `tracks[].colorTransfer` | `integer` | 传递特性标识（含 HDR 传递函数） |
-| `tracks[].colorMatrix` | `integer` | 矩阵系数标识 |
-| `tracks[].fullRange` | `boolean` | 视频全范围标记（显式存在时提供） |
+| `tracks[].colorPrimaries` | `integer` | 色彩原色标识；取容器的值，容器未声明时取编码配置的值（含 H.264、HEVC 序列参数集的 VUI） |
+| `tracks[].colorTransfer` | `integer` | 传递特性标识（含 HDR 传递函数），来源规则同 colorPrimaries |
+| `tracks[].colorMatrix` | `integer` | 矩阵系数标识，来源规则同 colorPrimaries |
+| `tracks[].fullRange` | `boolean` | 视频全范围标记（显式存在时提供），来源规则同 colorPrimaries |
 | `tracks[].sampleRate` | `number` | 音频采样频率（单位 Hz） |
 | `tracks[].channels` | `integer` | 声明的音频声道数 |
 | `attachments` | `ContainerAttachment[]` | 附件元数据列表（不含附件内容） |
@@ -128,9 +128,108 @@ async function chapterStart(path: string, subsong: number): Promise<number> {
 
 - 不扫描 edit list、composition offset 和 Matroska 首个 Block，因此省略 `startTime`。章节时间按容器记录读取，不套用章节轨的 edit list。
 - Matroska 章节指向别的文件（`ChapterSegmentUID`）时省略 `chapters`。有序版本按章节在文件里的位置列出，不拼成按播放顺序的时间轴。
-- MP4 的 enabled 标记不等同于默认或强制轨，所以不据此填写 `default`、`forced`。不解析 AVC SPS 中的色彩与精度字段，但会读取容器明确提供的色彩字段。
+- MP4 的 enabled 标记不等同于默认或强制轨，所以不据此填写 `default`、`forced`。AVC 轨不报 `bitDepth`，序列参数集只用来补容器没写的色彩字段。
 - 不把 Matroska 的容器时长当作每条轨道的时长；缺少帧率、码率或编码配置时保留未知。
 - MP4 多份 sample description 不一致时，只保留共同字段；sample-entry 编码不同则返回 `codec: 'unknown'`。
 - 压缩 MP4 音轨的 sample entry 可能使用占位采样率和声道数，只有编码配置能确定这些值时才返回。目前解析 AAC 配置，不解析 PCE 声道布局及 ER/ELD 专用扩展。
 
 能识别容器不代表浏览器能播放。SDK 的 `canPlay(track)` 可提供能力参考，调用方仍须处理媒体元素报错。
+
+## media.readSubtitleTrack
+
+<!-- api-schema:begin media.readSubtitleTrack -->
+实验性 API，后续版本可能发生变化。
+
+把本地 MP4 或 Matroska 文件中的一条文本字幕轨读成该格式的完整字幕文件（时间以容器时间轴为准，与章节起点相同；Matroska 的 S_TEXT/UTF8 得到 srt，S_TEXT/ASS、S_TEXT/SSA 与早期的 S_ASS、S_SSA 得到 ass，WebVTT 轨得到只含正文与时间的 vtt；MP4 的 tx3g（mov_text）得到 srt；Matroska 轨需要扫描整个文件，大文件可能耗时数秒，扫描结果保留该文件的全部文本轨供后续调用；不是合法 UTF-8 的条目略过；路径规则与 getStreamUrl 一致，要求可信 HTTP(S) 文档环境；轨道不存在或不是字幕轨返回 NOT_FOUND；位图字幕、其他编码、zlib 压缩或加密的 Matroska 轨返回 NOT_SUPPORTED；容器损坏、文本超过 16 MiB 或 IO 错误返回 OPERATION_FAILED）
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | 是 | 本地容器路径（访问文件前去掉子曲目后缀）。不能为空。 |
+| `trackId` | `string` | 是 | getContainerInfo 返回的轨道 id。不能为空。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `format` | `"srt" \| "ass" \| "vtt"` | text 的字幕格式 |
+| `text` | `string` | 完整的字幕文件文本 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+Chromium 不渲染 MP4 与 Matroska 里的字幕轨。页面先用 `media.getContainerInfo` 找出 `type` 为 `subtitle` 的轨道，再按轨道 id 取回字幕文本，交给显示外挂字幕的同一个解析器：
+
+```ts
+import { media, unwrap } from 'foo-webview-sdk/bridge';
+
+async function embeddedSubtitle(path: string) {
+    const info = unwrap(await media.getContainerInfo(path));
+    const subtitles = info.tracks.filter(track => track.type === 'subtitle');
+    const track = subtitles.find(candidate => candidate.default) ?? subtitles[0];
+    if (!track) return null;
+    return unwrap(await media.readSubtitleTrack(path, track.id)); // { format, text }
+}
+```
+
+- 时间以容器时间轴为准。正在播放的是章节子曲目时，减去该章节的 `start`，与视频画面的换算相同。
+- `ass` 保留原文件的脚本信息、样式与事件格式行，事件按容器记录的读取顺序排列。`srt` 与 `vtt` 按起点排序；Matroska 条目没有时长时，结束于下一条的起点。
+- Matroska 要扫描整个文件才能找齐字幕块，大文件在机械硬盘上可能要数十秒。同一文件的其他文本轨在这次扫描中一并取出，再取时不再扫描；文件改动后重新扫描。扫描在单独的线程上进行，不影响 `media.getStreamUrl` 地址的读取。
+- 位图字幕（PGS、VobSub、DVB）返回 `NOT_SUPPORTED`。页面可以照常列出这些轨道，标为不可用。
+
+## media.getKeyframes
+
+<!-- api-schema:begin media.getKeyframes -->
+实验性 API，后续版本可能发生变化。
+
+列出本地 MP4 或 Matroska 文件中一条视频轨的关键帧，并给出 WebCodecs VideoDecoder 单独解码每一帧所需的配置（关键帧数据经 getStreamUrl 地址按闭区间 Range 读取，超过 2 MiB 的帧要分多次请求；MP4 的时间计入显示时间偏移与编辑列表的起点平移；Matroska 轨按 Cues 定位，没有 Cues 的文件要扫描整个文件，大文件可能耗时数秒；关键帧超过 20000 个时按时长等分抽稀，每份保留一个；索引按文件缓存；路径规则与 getStreamUrl 一致，要求可信 HTTP(S) 文档环境；轨道不存在或不是视频轨返回 NOT_FOUND；不识别的容器、分片 MP4、有多个样本描述或没有 codecs 值的轨道、带内容编码或使用 lacing 的 Matroska 轨返回 NOT_SUPPORTED；容器损坏或 IO 错误返回 OPERATION_FAILED）
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | 是 | 本地容器路径（访问文件前去掉子曲目后缀）。不能为空。 |
+| `trackId` | `string` | 否 | getContainerInfo 返回的轨道 id，省略时取第一条视频轨。不能为空。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `trackId` | `string` | 关键帧所属的轨道 id |
+| `codec` | `string` | RFC 6381 codecs 字符串，用作 VideoDecoderConfig.codec |
+| `description` | `string` | avcC、hvcC 或 av1C 记录的 Base64，用作 VideoDecoderConfig.description；其他编码没有此字段 |
+| `keyframes` | `VideoKeyframe[]` | 按显示时间排序的关键帧 |
+| `keyframes[].time` | `number` | 容器时间轴上的显示时间（单位秒） |
+| `keyframes[].offset` | `integer` | 帧数据在文件中的字节偏移 |
+| `keyframes[].size` | `integer` | 帧数据的字节数 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+进度条预览只解关键帧：每个关键帧都能单独解码，出图不必等关键帧与指针位置之间的那些帧。SDK 的 [`KeyframePreview`](../sdk/media.md#进度条预览) 按这份列表读取、解码、缩小并缓存缩略图；只有自己处理解码时才直接调用本方法：
+
+```ts
+import { media, unwrap } from 'foo-webview-sdk/bridge';
+
+async function keyframeAt(path: string, seconds: number) {
+    const index = unwrap(await media.getKeyframes(path));
+    const keyframe = index.keyframes.findLast(frame => frame.time <= seconds) ?? index.keyframes[0];
+    if (!keyframe) return null;
+    const { url } = unwrap(await media.getStreamUrl(path));
+    const end = keyframe.offset + keyframe.size - 1;
+    const response = await fetch(url, { headers: { Range: `bytes=${keyframe.offset}-${end}` } });
+    return { index, keyframe, data: new Uint8Array(await response.arrayBuffer()) }; // 一次响应最多 2 MiB
+}
+```
+
+- 把 `codec` 与 Base64 解码后的 `description` 交给 `VideoDecoder.configure`，每帧作为 `type` 为 `key` 的 `EncodedVideoChunk` 解码。
+- 时间以容器时间轴为准，与章节、字幕相同。正在播放的是章节子曲目时，减去该章节的 `start`。
+- 缩略图显示指针位置及之前最近的关键帧，最多早一个关键帧间隔。
+- MP4 的索引来自文件头里现成的样本表。Matroska 的索引来自 Cues；没有 Cues 的文件要扫描整个文件，与字幕一样在单独的线程上进行。索引按文件缓存。
+- Matroska 的 VP9 轨通常没有编码配置，此时 `codec` 的档次与位深取自第一个关键帧，级别写 1.0。
+
+## 标题格式字段 `%webview_has_video%`
+
+组件提供标题格式字段 `%webview_has_video%`。文件含视频轨时为 `1`，否则为空；封面图不算视频轨。能用标题格式的地方都能用它，包括媒体库搜索与自动播放列表的查询，例如 `%webview_has_video% IS 1`。
+
+- 只检查扩展名为 `.mp4`、`.m4v`、`.mov`、`.mkv`、`.webm` 的文件，其他文件的字段始终为空。
+- 第一次为某个文件求这个字段时，宿主在后台用 `media.getContainerInfo` 的解析器检查它。解析完成之前字段为空；完成后 foobar2000 刷新相关曲目，自动播放列表随之更新。因此对全库查询时，每个这样的文件都会被检查一次。
+- 结果跨重启保留。foobar2000 数据库里记录的文件大小或修改时间变化后，宿主会重新检查。
+- 已识别但损坏的容器按没有视频处理。读取失败的文件在 foobar2000 下次启动后重新检查。

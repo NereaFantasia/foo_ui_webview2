@@ -1,6 +1,6 @@
 # Dialog 对话框 API
 
-提供 Windows 系统原生文件选择、文件保存、文件夹选择与模态任务对话框调用能力。
+提供 Windows 系统原生文件选择、文件保存、文件夹选择与模态确认对话框调用能力。
 
 ## Dialog API - 对话框
 
@@ -9,7 +9,7 @@ Windows 系统原生对话框接口。
 ### dialog.openFile
 
 <!-- api-schema:begin dialog.openFile -->
-弹出系统原生文件打开对话框
+弹出系统原生文件打开对话框。在发起调用的页面导航、重新加载或关闭之前，它可以读取选中的文件，即使路径规则原本会拒绝；系统保护目录仍然拒绝
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -46,7 +46,7 @@ if (!result.canceled) {
 ### dialog.saveFile
 
 <!-- api-schema:begin dialog.saveFile -->
-弹出系统原生文件保存对话框
+弹出系统原生文件保存对话框。在发起调用的页面导航、重新加载或关闭之前，它可以读取、写入和删除选中的文件，即使路径规则原本会拒绝；系统保护目录仍然拒绝
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -81,7 +81,7 @@ if (!result.canceled) {
 ### dialog.openFolder
 
 <!-- api-schema:begin dialog.openFolder -->
-弹出系统原生文件夹选择对话框
+弹出系统原生文件夹选择对话框。在发起调用的页面导航、重新加载或关闭之前，它可以读取、写入、删除和重命名选中的文件夹及其中的全部内容，即使路径规则原本会拒绝。系统保护目录仍然拒绝，用户文件夹本身与包含用户文件夹的文件夹仍不能删除或移走
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -112,13 +112,13 @@ if (!result.canceled) {
 ### dialog.confirm
 
 <!-- api-schema:begin dialog.confirm -->
-弹出模态系统任务对话框（Windows TaskDialog；支持自定义按钮；Esc 键与窗口关闭按钮均不可直接关闭）
+弹出带自定义按钮的模态对话框。对话框跟随 foobar2000 的深浅色，没有关闭按钮，Esc 键也不能关闭它
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `title` | `string` | 否 | 确认对话框窗口标题（默认“确认”，自动随宿主界面语言本地化） |
 | `message` | `string` | 否 | 对话框提示正文内容。默认 `""`。 |
-| `type` | `"info" \| "warning" \| "error" \| "question"` | 否 | 对话框图标类型（TaskDialog 原生无问号图标，question 将显示为信息图标）。默认 `"question"`。 |
+| `type` | `"info" \| "warning" \| "error" \| "question"` | 否 | 对话框图标类型（question 显示为信息图标）。默认 `"question"`。 |
 | `buttons` | `string[]` | 否 | 自定义按钮标签文本列表（按顺序排列；默认“确定”“取消”，自动随宿主界面语言本地化） |
 | `defaultButton` | `integer` | 否 | 对话框打开时默认获得焦点的按钮零基索引。默认 `0`。 |
 
@@ -126,7 +126,7 @@ if (!result.canceled) {
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `response` | `integer` | 用户点击的按钮在 buttons 中的零基索引（仅在连备用消息框都无法弹出显示时返回 -1） |
+| `response` | `integer` | 用户点击的按钮在 buttons 中的零基索引（仅在对话框无法弹出时返回 -1） |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->

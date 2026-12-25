@@ -35,7 +35,6 @@
 - Web Components 组件库 (fb-* 元素) 与 npm 上的类型化 TypeScript SDK
 - SMP 兼容层 - Spider Monkey Panel 的知识与大量既有代码可直接迁移
 - MCP Server - AI 智能体通过 CDP 集成
-- 插件扩展系统 (PluginRegistry) - 其他组件可向你的界面暴露 API
 
 ---
 
@@ -52,7 +51,7 @@ foobar2000 已有非常优秀的自定义方案；本组件占据的是另一处
 | 技能 / 代码复用 | Web 技能；SMP 知识经兼容层迁移 | 既有 SMP / JScript 脚本与技能 | Web 技能 |
 | AI 工具链 | 内置 MCP server | — | — |
 
-这些方案是可组合的，不是二选一：本组件自身可以作为 CUI/DUI 面板嵌入你现有布局，其他 foobar2000 组件也可以通过 PluginRegistry 把 API 注册进桥接层。
+这些方案是可组合的，不是二选一：本组件自身可以作为 CUI/DUI 面板嵌入你现有布局。
 
 ---
 
@@ -134,31 +133,6 @@ fb2k.on('playback:trackChanged', (track) => { /* ... */ });
 
 ---
 
-## 插件扩展
-
-其他 foobar2000 插件可通过 PluginRegistry 注册 API 供前端调用:
-
-```cpp
-#include "api/PluginRegistry.h"
-
-void RegisterMyApis() {
-    auto& registry = PluginRegistry::GetInstance();
-    registry.RegisterPlugin("my_plugin", "My Plugin", "1.0.0", "Author", "Description");
-    registry.RegisterExternalApi("my_plugin", "doSomething",
-        [](const json& params) -> json {
-            return {{"result", "done"}};
-        },
-        "执行某操作"
-    );
-}
-```
-
-```javascript
-const result = await fb2k.invoke('my_plugin.doSomething', { param1: 'value' });
-```
-
----
-
 ## 安全限制
 
 **威胁模型**：这是一个面向 foobar2000 的专用、垂直 UI 宿主——主题来自你自己或可信来源，安装一个主题的信任等同于安装一个 foobar2000 组件。因此设计目标是 *fail-safe*（防止有 bug 的主题误伤系统），**而非** *sandbox*（隔离不可信代码）；对这样一个专用组件做过度防护只会自缚手脚。真正的护栏是页面来源检查、路径校验与协议限制：
@@ -169,7 +143,7 @@ const result = await fb2k.invoke('my_plugin.doSomething', { param1: 'value' });
 | shell.exec / shell.spawn | 无命令/可执行白名单 - 命令按原样执行；`cwd` 与绝对路径经 PathSecurity 校验（信任主题作者，不是 sandbox）|
 | shell.openWith | 黑名单 - 禁止打开 29 种可执行/脚本扩展名（`.exe`、`.bat`、`.ps1`、`.dll`、`.lnk` 等）|
 | file.read/write | 路径限制 - 系统目录（`C:\Windows`、`C:\Program Files`、`C:\Program Files (x86)`、`C:\ProgramData`）禁止访问，foobar2000 的 profile 目录除外（便携版装在其中时仍能使用自己的 profile）；`file.*` 的写入在 foobar2000 配置目录与 `%TEMP%`、媒体库监视目录内、任一非系统盘上，以及媒体库或播放列表里的曲目上放行 |
-| http.get/post | SSRF 防护 - 禁止 localhost/私有/链路本地地址（含 DNS 解析后防 rebinding 校验）|
+| http.* | 本地网络防护 - 拒绝环回、私有、链路本地、组播与保留地址。主机名按解析出的地址检查，直连时再按实际连接的地址检查，每次重定向都重新检查。用户可在 Preferences → Advanced 中允许访问本地网络；页面可用 `http.requestLocalAccess` 请用户允许访问本机上的某个服务 |
 | CDP 远程调试 | 默认关闭 - 需手动开启，仅绑定 localhost |
 
 完整细节：[安全说明](https://nereafantasia.github.io/foo_ui_webview2/zh/reference/security) 与 [权限参考](https://nereafantasia.github.io/foo_ui_webview2/zh/reference/permissions)。

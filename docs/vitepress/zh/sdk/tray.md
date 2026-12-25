@@ -220,7 +220,7 @@ await fb.tray.setContextMenu(items, {
 
 ## 跟随宿主状态的菜单项
 
-窗口隐藏到托盘时页面处于挂起状态，页面先前发送的菜单在用户右键图标时可能已经过时。使用下列字段的菜单项由插件在每次打开菜单时填写，并由插件直接执行，不发送 `tray:menuItemClicked`。
+窗口隐藏到托盘期间，浏览器会降低页面定时器的频率，用户开启深度挂起时页面脚本完全停止，因此先前发送的菜单在用户右键图标时可能已经过时。使用下列字段的菜单项由插件在每次打开菜单时填写，并由插件直接执行，不发送 `tray:menuItemClicked`。
 
 - `hostState` 加 `states`：该行按当前的播放状态、静音状态或播放顺序选用对应的 `label` 与 `iconSvg`。`webview` 后端还把状态名写入 `data-state`，可用 CSS 区分样式。
 - `playbackOrder`：用于叶子项，选中时切换到该播放顺序。插件勾选当前生效的顺序所对应的项。
@@ -297,13 +297,13 @@ await fb.tray.setContextMenu([
 
 签名：`fb.tray.setClickAction(action: TraySetClickActionParams['action'], gesture?: TraySetClickActionParams['gesture']): Promise<TraySetClickActionResponse>`
 
-默认 `event` 保留旧单击／双击事件。`toggleMainWindow` 按原生窗口状态显隐独立主窗口：可见且未最小化时隐藏，否则显示、恢复并请求聚焦。双击只切换一次，保留普通／最大化状态、位置尺寸与置顶设置；页面深挂起时同样可以执行。系统仍可能拒绝前台请求。
+`toggleMainWindow` 按原生窗口状态显隐独立主窗口：可见且未最小化时隐藏，否则显示、恢复并请求聚焦。双击设为 `followClick` 时只切换一次，保留普通／最大化状态、位置尺寸与置顶设置；页面深挂起时同样可以执行。系统仍可能拒绝前台请求。
 
-`gesture` 指定动作作用于哪种手势：`'click'`（缺省，左键单击）、`'doubleClick'` 或 `'middleClick'`。三种手势都接受 `toggleMainWindow`、`showMainWindow`（显示、恢复并聚焦，从不隐藏）与 `playbackAction` 的播放动作。双击缺省为 `followClick`，即执行一次单击动作；中键缺省为 `none`。单击的原生动作要等系统双击间隔过后才执行，以便双击取代它。
+`gesture` 指定动作作用于哪种手势：`'click'`（缺省，左键单击）、`'doubleClick'` 或 `'middleClick'`。三种手势都接受 `toggleMainWindow`、`showMainWindow`（显示、恢复并聚焦，从不隐藏）与 `playbackAction` 的播放动作。双击缺省为 `followClick`，即执行一次单击动作；中键缺省为 `none`。双击设为 `followClick` 以外的动作时，单击的原生动作要等系统双击间隔过后才执行，以便双击取代它；否则立即执行。
 
 这是进程级设置，可先于 `create()` 调用；多个页面最后一次成功设置生效。重复设置也取消待处理点击。重复创建和 Explorer 重建保留这些设置，`destroy()` 把各手势恢复为缺省值。面板模式返回 `PANEL_MODE_UNSUPPORTED`。
 
-原生模式不发送旧 `tray:click`／`tray:doubleClick`，右键菜单事件不变。初始化时先移除旧点击处理中的窗口命令；已在页面队列中的事件无法撤回，不应在用户操作图标时切换模式。
+单击动作设为 `event` 时派发 `tray:click`。双击动作设为 `event` 时派发 `tray:doubleClick`。双击设为 `followClick` 时，仅在单击动作为 `event` 时派发双击事件。右键菜单事件独立于这两项设置。启用原生动作前应先移除页面监听器中重复的窗口命令。已进入页面队列的事件仍会执行，请避免在手势期间切换设置。
 
 通过 `fb.system.listApis()` 中是否包含 `tray.setClickAction` 检查宿主能力。
 

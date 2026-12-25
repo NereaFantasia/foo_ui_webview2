@@ -1,5 +1,7 @@
 # H. 元数据与搜索
 
+请先[注册组件](./index.md)，再在对应的 HTML 后运行示例。每段脚本独立使用，默认选取页面中第一个匹配的组件。
+
 ## `<fb-properties-panel>` {#fb-properties-panel}
 
 只读曲目属性面板组件，按 metadata、technical 与 location 分组展示曲目详细规格。
@@ -44,6 +46,10 @@
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbSearchBar | null} */
+const el = document.querySelector('fb-search-bar');
+if (!el) throw new Error('找不到 <fb-search-bar>');
+
 el.addEventListener('fb-search', e => {
   console.log('搜索:', e.detail.query);
 });
@@ -72,6 +78,10 @@ el.addEventListener('fb-search-result', e => {
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbConsole | null} */
+const el = document.querySelector('fb-console');
+if (!el) throw new Error('找不到 <fb-console>');
+
 el.addEventListener('fb-console-update', e => {
   console.log('日志更新:', e.detail.lineCount, '行');
 });

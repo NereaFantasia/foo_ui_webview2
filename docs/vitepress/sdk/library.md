@@ -158,6 +158,8 @@ Signature: `fb.library.enumerateTracks(options?: LibraryEnumerateTracksOptions):
 
 This high-level async generator pages through the library and supports `pageSize`, `start`, `useCache`, `signal`, and `onProgress`.
 
+A failed `getCount()` response ends the scan with a total of zero. A failed `getAll()` response yields an empty page and ends the scan. To distinguish those cases from an empty library or the end of the results, call the two methods directly and check `success`.
+
 ```javascript
 for await (const page of fb.library.enumerateTracks({ pageSize: 500 })) {
   console.log(page.fetched, '/', page.total);
@@ -194,7 +196,9 @@ Signature: `fb.library.getChanges(params?: LibraryGetChangesParams): Promise<Lib
 
 Returns the library `epoch`, `revision`, and handles changed after `since` for local incremental sync. When parameters are omitted or no longer match the host log, returns `resync: true` with full handles. Fails with `OPERATION_PENDING` while the library is still loading at startup. See [Keeping a local copy](../api/library.md#keeping-a-local-copy).
 
-```javascript @ts-nocheck
+```javascript
+const mark = fb.unwrap(await fb.library.getChanges());
+// On the next sync, use the epoch and revision saved from the previous response.
 const r = await fb.library.getChanges({ epoch: mark.epoch, since: mark.revision });
 if (r.success === false) throw new Error(r.error);
 const changed = r.resync ? [] : r.changed;
@@ -206,8 +210,10 @@ Signature: `fb.library.getTracks(handles: string[], fields?: string[]): Promise<
 
 Returns library track rows for up to 5000 handles in the given order. Handles not in the library (or when disabled) are reported in `missing`. Optional `fields` restricts returned keys, as in `query()`. Each handle is resolved on the main thread, so use this for small sets of changed rows; to rebuild the whole copy, page through `search()` as described in [Keeping a local copy](../api/library.md#keeping-a-local-copy).
 
-```javascript @ts-nocheck
-const r = await fb.library.getTracks(changed.slice(0, 5000), ['handle', 'title', 'album']);
+```javascript
+const page = fb.unwrap(await fb.library.search('ALL', 5, { fields: ['handle'] }));
+const handles = page.tracks.map(track => track.handle);
+const r = await fb.library.getTracks(handles, ['handle', 'title', 'album']);
 if (r.success === false) throw new Error(r.error);
 console.log(r.tracks.length, r.missing.length);
 ```
@@ -291,9 +297,11 @@ An empty `rootId` fails with `INVALID_PARAMS`; an unknown `rootId` (`"Unknown ro
 
 Signature: `fb.library.enumerateTree(options: LibraryEnumerateTreeOptions): AsyncGenerator<LibraryTreeBatch, LibraryEnumerateTreeSummary, void>`
 
-Root-aware async generator that performs breadth-first or depth-first traversal through `browseTree()`.
+Walk a library root breadth-first or depth-first with `browseTree()`. Nodes whose lookup fails count as visited but produce no batch.
 
 ```javascript
+const { roots } = fb.unwrap(await fb.library.getRoots());
+if (!roots.length) throw new Error('No library roots found');
 for await (const batch of fb.library.enumerateTree({
   rootId: roots[0].id,
   strategy: 'bfs',
@@ -347,7 +355,7 @@ Signature: `fb.library.enumerateDirectories(options?: LibraryEnumerateDirectorie
 
 > Deprecated legacy async generator built on `browseDirectory()`. Use the typed root APIs for real roots.
 
-Supports breadth-first and depth-first traversal of the legacy projection.
+Walk the directory projection breadth-first or depth-first. If a lookup fails, the batch carries `success: false` and an error message without a `code`.
 
 ```javascript
 for await (const node of fb.library.enumerateDirectories({ rootPath: '', strategy: 'bfs' })) {
@@ -459,14 +467,15 @@ The peaks are analytic upper bounds from the parse model, not measured working s
 
 ## addToPlaylist(paths, playlistIndex?)
 
-Signature: `fb.library.addToPlaylist(paths: string[], playlistIndex?: PlaylistRef): Promise<LibraryAddToPlaylistResponse>`
+Signature: `fb.library.addToPlaylist(paths: string[], playlist?: PlaylistRef, options?: InsertedRowOptions & { replace?: boolean }): Promise<LibraryAddToPlaylistResponse>`
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `paths` | `string[]` | Yes | Track paths to append, in this order; a `\|subsong:N` suffix selects a subsong |
 | `playlistIndex` | `number \| string` | No | Target playlist: numeric index or `guid` from `fb.playlist.getAll()`; omitted, the active playlist. Supplying a `guid` is recommended when targeting across asynchronous workflows to avoid race conditions with concurrent playlist insertions or deletions |
+| `options` | `InsertedRowOptions` | No | `clearSelection` clears the previous selection, `selectInserted` selects the new rows and `focusInserted` focuses the first new row, without activating the playlist or starting playback. `replace` removes the tracks the playlist held before, once the new ones are inserted; the lock must allow both adding and removing (requires version 2.4.0 or later of the component). Each defaults to `false` |
 
-Appends tracks to a playlist by file path. Target paths need not exist in the library, and missing files are still appended. `added` reports the number of tracks successfully added. A locked playlist fails with `LOCKED` without adding tracks; an out-of-range index fails with `INVALID_INDEX`, and an omitted `playlistIndex` with no active playlist fails with `NO_ACTIVE_ITEM`.
+Appends tracks to a playlist by file path. Target paths need not exist in the library, and missing files are still appended. `added` reports the number of tracks successfully added. A playlist that blocks adding tracks, or whose lock refuses them, fails with `LOCKED` without adding tracks; an out-of-range index fails with `INVALID_INDEX`, and an omitted `playlistIndex` with no active playlist fails with `NO_ACTIVE_ITEM`.
 
 ```javascript
 await fb.library.addToPlaylist(['E:\\Music\\song.flac'], 0);
@@ -498,20 +507,39 @@ Experimental API; it may change in future releases.
 
 Reads one page of a list from `createList()`. Rows have the shape of `search()` rows, and `index` is the position in the list. `options` takes `offset`, `limit` (default 100) and `fields`, as for `query()`. A `listId` the calling document does not hold fails with `NOT_FOUND`.
 
-```javascript @ts-nocheck
-const page = await fb.library.getListTracks(listId, { offset: 100, limit: 100, fields: ['handle', 'title'] });
+```javascript
+const { listId } = fb.unwrap(await fb.library.createList('genre HAS rock'));
+try {
+  const page = fb.unwrap(await fb.library.getListTracks(listId, {
+    offset: 100, limit: 100, fields: ['handle', 'title']
+  }));
+  console.log(page.tracks);
+} finally {
+  await fb.library.releaseList(listId);
+}
 ```
 
 ## addListToPlaylist(listId, indices?, playlist?)
 
-Signature: `fb.library.addListToPlaylist(listId: string, indices?: number[], playlist?: PlaylistRef): Promise<LibraryAddListToPlaylistResponse>`
+Signature: `fb.library.addListToPlaylist(listId: string, indices?: number[], playlist?: PlaylistRef, options?: InsertedRowOptions & { replace?: boolean }): Promise<LibraryAddListToPlaylistResponse>`
 
 Experimental API; it may change in future releases.
 
-Appends tracks of a list from `createList()` to a playlist, by default the active one. `indices` are positions in the list, added in that order and allowed to repeat; omitted, the whole list is added in list order. A position outside the list fails with `INVALID_PARAMS` and nothing is added. The target playlist and the lock check follow `addToPlaylist()`.
+Appends tracks of a list from `createList()` to a playlist, by default the active one. `indices` are positions in the list, added in that order and allowed to repeat; omitted, the whole list is added in list order. A position outside the list fails with `INVALID_PARAMS` and nothing is added. The target playlist, the lock check and `options` follow `addToPlaylist()`. With `replace`, an empty list empties the playlist.
 
-```javascript @ts-nocheck
-await fb.library.addListToPlaylist(listId, [0, 2, 5], 0);
+```javascript
+const { listId, total } = fb.unwrap(await fb.library.createList('genre HAS rock'));
+try {
+  if (total >= 6) {
+    fb.unwrap(await fb.library.addListToPlaylist(listId, [0, 2, 5], 0));
+  }
+  // Replace the content of the first playlist with the whole list
+  if (total > 0) {
+    fb.unwrap(await fb.library.addListToPlaylist(listId, undefined, 0, { replace: true }));
+  }
+} finally {
+  await fb.library.releaseList(listId);
+}
 ```
 
 ## releaseList(listId)
@@ -522,8 +550,10 @@ Experimental API; it may change in future releases.
 
 Releases a list from `createList()`. A `listId` the calling document does not hold is ignored.
 
-```javascript @ts-nocheck
-await fb.library.releaseList(listId);
+```javascript
+const { listId, total } = fb.unwrap(await fb.library.createList('genre HAS rock'));
+console.log(total);
+fb.unwrap(await fb.library.releaseList(listId));
 ```
 
 ## getArtistAlbums(artist, limit?, options?)

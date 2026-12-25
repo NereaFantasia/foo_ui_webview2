@@ -1,5 +1,7 @@
 # F. Lyrics and Visualization
 
+[Register the components](./index.md) before running these examples. Each script runs independently after its HTML.
+
 ## `<fb-lyrics-panel>` {#fb-lyrics-panel}
 
 Lyrics panel displaying synchronized LRC or plain-text lyrics. Synchronized lines highlight in real time, and clicking a timestamped line seeks playback.
@@ -22,6 +24,10 @@ Each `line` part receives one of the `past`, `current`, or `future` CSS classes.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbLyricsPanel | null} */
+const el = document.querySelector('fb-lyrics-panel');
+if (!el) throw new Error('Missing <fb-lyrics-panel>.');
+
 el.addEventListener('fb-lyrics-loaded', e => {
   console.log('Lyrics loaded:', e.detail.lineCount, 'synced:', e.detail.synced);
 });
@@ -56,16 +62,26 @@ Real-time spectrum visualization component with device-pixel-ratio scaling and `
 **JavaScript API:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbSpectrumVisualizer | null} */
+const el = document.querySelector('fb-spectrum-visualizer');
+if (!el) throw new Error('Missing <fb-spectrum-visualizer>.');
+
 const ctx = el.getContext(); // CanvasRenderingContext2D or null
 ```
 
 **Events:**
 
+The component reads `mode` when it connects. Set `mode="raw"` before inserting it to receive spectrum data.
+
 ```js
+/** @type {import('foo-webview-sdk/components').FbSpectrumVisualizer} */
+const el = document.createElement('fb-spectrum-visualizer');
+el.setAttribute('mode', 'raw');
+
 el.addEventListener('fb-spectrum-data', e => {
-  // Emitted only in mode="raw"
   console.log('Spectrum data:', e.detail.bands); // Float32Array
 });
+document.body.append(el);
 ```
 
 ## `<fb-waveform>` {#fb-waveform}
@@ -95,6 +111,10 @@ When the playing track changes or the element disconnects while decoding is in p
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbWaveform | null} */
+const el = document.querySelector('fb-waveform');
+if (!el) throw new Error('Missing <fb-waveform>.');
+
 el.addEventListener('fb-seek', e => {
   console.log('Waveform seek:', e.detail.position, e.detail.progress);
 });

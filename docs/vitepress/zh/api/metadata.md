@@ -162,7 +162,7 @@ batch.results.forEach(r => {
 可取消的批量元数据探测；读盘在 worker 线程，不阻塞 UI。
 
 <!-- api-schema:begin metadata.probeBatchAsync -->
-在后台工作线程启动可取消的异步批量元数据探测任务并立即返回任务回执；探测结果分批通过 `metadata:probeProgress` 事件推送（每累积 64 条或每隔 100 毫秒推送一批），并在任务结束时投递 `metadata:probeComplete` 事件；单项结果标明数据源来自缓存还是磁盘，失败项分类标记为 `not-found`、`unsupported-format` 或 `read-error`；UTF-8 处理规则同 `metadata.read`
+在后台线程启动可取消的批量元数据探测，立即返回回执。`metadata:probeProgress` 分批报告结果，任务结束时发送一次 `metadata:probeComplete`。每项结果注明数据来自缓存还是磁盘。失败原因分为 `not-found`、`unsupported-format` 和 `read-error`。字段名与值的 UTF-8 处理规则同 `metadata.read`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -192,7 +192,7 @@ const receipt = await fb2k.invoke('metadata.probeBatchAsync', {
 取消进行中的 `metadata.probeBatchAsync` 操作。
 
 <!-- api-schema:begin metadata.cancelProbe -->
-停止由 `metadata.probeBatchAsync` 启动的正在运行的异步探测任务；立即中断当前正在执行的文件读取，未到达的后续路径不再上报，收尾依然触发标记为 `cancelled: true` 的 `metadata:probeComplete` 事件
+停止由 `metadata.probeBatchAsync` 启动的探测。取消生效时，宿主中断当前读取，发完已计入的结果，再发送带 `cancelled: true` 的 `metadata:probeComplete`。最后一项计入结果后，即使页面尚未收到完成事件，取消也会返回 `cancelled: false`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -216,6 +216,23 @@ const { cancelled } = res;
 ```
 
 ## 写入
+
+### metadata.setBrowseInfo
+
+<!-- api-schema:begin metadata.setBrowseInfo -->
+为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开：标题格式化、foobar2000 的视图与其他组件在标签缺少某个字段时使用它，打开文件时读到的标签不会替换它。再次设置同一曲目时替换它的全部字段。宿主返回的曲目行（如 `queue.get` 的结果）只含文件自身的信息，这些字段要经标题格式化读取。每次调用都会刷新显示这些曲目的视图，所以全部曲目放在一次调用里传入。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `tracks` | `BrowseInfoEntry[]` | 是 | 曲目及其字段。不能为空。 |
+| `tracks[].path` | `string` | 是 | 曲目的路径或 URL；`\|subsong:N` 后缀指定子曲目。不能为空。 |
+| `tracks[].fields` | `Record<string, string>` | 是 | 按字段名给出的值，如 `title`、`artist`、`album`。字段名不区分大小写；空值不设置。foobar2000 不接受的字段名使整次调用以 `INVALID_PARAMS` 失败，任何曲目都不改动 |
+| `tracks[].duration` | `number` | 否 | 时长，单位秒；foobar2000 读到文件自身的时长之前使用它。不小于 `0`。 |
+
+**返回值**
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
 
 ### metadata.write
 
@@ -308,7 +325,7 @@ await fb2k.invoke('metadata.removeTag', {
 批量写入多个文件的元数据。逐个调用 `metadata.write`。
 
 <!-- api-schema:begin metadata.writeBatch -->
-批量排入多个曲目的标签写入请求，并报告成功入队的数量；已派发的单项写入在完成后独立广播 `metadata:writeComplete` 事件（不存在的文件在此阶段亦计入入队成功）；若有条目参数非法则整次调用以 `OPERATION_FAILED` 失败（错误详情附带 `successCount`、`failCount` 与 `errors` 列表，其他合法项照常入队）
+逐项提交标签写入请求。无需写入的条目也计入成功数，只有实际派发的写入才会产生 `metadata:writeComplete` 事件。文件不存在时，请求仍可能成功派发。任一条目失败时，整次调用以 `OPERATION_FAILED` 失败并返回 `successCount`、`failCount` 和 `errors`。其他条目照常处理
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -348,11 +365,11 @@ await fb2k.invoke('metadata.writeBatch', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径；`embedded` 目标写入该文件（须格式支持），`file` 目标写入所在目录并剥离 `\|subsong:N` 后缀（同 CUE 曲目共享单张图）。不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径；剥离 `\|subsong:N` 后缀，同一 CUE 或多曲目文件的各曲目共享一张图。`embedded` 目标写入该文件（须为专辑封面编辑器支持的格式），`file` 目标写入所在目录。不能为空。 |
 | `imageData` | `string` | 是 | 待内嵌图片的裸 Base64 字符串（不带 Data URL 前缀与 `base64:` 标记）；非字母表字符自动忽略并在首个 `=` 处终止解码；无有效字节时以 `INVALID_PARAMS` 失败。不能为空。 |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待内嵌的图片类型。默认 `"front"`。 |
 | `target` | `string[]` | 否 | 写入目标位置数组：`embedded`（写入音频内嵌标签）、`file`（音频同目录下外置图片，正面图命名为 `cover`，扩展名由字节解析）或 `all`（两处均写）；省略时默认 `["embedded"]`，非法值以 `INVALID_PARAMS` 失败。不能为空。 |
-| `filename` | `string` | 否 | `file` 目标指定的自定义文件名（原样使用不补扩展名）；必须为不含路径分隔符或穿越序列的纯文件名 |
+| `filename` | `string` | 否 | `file` 目标指定的自定义文件名（原样使用不补扩展名）；必须为不含路径分隔符、`:` 或穿越序列的纯文件名 |
 
 **返回值**
 
@@ -402,7 +419,7 @@ await fb2k.invoke('metadata.embedArtwork', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径（音频格式须受专辑封面编辑器支持）。不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径；剥离 `\|subsong:N` 后缀。音频格式须受专辑封面编辑器支持。不能为空。 |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待删除的图片类型；省略时默认删除所有内嵌图片 |
 | `removeAll` | `boolean` | 否 | 是否全量删除所有内嵌图片（优先级高于 `type`）。默认 `false`。 |
 

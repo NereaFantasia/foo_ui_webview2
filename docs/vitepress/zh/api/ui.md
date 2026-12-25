@@ -34,7 +34,13 @@
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
 
+只处理本次选择时，读取 `selectedId` 即可。若还需要菜单项的文字，请在打开菜单前订阅 `ui:menuItemClicked`。
+下例假设页面中有一个用于重命名的 `<dialog id="rename">` 元素。
+
 ```javascript
+const off = fb2k.on('ui:menuItemClicked', ({ id, label }) => {
+    console.log(id, label);
+});
 const result = await fb2k.invoke('ui.showCustomMenu', {
     items: [
         { id: 'play', label: '播放', shortcut: 'Enter' },
@@ -44,29 +50,19 @@ const result = await fb2k.invoke('ui.showCustomMenu', {
             { id: 'delete', label: '删除', enabled: false }
         ]},
         { id: 'favorite', label: '收藏', checked: true }
-    ],
-    x: event.clientX,
-    y: event.clientY,
-    suppressDefault: true
-});
+    ]
+}).finally(off);
 if (result.success === false) throw new Error(result.error);
-if (result.selectedId) {
-    console.log('选中:', result.selectedId);
-}
-
-// 监听菜单项点击事件
-fb2k.on('ui:menuItemClicked', (data) => {
-    console.log(`菜单项 ${data.id} (${data.label}) 被点击`);
-    // 处理菜单项点击逻辑
-    switch (data.id) {
-        case 'play':
-            fb2k.invoke('playback.play');
-            break;
-        case 'rename':
-            showRenameDialog();
-            break;
+switch (result.selectedId) {
+    case 'play':
+        await fb2k.invoke('playback.play');
+        break;
+    case 'rename': {
+        const dialog = document.querySelector('#rename');
+        if (dialog instanceof HTMLDialogElement) dialog.showModal();
+        break;
     }
-});
+}
 ```
 
 ### ui.showToast
@@ -87,22 +83,19 @@ fb2k.on('ui:menuItemClicked', (data) => {
 <!-- api-schema:end -->
 
 ```javascript
-// 调用 API 显示 Toast
+fb2k.on('ui:toast', ({ message, type, position, duration }) => {
+    const toast = document.createElement('output');
+    toast.textContent = message;
+    toast.dataset.type = type;
+    toast.dataset.position = position;
+    document.body.append(toast);
+    setTimeout(() => toast.remove(), duration);
+});
+
 await fb2k.invoke('ui.showToast', {
     message: '已添加到播放列表',
     type: 'success',
     duration: 2000
-});
-
-// 监听 Toast 事件（由前端渲染）
-fb2k.on('ui:toast', (data) => {
-    // 使用自定义 Toast 组件渲染
-    showToast({
-        message: data.message,
-        type: data.type,
-        duration: data.duration,
-        position: data.position
-    });
 });
 ```
 
@@ -156,12 +149,12 @@ const { id } = res;
 ### ui.showContextMenu
 
 <!-- api-schema:begin ui.showContextMenu -->
-弹出 foobar2000 主窗口上下文菜单（省略坐标、传入非正数或传入坐标与实际光标距离超过 50 像素时，自动纠正为当前系统光标位置以适配高 DPI 场景）
+打开主窗口的上下文菜单。任一坐标缺省、不大于 0 或与对应的光标坐标相差超过 50 个物理像素时，菜单会在光标位置打开
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `x` | `integer` | 否 | 目标屏幕横坐标 X（像素；缺省或传入 -1 时自动采用当前鼠标光标横坐标）。默认 `-1`。 |
-| `y` | `integer` | 否 | 目标屏幕纵坐标 Y（像素；缺省或传入 -1 时自动采用当前鼠标光标纵坐标）。默认 `-1`。 |
+| `x` | `integer` | 否 | 屏幕横坐标，单位为物理像素。默认 `-1`。 |
+| `y` | `integer` | 否 | 屏幕纵坐标，单位为物理像素。默认 `-1`。 |
 
 **返回值**
 
@@ -172,7 +165,7 @@ const { id } = res;
 当传入坐标与实际鼠标光标位置偏差超过 50 像素时，宿主会自动改用当前系统光标位置，以确保在高 DPI 缩放与多显示器环境下的弹窗定位准确性。
 :::
 
-页面没有处理的右键也会弹出这个菜单：宿主注入每个页面的脚本在 `document` 上监听 `contextmenu`，事件没有被 `preventDefault()` 时调用本方法。要让某个区域不弹菜单，在该区域的元素上或在捕获阶段调用 `preventDefault()`。在 `window` 上的冒泡阶段监听晚于宿主脚本，不起作用。
+页面没有处理的右键也会弹出这个菜单：宿主注入每个页面的脚本在 `document` 上监听 `contextmenu`，事件没有被 `preventDefault()` 时调用本方法。要让某个区域不弹菜单，在该区域的元素上或在捕获阶段调用 `preventDefault()`。`document` 和 `window` 上的冒泡阶段监听晚于宿主脚本，不起作用。
 
 ```javascript
 // 播放列表区域右键时不弹原生菜单

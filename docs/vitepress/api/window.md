@@ -195,14 +195,14 @@ const result = await fb2k.invoke('window.confirmClose');
 ### window.createPopup
 
 <!-- api-schema:begin window.createPopup -->
-Open a popup window with its own WebView and bridge; at most 8 popups can be open. Works from a DUI/CUI panel too. Fails with `OPERATION_FAILED` when 8 popups are already open or the window cannot be created.
+Open a popup window with its own WebView and bridge; at most 8 popups can be open. Works from a DUI/CUI panel too. A rectangle given by `x`, `y`, `width` and `height` that is on no monitor moves into the work area of the nearest one. Fails with `OPERATION_FAILED` when 8 popups are already open or the window cannot be created.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `url` | `string` | No | Page to load. An `http://`, `https://`, `file:///` or `data:` URL is loaded as it is; a path containing `.html` is loaded from the theme (or the development server); anything else, including empty, loads the theme's `index.html` with this value as the `route` query parameter. Every URL except `data:` gets a `windowId` query parameter. A page loaded from an `http://` or `https://` URL can use the bridge only when the calling page already trusts that origin; any other absolute URL loads a page that cannot. Such a page still shows, but its calls fail with `ORIGIN_DENIED` and no event reaches it. Default: `""`. |
 | `title` | `string` | No | Window title. Default: `""`. |
-| `x` | `number` | No | Left edge in screen coordinates; omitted, Windows places the window. Fractions are dropped. |
-| `y` | `number` | No | Top edge in screen coordinates; omitted, Windows places the window. Fractions are dropped. |
+| `x` | `number` | No | Left edge in physical screen pixels. Fractions are dropped. Omit to center the popup horizontally on the primary monitor. |
+| `y` | `number` | No | Top edge in physical screen pixels. Fractions are dropped. Omit to center the popup vertically on the primary monitor. |
 | `width` | `number` | No | Width in physical pixels; fractions are dropped. Default: `400`. |
 | `height` | `number` | No | Height in physical pixels; fractions are dropped. Default: `300`. |
 | `minWidth` | `number` | No | Minimum width for resizing, in physical pixels. Default: `200`. |
@@ -243,7 +243,7 @@ const { windowId } = res;
 ### window.enterFullscreen
 
 <!-- api-schema:begin window.enterFullscreen -->
-Enter fullscreen. A window that is already fullscreen fails with `OPERATION_FAILED`. Fails in panel mode.
+Enter fullscreen. A window that is already fullscreen fails with `OPERATION_FAILED`. Fails in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -265,7 +265,7 @@ const result = await fb2k.invoke('window.enterFullscreen');
 ### window.exitFullscreen
 
 <!-- api-schema:begin window.exitFullscreen -->
-Leave fullscreen and restore the state the window had before. A window that is not fullscreen fails with `OPERATION_FAILED`. Fails in panel mode.
+Leave fullscreen and restore the state the window had before. A window that is not fullscreen fails with `OPERATION_FAILED`. Fails in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -436,16 +436,18 @@ const { resolvedBackdropPolicy } = res;
 ### window.getBounds
 
 <!-- api-schema:begin window.getBounds -->
-Report the calling window's rectangle in screen coordinates, in physical pixels, frame included. While the window is minimized this is where Windows parks it, not the geometry it restores to. The rectangle is zero when there is no window.
+Report a window's rectangle in screen coordinates, in physical pixels, frame included. While the window is minimized this is where Windows parks it, not the geometry it restores to. Without `windowId` this is the calling window, and the rectangle is zero when there is none; an explicit `windowId` no window has fails with `NOT_FOUND`.
 
-This method takes no parameters.
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `windowId` | `string` | No | `main` or a popup id. Omitted or empty, the calling window's top-level window. |
 
 **Returns**
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `x` | `integer` | Left edge in screen coordinates. |
-| `y` | `integer` | Top edge in screen coordinates. |
+| `x` | `integer` | Left edge in screen coordinates, in physical pixels. |
+| `y` | `integer` | Top edge in screen coordinates, in physical pixels. |
 | `width` | `integer` | Width in physical pixels, frame included. |
 | `height` | `integer` | Height in physical pixels, frame included. |
 
@@ -696,8 +698,8 @@ This method takes no parameters.
 | `isFocused` | `boolean` | Same value as `focused`. |
 | `width` | `integer` | Width in physical pixels, frame included. |
 | `height` | `integer` | Height in physical pixels, frame included. |
-| `x` | `integer` | Left edge in screen coordinates. |
-| `y` | `integer` | Top edge in screen coordinates. |
+| `x` | `integer` | Left edge in screen coordinates, in physical pixels. |
+| `y` | `integer` | Top edge in screen coordinates, in physical pixels. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
@@ -1004,7 +1006,7 @@ const result = await fb2k.invoke('window.refreshWebView');
 ### window.reload
 
 <!-- api-schema:begin window.reload -->
-Reload the calling window's page. Fails with `NOT_FOUND` when the calling window has no WebView of its own, as with a DUI/CUI panel.
+Clear the browser cache, then reload the calling window's page, so that scripts, styles and images changed on disk take effect. `location.reload()` can take them from the cache. The cache is shared by all windows and panels. Fails with `NOT_FOUND` when the calling window has no WebView of its own, as with a DUI/CUI panel.
 
 This method takes no parameters.
 
@@ -1078,7 +1080,7 @@ await fb2k.invoke('window.sendMessage', {
 ### window.setAcrylic
 
 <!-- api-schema:begin window.setAcrylic -->
-Enable or disable the Acrylic backdrop material on a window. If the effect cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes result fields in the error response. Not supported in panel mode.
+Enable or disable the Acrylic backdrop material on a window. If the effect cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes result fields in the error response. Not supported in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1118,6 +1120,30 @@ Keep the calling window above other windows, or stop doing so. Fails in panel mo
 
 ```js
 await fb2k.invoke('window.setAlwaysOnTop', { enabled: true });
+```
+
+### window.setAspectRatio
+
+<!-- api-schema:begin window.setAspectRatio -->
+Keep a window's client area at a width-to-height ratio while the user resizes it by the frame or through `window.startResize`; `0` removes the lock. The minimum and maximum size take precedence over the ratio. Setting the ratio leaves the current size as it is, and programmatic resizing, maximizing, snapping and fullscreen ignore it. Fails in panel mode without `windowId`, and with `INVALID_PARAMS` when the ratio is negative.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `windowId` | `string` | No | Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. |
+| `ratio` | `number` | Yes | Client-area width divided by height, such as `16 / 9`; `0` removes the lock. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `windowId` | `string` | Id of the window the call acted on. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+// A video window whose picture area stays 16:9 while the user drags its edges
+await fb2k.invoke('window.setAspectRatio', { ratio: 16 / 9 });
 ```
 
 ### window.setBackdropPolicy
@@ -1164,7 +1190,7 @@ await fb2k.invoke('window.setBackdropPolicy', {
 ### window.setBackgroundTransparency
 
 <!-- api-schema:begin window.setBackgroundTransparency -->
-Set the window WebView background to transparent (revealing backdrop material effects) or opaque. Not supported in panel mode. Fails with `OPERATION_FAILED` (carrying result fields when the window has a WebView) if neither the window nor the WebView accepted the change.
+Set the window WebView background to transparent (revealing backdrop material effects) or opaque. Not supported in panel mode without `windowId`. Fails with `OPERATION_FAILED` (carrying result fields when the window has a WebView) if neither the window nor the WebView accepted the change.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1188,7 +1214,7 @@ await fb2k.invoke('window.setBackgroundTransparency', { transparent: true });
 ### window.setBlur
 
 <!-- api-schema:begin window.setBlur -->
-Enable or disable the blur-behind effect on a window. If the effect cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes `enabled` in the error response. Not supported in panel mode.
+Enable or disable the blur-behind effect on a window. If the effect cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes `enabled` in the error response. Not supported in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1211,12 +1237,13 @@ await fb2k.invoke('window.setBlur', { enabled: true });
 ### window.setBounds
 
 <!-- api-schema:begin window.setBounds -->
-Move or resize the calling window in one call; omitted keys keep their current value and fractions are dropped. Fails in panel mode and when there is no window.
+Move or resize a window in one call; omitted keys keep their current value and fractions are dropped. Without `windowId` this is the calling window, and the call fails in panel mode and when there is no window. A popup can be targeted by `windowId` from a panel too. A popup whose new rectangle is on no monitor moves into the work area of the nearest one.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `x` | `number` | No | New left edge in screen coordinates. |
-| `y` | `number` | No | New top edge in screen coordinates. |
+| `windowId` | `string` | No | `main` or a popup id. Omitted or empty, the calling window's top-level window. |
+| `x` | `number` | No | Left edge in screen coordinates, in physical pixels. |
+| `y` | `number` | No | Top edge in screen coordinates, in physical pixels. |
 | `width` | `number` | No | New width in physical pixels, frame included. |
 | `height` | `number` | No | New height in physical pixels, frame included. |
 
@@ -1308,7 +1335,7 @@ await fb2k.invoke('window.setCornerPreference', { mode: 'round' });
 ### window.setDarkMode
 
 <!-- api-schema:begin window.setDarkMode -->
-Switch a window's backdrop between dark and light themes. If the change cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes `enabled` in the error response. Not supported in panel mode.
+Switch a window's backdrop between dark and light themes. If the change cannot be applied immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and includes `enabled` in the error response. Not supported in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1388,7 +1415,7 @@ await fb2k.invoke('window.setDragRegions', {
 ### window.setFrameless
 
 <!-- api-schema:begin window.setFrameless -->
-Remove or restore the native frame and caption of a window. Fails in panel mode.
+Remove or restore the native frame and caption of a window. Fails in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1411,7 +1438,7 @@ await fb2k.invoke('window.setFrameless', { frameless: true });
 ### window.setFullscreen
 
 <!-- api-schema:begin window.setFullscreen -->
-Enter or leave fullscreen. Setting the state the window already has succeeds. Leaving fullscreen restores the rectangle, the maximized state and the always-on-top state the window had before. Fails in panel mode.
+Enter or leave fullscreen. Setting the state the window already has succeeds. Leaving fullscreen restores the rectangle, the maximized state and the always-on-top state the window had before. Fails in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1473,7 +1500,7 @@ window.addEventListener('resize', report);
 ### window.setMaxSize
 
 <!-- api-schema:begin window.setMaxSize -->
-Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px (`0` exactly). A window larger than the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. Fails in panel mode.
+Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px (`0` exactly). A window larger than the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. Fails in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1499,7 +1526,7 @@ await fb2k.invoke('window.setMaxSize', { width: 1920, height: 1080 });
 ### window.setMica
 
 <!-- api-schema:begin window.setMica -->
-Enable or disable the Mica backdrop material on a window. If the effect cannot be applied immediately (such as while the window is hidden at startup), the configuration is still saved; the call fails with `OPERATION_FAILED` and includes result fields in the error response. Not supported in panel mode.
+Enable or disable the Mica backdrop material on a window. If the effect cannot be applied immediately (such as while the window is hidden at startup), the configuration is still saved; the call fails with `OPERATION_FAILED` and includes result fields in the error response. Not supported in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1555,7 +1582,7 @@ await fb2k.invoke('window.setMicaEffect', { enabled: true });
 ### window.setMinSize
 
 <!-- api-schema:begin window.setMinSize -->
-Set a window's minimum size; fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px. A window smaller than the new minimum grows at once, unless it is maximized, fullscreen or minimized (a minimized window grows when restored). Fails in panel mode.
+Set a window's minimum size; fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px. A window smaller than the new minimum grows at once, unless it is maximized, fullscreen or minimized (a minimized window grows when restored). Fails in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1659,12 +1686,12 @@ await fb2k.invoke('window.setPopupBehavior', {
 ### window.setPosition
 
 <!-- api-schema:begin window.setPosition -->
-Move the calling window's top-left corner, keeping its size; fractions are dropped. Fails in panel mode and when there is no window.
+Move the calling window's top-left corner, keeping its size; fractions are dropped. A popup moved onto no monitor goes into the work area of the nearest one instead. Fails in panel mode and when there is no window.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `x` | `number` | No | New left edge in screen coordinates. Default: `0`. |
-| `y` | `number` | No | New top edge in screen coordinates. Default: `0`. |
+| `x` | `number` | No | Left edge in screen coordinates, in physical pixels. Default: `0`. |
+| `y` | `number` | No | Top edge in screen coordinates, in physical pixels. Default: `0`. |
 
 **Returns**
 
@@ -1678,7 +1705,7 @@ await fb2k.invoke('window.setPosition', { x: 100, y: 100 });
 ### window.setResizable
 
 <!-- api-schema:begin window.setResizable -->
-Set whether the user can resize a window by its frame. Setting the value the window already has succeeds. Fails in panel mode, and with `OPERATION_FAILED` when Windows refuses the new style; that failure carries `windowId`.
+Set whether the user can resize a window by its frame. Setting the value the window already has succeeds. Fails in panel mode without `windowId`, and with `OPERATION_FAILED` when Windows refuses the new style; that failure carries `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1810,7 +1837,7 @@ const { zoom } = res;
 ### window.showSystemMenu
 
 <!-- api-schema:begin window.showSystemMenu -->
-Open the calling window's system menu (restore, move, size, minimize, maximize, close) and run the command picked from it. Coordinates are screen pixels; fractions are dropped. With a positive `w` and `h` the menu opens below the rectangle `x`, `y`, `w`, `h` and keeps clear of it; otherwise it opens at `x`, `y`. Fails in panel mode, when there is no window, and with `OPERATION_FAILED` when the window has no system menu.
+Open the calling window's system menu (restore, move, size, minimize, maximize, close) and run the command picked from it. The position and size are physical screen pixels; fractions are dropped. With a positive `w` and `h` the menu opens below the rectangle `x`, `y`, `w`, `h` and keeps clear of it; otherwise it opens at `x`, `y`. Fails in panel mode, when there is no window, and with `OPERATION_FAILED` when Windows provides no menu.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1825,14 +1852,28 @@ Open the calling window's system menu (restore, move, size, minimize, maximize, 
 <!-- api-schema:end -->
 
 ```js
-// pass w/h to keep the menu clear of the button that opened it
-await fb2k.invoke('window.showSystemMenu', { x: 8, y: 0, w: 32, h: 32 });
+// Open the menu below a title bar button when it is clicked, without covering the button
+const btn = document.getElementById('title-bar-icon');
+btn.addEventListener('click', async (e) => {
+    const rect = btn.getBoundingClientRect();
+    const res = await fb2k.invoke('window.getZoom');
+    if (res.success === false) throw new Error(res.error);
+    // screenX ignores the page zoom, while clientX and rect include it, so the factors differ
+    const dpr = window.devicePixelRatio;
+    const scale = dpr / res.zoom;
+    await fb2k.invoke('window.showSystemMenu', {
+        x: e.screenX * scale + (rect.left - e.clientX) * dpr,
+        y: e.screenY * scale + (rect.top - e.clientY) * dpr,
+        w: rect.width * dpr,
+        h: rect.height * dpr
+    });
+});
 ```
 
 ### window.startDrag
 
 <!-- api-schema:begin window.startDrag -->
-Start moving the calling window with the mouse, as pressing its title bar does. Call it from a `mousedown` handler while the button is still down. Fails in panel mode and when there is no window.
+Start moving the calling window with the mouse or a finger, as pressing its title bar does. Call it from a `pointerdown` handler. `mousedown` works for the mouse only: for a finger it fires after the finger is lifted, and the call then has no effect. Once the window follows the finger, the page receives `pointercancel`. Fails in panel mode and when there is no window.
 
 This method takes no parameters.
 
@@ -1848,7 +1889,7 @@ const result = await fb2k.invoke('window.startDrag');
 ### window.startResize
 
 <!-- api-schema:begin window.startResize -->
-Start resizing the calling window from one edge or corner with the mouse. Call it from a `mousedown` handler while the button is still down. Fails in panel mode and when there is no window.
+Start resizing the calling window from one edge or corner with the mouse or a finger. Call it from a `pointerdown` handler; `mousedown` works for the mouse only, as in `window.startDrag`. Fails in panel mode and when there is no window.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1886,7 +1927,7 @@ const result = await fb2k.invoke('window.toggleAlwaysOnTop');
 ### window.toggleFullscreen
 
 <!-- api-schema:begin window.toggleFullscreen -->
-Enter fullscreen, or leave it when the window is fullscreen. Fails in panel mode.
+Enter fullscreen, or leave it when the window is fullscreen. Fails in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

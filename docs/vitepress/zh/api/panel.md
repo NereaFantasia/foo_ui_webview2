@@ -31,7 +31,7 @@
 ### panel.setConfig
 
 <!-- api-schema:begin panel.setConfig -->
-更新当前调用方面板的配置项（仅允许修改声明的特定配置键，省略的键保持原值不变；模板或调试等其余字段仅支持通过面板配置对话框调整）
+更新当前调用方面板的配置项（仅允许修改声明的特定配置键，省略的键保持原值不变；模板或调试等其余字段仅支持通过面板配置对话框调整）。改动与面板配置一同保存，与在配置对话框中修改相同。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -52,3 +52,31 @@
 ::: warning 安全与权限约束
 `enableDevTools`、`urlOverride` 与 `templateName` 涉及模板加载与调试安全，仅支持通过面板配置对话框手动修改，禁止通过 API 动态覆盖。
 :::
+
+### panel.getColours
+
+<!-- api-schema:begin panel.getColours -->
+获取调用方面板所在宿主的当前配色。在独立窗口中调用以 NOT_FOUND 失败。配色变更时 ui:coloursChanged 携带同样的数据
+
+无参数。
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `host` | `"dui" \| "cui"` | 宿主类型（dui 表示 Default UI 元素，cui 表示 Columns UI 面板） |
+| `darkMode` | `boolean` | 宿主是否处于深色模式。Columns UI 2.0 之前的版本恒为 false |
+| `colours` | [HostColours](../reference/types.md#hostcolours) | 各项颜色，格式均为 #RRGGBB。Columns UI 面板报告的是全局颜色 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+```js
+const res = await fb2k.invoke('panel.getColours');
+if (res.success) {
+  document.documentElement.style.setProperty('--host-text', res.colours.text);
+}
+fb2k.on('ui:coloursChanged', ({ colours }) => {
+  document.documentElement.style.setProperty('--host-text', colours.text);
+});
+```

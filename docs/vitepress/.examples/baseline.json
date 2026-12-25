@@ -6,7 +6,6 @@
   "api/dnd.md": [
     "TS2304: Cannot find name 'el'.",
     "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
     "TS2304: Cannot find name 'trackPath'."
   ],
   "api/file.md": [
@@ -25,94 +24,12 @@
     "TS18004: No value exists in scope for the shorthand property 'item'. Either declare one or provide an initializer.",
     "TS18004: No value exists in scope for the shorthand property 'playlist'. Either declare one or provide an initializer."
   ],
-  "api/taskbar.md": [
-    "TS2304: Cannot find name 'icoBase64'."
-  ],
   "api/tray.md": [
     "TS2304: Cannot find name 'icoBase64'."
-  ],
-  "components/audio.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "components/library.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "components/media.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "components/metadata.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "components/play-controls.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "components/playlist.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'playlistView'."
-  ],
-  "components/progress.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "components/track-info.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "components/window.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
   ],
   "how-to/common-tasks.md": [
     "TS2304: Cannot find name 'currentPlaylistIndex'.",
     "TS2304: Cannot find name 'currentPlaylistIndex'.",
-    "TS2304: Cannot find name 'getFileType'.",
     "TS2304: Cannot find name 'isStaticLocalFile'.",
     "TS2304: Cannot find name 'switchPlaylist'.",
     "TS2304: Cannot find name 'updateMaximizeButton'.",
@@ -124,8 +41,6 @@
     "TS2339: Property 'src' does not exist on type 'HTMLElement'.",
     "TS2339: Property 'src' does not exist on type 'HTMLElement'.",
     "TS2339: Property 'value' does not exist on type 'typeof volumeSlider'.",
-    "TS2451: Cannot redeclare block-scoped variable 'artwork'.",
-    "TS2451: Cannot redeclare block-scoped variable 'artwork'.",
     "TS2552: Cannot find name 'updateVolumeSlider'. Did you mean 'volumeSlider'?"
   ],
   "reference/bridge.md": [
@@ -179,9 +94,7 @@
     "TS2304: Cannot find name 'drawMeter'.",
     "TS2304: Cannot find name 'renderVisualizer'.",
     "TS2304: Cannot find name 'renderVisualizer'.",
-    "TS2304: Cannot find name 'renderVisualizer'.",
-    "TS2339: Property 'code' does not exist on type 'SpectrumSubscribeOutcome'.",
-    "TS2339: Property 'error' does not exist on type 'SpectrumSubscribeOutcome'."
+    "TS2304: Cannot find name 'renderVisualizer'."
   ],
   "sdk/dnd.md": [
     "TS2304: Cannot find name 'dropZoneEl'.",
@@ -203,9 +116,6 @@
   "sdk/file.md": [
     "TS2304: Cannot find name 'coverDataUrl'."
   ],
-  "sdk/library.md": [
-    "TS2304: Cannot find name 'roots'."
-  ],
   "sdk/metadata.md": [
     "TS2304: Cannot find name 'coverBytes'.",
     "TS2304: Cannot find name 'coverDataUrl'.",
@@ -226,12 +136,8 @@
     "TS2304: Cannot find name 'items'."
   ],
   "zh/api/artwork.md": [
-    "TS18004: No value exists in scope for the shorthand property 'paths'. Either declare one or provide an initializer.",
-    "TS18004: No value exists in scope for the shorthand property 'paths'. Either declare one or provide an initializer.",
     "TS2304: Cannot find name 'trackPath'.",
-    "TS2339: Property 'src' does not exist on type 'HTMLElement'.",
-    "TS2451: Cannot redeclare block-scoped variable 'result'.",
-    "TS2451: Cannot redeclare block-scoped variable 'result'."
+    "TS2339: Property 'src' does not exist on type 'HTMLElement'."
   ],
   "zh/api/audio.md": [
     "TS2304: Cannot find name 'draw'.",
@@ -250,15 +156,10 @@
     "TS2304: Cannot find name 'dropZoneEl'.",
     "TS2304: Cannot find name 'el'.",
     "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
     "TS2304: Cannot find name 'trackPath'."
   ],
   "zh/api/file.md": [
     "TS18004: No value exists in scope for the shorthand property 'operationId'. Either declare one or provide an initializer."
-  ],
-  "zh/api/http.md": [
-    "TS1108: A 'return' statement can only be used within a function body.",
-    "TS1108: A 'return' statement can only be used within a function body."
   ],
   "zh/api/jit-queue.md": [
     "TS2304: Cannot find name 'fetchRealUrl'.",
@@ -285,97 +186,12 @@
   "zh/api/titleformat.md": [
     "TS2304: Cannot find name 'track'."
   ],
-  "zh/api/ui.md": [
-    "TS2304: Cannot find name 'showRenameDialog'.",
-    "TS2304: Cannot find name 'showToast'.",
-    "TS2339: Property 'clientX' does not exist on type 'Event'.",
-    "TS2339: Property 'clientY' does not exist on type 'Event'."
-  ],
   "zh/api/window.md": [
     "TS2304: Cannot find name 'titlebar'."
-  ],
-  "zh/components/audio.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "zh/components/library.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "zh/components/media.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "zh/components/metadata.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "zh/components/play-controls.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "zh/components/playlist.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'playlistView'."
-  ],
-  "zh/components/progress.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "zh/components/track-info.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
-  ],
-  "zh/components/window.md": [
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'.",
-    "TS2304: Cannot find name 'el'."
   ],
   "zh/how-to/common-tasks.md": [
     "TS2304: Cannot find name 'currentPlaylistIndex'.",
     "TS2304: Cannot find name 'currentPlaylistIndex'.",
-    "TS2304: Cannot find name 'getFileType'.",
     "TS2304: Cannot find name 'isStaticLocalFile'.",
     "TS2304: Cannot find name 'switchPlaylist'.",
     "TS2304: Cannot find name 'updateMaximizeButton'.",
@@ -387,8 +203,6 @@
     "TS2339: Property 'src' does not exist on type 'HTMLElement'.",
     "TS2339: Property 'src' does not exist on type 'HTMLElement'.",
     "TS2339: Property 'value' does not exist on type 'typeof volumeSlider'.",
-    "TS2451: Cannot redeclare block-scoped variable 'artwork'.",
-    "TS2451: Cannot redeclare block-scoped variable 'artwork'.",
     "TS2552: Cannot find name 'updateVolumeSlider'. Did you mean 'volumeSlider'?"
   ],
   "zh/reference/bridge.md": [
@@ -453,9 +267,7 @@
     "TS2304: Cannot find name 'drawMeter'.",
     "TS2304: Cannot find name 'renderVisualizer'.",
     "TS2304: Cannot find name 'renderVisualizer'.",
-    "TS2304: Cannot find name 'renderVisualizer'.",
-    "TS2339: Property 'code' does not exist on type 'SpectrumSubscribeOutcome'.",
-    "TS2339: Property 'error' does not exist on type 'SpectrumSubscribeOutcome'."
+    "TS2304: Cannot find name 'renderVisualizer'."
   ],
   "zh/sdk/dnd.md": [
     "TS2304: Cannot find name 'dropZoneEl'.",
@@ -476,9 +288,6 @@
   ],
   "zh/sdk/file.md": [
     "TS2304: Cannot find name 'coverDataUrl'."
-  ],
-  "zh/sdk/library.md": [
-    "TS2304: Cannot find name 'roots'."
   ],
   "zh/sdk/metadata.md": [
     "TS2304: Cannot find name 'coverBytes'.",

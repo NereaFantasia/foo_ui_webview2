@@ -95,7 +95,7 @@ When the host refuses the request itself (no `method`, an unknown method, or a h
 
 ## Operation results {#operation-results}
 
-Calls that take a while, such as expanding playlist files, copying files or probing tags, answer at once with a receipt and report the end in an event. The receipt holds an operation id (`operationId`), and the end event carries the same id.
+Calls that take a while, such as expanding playlist files, copying files, probing tags or resolving a drop, answer at once with a receipt and report the end in an event. The receipt holds an operation id (`operationId`, or `copyId` for drag-and-drop copies), and the end event carries the same id.
 
 - **A receipt is not a result.** `status: 'pending'` in a receipt only means the host accepted the call.
 - **How it ended.** End events and state queries use these values where they apply: `completed`, `partial` (some of it was done), `cancelled`, `failed` (none of it was done) and `unknown` (the host cannot tell). Each method lists the values it reports.
@@ -120,7 +120,7 @@ async function addPathsAndWait(paths) {
 }
 ```
 
-- **Missed events.** Where a method offers a state query (such as `jitSession.getOperation`), use it after a reload, or when the event may have arrived before subscription.
+- **Missed events.** Where a method offers a state query (`dnd.getResolveState`, `dnd.getCopyState`, `jitSession.getOperation`), use it after a reload, or when the event may have arrived before subscription.
 - **Commands do not report completion.** Menu command responses include `completion: 'unknown'`: foobar2000 does not report whether a command completed execution or whether a dialog it opened was cancelled.
 - **A timeout is not a failure.** `fb2k.invoke()` waits 30 seconds for a response, then rejects with `code: 'TIMEOUT'`. The host may still be executing the operation or may have already completed it; late responses are dropped, so callers should treat the outcome as unknown. A call that opens a modal dialog or a menu, such as `dialog.openFile` or a menu command that renames a playlist, waits until the dialog or menu closes and does not time out while it is open (2.3.0+).
 

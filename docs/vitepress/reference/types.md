@@ -41,6 +41,48 @@ Track representation containing a subset of fields requested by the caller.
 Every field of [Track](./types.md#track), each optional.
 <!-- api-schema:end -->
 
+## LocatedTrack
+
+<!-- api-schema:begin type:LocatedTrack -->
+A track row with the location of the playlist row the track started playing from.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `…` | [Track](./types.md#track) | Every field of [Track](./types.md#track). |
+| `playlist` | `integer` | Playlist index of the row the track started from, as `playback.getCurrentTrackIndex` reports it. Absent when the track has no playlist location, in the cases that `playback.getCurrentTrackIndex` describes. |
+| `playlistGuid` | `string` | GUID of that playlist, in the format that `playlistGuid` parameters accept. Absent when `playlist` is. |
+| `index` | `integer` | Row in that playlist. Absent when `playlist` is. |
+<!-- api-schema:end -->
+
+## HostColourScheme
+
+<!-- api-schema:begin type:HostColourScheme -->
+Colour scheme of the host that holds a panel: foobar2000's Default UI or Columns UI.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `host` | `"dui" \| "cui"` | `dui` for a Default UI element, `cui` for a Columns UI panel. |
+| `darkMode` | `boolean` | Whether the host's dark mode is on. Always `false` on Columns UI before 2.0. |
+| `colours` | [HostColours](./types.md#hostcolours) | The colours, each as `#RRGGBB`. Columns UI panels report the global colours. |
+<!-- api-schema:end -->
+
+## HostColours
+
+<!-- api-schema:begin type:HostColours -->
+Colours of a panel host, each as `#RRGGBB`. Keys that only one host defines are absent on the other.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `text` | `string` | Text. |
+| `background` | `string` | Background. |
+| `selectionBackground` | `string` | Background of selected items: Default UI's selection colour, or Columns UI's selection background. |
+| `highlight` | `string` | Default UI's highlight colour. Default UI only. |
+| `selectionText` | `string` | Text of selected items. Columns UI only. |
+| `inactiveSelectionText` | `string` | Text of selected items in a window without keyboard focus. Columns UI only. |
+| `inactiveSelectionBackground` | `string` | Background of selected items in a window without keyboard focus. Columns UI only. |
+| `activeItemFrame` | `string` | Frame around the focused item. Columns UI only. |
+<!-- api-schema:end -->
+
 ## SystemApiInfo
 
 <!-- api-schema:begin type:SystemApiInfo -->

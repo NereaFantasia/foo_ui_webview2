@@ -113,6 +113,37 @@ const result = await fb2k.invoke('dsp.getChain');
 
 `activePreset` and `activePresetIndex` are always present in the response. When no preset is selected — including immediately after manual chain modifications via `dsp.setChain`, `dsp.addDsp`, `dsp.removeDsp`, or `dsp.moveDsp` — they return `null` and `-1` respectively.
 
+### dsp.getEqualizer
+
+<!-- api-schema:begin dsp.getEqualizer -->
+Read the built-in equalizer: whether it is usable, whether the active chain holds it, and its 18 band gains. With several equalizer entries in the chain, the first one is read. Read again on `audio:dspPresetChanged`, which also follows this page's own writes.
+
+This method takes no parameters.
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `available` | `boolean` | Whether the built-in equalizer is installed and stores its settings in the 18-band format this API reads and writes. |
+| `enabled` | `boolean` | Whether the active chain holds an equalizer entry. |
+| `gains` | `integer[] \| null` | Gain of each band in dB, in the order of `frequencies`; `null` when the equalizer is not enabled or not available. Reported as the equalizer applies its stored settings, which other writers can place outside −20 to 20. |
+| `frequencies` | `integer[]` | Center frequency of each band in Hz, from 55 to 20000. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+const eq = await fb2k.invoke('dsp.getEqualizer');
+if (eq.success === false) throw new Error(eq.error);
+if (eq.enabled && eq.gains) {
+    eq.frequencies.forEach((hz, i) => console.log(`${hz} Hz: ${eq.gains[i]} dB`));
+}
+```
+
+The built-in equalizer has 18 fixed bands from 55 Hz to 20 kHz, with gains in whole decibels from −20 to +20. It has no Q setting and no preamp. `available` is `false` when the equalizer component is not installed, or when its settings format differs from the 18-band format this API reads and writes.
+
+To stay in sync with the native equalizer panel, the DSP manager and other pages, read the state again on `audio:dspPresetChanged`. The page's own `dsp.setEqualizer` calls send that event as well, so ignore the re-read while the user is dragging a slider and refresh after release; otherwise a stale value can make the slider jump back.
+
 ### dsp.getPresets
 
 <!-- api-schema:begin dsp.getPresets -->
@@ -241,3 +272,74 @@ Every entry must resolve to an installed DSP. The call is rejected as a whole wi
 Because each entry supplies only a `guid`, each DSP is added with its default preset. Whether current settings are retained depends on the DSP implementation: processors with global configuration retain settings, whereas DSPs storing configuration per preset instance (such as VST wrappers and some third-party components) reset to factory defaults. Use `dsp.moveDsp` to reorder existing processors without losing settings.
 
 Editing the chain detaches it from any active preset. Subsequent calls to `dsp.getChain` return `activePreset: null`, and `dsp.getPresets` reports `selectedIndex: -1`.
+
+### dsp.setEqualizer
+
+<!-- api-schema:begin dsp.setEqualizer -->
+Write the built-in equalizer's gains, or turn it on or off, and return its state afterwards. Turning it on inserts it at the head of the active chain, with `gains` or with every band at 0 dB. Turning it off removes every equalizer entry and its gains are lost, so pass `gains` again when turning it back on. `gains` alone writes the first equalizer entry and fails with `NOT_FOUND` when the chain has none. Giving neither key, `gains` together with `enabled: false`, or a `gains` array without exactly 18 values fails with `INVALID_PARAMS`; an equalizer that is not `available` fails with `NOT_SUPPORTED`. The host does not merge calls: each call that changes the state writes the chain once. While gain writes keep arriving, foobar2000 2.25 and later apply them with reduced latency, until 5 seconds pass without one. The reduction takes effect shortly after the first write, so writing the unchanged gains when a drag starts makes its first change audible sooner.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `gains` | `integer[]` | No | Gain of each of the 18 bands in dB, in the order of `frequencies` from `dsp.getEqualizer`. Each item: between `-20` and `20` inclusive. |
+| `enabled` | `boolean` | No | `true` turns the equalizer on, `false` turns it off. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `available` | `boolean` | Whether the built-in equalizer is installed and stores its settings in the 18-band format this API reads and writes. |
+| `enabled` | `boolean` | Whether the active chain holds an equalizer entry. |
+| `gains` | `integer[] \| null` | Gain of each band in dB, in the order of `frequencies`; `null` when the equalizer is not enabled or not available. Reported as the equalizer applies its stored settings, which other writers can place outside −20 to 20. |
+| `frequencies` | `integer[]` | Center frequency of each band in Hz, from 55 to 20000. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+// Turn the equalizer on with a bass boost
+await fb2k.invoke('dsp.setEqualizer', {
+    enabled: true,
+    gains: [6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+});
+
+// Turn it off; the gains above are lost
+await fb2k.invoke('dsp.setEqualizer', { enabled: false });
+```
+
+While a slider is dragged, send the whole `gains` array each time a band's whole-decibel value changes. Each call that changes the gains writes the DSP chain once, as the native equalizer panel does for each slider step.
+
+Sending `gains` without `enabled` never turns the equalizer on. If another window turned it off meanwhile, the call fails with `NOT_FOUND` instead of reversing that change.
+
+### dsp.showConfig
+
+<!-- api-schema:begin dsp.showConfig -->
+Open the native settings dialog of one entry in the active chain, and answer once the dialog closes; the call does not time out while the dialog is open. Each change made in the dialog is written to that entry at once. Whether cancelling restores the earlier settings depends on the processor; the built-in equalizer restores them. The dialog is owned by the calling page's top-level window, which for a panel is the foobar2000 main window, and that window stays disabled until the dialog closes. An index past the last entry fails with `INVALID_INDEX`, a `guid` other than the entry's with `STALE_TARGET`, a processor without a settings dialog with `NOT_SUPPORTED`, and a call while another dialog opened by this method is still open with `BUSY`.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `index` | `integer` | Yes | Position of the entry in `dsp.getChain`. At least `0`. |
+| `guid` | `string` | No | Processor GUID expected at `index`, as reported by `dsp.getChain`. A different GUID fails with `STALE_TARGET`. Two instances of the same processor share a GUID. Must not be empty. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `changed` | `boolean` | Whether the last preset accepted by the dialog session differs from the initial preset. |
+| `targetGone` | `boolean` | Whether an attempt to apply settings found that the index was out of range or held a different processor GUID. The host discards that change and subsequent changes. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+const chain = await fb2k.invoke('dsp.getChain');
+if (chain.success === false) throw new Error(chain.error);
+const entry = chain.dsps[0];
+if (entry) {
+    const res = await fb2k.invoke('dsp.showConfig', { index: entry.index, guid: entry.guid });
+    if (res.success && res.changed) console.log(`${entry.name} settings changed`);
+}
+```
+
+Offer the settings button only for processors whose `hasConfig` is `true` in `dsp.getAvailable`. The promise settles when the user closes the dialog, which can take minutes.
+
+Changes are written while the dialog is open, so they are audible during playback and send `audio:dspPresetChanged`. If the entry is removed or moved while its dialog is open, later changes in the dialog are discarded and `targetGone` is `true`.

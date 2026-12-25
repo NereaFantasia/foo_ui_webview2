@@ -46,7 +46,7 @@ const meter = fb.audio.subscribeSpectrum(
     { bands: 64, fftSize: 8192, scale: 'db', backgroundThrottle: false }
 );
 const outcome = await meter.ready;
-if (!outcome.ok) console.warn('spectrum subscription failed', outcome.code, outcome.error);
+if (outcome.ok === false) console.warn('spectrum subscription failed', outcome.code, outcome.error);
 
 // Linear bins in dB for the left and right channels
 const bins = fb.audio.subscribeSpectrum(

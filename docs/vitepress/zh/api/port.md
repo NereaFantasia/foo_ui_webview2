@@ -64,7 +64,7 @@ await fb2k.invoke('port.disconnect', { portId: 'port_00000001' });
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `recipients` | `integer` | 成功接收并收下该消息事件的对等端口所属窗口总数 |
+| `recipients` | `integer` | 成功投递消息的目标端口数。同一窗口中的多个端口分别计数 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->

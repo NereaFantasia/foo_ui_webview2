@@ -1,5 +1,7 @@
 # I. 媒体库
 
+请先[注册组件](./index.md)，再在对应的 HTML 后运行示例。每段脚本独立使用，默认选取页面中第一个匹配的组件。
+
 ## `<fb-library-tree>` {#fb-library-tree}
 
 按艺术家、专辑或流派分组浏览媒体库的树形组件。支持 Ctrl/Cmd 点击切换、Shift 连续范围多选以及子节点异步按需懒加载。
@@ -22,6 +24,10 @@ node 元素上的状态属性：`expanded`（已展开）、`selected`（已选�
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbLibraryTree | null} */
+const el = document.querySelector('fb-library-tree');
+if (!el) throw new Error('找不到 <fb-library-tree>');
+
 // 选中
 el.addEventListener('fb-library-select', e => {
   console.log('选中:', e.detail.key, e.detail.type, e.detail.view);
@@ -75,6 +81,10 @@ node 上的数据属性：`data-root-id`、`data-path-id`、`data-absolute-path`
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbLibraryFilesystemTree | null} */
+const el = document.querySelector('fb-library-filesystem-tree');
+if (!el) throw new Error('找不到 <fb-library-filesystem-tree>');
+
 // 选中节点
 el.addEventListener('fb-library-fs-select', e => {
   console.log('选中:', e.detail.type, e.detail.absolutePath);

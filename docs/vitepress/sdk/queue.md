@@ -44,6 +44,18 @@ console.log(result.insertedCount, result.movedCount);
 await fb.queue.insertNext([{ playlist: 0, item: 12 }]);
 ```
 
+## insertNextFromList(listId, indices?, position?)
+
+Signature: `fb.queue.insertNextFromList(listId: string, indices?: number[], position?: number, expectedVersion?: string): Promise<QueueInsertNextResponse>`
+
+Inserts tracks of a list from [`library.createList`](./library.md#createlist-query-sort) so they play next, without adding them to a playlist first. `indices` are positions in the list, in the order to queue; omitted, the whole list is queued. Deduplication, `position` and the response are those of `insertNext`. The entries carry no playlist position, as with paths. A `listId` the page does not hold fails with `NOT_FOUND`, and a position outside the list with `INVALID_PARAMS`. More than `max(256, current queue length)` tracks fail with `INVALID_PARAMS`.
+
+```javascript
+const created = await fb.library.createList('genre IS jazz', '%album% | %tracknumber%');
+if (created.success === false) throw new Error(created.error);
+await fb.queue.insertNextFromList(created.listId, [0, 1, 2]);
+```
+
 ## playNow(index?)
 
 Signature: `fb.queue.playNow(index?: number, expectedVersion?: string): Promise<QueuePlayNowResponse>`
@@ -117,9 +129,9 @@ Signature: `fb.queue.addPaths(paths: string[], opts?: Omit<QueueAddPathsParams, 
 
 Queues tracks by path or URL. A queue entry needs playlist membership, so the paths are appended to a playlist first: by default the dedicated `[WebView Queue]` playlist. Each path or URL is limited to 2048 characters; longer entries are skipped and counted in `invalidCount`.
 
-A locked target playlist fails with `LOCKED`, and nothing is added or queued. Providing both `playlist` and `playlistGuid`, or a malformed GUID, fails with `INVALID_PARAMS`; a playlist that no longer exists fails with `NOT_FOUND`. The target is looked up again after the paths are resolved: if it moved in the meantime it still gets the tracks and `playlist` in the response is its new index; if it was removed, the call fails with `OPERATION_FAILED` and nothing is queued.
+A target playlist that blocks adding tracks, or whose lock refuses them, fails with `LOCKED`, and nothing is added or queued. Providing both `playlist` and `playlistGuid`, or a malformed GUID, fails with `INVALID_PARAMS`; a playlist that no longer exists fails with `NOT_FOUND`. The target is looked up again after the paths are resolved: if it moved in the meantime it still gets the tracks and `playlist` in the response is its new index; if it was removed, the call fails with `OPERATION_FAILED` and nothing is queued.
 
-The response carries `addedCount` (tracks appended and queued), `invalidCount` (entries of `paths` that produced no track, over-length ones included), `playlist` (the playlist the tracks went to), and `queueCount`.
+The response includes the playlist index (`playlist`), the number of tracks the queue accepted (`addedCount`), the resulting queue length (`queueCount`) and the number of invalid paths counted by the host (`invalidCount`). Tracks that do not fit in the queue remain in the playlist.
 
 ```javascript
 const result = await fb.queue.addPaths(['E:\\Music\\song.flac'], { useQueuePlaylist: true });

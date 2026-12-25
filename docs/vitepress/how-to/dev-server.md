@@ -25,7 +25,7 @@ When foobar2000 fails to connect to the specified development server, it falls b
 - When the main window loads from a development server, DevTools opens automatically on launch.
 - Embedded panels can toggle DevTools independently in their configuration dialog without requiring a restart: see [Put a page in a panel](./panels.md#give-a-panel-its-own-template-or-url).
 
-The host disables the default WebView2 context menu, so there is no `Inspect Element` item; custom page right-click event handlers remain unaffected.
+The host disables the default WebView2 context menu, so there is no `Inspect Element` item. A right-click that the page does not cancel opens the foobar2000 menu instead; see [Right-click menu](./common-tasks.md#right-click-menu).
 
 ## Switch back to installed local templates {#go-back-to-the-installed-template}
 

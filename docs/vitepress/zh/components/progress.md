@@ -1,5 +1,7 @@
 # B. 进度与音量
 
+请先[注册组件](./index.md)，再在对应的 HTML 后运行示例。每段脚本独立使用，默认选取页面中第一个匹配的组件。
+
 ## `<fb-seek-bar>` {#fb-seek-bar}
 
 播放进度条，支持鼠标点击、拖拽和键盘控制。
@@ -21,6 +23,10 @@
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbSeekBar | null} */
+const el = document.querySelector('fb-seek-bar');
+if (!el) throw new Error('找不到 <fb-seek-bar>');
+
 el.addEventListener('fb-seek', e => {
   console.log(e.detail.position); // 最终提交的 seek 位置（秒）
 });
@@ -61,6 +67,10 @@ fb-seek-bar::part(thumb) { width: 12px; height: 12px; background: white; border-
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbVolumeControl | null} */
+const el = document.querySelector('fb-volume-control');
+if (!el) throw new Error('找不到 <fb-volume-control>');
+
 el.addEventListener('fb-volume-change', e => {
   console.log(e.detail.volume); // 0–100
 });
@@ -87,6 +97,10 @@ el.addEventListener('fb-mute-toggle', e => { /* 静音切换 */ });
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPlaybackOrder | null} */
+const el = document.querySelector('fb-playback-order');
+if (!el) throw new Error('找不到 <fb-playback-order>');
+
 el.addEventListener('fb-order-change', e => {
   console.log(e.detail.order, e.detail.name);
 });

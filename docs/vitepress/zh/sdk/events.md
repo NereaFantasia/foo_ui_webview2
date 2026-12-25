@@ -124,7 +124,7 @@ fb.off('playback:time', handler);
 | panel:blur | 面板失去焦点 | - |
 | panel:visibilityChanged | DUI 面板可见性变化 | {visible} |
 | panel:configChanged | 面板配置变化 | {panelName, templateName, edgeStyle, transparentBackground, grabFocus, enableDragDrop, enableDevTools, urlOverride} |
-| ui:coloursChanged | Default UI 配色变化；仅 Default UI 面板 | - |
+| ui:coloursChanged | 宿主配色或深色模式变化；仅 Default UI 与 Columns UI 面板 | HostColourScheme，与 panel.getColours() 的返回值一致 |
 | ui:fontChanged | Default UI 字体变化；仅 Default UI 面板 | - |
 | ui:menuItemClicked | 菜单项点击 | {id, label} |
 | ui:toast | 通知消息 | {message, duration, type, position} |

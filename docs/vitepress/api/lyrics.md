@@ -81,7 +81,7 @@ Save lyrics to a sidecar file, an embedded tag, or both. A file save invalidates
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | Track path the lyrics belong to; a `\|subsong:N` suffix selects a subsong. Must not be empty. |
-| `lyrics` | `string` | Yes | Lyrics text to save. Must not be empty. |
+| `lyrics` | `string` | Yes | Lyrics text to save. An empty string fails with `INVALID_PARAMS`; to delete embedded lyrics, use `metadata.removeTag`. Must not be empty. |
 | `target` | `string[]` | No | Where to write: `file` (a sidecar next to the audio file), `embedded` (a tag in the file), or `all` for both; several entries write to each. Any other value fails with `INVALID_PARAMS`. Omitted means `file`. Must not be empty. |
 | `filename` | `string` | No | Exact file name, including any extension, for the `file` target. A non-empty value replaces the derived name and ignores `format`; empty means the default name. The same Windows filename rules and `INVALID_PARAMS` failure as `lyrics.get` apply. |
 | `tagName` | `string` | No | Tag the `embedded` target writes. Default: `"LYRICS"`. |

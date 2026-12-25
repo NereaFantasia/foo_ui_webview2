@@ -15,7 +15,9 @@ Install the npm dependency:
 npm install foo-webview-sdk
 ```
 
-Without access to the npm registry, download `foo-webview-sdk-<version>.tgz` from the release page and install that file, for example `npm install ./foo-webview-sdk-2.3.0.tgz`. It is the package as published to npm, attached to every release from 2.3.0 on.
+Run `npm ls foo-webview-sdk` to check the installed version. If the npm registry is not reachable, download `foo-webview-sdk-x.y.z.tgz` from the [release page](https://github.com/NereaFantasia/foo_ui_webview2/releases) of that version (2.3.0 and later) and save it in your theme project root. Run `npm install ./foo-webview-sdk-x.y.z.tgz` there.
+
+Both `fb.credential` and `fb.http.fetch` require version 2.4.0 or later of the component and the SDK.
 
 Import and initialize as needed. `registerComponents()` registers the `fb-*` custom elements, bound to the same SDK instance:
 

@@ -5,7 +5,7 @@ Starting with 2.0.0, foo_ui_webview2 follows [Semantic Versioning](https://semve
 ## Compatibility Commitments for 2.x
 
 - Existing methods, events, parameters, and response fields are never removed, renamed, or changed in type.
-- Optional parameters are never changed into required ones, and identical failure scenarios return consistent error codes.
+- Optional parameters stay optional. Across 2.x releases, the same call fails with the same error code under the same conditions.
 - New capabilities arrive strictly as new methods, events, optional parameters, or response fields.
 - Breaking changes are introduced only in the next major release (3.0.0), accompanied by migration guides in the changelog.
 - Discrepancies between runtime behavior and documentation contracts are resolved to match documentation facts. Such bug fixes are not treated as breaking changes, but are highlighted in the changelog.
@@ -21,8 +21,8 @@ APIs marked experimental in the documentation and SDK types (`@experimental`) ar
 ## Version Matching
 
 - The SDK (`foo-webview-sdk`) shares the plugin's major version: use 2.x SDK releases with 2.x plugin builds.
-- Newly introduced APIs document their minimum required version. Themes can query `plugin.version` via `config.getVersionInfo()` to verify host runtime capabilities.
-- The host rejects undeclared parameters: when an older 2.x host receives unknown parameters, calls fail explicitly with `INVALID_PARAMS` rather than silently ignoring them.
+- The [changelog](/changelog) lists the APIs each version introduces. Themes can query `plugin.version` via `config.getVersionInfo()` to verify host runtime capabilities.
+- For declared methods, an unknown parameter fails the call with `INVALID_PARAMS`, including when an older host receives a newer parameter. Keys beginning with `_` are reserved for the bridge and excluded from this check.
 - The MCP server (`foo-ui-webview2-mcp`) uses independent versioning and makes no compatibility commitments during 0.x.
 
 ## 1.x Legacy Branch {#_1-x}

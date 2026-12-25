@@ -1,5 +1,157 @@
 # 更新日志
 
+## v2.4.0（未发布）
+
+### 新功能
+
+#### 凭据
+- **主题可以保存 API 密钥、令牌与密码**：[`credential`](./api/credential.md) 命名空间为每个模板、开发服务器与 URL 页面分别保存凭据，按当前 Windows 用户加密，与 `config.*` 的存储分开。[`credential.create`](./api/credential.md#credential-create) 弹出宿主对话框请用户录入，对话框写明是哪个页面，并告知用户页面能读取所填内容。`credential.store`、`get`、`list` 与 `remove` 不弹对话框。SDK 封装为 [`fb.credential`](./sdk/credential.md)。已保存的凭据列在 首选项 > 显示 > WebView2 UI 中，可以删除；在那里重命名或删除模板时，它的凭据一并删除。
+
+#### HTTP
+- **页面可以申请访问本机上的服务**：[`http.requestLocalAccess`](./api/http.md#http-requestlocalaccess) 弹出对话框，写明页面、端点与页面给出的理由，例如本地 AI 模型的 `http://127.0.0.1:11434`。用户允许后，该模板、开发服务器或 URL 页面的 `http.fetch` 就能访问这个端点，不必为所有地址打开本地网络访问。获准的端点可在 首选项 > 显示 > WebView2 UI 中撤销；在那里重命名或删除模板时，它的授权一并移除。
+- **标准 `fetch` 与流式响应**：[`http.fetch`](./api/http.md#http-fetch) 可用任意请求方法发送请求，包括 WebDAV 的 `PROPFIND` 与 `MKCOL`，响应边收边以 [`http:fetchHead`](./api/events.md#http-fetchhead)、[`http:fetchChunk`](./api/events.md#http-fetchchunk) 与 [`http:fetchEnd`](./api/events.md#http-fetchend) 送达。SDK 的 [`fb.http.fetch`](./sdk/http.md#fetch-input-init) 按 WHATWG `fetch` 封装它，兑现原生 `Response`，可以作为 OpenAI 等官方 SDK 的 `fetch` 选项。服务器支持时使用 HTTP/2；同源重定向保留请求头；拒绝从 HTTPS 重定向到 HTTP。事件只发给发起请求的页面，该页面导航或关闭时请求随之取消。`fb.http.request()` 改为弃用，建议改用 `fb.http.fetch`，2.x 内照常可用。
+- **`http.fetch` 应答 HTTP 认证**：给出 `username` 与 `password`（[`http.fetch`](./api/http.md#http-fetch)，SDK 中放在 `init.fb2k`）时，服务器返回要求 Negotiate、NTLM、Digest 或 Basic 认证的 401，宿主应答一次并重发请求，适用于 WebDAV 服务器与 Windows 服务器。重定向到其他来源之后不再应答。带用户名的请求按模板或页面、来源与用户名使用各自的连接，已认证的连接不会被其他主题复用。
+- **`http.fetch` 可以上传与保存文件**：`bodyFile` 把文件作为请求体发送，`saveTo` 把 2xx 响应体写入文件，内容都不经过页面。传送进度由 [`http:fetchProgress`](./api/events.md#http-fetchprogress) 报告，SDK 把它交给 `init.fb2k.onProgress`。认证、本机服务授权与 HTTP/2 与其他 `http.fetch` 请求一样生效。`saveTo` 先写入 `<saveTo>.part`，请求失败时已有文件保持不变。
+
+#### DSP
+- **页面可以自绘并调整内置均衡器**：[`dsp.getEqualizer`](./api/dsp.md#dsp-getequalizer) 读取 foobar2000 内置均衡器是否在 DSP 链中及其 18 段增益，[`dsp.setEqualizer`](./api/dsp.md#dsp-setequalizer) 写入增益或启用、停用均衡器。增益为 −20 到 +20 的整数分贝，与原生均衡器面板一致。拖动滑块期间，foobar2000 2.25 及以上版本以较低延迟应用改动。原生面板、DSP 管理器或其他页面的改动经 [`audio:dspPresetChanged`](./api/events.md#audio-dsppresetchanged) 送达。
+- **打开 DSP 自己的设置对话框**：[`dsp.showConfig`](./api/dsp.md#dsp-showconfig) 打开当前 DSP 链中某一项的原生设置对话框，对话框关闭后才应答。对话框里的改动立即生效。
+
+#### 播放
+- **`playback:trackChanged` 带上曲目在播放列表中的位置**：曲目从播放列表的某一行起播时，[`playback:trackChanged`](./api/events.md#playback-trackchanged) 的载荷多出 `playlist`、`playlistGuid` 与 `index`，与随后调用 [`playback.getCurrentTrackIndex`](./api/playback.md#playback-getcurrenttrackindex) 得到的位置一致，页面不必在换曲后再查一次。曲目没有播放列表位置时，载荷里没有这三个字段。
+
+#### 播放列表
+- **插入曲目后可以选中新行并移动焦点**：[`playlist.insertTracks`](./api/playlist.md#playlist-inserttracks)、[`playlist.addHandles`](./api/playlist.md#playlist-addhandles)、[`library.addToPlaylist`](./api/library.md#library-addtoplaylist) 与 [`library.addListToPlaylist`](./api/library.md#library-addlisttoplaylist) 接受 `clearSelection`、`selectInserted` 与 `focusInserted`，含义与 [`dnd.prepareCopy`](./api/dnd.md#dnd-preparecopy) 的同名参数相同。三者缺省都为 `false`，选区与焦点保持不变。SDK 的对应方法新增可选参数 `options`。
+- **加入曲目时可以替换播放列表原有的内容**：[`library.addToPlaylist`](./api/library.md#library-addtoplaylist) 与 [`library.addListToPlaylist`](./api/library.md#library-addlisttoplaylist) 接受 `replace`，插入新曲目后移除原有的曲目，撤销一次即可恢复。锁须同时允许添加与删除，否则在任何改动之前以 `LOCKED` 失败；插入失败时原有的曲目保留。见[替换播放列表的内容](./api/library.md#replacing-the-content-of-a-playlist)。
+- **页面可以得知播放列表能否撤销、能否重做**：[`playlist.getUndoState`](./api/playlist.md#playlist-getundostate) 报告 `canUndo` 与 `canRedo`，这两个值变化时 [`playlist:undoStateChanged`](./api/events.md#playlist-undostatechanged) 再次送来，foobar2000 或其他组件造成的变化也会通知。撤销与重做按钮可以预先置灰。
+- **锁允许的改动可以经 API 进行**：改动播放列表曲目的方法只在列表拦下这类改动或锁拒绝这次改动时以 `LOCKED` 失败，与 foobar2000 自带的播放列表视图一致；此前带锁就失败。涉及重排（[`playlist.sort`](./api/playlist.md#playlist-sort)、`shuffle`、`reverse`、`reorder`、`moveTracks`）、添加（[`playlist.addPaths`](./api/playlist.md#playlist-addpaths)、`insertTracks`、`addHandles`、[`library.addToPlaylist`](./api/library.md#library-addtoplaylist)、[`queue.addPaths`](./api/queue.md#queue-addpaths)、[`playback.playPath`](./api/playback.md#playback-playpath) 等）与删除（[`playlist.removeTracks`](./api/playlist.md#playlist-removetracks)、`removeSelectedTracks`、`clear`、`replaceAllAndPlay`）。[`playlist.getLockInfo`](./api/playlist.md#playlist-getlockinfo) 以 `blockedOperations` 列出被拦下的操作，并报告 `canReorder`；`playlist.getAll`、`getActive` 与 `getPlaying` 在 `isLocked` 旁边报告 `canReorder`。自动播放列表的锁只在列表保持排序时拦截重排。JIT 影子列表与 `__webview_restore__` 列表例外：它们的曲目只由宿主改动，经 API 添加、删除与重排一律以 `LOCKED` 失败。2.4.0 之前的宿主不返回 `blockedOperations` 与 `canReorder`。先调用 `playlist.clear` 再添加曲目的页面需要留意：锁只禁止添加时，清空现在会成功，随后的添加以 `LOCKED` 失败。替换内容请使用上面的 `replace`，或先检查 `blockedOperations`。
+- **页面可以给播放列表加锁**：[`playlist.lock`](./api/playlist.md#playlist-lock) 让 foobar2000 拒绝对播放列表执行选定的操作（添加、删除、重排或替换曲目，改名，删除列表），无论由谁请求；[`playlist.unlock`](./api/playlist.md#playlist-unlock) 解除锁。锁在重启后保留。foobar2000 自带界面不标出哪些列表带锁，用户可以在 视图 > WebView2 UI > 解锁播放列表 中解除页面加的锁。这种锁在 `playlist.getLockInfo` 里报告 `pageLock`。SDK 方法为 `fb.playlist.lock` 与 `fb.playlist.unlock`。
+
+#### 拖放 <Badge type="warning" text="实验性" />
+- **拖入的曲目可以先解析，再加到指定位置**：[`dnd.resolveAsync`](./api/dnd.md#dnd-resolveasync) 把路径、曲目 handle 或播放列表行解析为宿主持有的结果，不改动播放列表。[`dnd.prepareCopy`](./api/dnd.md#dnd-preparecopy) 准备把结果加到播放列表末尾或指定位置，[`dnd.prepareNewPlaylistCopy`](./api/dnd.md#dnd-preparenewplaylistcopy) 准备新建列表，再由 [`dnd.commitCopy`](./api/dnd.md#dnd-commitcopy) 执行。插入到指定位置时，如果列表在页面读取之后有改动，以 `STALE_TARGET` 失败。每次最多接受 256 个路径或 handle，或 2048 行。见[解析路径或 handle](./sdk/dnd.md#解析路径或-handle)。
+- **播放列表行可以拖到其他列表或窗口**：`dnd.prepareCopy` 传入 `effect: 'move'` 时，在原列表内重排这些行，或把它们移到其他列表，确认插入之后才移除源行。列表行可以在主窗口与 popup 之间拖动。见[在窗口之间拖动行](./sdk/dnd.md#在窗口之间拖动行)。
+- **主窗口可以接收 foobar2000 的原生曲目对象**：调用 [`dnd.setReceiveEnabled`](./api/dnd.md#dnd-setreceiveenabled) 之后，带有原生曲目数据的拖动由宿主直接解析，不转成文件列表，因此保留子曲目与顺序。不支持其他窗口与宿主模式。见[原生接收](./sdk/dnd.md#原生接收)。
+- **页面可以得知正在拖入哪类文件**：[`dnd.getHoverSummary`](./api/dnd.md#dnd-gethoversummary) 按类型报告媒体文件、播放列表、压缩包、图片与文件夹的数量，不提供文件名，也不读取文件内容。
+
+#### 触摸
+- **页面收到的触摸不再是鼠标输入**：在触摸屏上，滑动可以滚动页面，点按触发点击，长按打开右键菜单，主窗口、popup、子窗口与面板都适用。此前所有触摸都以鼠标输入送达，滑动无法滚动。手指仍可通过 CSS `app-region: drag` 区域或 [`window.setDragRegions`](./api/window.md#window-setdragregions) 设置的区域移动窗口。在 `mousedown` 中调用 [`window.startDrag`](./api/window.md#window-startdrag) 或 [`window.startResize`](./api/window.md#window-startresize) 的页面需要改用 `pointerdown`：触摸时 `mousedown` 现在要到手指抬起后才触发。手指不会触发 HTML 拖放，横向滑动不会让页面前进或后退，双指捏合不会缩放页面。感谢 [@Wavechaser](https://github.com/Wavechaser) 报告并提供补丁。
+- **用鼠标事件实现拖动的控件需要改用指针事件才能响应触摸**：页面用 `mousedown` 与 `mousemove` 拖动的滑块、分隔条或列头，此前可以用手指拖动，因为触摸以鼠标输入送达。现在需要处理 `pointerdown`、`pointermove` 与 `pointerup`，并为该元素设置 `touch-action: none`。SDK 2.4.0 的 [`<fb-seek-bar>`](./components/progress.md#fb-seek-bar)、[`<fb-volume-control>`](./components/progress.md#fb-volume-control)、[`<fb-resizable-header>`](./components/playlist.md#fb-resizable-header) 与 [`<fb-playlist-tabs>`](./components/playlist.md#fb-playlist-tabs) 已改用指针事件，打包了旧版 SDK 的主题需要升级 SDK。
+
+#### 键盘
+- **按键组合接受 `KeyboardEvent.key` 的方向键名称**：[`keyboard.setReservedKeys`](./api/keyboard.md#keyboard-setreservedkeys) 与 [`keyboard.registerHotkey`](./api/keyboard.md#keyboard-registerhotkey) 除 `Up`、`Down`、`Left`、`Right` 外，也接受 `ArrowUp`、`ArrowDown`、`ArrowLeft`、`ArrowRight`。此前保留键列表中有这类名称时，整个列表以 `INVALID_PARAMS` 被拒绝。
+
+#### 队列
+- **宿主持有的列表中的曲目可以直接入队**：[`queue.insertNext`](./api/queue.md#queue-insertnext) 接受 `list`，即 [`library.createList`](./api/library.md#library-createlist) 返回的 `listId` 及可选的列表内序号，页面不必先把曲目加入播放列表。SDK 方法为 [`fb.queue.insertNextFromList`](./sdk/queue.md#insertnextfromlist-listid-indices-position)。
+
+#### 元数据
+- **流媒体曲目在 foobar2000 打开之前就能显示标题**：[`metadata.setBrowseInfo`](./api/metadata.md#metadata-setbrowseinfo) 为曲目设置不来自文件的字段，例如网络服务列出的地址的标题、艺人与时长。foobar2000 把它们作为浏览信息保存：文件的标签缺少某个字段时，它自己的视图、标题格式化与其他组件使用这些字段，打开文件之后它们仍然保留。`queue.get` 等宿主返回的曲目行不含这些字段。传给 `queue.insertNext` 或 `queue.addPaths` 的 URL 带上 `|subsong:0` 后缀时直接入队，不向服务器发出请求，页面可以一次加入大量这样的曲目。SDK 方法为 [`fb.metadata.setBrowseInfo`](./sdk/metadata.md#setbrowseinfo-tracks)。
+
+#### 主题安装
+- **启用主题后可以继续安装其他主题**：`视图 > WebView2 UI > 安装主题...` 安装 `.zip` 文件，并询问是否立即启用。在 首选项 > 显示 > WebView2 UI 页，新增的 `安装主题` 一组接受 `.zip` 文件或文件夹，可以单击按钮选取，也可以拖到页面上；新模板随即选中，单击 `应用` 后生效。DUI 与 CUI 同样适用。此前安装第二个主题需要手动把文件复制到模板文件夹。见[安装更多主题](./how-to/install-theme.md#安装更多主题)。
+- **内置引导页可以下载并安装默认主题**：“获取默认主题”中的“下载并安装”从 CNB 下载与本插件版本兼容的最新默认主题，核对发布方的签名与文件的 SHA-256 后安装，设为全局活动模板并立即加载。任何一步失败时，提示中附有下载页的链接。详见[从内置引导页安装](./how-to/install-theme.md#从内置引导页安装)。
+
+#### 本地媒体
+- **读取视频的内嵌字幕**：[`media.readSubtitleTrack`](./api/media.md#media-readsubtitletrack) 把 MP4 或 Matroska 文件里的一条文本字幕轨读成完整的 SRT、ASS 或 WebVTT 文本，页面可以用解析外挂字幕的同一套代码显示。ASS 保留样式与事件格式。Matroska 要扫描整个文件，同一文件的其他文本字幕轨一并取出备用。PGS、VobSub 等图片字幕不支持。SDK 封装为 `media.readSubtitleTrack(path, trackId)`。
+- **进度条预览帧**：[`media.getKeyframes`](./api/media.md#media-getkeyframes) 列出 MP4 或 Matroska 文件中一条视频轨的关键帧，附带编码字符串、解码配置以及每个关键帧的时间与字节范围。SDK 的 [`KeyframePreview`](./sdk/media.md#进度条预览) 用 WebCodecs 只解这些关键帧，给出任意位置的缩略图。其余缩略图在后台补齐，能软解时用软解；主画面以高于 1080p 的分辨率播放时暂停。
+- **[`MediaElementFollower`](./sdk/media.md#服务器提供的视频) 可以跟随 http(s) 地址**：`setSource` 原样加载 `http://` 或 `https://` 地址，例如主题本机后端提供的视频，并像本地文件一样让它跟随 foobar2000 的时钟。服务器须对页面来源允许匿名 CORS，并响应 Range 请求。出现网络错误后，`renew` 选项提供新地址，例如上游链接过期时。
+- **标题格式字段 `%webview_has_video%`**：文件含视频轨时为 `1`，可用于媒体库搜索与自动播放列表，例如 `%webview_has_video% IS 1`。只检查 MP4、QuickTime、Matroska 与 WebM 文件，在后台按需解析，结果跨重启保留，见[媒体 API](./api/media.md#标题格式字段-webview-has-video)。
+
+#### 面板
+- **页面可以读取宿主的配色**：[`panel.getColours`](./api/panel.md#panel-getcolours) 返回面板所在 Default UI 或 Columns UI 的文字、背景、选中项等颜色，格式为 `#RRGGBB`，并说明宿主是否处于深色模式。宿主换色时，[`ui:coloursChanged`](./api/events.md#ui-colourschanged) 送来新的配色。以前这个事件的载荷为空，且只发给 Default UI 面板；现在 Columns UI 面板也会收到。SDK 封装为 [`fb.panel.getColours()`](./sdk/panel.md#getcolours)。
+
+#### 窗口
+- **页面可以打开由自己直接渲染的原生窗口**：[`fb.ui.openChildWindow`](./sdk/ui.md#open-child-window) 打开的子窗口没有自己的页面与桥，页面把组件渲染进它的 `document`，状态与回调在同一个 JS 环境里，窗口之间不需要传消息。边框、背景材质、归属窗口与模态由宿主控制，适合设置对话框与编辑器。子窗口在页面导航或刷新时关闭。
+- **`window.getBounds` 与 `window.setBounds` 可以指定窗口**：[`window.getBounds`](./api/window.md#window-getbounds) 与 [`window.setBounds`](./api/window.md#window-setbounds) 增加可选的 `windowId`。按 id 指定 popup 时，面板里也能移动和缩放它。
+- **窗口拖边时可以保持宽高比**：[`window.setAspectRatio`](./api/window.md#window-setaspectratio) 让用户拖动边框调整主窗口或 popup 时，客户区保持给定的宽高比，适合视频窗口与只显示封面的迷你播放器。最小、最大尺寸仍然优先。SDK 封装为 [`fb.ui.setAspectRatio`](./sdk/ui.md#setaspectratio-ratio-windowid)。
+
+#### 文件
+- **对话框选中的路径对页面放行**：用户在 [`dialog.openFile`](./api/dialog.md#dialog-openfile)、`dialog.saveFile` 或 `dialog.openFolder` 里选中的文件或文件夹，即使位置规则会拒绝，发起调用的页面也能读取；`saveFile` 与 `openFolder` 选中的还能写入和删除。授权在页面导航、重新加载或关闭后失效，系统保护目录仍然拒绝。规则见[路径权限模型参考](./reference/permissions.md#对话框选中的路径)。
+
+### 变更
+
+#### 对话框
+- **对话框跟随 foobar2000 的深浅色**：[`dialog.confirm`](./api/dialog.md#dialog-confirm)、`http.requestLocalAccess` 的申请框，以及插件在首选项与主菜单中的确认框和提示框，都跟随 foobar2000 的深浅色。`dialog.confirm` 的按钮改为排成一行，不再是一列命令链接；对话框没有关闭按钮，Esc 键仍不能关闭它。
+
+#### 本地媒体
+- **[`media.getContainerInfo`](./api/media.md#media-getcontainerinfo) 报告更多视频轨的色彩与码率**：容器没有写色彩信息时，H.264 与 HEVC 视频轨的 `colorPrimaries`、`colorTransfer`、`colorMatrix` 与 `fullRange` 改从码流的序列参数集读取。不少 HDR 片源只在码流里标注 PQ 或 HLG，以前这几个字段会缺失。两处都有时以容器为准。MP4 视频轨没有声明平均码率时，`bitrate` 按样本总字节数除以轨道时长算出，FFmpeg 写出的文件常是这种情况。
+
+#### 安全
+- **下载与文件写入可以写到用户目录**：[`http.download`](./api/http.md#http-download) 的 `saveTo` 改按 [`FileWrite`](./reference/permissions.md#filewrite) 级别校验，与 `file.*` 的写入目标一致。此前它只接受 foobar2000 profile 与临时目录。在系统盘上，`FileWrite` 现在还接受用户的音乐、视频、图片、桌面、文档、下载与 OneDrive 文件夹，以及公共的音乐、视频、图片、文档与下载文件夹。页面也能读取这些公共文件夹。`foobar2000.exe` 所在的文件夹仍然只读，便携版的 profile 除外。
+- **用户文件夹本身不能被删除或移走**：[`file.delete`](./api/file.md#file-delete)、`file.deleteAsync`、`file.rename`，以及 `file.move` 与 `file.moveAsync` 的源路径改按新的 [`FileRemove`](./reference/permissions.md#fileremove) 级别校验。它与 `FileWrite` 相同，但用户的音乐、视频、图片、桌面、文档、下载与 OneDrive 文件夹，公共的音乐、视频、图片、文档与下载文件夹，以及包含它们的文件夹（例如盘符根目录）以 `PERMISSION_DENIED` 失败。这些文件夹里面的文件照常可以删除和移动。经目录联接搬到其他盘的用户文件夹同样受保护。
+- **能写入的位置也能读取**：在系统盘上，[`file.read`](./api/file.md#file-read)、`file.exists`、`file.list`、`file.getInfo`，`file.copy` 与 `file.copyAsync` 的源路径，以及 `http.fetch` 的 `bodyFile` 改按 [`MediaRead`](./reference/permissions.md#mediaread) 级别校验，媒体库监视目录内的路径与媒体库或播放列表中的曲目都能读取。此前 `file.write` 与 `file.move` 能处理这些位置，读取却被拒绝。
+
+#### 窗口
+- **落在所有显示器之外的 popup 移回屏幕上**：[`window.createPopup`](./api/window.md#window-createpopup)、[`window.setBounds`](./api/window.md#window-setbounds) 或 [`window.setPosition`](./api/window.md#window-setposition) 给 popup 的矩形不在任何显示器上时，popup 移进离它最近的显示器的工作区。主题保存的位置在拔掉显示器之后，不会再让窗口无法找回。主窗口照原坐标移动。
+- **主窗口被其他窗口完全挡住时，不再降低 WebView 的内存目标**：此前主窗口被前台窗口完全遮住后，插件把内存目标设为 Low。页面这时仍在运行，换出的内存很快重新调入，实际占用并不减少，切回窗口时还要再调入一次。
+- **主窗口隐藏后，页面默认继续运行**：首选项 `性能` 页的 `主窗口隐藏时深度挂起 WebView` 改为默认关闭。原来的设置不沿用，需要深度挂起的用户须重新勾选。窗口最小化、隐藏到托盘或锁屏期间，宿主事件与网络请求的回调照常执行，由主窗口页面驱动的桌面歌词等后台功能不再中断，处理器繁忙时也能及时响应。此前默认开启，页面脚本在此期间完全停止。浏览器仍会暂停动画并降低定时器的频率，见[页面在后台隐藏状态下的事件与调度考量](./how-to/background-mode.md#让页面在隐藏时也正常)。
+
+#### 托盘
+- **托盘单击立即执行**：双击动作为默认的 `followClick` 时，单击的原生动作（例如显示或隐藏主窗口）在松开鼠标时执行，此前要等系统双击间隔过后才执行。双击设为其他动作时仍会等待，以便双击取代单击。设置方法见 [`tray.setClickAction`](./api/tray.md#tray-setclickaction)。
+
+### 修复
+
+#### 模板
+- **切换模板或更新模板文件后，页面不再沿用旧的脚本、样式与图片**：两个模板含有同路径的文件时，例如都有 `app.js` 与 `style.css`，切换后页面此前可能仍使用前一个模板的文件，按 F5 也不能恢复，重启 foobar2000 才行。直接覆盖模板文件后按 F5 也是如此。现在切换模板、更改面板的模板或 URL、按 F5 与调用 [`window.reload`](./api/window.md#window-reload) 时，都先清空浏览器缓存再加载页面。页面自行调用的 `location.reload()` 不清空缓存。
+
+#### 文件与歌词
+- **写入未完成时报告失败**：磁盘写满等原因使写入中断时，[`file.write`](./api/file.md#file-write)、保存到文件的 [`metadata.embedArtwork`](./api/metadata.md#metadata-embedartwork)、`log.write` 与 `log.clear` 现在以 `OPERATION_FAILED` 失败。此前它们报告成功，磁盘上留下的却是截断的文件。覆盖已有文件时，给 `file.write` 传入 `atomic: true` 可以在失败时保留原内容。
+- **连续换曲时歌词缓存不再增长**：[`lyrics.get`](./api/lyrics.md#lyrics-get) 的结果在宿主中短暂缓存，过期的条目此前一直留在内存里，播放过的曲目越多，占用越大。现在写入新条目时会清除过期的条目。
+
+#### HTTP 与元数据探测
+- HTTP 请求或下载无法启动工作线程时，宿主现在会报告 `OPERATION_FAILED`。已收到回执的页面可从对应的 `http:response`、`http:downloadComplete` 或 `http:fetchEnd` 事件获取错误。
+- `metadata.cancelProbe` 返回 `cancelled: true` 时，`metadata:probeComplete` 也会报告取消。最后一项已计入结果时，取消返回 `cancelled: false`，即使页面尚未收到完成事件。
+
+#### SDK 与组件
+- 右键点击 `<fb-titlebar>` 时，系统菜单在指针处弹出。此前显示缩放不是 100% 时，菜单会偏离指针。
+- `fb-window-controls` 现在只显示“最大化”和“还原”中适用于当前窗口状态的按钮。入门主题也为独立主窗口提供了可拖动的标题栏和窗口按钮。
+- `fb.http.fetch` 在准备请求体期间收到取消信号时，会在提交请求前停止。指定 `saveTo` 且响应状态码为 204 或 205 时，调用会等待文件保存完成。
+- 点击或用鼠标拖动 `<fb-seek-bar>` 与 `<fb-volume-control>`，松开时只向宿主发送一次请求，也只派发一次 `fb-seek` 或 `fb-volume-change`。此前会重复一次。右键或中键点击这两个组件时，不再跳转或改变音量。
+- 用鼠标拖动 `<fb-playlist-tabs>` 的标签或标签右边缘后，不再激活该播放列表。
+- 宿主拒绝操作时，播放控制按钮和队列视图不再派发 `fb-next`、`fb-prev`、`fb-stop` 或 `fb-queue-remove`。
+
+#### 选区、队列与标题格式
+- `selection.get` 省略 `limit` 时，最后一页和超出选区的空页现在都返回 `hasMore: false`。选区超过 100 首时，`truncated` 仍为 `true`。
+- `queue.add` 和 `queue.addPaths` 的 `addedCount` 只计实际入队的曲目。队列已满时返回 0，`queue.addPaths` 仍会将曲目追加到播放列表。
+- [`queue.insertNext`](./api/queue.md#queue-insertnext) 插入后会超过队列上限（256 项）时，以 `INVALID_PARAMS` 失败，队列保持不变。此前原有的条目可能丢失，或者新曲目没有全部加入却报告成功。
+- `titleformat.evalFields` 和 `titleformat.evalFieldsBatch` 的首个表达式为空时，后续结果现在仍对应各自的字段名。
+
+#### 播放列表
+- **带锁的播放列表没有可撤销的改动时，撤销以 `NOT_FOUND` 失败**：[`playlist.undo`](./api/playlist.md#playlist-undo) 与 [`playlist.redo`](./api/playlist.md#playlist-redo) 此前在列表带锁时一律以 `LOCKED` 失败，例如自动播放列表。现在没有可撤销或可重做的改动时以 `NOT_FOUND` 失败，`LOCKED` 只表示锁拒绝了这次改动。
+
+#### 评分
+- **`rating.set` 在任何界面语言下都写入 foo_playcount 的统计**：此前宿主按中文与英文菜单名查找 foo_playcount 的评分命令。菜单名是其他语言时，评分写进了文件的 `RATING` 标签，统计里已有评分的曲目经 [`rating.get`](./api/rating.md#rating-get) 读到的仍是旧值。现在按命令的 GUID 查找，与界面语言无关。返回的 `menuPath` 改为命令名加子项，例如 `等级/4`。
+
+#### 本地媒体
+- **较慢的源与关键帧稀疏的视频不再一直卡在跳转中**：[`MediaElementFollower`](./sdk/media.md#跟随播放) 每 100 ms 检查一次误差，达到 250 ms 就跳转。跳转耗时超过这个时长时，例如从网络取数据的本机后端提供的长视频，或关键帧相隔数分钟、每次跳转都要从前一个关键帧解码的视频，每次检查都发起新的跳转，取消正在进行的那次，视频始终播不出来。现在进行中的跳转会等它完成；播放期间跳转时，落点比时钟提前上一次跳转所用的时间，最多 5 秒；元素落后不超过上一次跳转耗时的三倍，或超前不超过该耗时时，以 0.25–4 倍速追齐，不再跳转。
+
+#### 拖放
+- **拖出到 Chrome、Edge 等基于 Chromium 的程序时能收到文件**：此前把文件拖到这类程序（例如网页上的上传区域）时，目标收到的拖拽不带文件。现在宿主自行执行接受了 token 的拖出，并在结束时发送新增的 [`dnd:dragCompleted`](./api/events.md#dnd-dragcompleted)，`result` 为 `copy` 或 `none`。页面 `dragend` 的 `dataTransfer.dropEffect` 照旧报告同样的结果，[`dnd:dragEnded`](./api/events.md#dnd-dragended) 仍只在宿主拒绝时发送。SDK 方法为 [`fb.dnd.onDragCompleted`](./sdk/dnd.md#ondragcompleted-handler)。感谢 [@haroyamada](https://github.com/haroyamada) 报告。
+
+#### 面板
+- **从面板打开的 popup 可以控制自己的窗口**：foobar2000 使用默认界面（DUI）或 Columns UI 时，popup 页面调用 [`window.startDrag`](./api/window.md#window-startdrag)、`setAlwaysOnTop`、`setSize`、`setPosition` 等方法会以 `PANEL_MODE_UNSUPPORTED` 失败，而 [`window.getMode`](./api/window.md#window-getmode) 早已把它报告为独立窗口。现在这些调用作用于 popup 自身。面板也可以向接受 `windowId` 的方法（例如 [`window.setMinSize`](./api/window.md#window-setminsize)、`setAspectRatio`、`setResizable`）传入该参数，控制它打开的 popup 与子窗口。
+- **面板的透明区域在部分容器中不再发黑**：2.3.0 起，面板放在自绘背景的部分容器中时，页面没有绘制背景的区域可能显示为黑色，例如右侧与下方的边缘。面板现在让容器在屏幕外画出完整背景，再取面板所在的那一块；容器没有画到的区域显示宿主的背景色。背景不透明的面板直接使用宿主的背景色，不再向容器取背景。
+- **`panel.setConfig` 的改动会保留**：经 [`panel.setConfig`](./api/panel.md#panel-setconfig) 所做的改动现在能从 [`panel.getConfig`](./api/panel.md#panel-getconfig) 读到，并随面板配置一同保存。此前改动虽然生效，`panel.getConfig` 仍返回旧值，页面关闭的设置也无法再由页面重新打开。
+
+#### 窗口
+- **隐藏窗口后，桌面上原窗口位置不再有一块点不到的区域**：以下情况下，WebView2 的渲染窗此前会留在窗口原来的矩形里继续接收鼠标，桌面那一块看得见却点不到：用 `View → WebView2 UI → Show/Hide Window` 隐藏后台模式的窗口；后台模式的窗口在启动时保持隐藏；窗口隐藏在托盘期间 WebView2 浏览器进程退出，页面随之重建。现在这些情况下页面与隐藏到托盘时一样转为隐藏，渲染窗随之收起。后台模式的窗口隐藏期间，页面的 `document.visibilityState` 因此为 `hidden`。
+- **页面一直不应答时，窗口不再一直隐藏**：页面的服务器收下请求却不应答时，例如开发服务器卡住，主窗口与 popup 此前一直不显示。现在 WebView2 就绪后最多再等 1.5 秒就显示窗口，页面加载后内容随之出现。
+- **没有背景材质的窗口不再晚 1.5 秒显示**：背景材质为 `none` 的主窗口与 popup 此前在页面就绪后还要等 1.5 秒才显示。Windows 10 不支持 Mica 与 Acrylic，使用默认设置时也是如此。感谢 [@digitalfrost84](https://github.com/digitalfrost84) 找出这两处问题。
+- **无边框主窗口可以打开系统菜单**：默认的无边框主窗口此前没有系统菜单，右键点击拖动区没有反应，[`window.showSystemMenu`](./api/window.md#window-showsystemmenu) 以 `OPERATION_FAILED` 失败。现在两者都会打开菜单，菜单项按窗口当前的状态启用或置灰。
+- **popup 的系统菜单命令会执行**：右键点击无边框 popup 的拖动区可以打开系统菜单，但此前选中的命令没有效果。
+
+#### 任务栏
+- **更新单个缩略图按钮后，点击收起预览的设置不再丢失**：按钮设了 `dismissOnClick` 时，用 [`taskbar.updateButton`](./api/taskbar.md#taskbar-updatebutton) 更新它，之后点击不再收起缩略图预览。现在该设置保持不变。
+
+#### 文件
+- **`file.rename` 不再把文件移出所在目录**：新名称以盘符开头时（如 `c:name.txt`），[`file.rename`](./api/file.md#file-rename) 会把文件移到 foobar2000 在该盘的当前目录，那里不受写入校验限制。现在新名称含 `:` 时以 `INVALID_PARAMS` 失败。新路径还要通过 `FileWrite` 校验，未通过时以 `PERMISSION_DENIED` 失败。[`metadata.embedArtwork`](./api/metadata.md#metadata-embedartwork) 的 `filename` 含 `:` 时同样以 `INVALID_PARAMS` 失败，[`log.write`](./api/log.md#log-write) 的 `file` 含 `:` 时改写入 `webview_ui.log`。
+
+#### CUE 与多曲目文件
+- **带 `|subsong:N` 后缀的曲目的内嵌图片**：曲目路径带这个后缀时，[`metadata.embedArtwork`](./api/metadata.md#metadata-embedartwork) 的 `embedded` 目标与 [`metadata.removeEmbeddedArt`](./api/metadata.md#metadata-removeembeddedart) 以 `NOT_SUPPORTED` 失败，[`artwork.getAvailableTypes`](./api/artwork.md#artwork-getavailabletypes) 报告没有任何图片类型。现在它们剥离后缀、作用于文件本身，文件的各曲目共用这些图片。
+- **组件作用于曲目本身**：对 CUE 或多曲目文件里的曲目，`<fb-playlist-view>` 的星级评分写到了该文件的第一首，`<fb-lyrics-panel>`、`<fb-properties-panel>` 与 `<fb-waveform>` 显示的是第一首的歌词、属性与波形，播放换到同一文件的另一首时也不重新加载。现在它们使用曲目的 `handle`。
+- **`playlist.addPathsAsync` 只加入指定的那一首**：传入外挂 CUE 的 `|subsong:N` 路径时，[`playlist.addPathsAsync`](./api/playlist.md#playlist-addpathsasync) 此前会加入整张 CUE 的曲目。
+- **`playback.playPath` 的子曲目序号为负或过大**：[`playback.playPath`](./api/playback.md#playback-playpath) 传 `|subsong:-1` 或不小于 2147483648 的序号时，若文件展开为多首曲目，可能导致 foobar2000 崩溃。
+- **JIT 播放保留压缩包内曲目的子曲目序号**：路径本身含 `|` 的位置，例如压缩包内的曲目（`archive://…|track.nsf|subsong:3`），会丢失子曲目序号并解析失败。
+
 ## v2.3.0 (2026-12-03)
 
 ### 新功能

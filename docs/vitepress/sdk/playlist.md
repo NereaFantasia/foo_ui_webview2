@@ -166,7 +166,7 @@ console.log(`Added ${r.addedCount} tracks`);
 
 Signature: `fb.playlist.removeTracks(playlist: PlaylistRef, indices: number[], expectedVersion?: string): Promise<PlaylistRemoveTracksResponse>`
 
-Removes the specified track indices; indices past the last row, and negative ones, are ignored. Resolves with `PlaylistRemoveTracksResponse`; a locked playlist fails with `LOCKED`.
+Removes the specified track indices; indices past the last row, and negative ones, are ignored. Resolves with `PlaylistRemoveTracksResponse`; a playlist that blocks removing tracks, or whose lock refuses the change, fails with `LOCKED`.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -271,7 +271,7 @@ await fb.playlist.addSequential(0, paths); // Preserve insertion order
 
 ## addHandles(index, handles)
 
-Signature: `fb.playlist.addHandles(index: PlaylistRef, handles: PlaylistHandleRef[]): Promise<PlaylistAddHandlesResponse>`
+Signature: `fb.playlist.addHandles(playlist: PlaylistRef, handles: PlaylistHandleRef[], options?: InsertedRowOptions): Promise<PlaylistAddHandlesResponse>`
 
 Adds tracks by reference, without expanding folders or cue sheets. Each `PlaylistHandleRef` is a path with an optional `|subsong:N` suffix, or `{ path, subsong }`. Unusable entries are counted in `invalidCount`; when none is usable the call fails with `NOT_FOUND`.
 
@@ -279,6 +279,7 @@ Adds tracks by reference, without expanding folders or cue sheets. Each `Playlis
 | --- | --- | --- |
 | `index` | `number` | Playlist index |
 | `handles` | `PlaylistHandleRef[]` | Tracks to append |
+| `options` | `InsertedRowOptions` | Optional. `clearSelection` clears the previous selection, `selectInserted` selects the new rows and `focusInserted` focuses the first new row, without activating the playlist or starting playback. Each defaults to `false` |
 
 ```javascript
 await fb.playlist.addHandles(0, [
@@ -289,7 +290,7 @@ await fb.playlist.addHandles(0, [
 
 ## insertTracks(index, insertIndex, handles)
 
-Signature: `fb.playlist.insertTracks(playlist: PlaylistRef, insertIndex: number, handles: PlaylistHandleRef[], expectedVersion?: string): Promise<PlaylistInsertTracksResponse>`
+Signature: `fb.playlist.insertTracks(playlist: PlaylistRef, insertIndex: number, handles: PlaylistHandleRef[], expectedVersion?: string, options?: InsertedRowOptions): Promise<PlaylistInsertTracksResponse>`
 
 Inserts tracks before row `insertIndex`; past the last row, they are appended. Resolves with `PlaylistInsertTracksResponse`.
 
@@ -298,6 +299,7 @@ Inserts tracks before row `insertIndex`; past the last row, they are appended. R
 | `index` | `number` | Playlist index |
 | `insertIndex` | `number` | Insertion position |
 | `handles` | `PlaylistHandleRef[]` | Tracks to insert, as for `addHandles()` |
+| `options` | `InsertedRowOptions` | Optional. `clearSelection` clears the previous selection, `selectInserted` selects the new rows and `focusInserted` focuses the first new row, without activating the playlist or starting playback. Each defaults to `false` |
 
 ```javascript
 await fb.playlist.insertTracks(0, 5, handles);
@@ -307,7 +309,7 @@ await fb.playlist.insertTracks(0, 5, handles);
 
 Signature: `fb.playlist.removeSelectedTracks(index: PlaylistRef): Promise<PlaylistRemoveSelectedTracksResponse>`
 
-Removes the selected rows from the playlist, saving an undo point first. A locked playlist fails with `LOCKED`.
+Removes the selected rows from the playlist, saving an undo point first. A playlist that blocks removing tracks, or whose lock refuses the change, fails with `LOCKED`.
 
 ```javascript
 await fb.playlist.removeSelectedTracks(0);
@@ -430,6 +432,21 @@ Undoes or redoes a playlist operation.
 ```javascript
 await fb.playlist.undo(0);
 await fb.playlist.redo(0);
+```
+
+## getUndoState(index)
+
+Signature: `fb.playlist.getUndoState(index: PlaylistRef): Promise<PlaylistGetUndoStateResponse>`
+
+Reports whether the playlist has a change to undo (`canUndo`) and a change to redo (`canRedo`). A lock on the playlist can still refuse `undo` or `redo` while `canUndo` or `canRedo` is `true`. The [`playlist:undoStateChanged`](../api/events.md#playlist-undostatechanged) event carries the same fields whenever they change, including after changes made outside the page.
+
+```javascript
+const state = await fb.playlist.getUndoState(0);
+if (state.success) console.log(state.canUndo, state.canRedo);
+
+fb.on('playlist:undoStateChanged', ({ playlistGuid, canUndo, canRedo }) => {
+  console.log(playlistGuid, canUndo, canRedo);
+});
 ```
 
 ## Autoplaylists
@@ -623,18 +640,33 @@ Signature: `fb.playlist.isLocked(index: PlaylistRef): Promise<PlaylistIsLockedRe
 
 Signature: `fb.playlist.getLockInfo(index: PlaylistRef): Promise<PlaylistGetLockInfoResponse>`
 
-Gets playlist lock state or lock details.
+`isLocked` reports whether the playlist has a lock. `getLockInfo` lists the operations the lock controls in `blockedOperations`. For `defaultAction`, the lock can handle the action or allow normal playback. `canReorder` is true when reordering is allowed. An autoplaylist blocks reordering while it keeps itself sorted. Only the host can add, remove, reorder or replace tracks in the JIT shadow playlist and `__webview_restore__` playlists. `pageLock` indicates a lock placed by `lock()`.
 
 ```javascript
 const locked = await fb.playlist.isLocked(0);   // {isLocked}
-const info = await fb.playlist.getLockInfo(0);   // {playlist, isLocked}
+const info = await fb.playlist.getLockInfo(0);   // {playlist, playlistGuid, isLocked, canReorder, blockedOperations, pageLock}
+```
+
+## lock(index, operations?) / unlock(index)
+
+Signature: `fb.playlist.lock(index: PlaylistRef, operations?: readonly PageLockOperation[]): Promise<PlaylistLockResponse>`
+
+Signature: `fb.playlist.unlock(index: PlaylistRef): Promise<PlaylistUnlockResponse>`
+
+`lock` makes foobar2000 refuse the given operations on the playlist, whether foobar2000's user interface, another component or a method requests them. `operations` takes `add`, `remove`, `reorder`, `replace`, `rename` and `removePlaylist`; omitted, all six are refused. The lock is kept across restarts. Locking the playlist again replaces the operations. A playlist that another component already locks, such as an autoplaylist, fails with `LOCKED`.
+
+`unlock` removes the lock. The user can remove it as well, under View > WebView2 UI > Unlock Playlist, because foobar2000's own interface does not show which playlists are locked.
+
+```javascript
+await fb.playlist.lock(0, ['add', 'remove', 'rename', 'removePlaylist']);
+await fb.playlist.unlock(0);
 ```
 
 ## replaceAllAndPlay(options)
 
 Signature: `fb.playlist.replaceAllAndPlay(options: PlaylistReplaceAllAndPlayParams): Promise<PlaylistReplaceAllAndPlayResponse>`
 
-Clears a playlist, adds `paths` in the given order, makes the playlist active and plays or focuses `playIndex`. See [`playlist.replaceAllAndPlay`](../api/playlist.md#playlist-replaceallandplay) for the result and the failure cases.
+The host clears the playlist **before** resolving `paths`. If no tracks resolve, the call fails with `NOT_FOUND` and leaves the playlist empty. Set `stopFirst: false` to skip the initial stop. On success the host preserves path order, activates the playlist and plays or focuses `playIndex`. See [`playlist.replaceAllAndPlay`](../api/playlist.md#playlist-replaceallandplay) for other failure cases.
 
 | Parameter | Type | Description |
 | --- | --- | --- |

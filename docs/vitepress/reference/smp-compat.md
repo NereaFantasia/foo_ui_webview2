@@ -136,6 +136,22 @@ All return Promises.
 | `fb.IsLibraryEnabled()` | boolean | Library enabled |
 | `fb.IsMetadbInMediaLibrary(handle)` | boolean | Membership check |
 
+#### Selection
+
+In SMP, `fb.GetSelection()` returns the first selected handle or `null`, and `fb.GetSelections(flags)` returns a list. The compatibility layer exposes only `fb.GetSelection()`, which resolves to a list even when the selection is empty. To get the first handle or `null`, use `(await fb.GetSelection())[0] ?? null`.
+
+`fb.GetSelectionType()` uses different numbers for some sources. To distinguish the playing track from an unknown source, read `typeName` from [`selection.getType`](../api/selection.md#selection-gettype).
+
+| Source | SMP | Compatibility layer | `typeName` |
+| --- | --- | --- | --- |
+| Unknown | 0 | 0 | `unknown` |
+| Selected rows in the active playlist | 1 | 1 | `active_playlist_selection` |
+| Active playlist | 2 | 2 | `active_playlist` |
+| Playlist manager | 3 | 3 | `playlist_manager` |
+| Playing track | 4 | 0 | `now_playing` |
+| Keyboard shortcut list | 5 | 0 | `unknown` |
+| Media library viewer | 6 | 5 | `media_library_viewer` |
+
 ### Command methods (Promise)
 
 | Method | Notes |
@@ -249,6 +265,10 @@ unsub();
 | `on_library_items_added` | `library:itemsAdded` | `()` |
 | `on_library_items_removed` | `library:itemsRemoved` | `()` |
 | `on_library_items_changed` | `library:itemsModified` | `(undefined, fromHook)` |
+
+SMP passes a handle list to all three library callbacks. The compatibility layer omits the list, even for a single track. To identify the affected tracks, subscribe to the corresponding WebView2 event, for example with `fb.on('library:itemsAdded', handler)`.
+
+Each event reports the number of affected tracks in `count` and their handle strings in `handles`. When more than 5,000 tracks change at once, `truncated` is `true` and `handles` is empty. In that case, reload all the library data your page displays.
 
 **Audio / UI / window**
 
@@ -394,7 +414,16 @@ await fb.CopyHandleListToClipboard(myHandleList);
 | `fb.GetOutputDevices()` | `string` (JSON) | Get list of audio output devices |
 | `fb.SetOutputDevice(guid, deviceId)` | `void` | Set active audio output device |
 
-> `GetDSPPresets` / `GetOutputDevices` return JSON strings (matching SMP behavior) and must be parsed with `JSON.parse()`.
+Use `JSON.parse()` on the string returned by each query. The fields of each array entry differ from SMP.
+
+| Query | SMP fields | Compatibility layer fields |
+| --- | --- | --- |
+| `fb.GetOutputDevices()` | `name`, `output_id`, `device_id`, `active` | `name`, `outputId`, `deviceId`, `isCurrent`, `id` |
+| `fb.GetDSPPresets()` | `name`, `active` | `name`, `index` |
+
+For output devices, `isCurrent` corresponds to `active`. Pass both `outputId` and `deviceId` to `fb.SetOutputDevice()`. The extra `id` repeats `deviceId` and can be shared by devices from different output modules.
+
+DSP preset indices start at zero. To find the active preset, call [`config.getActiveDspPreset`](../api/config.md#config-getactivedsppreset). When `isActive` is `true`, match the returned `index` against the list. Otherwise no preset is selected.
 
 ```javascript
 const devices = JSON.parse(await fb.GetOutputDevices());
@@ -461,7 +490,7 @@ The context menu is constructed for the specified tracks. `cmd` is compared case
 
 ## utils object
 
-`sdk/smp/utils-compat.js` provides the SMP `utils` global object.
+Loading `dist/smp-compat.global.js` after `dist/bridge.global.js` installs `window.utils`. With ES modules, import `smpUtilsNamespace` from `foo-webview-sdk/smp-compat` or use the `utils` property returned by `bootstrapSmpCompat(fb)`.
 
 ### Pure JS Methods (no backend dependency)
 

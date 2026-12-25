@@ -1,5 +1,7 @@
 # G. Rating and Audio Settings
 
+[Register the components](./index.md) before running these examples. Each script runs independently after its HTML and selects the first matching element on the page.
+
 ## `<fb-rating>` {#fb-rating}
 
 Interactive star rating component. Activating the currently selected star clears the rating to 0.
@@ -21,6 +23,10 @@ Each `star` part exposes `data-value` and `aria-checked`. Filled or previewed st
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbRating | null} */
+const el = document.querySelector('fb-rating');
+if (!el) throw new Error('Missing <fb-rating>.');
+
 el.addEventListener('fb-rating-change', e => {
   console.log('Rating:', e.detail.value, 'path:', e.detail.path);
 });
@@ -43,6 +49,10 @@ Audio output device dropdown selector component.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbOutputSelector | null} */
+const el = document.querySelector('fb-output-selector');
+if (!el) throw new Error('Missing <fb-output-selector>.');
+
 el.addEventListener('fb-output-change', e => {
   console.log('Output device:', e.detail.index, e.detail.name);
   console.log('outputId:', e.detail.outputId, 'deviceId:', e.detail.deviceId);
@@ -66,6 +76,10 @@ DSP preset dropdown selector component.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbDspPresetSelector | null} */
+const el = document.querySelector('fb-dsp-preset-selector');
+if (!el) throw new Error('Missing <fb-dsp-preset-selector>.');
+
 el.addEventListener('fb-dsp-change', e => {
   console.log('DSP preset:', e.detail.index, e.detail.name);
 });
@@ -88,6 +102,10 @@ ReplayGain mode dropdown selector component.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbReplaygainSelector | null} */
+const el = document.querySelector('fb-replaygain-selector');
+if (!el) throw new Error('Missing <fb-replaygain-selector>.');
+
 el.addEventListener('fb-replaygain-change', e => {
   console.log('ReplayGain mode:', e.detail.mode);
 });

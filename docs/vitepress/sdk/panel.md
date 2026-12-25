@@ -35,6 +35,24 @@ const result = await fb.panel.setConfig({
 });
 ```
 
+## getColours()
+
+Signature: `fb.panel.getColours(): Promise<PanelGetColoursResponse>`
+
+Reports the current colours of the Default UI or Columns UI host that holds the panel. The response has `host` (`'dui'` or `'cui'`), `darkMode`, and `colours`, a `HostColours` whose values are `#RRGGBB` strings. `text`, `background`, and `selectionBackground` are always present; the other keys exist on only one host, as [HostColours](../reference/types.md#hostcolours) lists. On a standalone window the call fails with `code: 'NOT_FOUND'`.
+
+When the host's colours or dark mode change, `ui:coloursChanged` delivers the new scheme with the same fields.
+
+```javascript
+const apply = ({ colours }) => {
+	document.documentElement.style.setProperty('--host-text', colours.text);
+	document.documentElement.style.setProperty('--host-bg', colours.background);
+};
+const res = await fb.panel.getColours();
+if (res.success) apply(res);
+fb.on('ui:coloursChanged', apply);
+```
+
 ## Events
 
 Panel lifecycle and configuration changes use the `panel:*` event family. Subscribe through `fb.on()`:

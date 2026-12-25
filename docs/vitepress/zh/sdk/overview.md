@@ -38,11 +38,13 @@ if (fb.isAvailable()) {
 }
 ```
 
-若原生 bridge 初始化稍有延迟，可调用 `fb.ready()` 等待其就绪并 resolve。在非 foobar2000 宿主环境中，所有 API 调用均在 100 ms 后以 `{ success: false, code: 'NOT_SUPPORTED', error, details: { method } }` 响应，且不会派发任何事件。
+在浏览器中预览时，用 `fb.isAvailable()` 检查原生桥是否可用。宿主也会注入精简的 `window.fb`，仅凭该对象存在无法判断是否已加载完整 SDK。若原生桥延迟注入，SDK 会在 WebView2 中每隔 100 毫秒检查一次，最多检查 50 次。若始终未检测到原生桥，`fb.ready()` 会一直等待。宿主不可用时，通过 SDK 桥发起的调用会在 100 毫秒后返回 `{ success: false, code: 'NOT_SUPPORTED', error, details: { method } }`。
 
 ## 结果与失败
 
-各命名空间方法均 resolve 宿主返回的标准结果信封：成功时包含 `success: true` 与业务数据字段；失败时返回 `{ success: false, error, code, details? }`。业务调用失败不会触发 Promise rejection，列表查询亦不会在失败时静默替换为空数组。仅当请求被框架级直接拒绝（如方法未注册、处理函数抛出未捕获异常或 30 秒请求超时）时才会导致 Promise reject。唯一的例外是 [`fb.http.request()`](./http.md#request-url-options)：该方法采用异步任务等待模式，任何阶段失败均会 reject。
+`fb.player.getState()` 等方法成功时返回 `success: true` 和请求的数据，业务失败时返回 `success: false`、`error`、`code` 以及可选的 `details`。超时等[桥接错误](../reference/errors.md#framework-level-failures)可能导致 Promise 被拒绝。
+
+使用辅助方法时请核对返回类型。[`fb.http.request()`](./http.md#request-url-options) 收到拒绝回执或在客户端超时时抛出 `Error`。若 `http:response` 报告失败，可从 `error.response` 读取事件载荷。取消时，Promise 以 `signal.reason` 拒绝。[音频辅助方法](./audio.md)可能以任务结果或解码错误拒绝。[媒体库遍历](./library.md)可能只返回部分结果就结束。
 
 `unwrap(res)` 返回成功分支，`unwrap(res, key)` 返回其中一个字段；失败时两者都抛出带 `code` 与 `details` 的 `ApiCallError`。`<script>` 全局包里它们是 `fb.unwrap` 与 `fb.ApiCallError`。
 

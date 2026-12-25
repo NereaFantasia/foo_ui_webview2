@@ -138,13 +138,13 @@ MCP Server 启动
 
 ### 后台行为与 keep-alive
 
-为节省内存，组件默认在窗口**最小化**、**隐藏到托盘**或**锁屏**时挂起 WebView 页面（`visibilityState=hidden`、渲染暂停、定时器节流）。挂起的页面会破坏 CDP 自动化：截图因不再出帧而停摆，依赖 `requestAnimationFrame` 或定时器的调用可能撞上 30 秒超时。
+为节省资源，组件默认在窗口**最小化**、**隐藏到托盘**或**锁屏**时隐藏 WebView 页面（`visibilityState=hidden`、渲染暂停、定时器节流）。隐藏的页面会破坏 CDP 自动化：截图因不再出帧而停摆，依赖 `requestAnimationFrame` 或定时器的调用可能撞上 30 秒超时。
 
-开启 **Enable CDP remote debugging** 后，**Preferences → Advanced → Tools → WebView2 UI** 里的子开关 **Keep WebView active in background while CDP remote debugging is on (tray/minimize/lock)**（默认开启）会豁免上述挂起，让窗口最小化、托盘隐藏或锁屏期间 CDP 工具保持可用。若更在意后台省电可以关闭它，切换即时生效、无需重启。CDP 模式还会自动禁用 Chromium 的后台定时器节流。
+开启 **Enable CDP remote debugging** 后，**Preferences → Advanced → Tools → WebView2 UI** 里的子开关 **Keep WebView active in background while CDP remote debugging is on (tray/minimize/lock)**（默认开启）让页面在窗口最小化、托盘隐藏或锁屏期间保持可见，CDP 工具因此保持可用。若更在意后台省电可以关闭它，切换即时生效、无需重启。CDP 模式还会自动禁用 Chromium 的后台定时器节流。
 
 | 症状 | 可能原因 | 处理 |
 | --- | --- | --- |
-| 窗口最小化/托盘期间 `fb2k_page_inspect` 的 `screenshot` 超时 | 页面被挂起（keep-alive 已关闭） | 恢复窗口，或开启 keep-alive 子开关 |
+| 窗口最小化/托盘期间 `fb2k_page_inspect` 的 `screenshot` 超时 | 页面已隐藏（keep-alive 已关闭） | 恢复窗口，或开启 keep-alive 子开关 |
 | 后台约 5 分钟后调用开始卡顿 | 旧版本组件的后台定时器节流 | 更新组件；CDP 模式现已禁用节流 |
 | 工具作用在错误窗口（如托盘菜单 overlay） | 多个 page target 共享 9222 端口 | 设置 `FB2K_CDP_TARGET_URL`（如 `foo-ui-webview2.local`） |
 

@@ -49,7 +49,7 @@ The event carries no fields.
 ### audio:dspPresetChanged
 
 <!-- api-schema:begin event:audio:dspPresetChanged -->
-foobar2000's playback DSP chain changed, for example a DSP was added or a preset was loaded.
+foobar2000's playback DSP chain or the settings of one of its entries changed, for example a DSP was added, a preset was loaded or the equalizer's gains were edited. Changes made through `dsp` methods send it too.
 
 Sent to every window.
 
@@ -322,7 +322,7 @@ Sent to the page of the window or panel it concerns.
 ### dnd:dragEnded
 
 <!-- api-schema:begin event:dnd:dragEnded -->
-The host attached no files to a drag out of the window, decided at the moment the drag started. The drag itself goes on as an ordinary page drag without files, so a drop inside the page still works; the token text is blanked first, and in the rare case that it cannot be the drag is cancelled instead. It is not a completion notice: when the host accepts the token and hands the files over, nothing follows, and the page's own `dragend` reports the outcome through `dataTransfer.dropEffect` (`copy` when a target took the files, `none` when the drag was cancelled or refused). Only a drag that carried a drag token can cause it; a page dragging its own text, image or link never does.
+The host attached no files to a drag out of the window, decided at the moment the drag started. The drag itself goes on as an ordinary page drag without files, so a drop inside the page still works; the token text is blanked first, and in the rare case that it cannot be the drag is cancelled instead. When the host accepts the token, `dnd:dragCompleted` reports the outcome and this event is not sent. Only a drag that carried a drag token can cause it; a page dragging its own text, image or link never does.
 
 Sent to the page of the window or panel it concerns.
 
@@ -330,9 +330,23 @@ Sent to the page of the window or panel it concerns.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `result` | `"failed"` | Always `failed`: the host reports only refusals. |
+| `result` | `"failed"` | Always `failed`: the event reports only refusals. |
 | `code` | `"PERMISSION_DENIED" \| "INVALID_PARAMS" \| "OPERATION_FAILED"` | Why no files were attached: `PERMISSION_DENIED` when the token was unknown, expired, already spent, superseded by a later `prepareDrag` or minted for another window; `INVALID_PARAMS` when `dataTransfer.effectAllowed` was not exactly `copy`, which `dnd.applyDragToken` sets correctly; `OPERATION_FAILED` when the file list could not be attached to the drag. |
 | `error` | `string` | Human-readable error description; physical paths are omitted. |
+<!-- api-schema:end -->
+
+### dnd:dragCompleted
+
+<!-- api-schema:begin event:dnd:dragCompleted -->
+A drag out of the window whose token the host accepted has ended. The host runs such a drag itself with the files attached, and sends this event before it ends the page's drag, so the `dragend` that follows reports the same outcome in `dataTransfer.dropEffect`. The event and `dragend` travel separately; if the event arrives after `dragend`, that `dragend` reports `none` and this event is the authoritative result.
+
+Sent to the page of the window or panel it concerns.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `result` | `"copy" \| "none"` | `copy` when a drop target took the files; `none` when the drag was cancelled or no target accepted it. |
 <!-- api-schema:end -->
 
 ## file events
@@ -340,7 +354,7 @@ Sent to the page of the window or panel it concerns.
 ### file:opProgress
 
 <!-- api-schema:begin event:file:opProgress -->
-Results of a `file.copyAsync`, `file.moveAsync` or `file.deleteAsync` run, in batches: a batch goes out once 64 results are pending or 100 ms have passed since the previous one, and the last partial batch arrives before `file:opComplete`. Sent to the page that started the run; when that window is gone by then, to the main window's page.
+Batched results of `file.copyAsync`, `file.moveAsync` or `file.deleteAsync`. After each result the host sends the batch if it contains 64 results or at least 100 ms have elapsed since the previous batch. It sends remaining results before `file:opComplete`. The event goes to the calling window, or to the main window if the calling window has closed.
 
 Sent to the page that made the call.
 
@@ -423,6 +437,80 @@ Sent to the page that made the call.
 | `error` | `string` | Why the download failed; present on failure. |
 | `code` | `"INVALID_PARAMS" \| "PERMISSION_DENIED" \| "CANCELLED" \| "OPERATION_FAILED"` | The error code, as in `http:response`. Present on failure. |
 | `cancelled` | `boolean` | `true` when the download was cancelled by `http.abort`; absent otherwise. |
+<!-- api-schema:end -->
+
+### http:fetchHead
+
+<!-- api-schema:begin event:http:fetchHead -->
+The status and headers of an `http.fetch` response, sent once before its body. Absent when the request fails before a response arrives.
+
+Sent to the page that made the call.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `requestId` | `string` | Id from the receipt. |
+| `status` | `integer` | HTTP status code. |
+| `headers` | `Record<string, string>` | Response headers. Names are lowercase, and the values of a repeated header are joined with `, `. `set-cookie` is in `setCookie` instead. |
+| `setCookie` | `string[]` | Values of the `Set-Cookie` headers, one per header. Absent when the response has none. |
+| `url` | `string` | URL of the response, after any redirects. |
+| `redirected` | `boolean` | Whether a redirect was followed. |
+| `protocol` | `"http/1.1" \| "h2" \| "h3"` | The HTTP version used for the response. |
+<!-- api-schema:end -->
+
+### http:fetchChunk
+
+<!-- api-schema:begin event:http:fetchChunk -->
+A piece of an `http.fetch` response body. The host merges small reads and sends a piece once 64 KiB has accumulated or 30 ms after the first unsent byte arrived.
+
+Sent to the page that made the call.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `requestId` | `string` | Id from the receipt. |
+| `seq` | `integer` | Position of this piece, counting from `0`. |
+| `data` | `string` | The bytes, Base64-encoded. |
+<!-- api-schema:end -->
+
+### http:fetchEnd
+
+<!-- api-schema:begin event:http:fetchEnd -->
+The final outcome of `http.fetch`, sent once after any response chunks. A worker startup failure is reported here with `OPERATION_FAILED`, without a preceding `http:fetchHead`.
+
+Sent to the page that made the call.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `requestId` | `string` | Id from the receipt. |
+| `success` | `boolean` | Whether the whole body arrived. A response with an error status such as `404` is a success. |
+| `bytes` | `integer` | Bytes of the response body received. |
+| `status` | `integer` | HTTP status of the redirect that `redirect: "error"` refused; absent otherwise. |
+| `path` | `string` | The `saveTo` path with its variables expanded; present when the body was written to it. |
+| `error` | `string` | Why the request failed; present on failure. |
+| `code` | `"INVALID_PARAMS" \| "PERMISSION_DENIED" \| "CANCELLED" \| "OPERATION_FAILED"` | The error code: `INVALID_PARAMS` for a URL that is not `http` or `https`, `PERMISSION_DENIED` for a network address the host setting does not allow, `CANCELLED` after `http.abort` or when the page navigated or closed, `OPERATION_FAILED` otherwise. Present on failure. |
+| `cancelled` | `boolean` | `true` when the request was cancelled; absent otherwise. |
+<!-- api-schema:end -->
+
+### http:fetchProgress
+
+<!-- api-schema:begin event:http:fetchProgress -->
+Progress of an `http.fetch` request with `bodyFile` or `saveTo`, sent at most every 100 ms and once more when a phase ends. Not sent while the page is suspended.
+
+Sent to the page that made the call.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `requestId` | `string` | Id from the receipt. |
+| `phase` | `"send" \| "receive"` | `send` while `bodyFile` is sent, `receive` while the body is written to `saveTo`. |
+| `bytes` | `integer` | Bytes moved so far in this phase. When the request is sent again, the `send` count starts over from `0`. |
+| `total` | `integer` | Bytes the phase will move: the file size for `send`, the response `Content-Length` for `receive`. Absent when the response has no `Content-Length`, which is also the case when the host decompressed it. |
 <!-- api-schema:end -->
 
 ## jitQueue events
@@ -668,7 +756,7 @@ Sent to the page that made the call.
 ### metadata:probeProgress
 
 <!-- api-schema:begin event:metadata:probeProgress -->
-Results of a `metadata.probeBatchAsync` run, in batches: a batch goes out once 64 results are pending or 100 ms have passed since the previous one, and the last partial batch arrives before `metadata:probeComplete`. A path the run was cancelled on or never reached is not reported. Sent to the page that started the probe; when that window is gone by then, to the main window's page.
+Batched results of `metadata.probeBatchAsync`. After each result the host sends the batch if it contains 64 results or at least 100 ms have elapsed since the previous batch. It sends remaining results before `metadata:probeComplete` and omits cancelled or unprocessed paths. The event goes to the calling window, or to the main window if the calling window has closed.
 
 Sent to the page that made the call.
 
@@ -714,7 +802,7 @@ Sent to the page that made the call.
 ### metadata:writeComplete
 
 <!-- api-schema:begin event:metadata:writeComplete -->
-A tag write queued by `metadata.write`, `metadata.writeBatch`, `metadata.removeTag` or `metadata.removeField` finished. Every window receives it.
+A background tag write finished. All windows receive this event, including for embedded lyrics saved by `lyrics.save` and ratings written to file tags by `rating.set`.
 
 Sent to every window.
 
@@ -722,8 +810,8 @@ Sent to every window.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `operation` | `"write" \| "removeTag"` | `write` for `metadata.write` and `metadata.writeBatch`, `removeTag` for `metadata.removeTag` and `metadata.removeField`. |
-| `path` | `string` | The path as the call gave it, suffix included. |
+| `operation` | `"write" \| "removeTag"` | `removeTag` for `metadata.removeTag` and `metadata.removeField`. `write` for `metadata.write`, `metadata.writeBatch`, embedded lyrics and rating tag writes. |
+| `path` | `string` | Path supplied to the write, including any subsong suffix. For a rating written to a file tag, this is the resolved track path, even when the receipt says `(current)`. |
 | `subsong` | `integer` | The subsong written: `cueIndex` when it is 0 or more, otherwise the one the path selects, otherwise `0`. |
 | `code` | `integer` | foobar2000's completion code: `0` success, `1` aborted, `2` errors. |
 | `success` | `boolean` | `true` when `code` is `0`. |
@@ -840,13 +928,13 @@ Sent to the page of the window or panel it concerns.
 ### playback:trackChanged
 
 <!-- api-schema:begin event:playback:trackChanged -->
-A track started playing: playback began, or moved on to another track. The payload is that track, the same row `playback.getCurrentTrack` answers with. A stream that announces a new title, as internet radio does, sends `playback:dynamicInfoTrack` instead.
+A track started playing: playback began, or moved on to another track. The payload is that track, the same row `playback.getCurrentTrack` answers with. When the track started from a playlist row, the payload also carries that row's location. A stream that announces a new title, as internet radio does, sends `playback:dynamicInfoTrack` instead.
 
 Sent to every window.
 
 **Payload**
 
-The payload is a [Track](../reference/types.md#track).
+The payload is a [LocatedTrack](../reference/types.md#locatedtrack).
 <!-- api-schema:end -->
 
 ### playback:edited
@@ -1333,6 +1421,23 @@ Sent to every window.
 | `locked` | `boolean` | Whether a lock is on it now. |
 <!-- api-schema:end -->
 
+### playlist:undoStateChanged
+
+<!-- api-schema:begin event:playlist:undoStateChanged -->
+A playlist's `canUndo` or `canRedo` changed. The host checks after each change to the playlist's tracks, including changes made by foobar2000 or other components, and sends this event after the events for those changes.
+
+Sent to every window.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `playlist` | `integer` | Index of the playlist. |
+| `playlistGuid` | `string` | Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. |
+| `canUndo` | `boolean` | Whether the playlist has a change to undo now. |
+| `canRedo` | `boolean` | Whether the playlist has a change to redo now. |
+<!-- api-schema:end -->
+
 ### playlist:addComplete
 
 <!-- api-schema:begin event:playlist:addComplete -->
@@ -1348,8 +1453,8 @@ Sent to every window.
 | `playlistGuid` | `string` | GUID of the playlist the call added to, as the call resolved it; still that playlist when it was moved meanwhile, and no longer anyone's when it was removed. |
 | `success` | `boolean` | Always `true`; `status` tells how the call ended. |
 | `status` | `"completed" \| "partial" \| "failed" \| "cancelled"` | `completed` when every track the paths resolved to was added. `partial` or `failed` when some or all of them were dropped, for the cause in `reason`; the dropped ones are normally the tracks expanded from playlist files and cue sheets, since plain files are added before the call returns. `cancelled` when the user cancelled the expansion; tracks added before that stay in the playlist. |
-| `reason` | `"targetRemoved" \| "locked"` | Why tracks were dropped: the playlist was removed (`targetRemoved`) or locked (`locked`) before they could be added. Present with `partial` and `failed`. |
-| `addedCount` | `integer` | Tracks added, after expanding playlists and cue sheets. Tracks dropped because the playlist was removed or locked before the expansion finished are not counted. |
+| `reason` | `"targetRemoved" \| "locked"` | Why tracks were dropped: the playlist was removed before they could be added (`targetRemoved`), or its lock refused them (`locked`). Present with `partial` and `failed`. |
+| `addedCount` | `integer` | Tracks added, after expanding playlists and cue sheets. Tracks dropped because the playlist was removed, or its lock refused them, are not counted. |
 | `totalCount` | `integer` | Paths the call accepted. |
 <!-- api-schema:end -->
 
@@ -1555,7 +1660,7 @@ Sent to every window.
 ### tray:doubleClick
 
 <!-- api-schema:begin event:tray:doubleClick -->
-The tray icon was double-clicked with the left button in the `event` click action.
+A left double-click on the tray icon. Emitted when the double-click action is `event`, or when it is `followClick` and the single-click action is `event`.
 
 Sent to every window.
 
@@ -1587,13 +1692,13 @@ Sent to every window.
 ### ui:coloursChanged
 
 <!-- api-schema:begin event:ui:coloursChanged -->
-The colours of foobar2000's Default UI changed. Only pages in this plugin's Default UI panels receive it, together with `system:themeChanged`; Columns UI panels and the plugin's own windows do not.
+The colours or dark mode of the host that holds the panel changed. The payload is the new scheme, as `panel.getColours` reports it. Only pages in this plugin's Default UI and Columns UI panels receive it; the plugin's own windows do not. Default UI panels receive `system:themeChanged` along with it.
 
 Sent to the page of the window or panel it concerns.
 
 **Payload**
 
-The event carries no fields.
+The payload is a [HostColourScheme](../reference/types.md#hostcolourscheme).
 <!-- api-schema:end -->
 
 ### ui:fontChanged

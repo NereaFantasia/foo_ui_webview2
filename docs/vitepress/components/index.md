@@ -11,7 +11,7 @@ The components follow unified architectural conventions that keep behavior decou
 - **Zero-style functional blocks**: Components contain only layout structure and flow rules, with no visual styling opinions (no `color`, `background`, `font`, `padding`, `margin`, `border-radius`, `box-shadow`, or `transition`). All visual aesthetics are defined by the host theme through CSS.
 - **CSS Part and Slot specifications**: Internal elements are exposed through kebab-case `part` attributes for styling via the `::part()` pseudo-element. Replaceable visual content (such as play/pause icons) is provided through `slot` elements.
 - **Read-only host attributes**: Internal runtime state is reflected outwards through read-only host attributes (e.g. `[playing]`, `[active]`, `[muted]`), enabling state-driven attribute selectors in theme CSS.
-- **Context menu separation**: Components never display native context menus directly on right click. Instead, they dispatch composed bubbling `CustomEvent`s containing screen coordinates and item context (such as `fb-track-context`, `fb-playlist-context`, `fb-queue-context`, and `fb-library-context`), allowing themes to surface custom menus through `ui.showCustomMenu`.
+- **Context menus**. Right-click events such as `fb-track-context` bubble across shadow boundaries. `detail.x` and `detail.y` are viewport coordinates in CSS pixels. A theme can open a menu with `ui.showCustomMenu`. With `native-context`, `<fb-playlist-tabs>` also opens a native menu after dispatching the event. `<fb-titlebar>` opens the system menu.
 
 ## Component Reference
 

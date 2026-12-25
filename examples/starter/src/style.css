@@ -13,15 +13,61 @@ body {
   place-items: center;
 }
 
+body:has(fb-titlebar:not([hidden])) {
+  grid-template-rows: auto 1fr;
+}
+
+fb-titlebar[hidden] {
+  display: none;
+}
+
+fb-titlebar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  width: 100%;
+  background: #202020;
+}
+
+fb-window-controls::part(controls) {
+  display: flex;
+}
+
+fb-window-controls::part(minimize-button),
+fb-window-controls::part(maximize-button),
+fb-window-controls::part(restore-icon),
+fb-window-controls::part(close-button) {
+  width: 46px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: inherit;
+}
+
+fb-window-controls:not([maximized])::part(restore-icon),
+fb-window-controls[maximized]::part(maximize-button) {
+  display: none;
+}
+
+fb-window-controls::part(minimize-button):hover,
+fb-window-controls::part(maximize-button):hover,
+fb-window-controls::part(restore-icon):hover {
+  background: #ffffff1a;
+}
+
+fb-window-controls::part(close-button):hover {
+  background: #c42b1c;
+}
+
 .player {
-  width: 320px;
+  width: min(320px, 100%);
   display: grid;
   gap: 16px;
 }
 
 .cover {
-  width: 320px;
-  height: 320px;
+  width: 100%;
+  aspect-ratio: 1;
   border-radius: 8px;
   overflow: hidden;
   background: #2b2b2b;

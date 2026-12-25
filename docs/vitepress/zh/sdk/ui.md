@@ -2,7 +2,7 @@
 
 `fb.ui` 封装了 `window.*` 底层 API 与 `ui.showContextMenu`、`ui.getModules`、`ui.setModule`，提供窗口管理与界面模块切换。方法都返回 Promise；除非条目另有说明，都作用于调用方窗口。
 
-`isFullscreen`、`isResizable`、`getMinSize` / `setMinSize`、`getMaxSize` / `setMaxSize`、`setResizable`、`setDarkMode`、`setFrameless` 以及全屏相关方法均支持可选的 `windowId` 参数，用于显式指定 `main` 或目标 popup 窗口；省略时默认作用于调用方所在窗口。
+`isFullscreen`、`isResizable`、`getMinSize` / `setMinSize`、`getMaxSize` / `setMaxSize`、`setAspectRatio`、`setResizable`、`setDarkMode`、`setFrameless` 以及全屏相关方法均支持可选的 `windowId` 参数，用于显式指定 `main` 或目标 popup 窗口；省略时默认作用于调用方所在窗口。
 
 ## 基本窗口控制
 
@@ -82,17 +82,17 @@ await fb.ui.reload();
 
 签名：`fb.ui.startDrag(): Promise<WindowStartDragResponse>`
 
-开始拖拽窗口（用于自定义标题栏）。在 `mousedown` 事件中调用。
+开始拖拽窗口（用于自定义标题栏）。在 `pointerdown` 事件中调用，鼠标与触摸都适用。触摸时 `mousedown` 在手指抬起后才触发，此时调用不起作用。
 
 ```javascript
-document.getElementById('titlebar').addEventListener('mousedown', () => {
-    fb.ui.startDrag();
+document.getElementById('titlebar').addEventListener('pointerdown', (e) => {
+    if (e.button === 0) fb.ui.startDrag();
 });
 ```
 
 ### startResize(edge)
 
-开始调整窗口大小。`edge` 为调整方向。与 `startDrag` 一样在 `mousedown` 事件中调用。
+开始调整窗口大小。`edge` 为调整方向。与 `startDrag` 一样在 `pointerdown` 事件中调用。
 
 签名：`fb.ui.startResize(edge: string): Promise<WindowStartResizeResponse>`
 
@@ -101,8 +101,8 @@ document.getElementById('titlebar').addEventListener('mousedown', () => {
 | edge | string | 是 | 要拖动的边或角：`left`、`right`、`top`、`bottom`、`topleft`、`topright`、`bottomleft`、`bottomright`；其他值按右下角处理 |
 
 ```javascript
-document.getElementById('resize-grip')?.addEventListener('mousedown', () => {
-    fb.ui.startResize('bottomright');
+document.getElementById('resize-grip')?.addEventListener('pointerdown', (e) => {
+    if (e.button === 0) fb.ui.startResize('bottomright');
 });
 ```
 
@@ -205,11 +205,11 @@ await fb.ui.setPosition(100, 100);
 await fb.ui.setSize(1280, 720);
 ```
 
-### getBounds()
+### getBounds(windowId?)
 
-获取窗口边界 `{x, y, width, height}`。
+获取窗口边界 `{x, y, width, height}`。`windowId` 为 `main` 或 popup 的 id；省略时取调用方窗口。
 
-签名：`fb.ui.getBounds(): Promise<WindowGetBoundsResponse>`
+签名：`fb.ui.getBounds(windowId?: string): Promise<WindowGetBoundsResponse>`
 
 ```javascript
 const res = await fb.ui.getBounds();
@@ -221,10 +221,17 @@ const { x, y, width, height } = res;
 
 签名：`fb.ui.setBounds(opts: WindowSetBoundsParams): Promise<WindowSetBoundsResponse>`
 
-一次性设置窗口的位置与尺寸。封装只发送 `x`、`y`、`width`、`height` 四个键，因此 `getBounds()` 返回的对象修改后可直接传回。
+移动窗口或调整窗口大小。省略 `windowId` 时操作调用方窗口。面板可通过 `windowId` 指定弹窗或子窗口。`getBounds(windowId)` 返回的矩形不含 ID，写回时要再次传入同一个 `windowId`。SDK 只发送 `windowId`、`x`、`y`、`width` 和 `height`。
 
 ```javascript
 await fb.ui.setBounds({ x: 100, y: 100, width: 1280, height: 720 });
+```
+
+```javascript
+async function movePopup(windowId) {
+    const bounds = fb.unwrap(await fb.ui.getBounds(windowId));
+    return fb.ui.setBounds({ ...bounds, windowId, x: bounds.x + 20 });
+}
 ```
 
 ### center()
@@ -281,6 +288,21 @@ const min = await fb.ui.getMinSize(); // {success, width, height, windowId}
 ```javascript
 await fb.ui.setMaxSize(1920, 1080);
 const max = await fb.ui.getMaxSize(); // {success, width, height, windowId}
+```
+
+### setAspectRatio(ratio, windowId?)
+
+用户拖边调整窗口大小时，让客户区保持给定的宽高比；`0` 取消锁定。约束规则见 [`window.setAspectRatio`](../api/window.md#window-setaspectratio)。
+
+签名：`fb.ui.setAspectRatio(ratio: number, windowId?: string): Promise<WindowSetAspectRatioResponse>`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| ratio | number | 是 | 客户区的宽除以高；`0` 取消锁定 |
+| windowId | string | 否 | 目标窗口 ID；省略时为调用方窗口 |
+
+```javascript
+await fb.ui.setAspectRatio(16 / 9);
 ```
 
 ### setResizable(resizable, windowId?)
@@ -410,14 +432,17 @@ await fb.ui.flashTaskbar(3); // 闪烁 3 次
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| x | number | 是 | 屏幕 X 坐标 |
-| y | number | 是 | 屏幕 Y 坐标 |
-| w | number | 否 | 标题栏区域宽度 |
-| h | number | 否 | 标题栏区域高度 |
+| x | number | 是 | 屏幕 X 坐标，物理像素 |
+| y | number | 是 | 屏幕 Y 坐标，物理像素 |
+| w | number | 否 | 要避开的区域的宽度，物理像素 |
+| h | number | 否 | 要避开的区域的高度，物理像素 |
 
 ```javascript
-await fb.ui.showSystemMenu(100, 32);
+const { x, y } = fb.unwrap(await fb.ui.getBounds());
+await fb.ui.showSystemMenu(x + 100, y + 32);
 ```
+
+由 CSS 像素换算的写法见 [`window.showSystemMenu`](../api/window.md#window-showsystemmenu)。
 
 ### showContextMenu(x?, y?)
 
@@ -790,6 +815,55 @@ await fb.ui.createPopup({
 4. 主程序默认值
 
 `behavior` 完整字段定义见 [`WindowPopupBehaviorPatch`](../api/window#window-setpopupbehavior)；`backdropPolicy` 见 [`WindowBackdropPolicyPatch`](../api/window#window-getbackdroppolicy)。
+
+### openChildWindow(options?) {#open-child-window}
+
+签名：`fb.ui.openChildWindow(options?: ChildWindowOptions): Promise<ChildWindowHandle>`
+
+打开一个由当前页面直接渲染的原生窗口，适合设置对话框、编辑器这类依附当前页面的窗口。子窗口没有自己的页面和桥：当前页面把组件渲染进它的 `document`，状态与回调都在同一个 JS 环境里，两个窗口之间不需要消息。边框、背景材质与归属窗口由宿主控制。
+
+| 选项 | 类型 | 说明 |
+| --- | --- | --- |
+| width / height | number | 外框尺寸，CSS 像素，含边框；缺省 400 × 300 |
+| left / top | number | 屏幕坐标，CSS 像素；省略时放在归属窗口中央 |
+| frame | boolean | 是否画原生边框与标题栏，缺省 `true`。无边框窗口用 CSS `app-region: drag` 划拖动区 |
+| backdrop | `'mica'` \| `'acrylic'` \| `'none'` | 背景材质；省略时同 popup 的缺省值 |
+| resizable | boolean | 用户能否调整大小，缺省 `true` |
+| modal | boolean | 为 `true` 时，子窗口显示期间归属窗口不可操作 |
+| title | string | 窗口标题 |
+
+返回的 `ChildWindowHandle`：
+
+| 字段 | 说明 |
+| --- | --- |
+| window | 子窗口的 `Window`，起始是与当前页面同源的空文档 |
+| windowId | 子窗口的 id，可传给 `setBounds`、`getBounds`、`focus`、`closePopup` 等接受 `windowId` 的方法 |
+| closed | 子窗口关闭后完成，不论由谁关闭 |
+
+- 子窗口归属当前页面所在的顶层窗口，始终在它上方，不进任务栏。
+- 当前页面导航或刷新时，子窗口随之关闭。
+- 关闭子窗口可以调用 `handle.window.close()` 或 `fb.ui.closePopup(handle.windowId)`。
+- 子窗口计入 8 个 popup 的上限。宿主 10 秒内没有建出窗口时以失败结束，例如已有 8 个 popup。
+- 子窗口与当前页面共用一个渲染线程，当前页面的长任务会阻塞子窗口。需要持续动画、或要在主页面刷新后继续存在的窗口用 `createPopup`。
+
+```javascript
+const child = await fb.ui.openChildWindow({
+    width: 560, height: 640,
+    frame: false, backdrop: 'mica', modal: true,
+    title: '设置',
+});
+child.window.document.body.textContent = '设置';
+await child.closed;
+```
+
+#### 在子窗口里渲染
+
+- **React**：用 `createPortal(content, child.window.document.body)`，组件仍在当前页面的组件树里，store 与上下文照常可用。`child.closed` 完成时卸载。
+- **Fluent UI React v9**：外层包 `RendererProvider`（`createDOMRenderer(child.window.document)`）与 `FluentProvider targetDocument={child.window.document}`，组件样式会写进子窗口。
+- **其他样式**：把当前文档 `<head>` 里的 `link[rel=stylesheet]` 与 `style` 克隆到子窗口，用 `MutationObserver` 跟随增删；`<html>`、`<body>` 上的 class 与 data 属性同步过去。
+- **全局对象**：键盘监听、点外部关闭、`matchMedia`、`requestAnimationFrame`、`ResizeObserver` 要用元素自己的 `ownerDocument.defaultView`，不用全局 `window` 与 `document`。
+- **跨环境判断**：子窗口里创建的元素属于子窗口的 JS 环境，当前页面的 `instanceof HTMLElement` 对它返回 `false`。
+- **Web Components**：自定义元素注册表按窗口划分，SDK 的 Web Components 不能直接放进子窗口。
 
 ### closePopup(windowId) / closeAllPopups()
 

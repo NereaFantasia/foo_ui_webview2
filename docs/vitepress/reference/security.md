@@ -57,26 +57,22 @@ The foobar2000 profile directory is exempt: a portable installation inside `C:\P
 
 Non-system drives are generally allowed for NAS / portable layouts.
 
+On the system drive, `file.read`, `file.exists`, `file.list`, `file.getInfo` and the source of `file.copy` also accept a path inside a media-library watch folder and a library or playlist track, the same as the methods that read media. Every place that `file.write` can write to is therefore readable as well.
+
 ## file.write
 
-`file.write`, `file.delete`, `file.mkdir`, the destination of `file.copy` and both ends of `file.move` are checked at the `FileWrite` level. System directories are refused, except the foobar2000 profile directory. Past that, a path is accepted when it is in the foobar2000 profile or temporary directory, inside a media-library watch folder, anywhere on a non-system drive (a drive letter; a UNC path does not count), or when it is a library or playlist track. This is the widest write channel a theme has; the permissions page lists every level.
+`file.write`, `file.mkdir`, the destination of `file.copy` and of `file.move`, and the `saveTo` of `http.download` are checked at the `FileWrite` level. `file.delete`, `file.rename` and the source of `file.move` are checked at the `FileRemove` level: `FileWrite`, except that a user folder itself, or a folder that contains one, cannot be deleted or moved. System directories are refused, except the foobar2000 profile directory. Past that, a path is accepted when it is in the foobar2000 profile or temporary directory, in a system-drive user folder that `file.read` allows other than the folder that contains `foobar2000.exe`, inside a media-library watch folder, anywhere on a non-system volume (including a remote share; a share on this computer follows its local target), or when it is a library or playlist track. This is the widest write channel a theme has; the permissions page lists every level.
 
-## http.get / http.post
+## HTTP requests
 
-SSRF protections reject:
+Every `http.*` method that sends a request refuses local destinations by default: loopback addresses and `localhost`, private ranges such as `10.x.x.x`, `172.16-31.x.x` and `192.168.x.x`, link-local `169.254.x.x`, and multicast and reserved addresses. An IPv4 address embedded in an IPv6 address counts as that IPv4 address. `http.fetch` also refuses `100.64.0.0/10`.
 
-- `localhost` / `127.x.x.x`
-- `192.168.x.x`
-- `10.x.x.x`
-- `172.16-31.x.x`
-- `169.254.x.x`
-- `::1`
+A host name is checked against every address it resolves to. On a direct connection, the address actually connected to is checked as well, so DNS rebinding cannot reach a local address. Each redirect is checked the same way.
 
-::: tip Enabling local-network access
-**Preferences → Advanced → Tools → WebView UI → Allow local network access**
+Local destinations can be allowed in two ways:
 
-Pages cannot change this setting or the invalid-certificate setting: `config.setAdvancedConfigValue` fails with `PERMISSION_DENIED` for them.
-:::
+- The user turns on **Preferences → Advanced → Tools → WebView UI → Allow local network access**. Every `http.*` request can then reach every local address. Pages cannot change this setting or the invalid-certificate setting: `config.setAdvancedConfigValue` fails with `PERMISSION_DENIED` for them.
+- A page calls [`http.requestLocalAccess`](../api/http.md#http-requestlocalaccess) to ask the user for one endpoint on this computer, such as `http://127.0.0.1:11434`. The permission applies to `http.fetch` only and is kept per template, development server or URL page.
 
 ## DevTools
 

@@ -29,7 +29,7 @@ const result = await fb2k.invoke('config.export');
 ### config.get
 
 <!-- api-schema:begin config.get -->
-Read the value stored under a key. A key that is not there is not an error: `found` is `false` and `value` is `default`, or `null` when no default was given.
+Read the value stored under a key. A key that is not there is not an error: `found` is `false` and `value` is `default`, or `null` when no default was given. When the store cannot be read, the call fails with `OPERATION_FAILED`; the key may still hold a value, which a `config.set` with defaults would replace.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

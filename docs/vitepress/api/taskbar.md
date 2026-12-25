@@ -7,7 +7,7 @@ Provides Windows taskbar integration, including thumbnail toolbars, progress dis
 ### taskbar.flash
 
 <!-- api-schema:begin taskbar.flash -->
-Flash the taskbar button to draw attention.
+Flash the taskbar button to draw attention. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ await fb2k.invoke('taskbar.flash', { count: 3 });
 ### taskbar.setOverlayIcon
 
 <!-- api-schema:begin taskbar.setOverlayIcon -->
-Draw a small overlay badge on the taskbar button, or clear it.
+Draw a small overlay badge on the taskbar button, or clear it. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -38,18 +38,26 @@ Draw a small overlay badge on the taskbar button, or clear it.
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
-```js
-// icoBase64: raw Base64-encoded .ico file bytes
-await fb2k.invoke('taskbar.setOverlayIcon', { icon: icoBase64, description: 'Paused' });
+Save a valid `playing.ico` file in the foobar2000 profile folder. A binary read returns the Base64 string expected by `icon`.
 
-// clear the overlay
-await fb2k.invoke('taskbar.setOverlayIcon', { icon: '' });
+```js
+const file = await fb2k.invoke('file.read', { path: '%profile%\\playing.ico', encoding: 'binary' });
+if (file.success === false) throw new Error(file.error);
+if (!file.content) throw new Error('playing.ico is empty');
+
+fb2k.on('playback:stateChanged', ({ state }) => {
+    if (state === 'playing') {
+        fb2k.invoke('taskbar.setOverlayIcon', { icon: file.content, description: 'Playing' });
+    } else {
+        fb2k.invoke('taskbar.setOverlayIcon', { icon: '' });
+    }
+});
 ```
 
 ### taskbar.setProgress
 
 <!-- api-schema:begin taskbar.setProgress -->
-Set the progress bar drawn on the taskbar button. Once a theme sets it, the plugin stops mirroring playback progress there until the next playback state change.
+Set the progress bar drawn on the taskbar button. Once a theme sets it, the plugin stops mirroring playback progress there until the next playback state change. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -78,11 +86,11 @@ await fb2k.invoke('taskbar.setProgress', { state: 'normal', value: 0.42 });
 ### taskbar.setThumbnailButtons
 
 <!-- api-schema:begin taskbar.setThumbnailButtons -->
-Install the thumbnail toolbar shown on the taskbar preview. Windows lets a window install it once; change the buttons afterwards with `taskbar.updateButton`.
+Set the complete list of thumbnail buttons. Call again to replace the list, or use `taskbar.updateButton` to change one button. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `buttons` | `ThumbnailButton[]` | Yes | Buttons in display order, at most seven. A longer list fails the whole call; it is never truncated. |
+| `buttons` | `ThumbnailButton[]` | Yes | Buttons in display order. A list over the limit fails the whole call. At most 7 items. |
 | `buttons[].id` | `string` | Yes | Identifier reported by `taskbar:buttonClicked` and used by `taskbar.updateButton`. Must not be empty. |
 | `buttons[].icon` | `string \| null` | No | Button icon as raw Base64 of an `.ico` file, without a prefix. Empty, `null` or omitted uses the foobar2000 main icon. |
 | `buttons[].tooltip` | `string` | No | Hover text. Default: `""`. |
@@ -110,7 +118,7 @@ await fb2k.invoke('taskbar.setThumbnailButtons', {
 ### taskbar.updateButton
 
 <!-- api-schema:begin taskbar.updateButton -->
-Update one installed thumbnail button in place. Buttons cannot be added or removed.
+Update one thumbnail button by ID. To add or remove buttons, use `taskbar.setThumbnailButtons`. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

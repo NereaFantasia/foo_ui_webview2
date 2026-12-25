@@ -46,7 +46,7 @@ Every button `icon` uses raw Base64-encoded `.ico` file bytes. PNG, JPEG, SVG,
 Data URLs, and the `file.write`-specific `base64:` marker are not accepted icon
 representations. Invalid values may fall back to a default icon.
 
-Installs the thumbnail toolbar once for the window. Use `updateButton(options)` for later state changes; it cannot add or remove buttons. Button clicks emit `taskbar:buttonClicked` with `{ id }`. `setProgress({ state, value? })` accepts `none`, `indeterminate`, `normal`, `error`, or `paused`; `value` is a 0-1 fraction for determinate states.
+`setThumbnailButtons()` sets up to seven buttons and replaces the entire list on each call. `updateButton(options)` updates one existing button by ID. A click emits `taskbar:buttonClicked` with `{ id }`. `setProgress({ state, value? })` accepts `none`, `indeterminate`, `normal`, `error` or `paused`. For determinate progress, `value` ranges from 0 to 1.
 
 ```javascript
 const result = await fb.taskbar.setThumbnailButtons([

@@ -156,7 +156,7 @@ if (all.success === false) {
 
 签名：`fb.library.enumerateTracks(options?: LibraryEnumerateTracksOptions): AsyncGenerator<LibraryEnumerateTracksPage, LibraryEnumerateTracksSummary, void>`
 
-高层分页枚举器（异步生成器），内部基于 `getCount()` + `getAll()`。
+通过 `getCount()` 和 `getAll()` 分页遍历媒体库。计数失败时遍历结束，总数为 0。分页查询失败时返回一个空页，然后结束遍历。若需区分查询失败、媒体库为空和遍历结束，请直接调用这两个方法并检查 `success`。
 
 ```javascript
 for await (const page of fb.library.enumerateTracks({ pageSize: 500 })) {
@@ -194,7 +194,9 @@ if (r.found) console.log(r.title, r.artist);
 
 获取媒体库 `epoch`、`revision` 及指定修订号之后发生变化的 handle，用于本地增量同步。参数缺省或与当前记录不匹配时，返回 `resync: true` 与全量 handle。媒体库载入完成前以 `OPERATION_PENDING` 失败。使用说明见[本地副本的增量同步](../api/library.md#keeping-a-local-copy)。
 
-```javascript @ts-nocheck
+```javascript
+const mark = fb.unwrap(await fb.library.getChanges());
+// 下次同步时使用上一次保存的 epoch 和 revision
 const r = await fb.library.getChanges({ epoch: mark.epoch, since: mark.revision });
 if (r.success === false) throw new Error(r.error);
 const changed = r.resync ? [] : r.changed;
@@ -206,8 +208,10 @@ const changed = r.resync ? [] : r.changed;
 
 按给定顺序获取最多 5000 个 handle 对应的媒体库曲目行。不存在或未启用时的 handle 放入 `missing`。可选参数 `fields` 用于限定返回字段，用法同 `query()`。本方法在主线程逐个解析 handle，适合取少量变化的行；整库重建用 `search()` 翻页，做法见[本地副本的增量同步](../api/library.md#keeping-a-local-copy)。
 
-```javascript @ts-nocheck
-const r = await fb.library.getTracks(changed.slice(0, 5000), ['handle', 'title', 'album']);
+```javascript
+const page = fb.unwrap(await fb.library.search('ALL', 5, { fields: ['handle'] }));
+const handles = page.tracks.map(track => track.handle);
+const r = await fb.library.getTracks(handles, ['handle', 'title', 'album']);
 if (r.success === false) throw new Error(r.error);
 console.log(r.tracks.length, r.missing.length);
 ```
@@ -291,9 +295,11 @@ const sub = await fb.library.browseTree({
 
 签名：`fb.library.enumerateTree(options: LibraryEnumerateTreeOptions): AsyncGenerator<LibraryTreeBatch, LibraryEnumerateTreeSummary, void>`
 
-Root-aware 异步树遍历器（异步生成器），基于 `browseTree()` 实现 BFS/DFS 遍历。
+通过 `browseTree()` 广度优先或深度优先遍历指定的媒体库根目录。查询失败的节点计入已访问数量，但不产生结果批次。
 
 ```javascript
+const { roots } = fb.unwrap(await fb.library.getRoots());
+if (!roots.length) throw new Error('未找到媒体库根目录');
 for await (const batch of fb.library.enumerateTree({
   rootId: roots[0].id,
   strategy: 'bfs',
@@ -347,7 +353,7 @@ const root = await fb.library.browseDirectory('', false);
 
 > **已弃用**：Legacy API，基于 `browseDirectory()`。请使用 `getRoots()` + `browseTree()` + `enumerateTree()` 获取真实根。
 
-高层目录遍历器（异步生成器），支持 `bfs/dfs`。
+广度优先或深度优先遍历目录。查询失败时，该批次包含 `success: false` 和错误消息，不含 `code`。
 
 ```javascript
 for await (const node of fb.library.enumerateDirectories({ rootPath: '', strategy: 'bfs' })) {
@@ -459,14 +465,15 @@ const bad = await fb.library.query('artist HAS Beatles', undefined, 100, [
 
 ## addToPlaylist(paths, playlistIndex?)
 
-签名：`fb.library.addToPlaylist(paths: string[], playlistIndex?: PlaylistRef): Promise<LibraryAddToPlaylistResponse>`
+签名：`fb.library.addToPlaylist(paths: string[], playlist?: PlaylistRef, options?: InsertedRowOptions & { replace?: boolean }): Promise<LibraryAddToPlaylistResponse>`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | paths | string[] | 是 | 要追加的曲目路径，按此顺序；`\|subsong:N` 后缀选子曲目 |
 | playlistIndex | number \| string | 否 | 目标播放列表：序号，或 `fb.playlist.getAll()` 给出的 `guid`；省略时使用活动播放列表。跨异步生命周期调用时建议传入 `guid`，以避免列表并发增删导致目标错位 |
+| options | InsertedRowOptions | 否 | `clearSelection` 清除原有选区，`selectInserted` 选中新插入的行，`focusInserted` 把焦点移到第一条新行，不激活播放列表，也不开始播放。`replace` 在插入新曲目后移除列表原有的曲目，锁须同时允许添加与删除（需要 2.4.0 或更高版本的组件）。均缺省为 `false` |
 
-根据文件路径将曲目追加至指定播放列表。目标路径无需已收录于媒体库中，文件不存在时仍执行追加操作。响应里的 `added` 是添加的曲目数。已上锁的列表以 `LOCKED` 失败，不添加任何曲目；超出最后一个播放列表的序号以 `INVALID_INDEX` 失败，省略 `playlistIndex` 且没有活动播放列表时以 `NO_ACTIVE_ITEM` 失败。
+根据文件路径将曲目追加至指定播放列表。目标路径无需已收录于媒体库中，文件不存在时仍执行追加操作。响应里的 `added` 是添加的曲目数。列表拦下添加曲目或其锁拒绝加入时以 `LOCKED` 失败，不添加任何曲目；超出最后一个播放列表的序号以 `INVALID_INDEX` 失败，省略 `playlistIndex` 且没有活动播放列表时以 `NO_ACTIVE_ITEM` 失败。
 
 ```javascript
 await fb.library.addToPlaylist(['E:\\Music\\song.flac'], 0);
@@ -498,20 +505,39 @@ await fb.library.releaseList(listId);
 
 分页读取 `createList()` 创建的列表。行的形状同 `search()`，`index` 为曲目在列表中的位置。`options` 接受 `offset`、`limit`（默认 100）与 `fields`，规则同 `query()`。调用方文档不持有该 `listId` 时以 `NOT_FOUND` 失败。
 
-```javascript @ts-nocheck
-const page = await fb.library.getListTracks(listId, { offset: 100, limit: 100, fields: ['handle', 'title'] });
+```javascript
+const { listId } = fb.unwrap(await fb.library.createList('genre HAS rock'));
+try {
+  const page = fb.unwrap(await fb.library.getListTracks(listId, {
+    offset: 100, limit: 100, fields: ['handle', 'title']
+  }));
+  console.log(page.tracks);
+} finally {
+  await fb.library.releaseList(listId);
+}
 ```
 
 ## addListToPlaylist(listId, indices?, playlist?)
 
-签名：`fb.library.addListToPlaylist(listId: string, indices?: number[], playlist?: PlaylistRef): Promise<LibraryAddListToPlaylistResponse>`
+签名：`fb.library.addListToPlaylist(listId: string, indices?: number[], playlist?: PlaylistRef, options?: InsertedRowOptions & { replace?: boolean }): Promise<LibraryAddListToPlaylistResponse>`
 
 实验性 API，后续版本可能发生变化。
 
-把 `createList()` 创建的列表中的曲目追加到播放列表，默认为活动播放列表。`indices` 是曲目在列表中的位置，按此次序加入，可以重复；省略时按列表次序加入全部曲目。有位置超出列表范围时以 `INVALID_PARAMS` 失败，不加入任何曲目。目标播放列表与锁检查的规则同 `addToPlaylist()`。
+把 `createList()` 创建的列表中的曲目追加到播放列表，默认为活动播放列表。`indices` 是曲目在列表中的位置，按此次序加入，可以重复；省略时按列表次序加入全部曲目。有位置超出列表范围时以 `INVALID_PARAMS` 失败，不加入任何曲目。目标播放列表、锁检查与 `options` 的规则同 `addToPlaylist()`。列表为空时，`replace` 会清空播放列表。
 
-```javascript @ts-nocheck
-await fb.library.addListToPlaylist(listId, [0, 2, 5], 0);
+```javascript
+const { listId, total } = fb.unwrap(await fb.library.createList('genre HAS rock'));
+try {
+  if (total >= 6) {
+    fb.unwrap(await fb.library.addListToPlaylist(listId, [0, 2, 5], 0));
+  }
+  // 用整份列表替换第一个播放列表的内容
+  if (total > 0) {
+    fb.unwrap(await fb.library.addListToPlaylist(listId, undefined, 0, { replace: true }));
+  }
+} finally {
+  await fb.library.releaseList(listId);
+}
 ```
 
 ## releaseList(listId)
@@ -522,8 +548,10 @@ await fb.library.addListToPlaylist(listId, [0, 2, 5], 0);
 
 释放 `createList()` 创建的列表。调用方文档不持有该 `listId` 时不做任何事。
 
-```javascript @ts-nocheck
-await fb.library.releaseList(listId);
+```javascript
+const { listId, total } = fb.unwrap(await fb.library.createList('genre HAS rock'));
+console.log(total);
+fb.unwrap(await fb.library.releaseList(listId));
 ```
 
 ## getArtistAlbums(artist, limit?, options?)

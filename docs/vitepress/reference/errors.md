@@ -48,14 +48,17 @@ Background or async work may push a failure event payload:
 
 ### Framework-level failures
 
-Invalid requests or unknown methods are rejected by BridgeCore before a handler runs:
+The following failures reject the Promise with an `Error` instead of resolving with `success: false`. The error's `message` describes the failure, and its `code` property holds the code.
 
-```json
-{
-  "error": "Method not found: foo.bar",
-  "code": "METHOD_NOT_FOUND"
-}
-```
+| Cause | `code` |
+| --- | --- |
+| The method name is missing | `INVALID_REQUEST` |
+| The method does not exist | `METHOD_NOT_FOUND` |
+| `params` is not an object | `INVALID_PARAMS` |
+| The handler threw an exception | `INTERNAL_ERROR` |
+| The page origin is not trusted | `ORIGIN_DENIED` |
+| The call came from a subframe | `NOT_SUPPORTED` |
+| No answer arrived within 30 seconds | `TIMEOUT` |
 
 ### Timeouts
 
@@ -84,7 +87,9 @@ Invalid requests or unknown methods are rejected by BridgeCore before a handler 
 | Code | Meaning |
 | --- | --- |
 | `NOT_FOUND` | Resource does not exist |
-| `OPERATION_PENDING` | The media library is still loading |
+| `BUSY` | The subsystem or native operation is currently busy processing another task |
+| `RESOURCE_LIMIT` | Resource limit exceeded (payload size, item count, or concurrent handle limits) |
+| `OPERATION_PENDING` | Operation or ticket is still in progress (cannot be released until terminal), or the media library is still loading |
 | `STALE_TARGET` | Target version or state is outdated (optimistic concurrency conflict) |
 | `LOCKED` | Playlist or resource is locked |
 | `NOT_SUPPORTED` | The environment or the data does not support this operation |
@@ -148,9 +153,14 @@ import type { ErrorEnvelope, FailureEventPayload, ApiErrorCode, BaseResponse } f
 ## Handling examples
 
 ```javascript
-const result = await fb2k.invoke('library.browseTree', { rootId: 'invalid' });
-if (result.success === false) {
-  console.error(`Error [${result.code}]: ${result.error}`);
+try {
+  const result = await fb2k.invoke('library.browseTree', { rootId: 'invalid' });
+  if (result.success === false) {
+    console.error(`Error [${result.code}]: ${result.error}`);
+  }
+} catch (err) {
+  // Framework-level failure: unknown method, untrusted origin, timeout and so on
+  console.error(`Rejected [${err.code}]: ${err.message}`);
 }
 
 fb2k.on('audio:fullWaveformFailed', (event) => {
@@ -170,4 +180,3 @@ fb2k.on('http:response', (data) => {
 - Synchronous API failure responses consistently provide `success: false` and a human-readable `error` description.
 - Machine-readable `code` fields cover all standard error categories; consumers should branch on `code` rather than parsing error message strings, and treat `code` as optional when reading payloads from older hosts.
 - Artwork endpoints provide an additional `available` boolean field indicating cover image presence.
-- Both framework-level rejections and unhandled handler exceptions are packaged into standard error envelopes.

@@ -19,7 +19,7 @@ Broadcast an event to every window. Receivers get an event named `event` whose d
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `recipients` | `integer` | How many windows the event was sent to, counted from the open windows. |
+| `recipients` | `integer` | Number of windows targeted by the broadcast, excluding the sender when requested and identified. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->

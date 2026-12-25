@@ -123,7 +123,8 @@ fb.off('playback:time', handler);
 | `panel:focus` / `panel:blur` | Panel focus changes | Empty object |
 | `panel:visibilityChanged` | DUI panel visibility changes | `{ visible }` |
 | `panel:configChanged` | Panel configuration changes | `PanelConfigChangedPayload` |
-| `ui:coloursChanged` / `ui:fontChanged` | Default UI colours or fonts change; Default UI panels only | Empty object |
+| `ui:coloursChanged` | Host colours or dark mode change; Default UI and Columns UI panels only | `HostColourScheme`, as `panel.getColours()` reports it |
+| `ui:fontChanged` | Default UI fonts change; Default UI panels only | Empty object |
 | `ui:menuItemClicked` | A UI menu item is clicked | `{ id, label }` |
 | `ui:toast` | A toast is requested | `{ message, duration, type, position }` |
 | `system:themeChanged` | Default UI colours change, dark mode included; Default UI panels only. `darkMode` is Default UI's, which can differ from `system.getTheme()` | `{ darkMode }` |

@@ -352,12 +352,12 @@ When `encoding: 'binary'`, `content` contains a **raw Base64 payload** without a
 ### file.rename
 
 <!-- api-schema:begin file.rename -->
-Rename a file or directory within its parent directory. A path that does not exist fails with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`.
+Rename a file or directory within its parent directory. The new path must also pass the `FileWrite` check; when it does not, the call fails with `PERMISSION_DENIED`. A path that does not exist fails with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | File or directory to rename. Must not be empty. |
-| `newName` | `string` | Yes | New name, kept in the same directory. A name containing `/` or `\` fails with `INVALID_PARAMS`. Must not be empty. |
+| `newName` | `string` | Yes | New name, kept in the same directory. A name containing `/`, `\` or `:`, or made up of periods and spaces only (such as `..`), fails with `INVALID_PARAMS`. Must not be empty. |
 
 **Returns**
 
@@ -379,7 +379,7 @@ await fb2k.invoke('file.rename', {
 ### file.write
 
 <!-- api-schema:begin file.write -->
-Write text, or bytes decoded from Base64, to a file. Missing parent directories are created first.
+Write text, or bytes decoded from Base64, to a file. Missing parent directories are created first. A write that cannot be completed, for example because the disk is full, fails with `OPERATION_FAILED` and may leave the file truncated; `atomic` keeps the old content.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -437,7 +437,7 @@ One exception: the host resolves the target window on every emit, so once that w
 | `total` | `integer` | Entries accepted by the call; equals the receipt's `totalCount` |
 | `results` | `array<object>` | This batch only, not the cumulative list |
 
-Batched, never one event per entry: results accumulate until 64 are pending or 100 ms have passed since the previous batch, whichever comes first. The final partial batch always arrives before `file:opComplete`.
+After each result the host checks whether it has 64 pending results or at least 100 ms have elapsed since the last batch. Either condition sends the batch. A slow operation can delay the next check. Remaining results arrive before `file:opComplete`.
 
 Each `results` entry:
 
@@ -477,7 +477,7 @@ fb2k.on('file:opComplete', ({ operationId, successCount, cancelled }) => {
 
 ## File boundaries
 
-- File APIs expand `%profile%`, `%component%`, `%music%`, `%APPDATA%`, and `%TEMP%` before access. Each endpoint is validated against its registered `SecurityLevel` (`Read` for read endpoints, `FileWrite` for all `file.*` write endpoints); see the [Permissions reference](/reference/permissions). `file.write` creates missing parent directories, while `file.delete` defaults to the Recycle Bin.
+- File APIs expand `%profile%`, `%component%`, `%music%`, `%APPDATA%` and `%TEMP%` before access. Reads and copy sources use `MediaRead`. Deletes and the source paths of moves and renames use `FileRemove`. Write destinations use `FileWrite`. See the [Permissions reference](/reference/permissions). `file.write` creates missing parent directories. `file.delete` defaults to the Recycle Bin.
 - Every `file.*` failure returns a `code` alongside `error`. Failures originating in the filesystem also carry `details.value` (the raw Win32 error code). Neither `error` nor `details` ever contains a file path.
 - `file.list` returns bare names in non-recursive mode and full paths in recursive mode. `file.getInfo` returns `exists: false` as a successful result when a target does not exist.
 - Async batch operations (`copyAsync`, `moveAsync`, and `deleteAsync`) return a dispatch receipt; itemized results are delivered through `file:opProgress` and `file:opComplete` events targeted to the calling window. Event payloads include path references, whereas error envelopes and logs sanitize paths. Synchronous `file.copy`, `file.move`, and `file.delete` remain available for immediate operations.

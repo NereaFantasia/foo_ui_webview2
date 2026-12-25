@@ -77,8 +77,8 @@ if (r.found) {
 | `type` | `"now_playing" \| "active_playlist_selection" \| "active_playlist" \| "playlist_manager" \| "media_library_viewer" \| "unknown"` | 全局选区的数据来源类型 |
 | `handles` | `string[]` | 当前分页包含的曲目句柄列表（原生文件路径，子曲目序号大于 0 时附加 \|subsong:N） |
 | `offset` | `integer` | 实际生效的起始偏移量 |
-| `hasMore` | `boolean` | 当前页之后是否仍有后续选区条目 |
-| `truncated` | `boolean` | 是否触发了未指定 limit 时的 100 条自动截断限制（仅在省略 limit 且总选区超过 100 条时存在且固定为 true） |
+| `hasMore` | `boolean` | 当前页之后是否还有曲目。用此字段判断是否继续翻页 |
+| `truncated` | `boolean` | 省略 `limit` 且选区总数超过 100 时返回 `true`，包括最后一页。其他情况下省略 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->

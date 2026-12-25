@@ -38,11 +38,13 @@ if (fb.isAvailable()) {
 }
 ```
 
-`fb.ready()` resolves when a late-injected native bridge becomes available. In non-foobar2000 host environments, API calls resolve after 100 ms with `{ success: false, code: 'NOT_SUPPORTED', error, details: { method } }`, and events are not dispatched.
+Use `fb.isAvailable()` to check for the native bridge in a browser preview. The host can inject a limited `window.fb` without the full SDK. In WebView2, the SDK checks for late injection up to 50 times at 100 ms intervals. If it never detects the bridge, `fb.ready()` stays pending. A call through the SDK bridge without a host returns `{ success: false, code: 'NOT_SUPPORTED', error, details: { method } }` after 100 ms.
 
 ## Results and failures
 
-Every namespace method resolves with the host's standard envelope: `success: true` with data payload on success, or `{ success: false, error, code, details? }` on failure. Business-level errors do not reject the promise, and collection queries do not silently replace failures with empty arrays. Rejection occurs only when requests are refused by the framework (unknown method, uncaught handler exception, or 30 s timeout). The sole exception is [`fb.http.request()`](./http.md#request-url-options), which awaits async operation events and rejects on error.
+Methods such as `fb.player.getState()` resolve with `success: true` and the requested data or `success: false` with `error`, `code` and optional `details`. [Bridge errors](../reference/errors.md#framework-level-failures) such as a timeout can reject the promise.
+
+Check the return type of higher-level helpers. [`fb.http.request()`](./http.md#request-url-options) rejects with an `Error` for a refused request or a client timeout. A failed `http:response` is available as `error.response`. Cancellation rejects with `signal.reason`. [Audio helpers](./audio.md) can reject with a task result or a decoding error. [Library iterators](./library.md) can finish with partial results.
 
 `unwrap(res)` returns the success branch and `unwrap(res, key)` one field of it; for a failure both throw an `ApiCallError` carrying `code` and `details`. In the `<script>` bundle they are `fb.unwrap` and `fb.ApiCallError`.
 

@@ -1,15 +1,15 @@
 # fb.state 响应式状态
 
-`fb.state` 是一个自动同步的状态对象，通过订阅播放事件实时更新。适合 UI 绑定和状态轮询场景，无需手动调用 API 获取当前状态。
+`fb.state` 记录 SDK 收到的最新播放事件，初始值为各字段的默认值。若页面加载时已有曲目在播放，可调用 `fb.player.getState()` 和 `fb.player.getCurrentTrack()` 初始化界面。
 
 ## 属性
 
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
 | volume | number | 当前音量（0-100） |
-| isPlaying | boolean | 是否正在播放（含暂停状态） |
-| currentTrack | object \| null | 当前曲目信息（曲目切换时更新，停止时为 null） |
-| position | number | 当前播放位置（秒），约每 500ms 更新 |
+| isPlaying | boolean | 仅在播放状态为 `playing` 时为 `true`，暂停或停止时为 `false` |
+| currentTrack | `TrackInfo \| null` | 最近一次曲目切换事件报告的曲目。初始值为 `null`，停止播放后保留 |
+| position | number | 播放位置，单位为秒。所有窗口隐藏时，宿主跳过时间更新。 |
 
 ## 自动更新机制
 

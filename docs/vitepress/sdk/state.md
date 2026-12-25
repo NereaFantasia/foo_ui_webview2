@@ -1,6 +1,6 @@
 # fb.state Playback State Mirror
 
-`fb.state` is a plain mutable state object that the SDK keeps synchronized through playback events. It is convenient for imperative UI reads and polling without issuing an API call for every update.
+`fb.state` stores the latest playback events received by the SDK. It starts with default values. To display playback already in progress when the page loads, call `fb.player.getState()` and `fb.player.getCurrentTrack()` to initialize your UI.
 
 ## Properties
 
@@ -9,7 +9,7 @@
 | volume | number | Current output volume on a linear 0-100 scale |
 | isPlaying | boolean | `true` only when playback state is `'playing'`; paused and stopped states are `false` |
 | currentTrack | `TrackInfo \| null` | Most recently announced now-playing track. Initially `null`; stopping playback does not clear it |
-| position | number | Current playback position in seconds |
+| position | number | Playback position in seconds. The host skips time updates while all windows are hidden. |
 
 ## Automatic Updates
 

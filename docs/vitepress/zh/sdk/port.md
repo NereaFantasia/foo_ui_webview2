@@ -29,7 +29,7 @@ const { portId } = res;
 | portId | string | 是 | 发送端端口，须由当前窗口创建 |
 | message | JsonValue | 是 | 除 `null` 以外的任意 JSON 值 |
 
-向发送端口所在频道的其他全部端口广播消息，目标窗口将接收到 `port:message` 事件。响应中的 `recipients` 为成功接收事件的窗口数量。若发送端口属于其他窗口，操作以 `PERMISSION_DENIED` 错误拒绝；若端口不存在，以 `PORT_NOT_FOUND` 错误拒绝。
+向同一频道的其他端口发送 `port:message`。`recipients` 按成功投递的端口计数。同一窗口有两个接收端口时，计为 2。发送端口属于其他窗口时，调用以 `PERMISSION_DENIED` 失败。发送端口不存在时，调用以 `PORT_NOT_FOUND` 失败。
 
 ```javascript
 const res = await fb.port.connect('transport');

@@ -7,13 +7,13 @@ Provides native system dialogs for opening files, saving files, selecting folder
 ### dialog.confirm
 
 <!-- api-schema:begin dialog.confirm -->
-Show a modal task dialog with custom buttons. Escape and the close button do not dismiss it.
+Show a modal dialog with custom buttons. It follows the light or dark mode of foobar2000, has no close button, and Escape does not dismiss it.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `title` | `string` | No | Window title. Defaults to "Confirm", localized to the UI language. |
 | `message` | `string` | No | Body text. Default: `""`. |
-| `type` | `"info" \| "warning" \| "error" \| "question"` | No | Icon. The task dialog shows `question` with the information icon. Default: `"question"`. |
+| `type` | `"info" \| "warning" \| "error" \| "question"` | No | Icon. `question` shows the information icon. Default: `"question"`. |
 | `buttons` | `string[]` | No | Button labels, in order. Defaults to OK and Cancel, localized to the UI language. |
 | `defaultButton` | `integer` | No | Index of the initially focused button. Default: `0`. |
 
@@ -21,7 +21,7 @@ Show a modal task dialog with custom buttons. Escape and the close button do not
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `response` | `integer` | Zero-based index of the clicked button in `buttons`. `-1` only when not even the fallback message box could be shown. |
+| `response` | `integer` | Zero-based index of the clicked button in `buttons`. `-1` only when the dialog could not be shown. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
@@ -38,7 +38,7 @@ const { response } = res;
 ### dialog.openFile
 
 <!-- api-schema:begin dialog.openFile -->
-Show the system dialog for opening files.
+Show the system dialog for opening files. Until the calling page navigates, reloads or closes, it can read the chosen files even where the path rules would refuse them; system directories stay refused.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ const { canceled, filePaths } = res;
 ### dialog.openFolder
 
 <!-- api-schema:begin dialog.openFolder -->
-Show the system dialog for choosing a folder.
+Show the system dialog for choosing a folder. Until the calling page navigates, reloads or closes, it can read, write, delete and rename the chosen folder and everything in it even where the path rules would refuse them. System directories stay refused, and a user folder itself, or a folder that contains one, still cannot be deleted or moved.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -101,7 +101,7 @@ const { canceled, folderPath } = res;
 ### dialog.saveFile
 
 <!-- api-schema:begin dialog.saveFile -->
-Show the system dialog for saving a file.
+Show the system dialog for saving a file. Until the calling page navigates, reloads or closes, it can read, write and delete the chosen file even where the path rules would refuse it; system directories stay refused.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

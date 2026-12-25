@@ -21,7 +21,7 @@ Queue one or more tracks by their position in a playlist. Positions past the las
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `addedCount` | `integer` | How many rows were queued. |
+| `addedCount` | `integer` | Number of rows the queue accepted. A full queue accepts no rows and returns `0`. |
 | `queueCount` | `integer` | Queue length afterwards. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
@@ -41,11 +41,11 @@ await fb2k.invoke('queue.add', { track: 0 });
 ### queue.addPaths
 
 <!-- api-schema:begin queue.addPaths -->
-Queue tracks by path. Queueing needs playlist membership, so the paths are appended to a playlist first: by default a dedicated `[WebView Queue]` playlist, created when missing. A locked target playlist fails with `LOCKED`, and nothing is added or queued. The target is looked up again after the paths are resolved, as in `playlist.addPaths`: moved meanwhile, it still gets the tracks and `playlist` in the result is its new index; removed meanwhile, the call fails with `OPERATION_FAILED` and nothing is queued. A path the media-root check refuses fails the whole call with `PERMISSION_DENIED`. Paths that resolve to nothing are dropped; when none resolves the call fails with `NOT_FOUND`, the failure carrying `invalidCount`.
+Queue tracks by path. Queueing needs playlist membership, so the paths are appended to a playlist first: by default a dedicated `[WebView Queue]` playlist, created when missing. A target playlist that blocks adding tracks, as `playlist.getLockInfo` reports, or whose lock refuses them fails with `LOCKED`, and nothing is added or queued. The target is looked up again after the paths are resolved, as in `playlist.addPaths`: moved meanwhile, it still gets the tracks and `playlist` in the result is its new index; removed meanwhile, the call fails with `OPERATION_FAILED` and nothing is queued. A path the media-root check refuses fails the whole call with `PERMISSION_DENIED`. Paths that resolve to nothing are dropped; when none resolves the call fails with `NOT_FOUND`, the failure carrying `invalidCount`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | Yes | File paths or URLs, each optionally with a `\|subsong:N` suffix. Entries longer than 2048 characters are dropped and counted in `invalidCount`. Must not be empty. |
+| `paths` | `string[]` | Yes | File paths or URLs, each optionally with a `\|subsong:N` suffix. Entries longer than 2048 characters are dropped and counted in `invalidCount`. A path with the suffix is added as that track without being opened; foobar2000 opens a path without it to resolve it, which for a URL sends a request to its server. Must not be empty. |
 | `useQueuePlaylist` | `boolean` | No | Append to the dedicated `[WebView Queue]` playlist, creating it when missing. `false` uses `playlist`, or the active playlist when that is omitted too. Default: `true`. |
 | `playlist` | `integer` | No | Target playlist; read only when `useQueuePlaylist` is `false`. An index past the last playlist fails with `INVALID_INDEX`; with this and `playlistGuid` omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. At least `0`. |
 | `playlistGuid` | `string` | No | The target playlist's `guid`, instead of `playlist`; like `playlist` it is read only when `useQueuePlaylist` is `false`, and not checked at all otherwise. |
@@ -54,7 +54,7 @@ Queue tracks by path. Queueing needs playlist membership, so the paths are appen
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `addedCount` | `integer` | How many tracks were appended and queued. |
+| `addedCount` | `integer` | Number of tracks the queue accepted. Tracks that did not fit remain in the playlist. |
 | `invalidCount` | `integer` | Entries of `paths` dropped: empty ones, ones longer than 2048 characters, a `\|subsong:N` no track could be made for, and the plain paths when none of them resolved. A plain path that resolves to nothing while another plain path of the call resolves is not counted, so a call that succeeds can have dropped more than this. |
 | `playlist` | `integer` | The playlist the tracks were appended to. |
 | `playlistGuid` | `string` | Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. |
@@ -278,16 +278,19 @@ await fb2k.invoke('queue.setContents', { items: [] });
 ### queue.insertNext
 
 <!-- api-schema:begin queue.insertNext -->
-Insert tracks so they play next, ahead of everything already queued. A track that is already queued is moved instead of queued twice. `items` land before `paths`; each block keeps its own order. A call with neither `paths` nor `items` fails with `INVALID_PARAMS`. Every entry of `items` is checked before any path is resolved, and one bad entry fails the whole call with nothing written: an entry naming its playlist by neither or both of `playlist` and `playlistGuid`, or by a malformed GUID, fails with `INVALID_PARAMS`, a GUID no playlist has with `NOT_FOUND`, a playlist index or row out of range with `INVALID_INDEX`. A path the media-root check refuses fails the whole call with `PERMISSION_DENIED`; a path that resolves to nothing is dropped and counted in `invalidCount`, and when nothing at all is left to insert the call fails with `NOT_FOUND`. A playlist row that changed while the paths were resolved fails the call with `OPERATION_FAILED`, and so does a queue that cannot be rebuilt. `expectedVersion` is compared when the queue is written, after the paths are resolved.
+Insert tracks so they play next, ahead of everything already queued. A track that is already queued is moved instead of queued twice. `items` land first, then `list`, then `paths`; each block keeps its own order. A call with none of `paths`, `items` and `list` fails with `INVALID_PARAMS`. Every entry of `items` and `list` is checked before any path is resolved, and one bad entry fails the whole call with nothing written: an entry naming its playlist by neither or both of `playlist` and `playlistGuid`, or by a malformed GUID, fails with `INVALID_PARAMS`, a GUID no playlist has with `NOT_FOUND`, a playlist index or row out of range with `INVALID_INDEX`. A path the media-root check refuses fails the whole call with `PERMISSION_DENIED`; a path that resolves to nothing is dropped and counted in `invalidCount`, and when nothing at all is left to insert the call fails with `NOT_FOUND`. A call that would make the queue longer than `max(256, current queue length)` fails with `INVALID_PARAMS` before anything is written. A playlist row that changed while the paths were resolved fails the call with `OPERATION_FAILED`, and so does a queue that cannot be rebuilt. `expectedVersion` is compared when the queue is written, after the paths are resolved.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | No | File paths or URLs, each optionally with a `\|subsong:N` suffix. The entries they produce carry no playlist position. |
+| `paths` | `string[]` | No | File paths or URLs, each optionally with a `\|subsong:N` suffix. The entries they produce carry no playlist position. A path with the suffix is queued as that track without being opened; foobar2000 opens a path without it to resolve it, which for a URL sends a request to its server. |
 | `items` | `QueueListRef[]` | No | Playlist rows; the entries they produce carry that position, so the playback cursor follows them. At most `max(256, current queue length)` entries; more fail with `INVALID_PARAMS`. |
 | `items[].playlist` | `integer` | No | Playlist index; give this or `playlistGuid`. At least `0`. |
 | `items[].playlistGuid` | `string` | No | The playlist's `guid`, instead of `playlist`. |
 | `items[].item` | `integer` | Yes | Row in that playlist. At least `0`. |
 | `items[].expectedPlaylistVersion` | `string` | No | Act only while the playlist that the rows belong to still has this `contentVersion`, as its reads report it. A different version changes nothing and fails with `STALE_TARGET`, the current version carried as `details.current`. Omitted, no check is made. |
+| `list` | `QueueHostList` | No | Tracks of a list from `library.createList`. The entries they produce carry no playlist position. The tracks are not checked against the library again. |
+| `list.listId` | `string` | Yes | `listId` from `library.createList`. A list the calling document does not hold fails with `NOT_FOUND` and `details.param` `listId`. |
+| `list.indices` | `integer[]` | No | Positions in the list, in the order to queue; omitted, the whole list. A position outside the list fails with `INVALID_PARAMS` and `details.param` `indices`. More than `max(256, current queue length)` tracks fail with `INVALID_PARAMS`. Each item: at least `0`. |
 | `position` | `integer` | No | Where to insert, counted after any moved entries are taken out; `0` is the front. At least `0`. Default: `0`. |
 | `expectedVersion` | `string` | No | Expected content version for optimistic concurrency control. When mismatched, mutations are aborted with `STALE_TARGET` (`details.current` carries current version). Omitted, no check is made. |
 

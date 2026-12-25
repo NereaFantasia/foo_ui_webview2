@@ -1,5 +1,7 @@
 # D. Playlists
 
+[Register the components](./index.md) before running these examples. Each script runs independently after its HTML and selects the first matching element on the page.
+
 ## `<fb-playlist-tabs>` {#fb-playlist-tabs}
 
 Playlist tab strip with ArrowLeft/ArrowRight keyboard navigation, drag reordering, edge resizing, and overflow scrolling.
@@ -25,6 +27,10 @@ Tabs bind playlists by GUID: additions or removals of other playlists do not cha
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPlaylistTabs | null} */
+const el = document.querySelector('fb-playlist-tabs');
+if (!el) throw new Error('Missing <fb-playlist-tabs>.');
+
 el.addEventListener('fb-playlist-select', e => {
   console.log('Selected playlist:', e.detail.index, e.detail.guid);
 });
@@ -46,6 +52,7 @@ Resizable column header with drag reordering and click-to-sort behavior. It is t
 
 ```html
 <fb-resizable-header columns='[{"id":"title","label":"Title","width":"2fr"}]'></fb-resizable-header>
+<fb-playlist-view columns="title"></fb-playlist-view>
 ```
 
 | Attribute | Type | Default | Description |
@@ -66,11 +73,16 @@ Resizable column header with drag reordering and click-to-sort behavior. It is t
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbResizableHeader | null} */
+const el = document.querySelector('fb-resizable-header');
+if (!el) throw new Error('Missing <fb-resizable-header>.');
+const playlistView = document.querySelector('fb-playlist-view');
+
 // Column resize
 el.addEventListener('fb-column-resize', e => {
   console.log('Width:', e.detail.column, e.detail.width);
   // Keep the playlist view aligned with the header.
-  playlistView.setAttribute('grid-template', e.detail.gridTemplate);
+  playlistView?.setAttribute('grid-template', e.detail.gridTemplate);
 });
 
 // Column reorder
@@ -124,6 +136,10 @@ A GUID in `playlist` keeps the view on that playlist while others are added, rem
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPlaylistView | null} */
+const el = document.querySelector('fb-playlist-view');
+if (!el) throw new Error('Missing <fb-playlist-view>.');
+
 el.addEventListener('fb-track-select', e => {
   console.log('Selected:', e.detail.index, e.detail.indices, e.detail.playlistGuid);
 });
@@ -157,6 +173,10 @@ Playback queue view. Double-clicking a row removes that queue entry.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbQueueView | null} */
+const el = document.querySelector('fb-queue-view');
+if (!el) throw new Error('Missing <fb-queue-view>.');
+
 el.addEventListener('fb-queue-context', e => {
   console.log('Context request:', e.detail.index, e.detail.x, e.detail.y);
 });
@@ -183,6 +203,10 @@ Playlist dropdown selector.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPlaylistSelector | null} */
+const el = document.querySelector('fb-playlist-selector');
+if (!el) throw new Error('Missing <fb-playlist-selector>.');
+
 el.addEventListener('fb-playlist-pick', e => {
   console.log('Selected:', e.detail.index, e.detail.guid, e.detail.name);
 });

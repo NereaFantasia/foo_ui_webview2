@@ -46,16 +46,19 @@ foo_ui_webview2 的所有 API 在失败时遵循统一的错误信封结构。
 }
 ```
 
-### 框架级错误
+### 框架级错误 {#framework-level-failures}
 
-当请求格式无效或方法不存在时，由 BridgeCore 框架直接返回：
+下列失败不会 resolve `success: false`，而是以 `Error` 拒绝 Promise。错误的 `message` 是失败描述，`code` 属性是错误码。
 
-```json
-{
-  "error": "Method not found: foo.bar",
-  "code": "METHOD_NOT_FOUND"
-}
-```
+| 原因 | `code` |
+| --- | --- |
+| 缺少方法名 | `INVALID_REQUEST` |
+| 方法不存在 | `METHOD_NOT_FOUND` |
+| `params` 不是对象 | `INVALID_PARAMS` |
+| handler 抛出异常 | `INTERNAL_ERROR` |
+| 页面来源不受信任 | `ORIGIN_DENIED` |
+| 在子框架中调用 | `NOT_SUPPORTED` |
+| 30 秒内没有应答 | `TIMEOUT` |
 
 ### 超时
 
@@ -84,7 +87,9 @@ foo_ui_webview2 的所有 API 在失败时遵循统一的错误信封结构。
 | Code | 说明 |
 | --- | --- |
 | `NOT_FOUND` | 资源不存在 |
-| `OPERATION_PENDING` | 媒体库仍在加载 |
+| `BUSY` | 子系统或原生操作正忙，无法立即受理新任务 |
+| `RESOURCE_LIMIT` | 超出资源限制（数据载荷超限、单批项目数超标或并发句柄已达上限） |
+| `OPERATION_PENDING` | 操作或票据仍在执行中（未到达终态前无法释放），或媒体库仍在加载 |
 | `STALE_TARGET` | 目标状态或内容版本已过期（乐观并发冲突） |
 | `LOCKED` | 播放列表处于锁定状态 |
 | `NOT_SUPPORTED` | 当前环境或数据不支持这个操作 |
@@ -149,10 +154,15 @@ import type { ErrorEnvelope, FailureEventPayload, ApiErrorCode, BaseResponse } f
 
 ```javascript
 // 同步 API 错误处理
-const result = await fb2k.invoke('library.browseTree', { rootId: 'invalid' });
-if (result.success === false) {
-    console.error(`错误 [${result.code}]: ${result.error}`);
-    // 错误 [NOT_FOUND]: Unknown rootId
+try {
+    const result = await fb2k.invoke('library.browseTree', { rootId: 'invalid' });
+    if (result.success === false) {
+        console.error(`错误 [${result.code}]: ${result.error}`);
+        // 错误 [NOT_FOUND]: Unknown rootId
+    }
+} catch (err) {
+    // 框架级错误：方法不存在、页面来源不受信任、超时等
+    console.error(`调用被拒绝 [${err.code}]: ${err.message}`);
 }
 
 // 异步事件错误处理
@@ -174,4 +184,3 @@ fb2k.on('http:response', (data) => {
 - 同步 API 失败响应均保证包含 `success: false` 与面向人类排障的 `error` 文本描述。
 - 机器可读的 `code` 字段覆盖所有标准错误分类，消费方应优先使用 `code` 进行逻辑分流与国际化提示；读取较旧宿主的载荷时，应将 `code` 视为可选字段。
 - artwork 相关端点额外提供专用 `available` 字段指示封面可用性。
-- 框架级拒绝与业务 handler 抛出的未捕获异常均被包装为标准错误信封。

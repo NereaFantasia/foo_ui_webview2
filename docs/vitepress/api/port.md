@@ -89,7 +89,7 @@ Send a message to every other port on the sender's channel, as a `port:message` 
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `recipients` | `integer` | How many of the other ports' windows took the event. |
+| `recipients` | `integer` | Number of other ports that received the message. Each port counts separately, even in the same window. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->

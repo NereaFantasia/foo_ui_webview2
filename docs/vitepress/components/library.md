@@ -1,5 +1,7 @@
 # I. Media Library
 
+[Register the components](./index.md) before running these examples. Each script runs independently after its HTML and selects the first matching element on the page.
+
 ## `<fb-library-tree>` {#fb-library-tree}
 
 Tree browser for artist, album, and genre groupings, supporting Ctrl/Cmd toggling, Shift range selection, and lazy child loading.
@@ -22,6 +24,10 @@ Node elements reflect `expanded` and `selected` states as attributes.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbLibraryTree | null} */
+const el = document.querySelector('fb-library-tree');
+if (!el) throw new Error('Missing <fb-library-tree>.');
+
 // Selection changed
 el.addEventListener('fb-library-select', e => {
   console.log('Selected:', e.detail.key, e.detail.type, e.detail.view);
@@ -75,6 +81,10 @@ Nodes also expose `data-root-id`, `data-path-id`, and `data-absolute-path`.
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbLibraryFilesystemTree | null} */
+const el = document.querySelector('fb-library-filesystem-tree');
+if (!el) throw new Error('Missing <fb-library-filesystem-tree>.');
+
 // Selection changed
 el.addEventListener('fb-library-fs-select', e => {
   console.log('Selected:', e.detail.type, e.detail.absolutePath);

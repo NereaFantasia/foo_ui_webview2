@@ -66,6 +66,7 @@ This method takes no parameters.
 | `playlists[].isActive` | `boolean` | Whether this is the active playlist. |
 | `playlists[].isPlaying` | `boolean` | Whether this is the playing playlist. |
 | `playlists[].isLocked` | `boolean` | Whether the playlist carries a lock. |
+| `playlists[].canReorder` | `boolean` | Whether the playlist allows reordering its tracks: `reorder` is absent from its `blockedOperations` in `playlist.getLockInfo`. `true` when it carries no lock. |
 | `playlists[].isAutoplaylist` | `boolean` | Whether the playlist is an autoplaylist, as `playlist.isAutoplaylist` reports it. |
 | `count` | `integer` | Number of entries in `playlists`. |
 
@@ -99,6 +100,7 @@ This method takes no parameters.
 | `isActive` | `boolean` | Always `true` here. |
 | `isPlaying` | `boolean` | Whether it is also the playing playlist. |
 | `isLocked` | `boolean` | Whether it carries a lock. |
+| `canReorder` | `boolean` | Whether it allows reordering its tracks: `reorder` is absent from its `blockedOperations` in `playlist.getLockInfo`. `true` when it carries no lock. |
 | `duration` | `number` | Total length of its tracks in seconds; tracks of unknown length count as `0`. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
@@ -144,6 +146,7 @@ This method takes no parameters.
 | `isActive` | `boolean` | Whether it is also the active playlist. |
 | `isPlaying` | `boolean` | Always `true` here. |
 | `isLocked` | `boolean` | Whether it carries a lock. |
+| `canReorder` | `boolean` | Whether it allows reordering its tracks: `reorder` is absent from its `blockedOperations` in `playlist.getLockInfo`. `true` when it carries no lock. |
 | `duration` | `number` | Total length of its tracks in seconds; tracks of unknown length count as `0`. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
@@ -213,7 +216,7 @@ await fb2k.invoke('playlist.rename', { playlist: 0, name: 'My Favorites' });
 ### playlist.clear
 
 <!-- api-schema:begin playlist.clear -->
-Remove every track from a playlist, saving an undo point first. A locked playlist fails with `LOCKED` before anything changes; tracks left behind afterwards fail with `OPERATION_FAILED`, the failure carrying the same fields as a success.
+Remove every track from a playlist, saving an undo point first. Fails with `LOCKED` when the playlist blocks removing tracks, as `playlist.getLockInfo` reports, or its lock refuses the change; tracks left behind for another reason fail with `OPERATION_FAILED`, the failure carrying the same fields as a success.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -385,7 +388,7 @@ Split a whole playlist into runs of adjacent rows whose group key is equal, with
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `patterns` | `string[]` | Yes | One or two Title Formatting patterns; the second sub-groups each run. Must not be empty. |
+| `patterns` | `string[]` | Yes | Title Formatting patterns. The second pattern groups tracks within each run. Must not be empty. At most 2 items. |
 | `playlist` | `integer` | No | Playlist index; omitted, the active playlist. At least `0`. |
 | `playlistGuid` | `string` | No | Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. |
 
@@ -562,7 +565,7 @@ await fb2k.invoke('playlist.playTrack', { playlist: 0, index: 0, deferred: true 
 ### playlist.removeTracks
 
 <!-- api-schema:begin playlist.removeTracks -->
-Remove rows from a playlist, saving an undo point first. Rows past the last one are ignored; a negative row fails with `INVALID_PARAMS`. A locked playlist fails with `LOCKED`.
+Remove rows from a playlist, saving an undo point first. Rows past the last one are ignored; a negative row fails with `INVALID_PARAMS`. Fails with `LOCKED` when the playlist blocks removing tracks, as `playlist.getLockInfo` reports, or its lock refuses the change.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -583,7 +586,7 @@ Remove rows from a playlist, saving an undo point first. Rows past the last one 
 ### playlist.removeSelectedTracks
 
 <!-- api-schema:begin playlist.removeSelectedTracks -->
-Remove the selected rows from a playlist, saving an undo point first. A locked playlist fails with `LOCKED`.
+Remove the selected rows from a playlist, saving an undo point first. Fails with `LOCKED` when the playlist blocks removing tracks, as `playlist.getLockInfo` reports, or its lock refuses the change.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -598,7 +601,7 @@ Remove the selected rows from a playlist, saving an undo point first. A locked p
 ### playlist.moveTracks
 
 <!-- api-schema:begin playlist.moveTracks -->
-Move the selected rows of a playlist by `delta` positions, saving an undo point first. When `items` is specified, it replaces the current selection before moving, and the caller's own selection is lost. A locked playlist fails with `LOCKED`.
+Move the selected rows of a playlist by `delta` positions, saving an undo point first. When `items` is specified, it replaces the current selection before moving, and the caller's own selection is lost. Fails with `LOCKED` when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the change.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -625,7 +628,7 @@ await fb2k.invoke('playlist.moveTracks', { items: [5, 6], delta: -2 });
 ### playlist.addPaths
 
 <!-- api-schema:begin playlist.addPaths -->
-Append files, folders or URLs to a playlist, saving an undo point first. foobar2000 resolves the batch as its own Add Files does: folders and playlist files are expanded, duplicates are dropped and the rows are sorted by the user's incoming-item order, so they do not keep the given order (`playlist.addPathsSequential` does). Entries longer than 2048 characters, and entries that resolve to nothing, are counted in `invalidCount`. When nothing is added the call fails with `NOT_FOUND`. A locked playlist fails with `LOCKED`. foobar2000 can show a progress dialog while it resolves the paths, and the playlist is looked up again afterwards: moved meanwhile, the tracks still go into it and `playlist` in the result is its new index; removed meanwhile, the call fails with `OPERATION_FAILED`.
+Append files, folders or URLs to a playlist, saving an undo point first. foobar2000 resolves the batch as its own Add Files does: folders and playlist files are expanded, duplicates are dropped and the rows are sorted by the user's incoming-item order, so they do not keep the given order (`playlist.addPathsSequential` does). Entries longer than 2048 characters, and entries that resolve to nothing, are counted in `invalidCount`. When nothing is added the call fails with `NOT_FOUND`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change. foobar2000 can show a progress dialog while it resolves the paths, and the playlist is looked up again afterwards: moved meanwhile, the tracks still go into it and `playlist` in the result is its new index; removed meanwhile, the call fails with `OPERATION_FAILED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -653,13 +656,16 @@ Append files, folders or URLs to a playlist, saving an undo point first. foobar2
 ### playlist.addHandles
 
 <!-- api-schema:begin playlist.addHandles -->
-Append tracks to a playlist, saving an undo point first. `handles` takes the same entries as `playlist.insertTracks`; when none is usable the call fails with `NOT_FOUND`. A locked playlist fails with `LOCKED`.
+Append tracks to a playlist, saving an undo point first. `handles` takes the same entries as `playlist.insertTracks`; when none is usable the call fails with `NOT_FOUND`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `playlist` | `integer` | No | Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. At least `0`. |
 | `playlistGuid` | `string` | No | Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. |
 | `handles` | `any[]` | Yes | Tracks to append: each a path with an optional `\|subsong:N` suffix, or `{ path, subsong }`. Must not be empty. |
+| `clearSelection` | `boolean` | No | Clear the playlist's previous selection once the tracks are inserted. Default: `false`. |
+| `selectInserted` | `boolean` | No | Select the inserted rows. Default: `false`. |
+| `focusInserted` | `boolean` | No | Focus the first inserted row, without activating the playlist or starting playback. Default: `false`. |
 
 **Returns**
 
@@ -683,7 +689,7 @@ await fb2k.invoke('playlist.addHandles', { handles: ['C:\\Music\\song.flac'] });
 ### playlist.addPathsAsync
 
 <!-- api-schema:begin playlist.addPathsAsync -->
-Start appending paths to a playlist without waiting: the call returns a receipt, and `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are expanded in the background. Entries that are empty or longer than 2048 characters are counted in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. A locked playlist fails with `LOCKED`. The expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed or locked meanwhile they are dropped.
+Start appending paths to a playlist without waiting: the call returns a receipt, and `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are expanded in the background. Entries that are empty or longer than 2048 characters are counted in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports. The expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed meanwhile, or its lock refuses them, they are dropped.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -713,7 +719,7 @@ const { operationId } = res;
 ### playlist.addPathsSequential
 
 <!-- api-schema:begin playlist.addPathsSequential -->
-Append paths to a playlist in the given order, saving an undo point first; a path that expands to several tracks (a folder, a cue sheet) keeps its place. Entries longer than 2048 characters, and entries that resolve to nothing, are skipped. A locked playlist fails with `LOCKED`. A playlist moved or removed while the paths are resolved is handled as in `playlist.addPaths`.
+Append paths to a playlist in the given order, saving an undo point first; a path that expands to several tracks (a folder, a cue sheet) keeps its place. Entries longer than 2048 characters, and entries that resolve to nothing, are skipped. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change. A playlist moved or removed while the paths are resolved is handled as in `playlist.addPaths`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1035,7 +1041,7 @@ const { index } = res;
 ### playlist.getLockInfo
 
 <!-- api-schema:begin playlist.getLockInfo -->
-Report whether a playlist carries a lock, such as an autoplaylist's.
+Report whether a playlist carries a lock, such as an autoplaylist's, and which operations the lock blocks.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1049,6 +1055,9 @@ Report whether a playlist carries a lock, such as an autoplaylist's.
 | `playlist` | `integer` | Index of the playlist. |
 | `playlistGuid` | `string` | Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. |
 | `isLocked` | `boolean` | Whether it carries a lock. |
+| `canReorder` | `boolean` | Whether it allows reordering its tracks: `reorder` is absent from its `blockedOperations` in `playlist.getLockInfo`. `true` when it carries no lock. |
+| `blockedOperations` | `("add" \| "remove" \| "reorder" \| "replace" \| "rename" \| "removePlaylist" \| "defaultAction")[]` | Operations covered by the playlist lock. Empty for an unlocked playlist. `replace` means replacing a track in place. With `defaultAction`, the lock can handle a track's default action or let normal playback proceed. Only the host can change tracks on the `jitQueue` shadow playlist and `__webview_restore__` playlists, so these also block `add`, `remove`, `reorder` and `replace`. |
+| `pageLock` | `boolean` | Whether the lock was placed by `playlist.lock`, so that `playlist.unlock` can remove it. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
@@ -1124,10 +1133,38 @@ if (res.success === false) throw new Error(res.error);
 const { items, count } = res;
 ```
 
+### playlist.getUndoState
+
+<!-- api-schema:begin playlist.getUndoState -->
+Report whether a playlist has a change to undo and a change to redo. A lock on the playlist can still refuse `playlist.undo` or `playlist.redo` while `canUndo` or `canRedo` is `true`. `playlist:undoStateChanged` reports later changes.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `playlist` | `integer` | No | Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. At least `0`. |
+| `playlistGuid` | `string` | No | Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `playlist` | `integer` | Index of the playlist. |
+| `playlistGuid` | `string` | Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. |
+| `canUndo` | `boolean` | Whether the playlist has a change to undo. |
+| `canRedo` | `boolean` | Whether the playlist has a change to redo. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+const res = await fb2k.invoke('playlist.getUndoState', { playlist: 0 });
+if (res.success === false) throw new Error(res.error);
+const { canUndo, canRedo } = res;
+```
+
 ### playlist.insertTracks
 
 <!-- api-schema:begin playlist.insertTracks -->
-Insert tracks at a position of a playlist, saving an undo point first. Each entry of `handles` is a path with an optional `|subsong:N` suffix, or `{ path, subsong }`; entries that are neither, or that name nothing, are counted in `invalidCount`. When none is usable the call fails with `NOT_FOUND`. A locked playlist fails with `LOCKED`.
+Insert tracks at a position of a playlist, saving an undo point first. Each entry of `handles` is a path with an optional `|subsong:N` suffix, or `{ path, subsong }`; entries that are neither, or that name nothing, are counted in `invalidCount`. When none is usable the call fails with `NOT_FOUND`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1136,6 +1173,9 @@ Insert tracks at a position of a playlist, saving an undo point first. Each entr
 | `position` | `integer` | No | Row before which the tracks go; past the last row, they are appended. At least `0`. Default: `0`. |
 | `handles` | `any[]` | Yes | Tracks to insert: each a path with an optional `\|subsong:N` suffix, or `{ path, subsong }`. Must not be empty. |
 | `expectedVersion` | `string` | No | Expected content version for optimistic concurrency control. When mismatched, mutations are aborted with `STALE_TARGET` (`details.current` carries current version). Omitted, no check is made. |
+| `clearSelection` | `boolean` | No | Clear the playlist's previous selection once the tracks are inserted. Default: `false`. |
+| `selectInserted` | `boolean` | No | Select the inserted rows. Default: `false`. |
+| `focusInserted` | `boolean` | No | Focus the first inserted row, without activating the playlist or starting playback. Default: `false`. |
 
 **Returns**
 
@@ -1215,6 +1255,27 @@ if (res.success === false) throw new Error(res.error);
 const { isLocked } = res;
 ```
 
+### playlist.lock
+
+<!-- api-schema:begin playlist.lock -->
+Lock a playlist: foobar2000 refuses the given operations on it, whoever requests them, until `playlist.unlock` removes the lock or the user picks the playlist under View > WebView2 UI > Unlock Playlist. The lock is kept across restarts. On a playlist that already carries this lock, the new operations replace the old ones; a lock placed by another component fails with `LOCKED`.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `playlist` | `integer` | No | Index of the playlist to lock. An index past the last playlist fails with `INVALID_INDEX`. Give this or `playlistGuid`; with neither the call fails with `INVALID_PARAMS`. At least `0`. |
+| `playlistGuid` | `string` | No | Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. |
+| `operations` | `string[]` | No | Operations to refuse, among `add`, `remove`, `reorder`, `replace`, `rename` and `removePlaylist`, named as in `blockedOperations` of `playlist.getLockInfo`; omitted, all six. Any other value fails with `INVALID_PARAMS`. Must not be empty. |
+
+**Returns**
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+const res = await fb2k.invoke('playlist.lock', { playlist: 0, operations: ['add', 'remove', 'rename'] });
+if (res.success === false) throw new Error(res.error);
+```
+
 ### playlist.redo
 
 <!-- api-schema:begin playlist.redo -->
@@ -1263,7 +1324,7 @@ await fb2k.invoke('playlist.removeAutoplaylist', { playlist: 0 });
 ### playlist.reorder
 
 <!-- api-schema:begin playlist.reorder -->
-Reorder a playlist's tracks, saving an undo point first: `newOrder[i]` is the current row of the track that moves to row `i`. A locked playlist fails with `LOCKED`, a list whose length is not the track count or that names a row twice with `INVALID_PARAMS`, an entry past the last row with `INVALID_INDEX`.
+Reorder a playlist's tracks, saving an undo point first: `newOrder[i]` is the current row of the track that moves to row `i`. Fails with `LOCKED` when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the change, with `INVALID_PARAMS` for a list whose length is not the track count or that names a row twice, and with `INVALID_INDEX` for an entry past the last row.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1316,7 +1377,7 @@ await fb2k.invoke('playlist.reorderPlaylists', { newOrder: [2, 0, 1] });
 ### playlist.replaceAllAndPlay
 
 <!-- api-schema:begin playlist.replaceAllAndPlay -->
-Replace the whole content of a playlist and play it: stop playback, clear the playlist (saving an undo point), add the paths in the given order as `playlist.addPathsSequential` does, make the playlist active and play or focus `playIndex`. Unlike `playlist.addPaths`, duplicates are kept and the user's incoming-item order is not applied. Entries longer than 2048 characters, and entries that resolve to nothing, are skipped. When nothing could be added the call fails with `NOT_FOUND`, and the playlist stays empty. A locked playlist fails with `LOCKED` before anything changes. The paths are resolved after the clear, as in `playlist.addPaths`: a playlist moved meanwhile is still the one filled and played; one removed meanwhile fails with `OPERATION_FAILED`, and one locked meanwhile fails with `LOCKED` and stays empty.
+Replace the playlist in the order of `paths`, activate it and play or focus `playIndex`. Duplicates are kept, as in `playlist.addPathsSequential`. By default the host stops playback first. Set `stopFirst` to `false` to skip that step. If the lock blocks removal or insertion, the call fails with `LOCKED` before any change. If clearing fails with `LOCKED`, the tracks remain but playback may have stopped. The host saves an undo point and clears the playlist before resolving paths. It skips entries over 2048 characters and paths that yield no tracks. If no tracks resolve, the call fails with `NOT_FOUND` and the playlist stays empty. If the playlist moves during resolution, it remains the target. Removing it causes `OPERATION_FAILED`. If a lock refuses insertion after the clear, the call fails with `LOCKED` and the playlist stays empty.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1348,7 +1409,7 @@ await fb2k.invoke('playlist.replaceAllAndPlay', { paths: ['C:\\Music\\song.flac'
 ### playlist.reverse
 
 <!-- api-schema:begin playlist.reverse -->
-Reverse the order of a playlist's tracks, saving an undo point first. A locked playlist fails with `LOCKED`.
+Reverse the order of a playlist's tracks, saving an undo point first. Fails with `LOCKED` when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the change.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1433,7 +1494,7 @@ await fb2k.invoke('playlist.setSelection', { playlist: 0, indices: [0, 1, 2] });
 ### playlist.shuffle
 
 <!-- api-schema:begin playlist.shuffle -->
-Put a playlist's tracks in random order, saving an undo point first. A locked playlist fails with `LOCKED`.
+Put a playlist's tracks in random order, saving an undo point first. Fails with `LOCKED` when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the change.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1452,7 +1513,7 @@ await fb2k.invoke('playlist.shuffle', { playlist: 0 });
 ### playlist.sort
 
 <!-- api-schema:begin playlist.sort -->
-Sort a playlist by a Title Formatting pattern, saving an undo point first. A locked playlist fails with `LOCKED`.
+Sort a playlist by a Title Formatting pattern, saving an undo point first. Fails with `LOCKED` when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the change.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1488,6 +1549,26 @@ Revert a playlist to its last undo point. Fails with `NOT_FOUND` when there is n
 
 ```js
 await fb2k.invoke('playlist.undo', { playlist: 0 });
+```
+
+### playlist.unlock
+
+<!-- api-schema:begin playlist.unlock -->
+Remove the lock that `playlist.lock` placed on a playlist. A playlist without a lock is left as it is; a lock placed by another component fails with `LOCKED`.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `playlist` | `integer` | No | Index of the playlist to unlock. An index past the last playlist fails with `INVALID_INDEX`. Give this or `playlistGuid`; with neither the call fails with `INVALID_PARAMS`. At least `0`. |
+| `playlistGuid` | `string` | No | Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. |
+
+**Returns**
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+```js
+const res = await fb2k.invoke('playlist.unlock', { playlist: 0 });
+if (res.success === false) throw new Error(res.error);
 ```
 
 ## Related playlist events

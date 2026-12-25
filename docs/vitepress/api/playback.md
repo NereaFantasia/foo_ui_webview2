@@ -283,7 +283,7 @@ const result = await fb2k.invoke('playback.playOrPause');
 ### playback.playPath
 
 <!-- api-schema:begin playback.playPath -->
-Append one file to the active playlist and play it; a playlist is created when there is none. A `|subsong:N` suffix selects a subsong of the file. When the active playlist is locked the call fails with `LOCKED`, and nothing is added or played. A path the media-root check refuses fails with `PERMISSION_DENIED`; one foobar2000 resolves to nothing fails with `NOT_FOUND`, the failure carrying `path` and `subsong`.
+Append one file to the active playlist and play it; a playlist is created when there is none. A `|subsong:N` suffix selects a subsong of the file. When the active playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses them, the call fails with `LOCKED`, and nothing is added or played. A path the media-root check refuses fails with `PERMISSION_DENIED`; one foobar2000 resolves to nothing fails with `NOT_FOUND`, the failure carrying `path` and `subsong`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -309,7 +309,7 @@ Use a `path|subsong:N` value to address an explicit CUE subsong. The path and su
 ### playback.playPaths
 
 <!-- api-schema:begin playback.playPaths -->
-Add several files to the active playlist and start playing one of them. Entries that are not strings or fail the media-root check are dropped and counted in `skippedPaths`, which only a successful call reports; when every entry is dropped the call fails with `INVALID_PARAMS`. Each remaining path becomes a track as written: folders and playlist files are not expanded and the file is not opened, so a missing file is added too. When no track can be made the call fails with `NOT_FOUND`. When the active playlist is locked the call fails with `LOCKED`, and nothing is cleared, added or played.
+Add several files to the active playlist and start playing one of them. Entries that are not strings or fail the media-root check are dropped and counted in `skippedPaths`, which only a successful call reports; when every entry is dropped the call fails with `INVALID_PARAMS`. Each remaining path becomes a track as written: folders and playlist files are not expanded and the file is not opened, so a missing file is added too. When no track can be made the call fails with `NOT_FOUND`. When the active playlist blocks the change, as `playlist.getLockInfo` reports (adding tracks, and with `replace` removing them too), the call fails with `LOCKED` and nothing is cleared, added or played. A lock that refuses the clear or the tracks also fails the call with `LOCKED`, and nothing is played.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

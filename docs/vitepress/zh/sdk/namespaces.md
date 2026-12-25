@@ -59,7 +59,7 @@ SDK 通过聚合 `fb` 对象提供 41 个运行时命名空间，此外还有响
 | [`fb.log`](./log.md) | 日志文件 | `fb.log.write(msg)` |
 | [`fb.lyrics`](./lyrics.md) | 歌词 | `fb.lyrics.get()` |
 | [`fb.notification`](./notification.md) | Toast 与通知 | `fb.notification.showToast()` |
-| [`fb.panel`](./panel.md) | 面板配置 | `fb.panel.getConfig()` |
+| [`fb.panel`](./panel.md) | 面板配置与宿主配色 | `fb.panel.getConfig()`、`fb.panel.getColours()` |
 | [`fb.webview`](./webview.md) | 页面从哪里加载 | `fb.webview.getSource()` |
 | [`fb.misc`](./misc.md) | 其他宿主操作 | `fb.misc.restart()` |
 | [`fb.dnd`](./dnd.md) | 外部文件拖入 | `fb.dnd.getPathsAsync()` |

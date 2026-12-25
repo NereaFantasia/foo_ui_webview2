@@ -275,7 +275,7 @@ document.addEventListener('contextmenu', async (e) => {
     },
   );
   if (id) console.log('selected', id);
-});
+}, { capture: true });
 
 fb.on('menu:valueChanged', (e) => {
   console.log('value changed', e.itemId, e.value);

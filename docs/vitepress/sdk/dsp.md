@@ -117,3 +117,59 @@ Moves an active DSP from one chain index to another and keeps its settings, so p
 ```javascript
 await fb.dsp.moveDsp(2, 0);
 ```
+
+## getEqualizer()
+
+Signature: `fb.dsp.getEqualizer(): Promise<DspGetEqualizerResponse>`
+
+Reads the built-in equalizer. `available` is `false` when it is not installed or stores its settings in another format. `enabled` tells whether the active chain holds it. `gains` lists the 18 band gains in dB, in the order of `frequencies` (Hz); it is `null` when the equalizer is not enabled. With several equalizer entries in the chain, the first one is read.
+
+Read again on `audio:dspPresetChanged` to follow changes made in the native equalizer panel, the DSP manager or other pages. Your own `setEqualizer()` calls send that event too, so skip the refresh while the user is dragging a slider.
+
+```javascript
+const res = await fb.dsp.getEqualizer();
+if (res.success === false) throw new Error(res.error);
+if (res.enabled && res.gains) {
+    res.frequencies.forEach((hz, i) => console.log(`${hz} Hz: ${res.gains[i]} dB`));
+}
+```
+
+## setEqualizer(params)
+
+Signature: `fb.dsp.setEqualizer(params: DspSetEqualizerParams): Promise<DspSetEqualizerResponse>`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| params.gains | number[] | No | 18 whole-decibel gains from -20 to 20, in the order of `frequencies` |
+| params.enabled | boolean | No | `true` turns the equalizer on, `false` turns it off |
+
+Give at least one key. Turning the equalizer on inserts it at the head of the chain, with `gains` or with every band at 0 dB. Turning it off removes it from the chain and discards its gains, so pass `gains` again when turning it back on. `gains` alone never turns it on: when the chain has no equalizer, the call fails with `NOT_FOUND`. The response carries the state after the write, shaped like `getEqualizer()`.
+
+While a slider is dragged, call it each time a band's whole-decibel value changes. On foobar2000 2.25 and later, the host applies these writes with reduced latency until 5 seconds pass without one. The reduction takes effect shortly after the first write, so call it with the unchanged gains when the drag starts.
+
+```javascript
+await fb.dsp.setEqualizer({
+    enabled: true,
+    gains: [6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+});
+```
+
+## showConfig(index, guid?)
+
+Signature: `fb.dsp.showConfig(index: number, guid?: string): Promise<DspShowConfigResponse>`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| index | number | Yes | Index of the entry in the active chain, as `getChain()` reports it |
+| guid | string | No | The entry's `guid` from `getChain()`. If the entry at `index` has another GUID, the call fails with `STALE_TARGET` |
+
+Offer this dialog for entries with `hasConfig: true` in `getAvailable()`. The call resolves when the dialog closes. A second call while it is open fails with `BUSY`.
+
+Settings are applied immediately. `changed` compares the last preset accepted by the dialog session with the initial one. If a write finds that `index` is out of range or the processor GUID has changed, `targetGone` becomes `true` and the host discards that change and subsequent changes. Two instances of the same processor share a GUID.
+
+```javascript
+const chain = await fb.dsp.getChain();
+if (chain.success === false) throw new Error(chain.error);
+const entry = chain.dsps[0];
+if (entry) await fb.dsp.showConfig(entry.index, entry.guid);
+```

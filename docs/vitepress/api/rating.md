@@ -66,4 +66,4 @@ await fb2k.invoke('rating.set', {
 
 ## Usage notes
 
-- `rating.set` accepts values from `0` through `5`; `0` removes the rating. It uses foo_playcount when a matching context-menu command is available and otherwise writes the `RATING` file tag. `rating.get` reports its source through `storage` as either `stats` or `file`.
+- `rating.set` accepts values from `0` through `5`; `0` removes the rating. It uses foo_playcount when its rating command is available and otherwise writes the `RATING` file tag. `rating.get` reports its source through `storage` as either `stats` or `file`.

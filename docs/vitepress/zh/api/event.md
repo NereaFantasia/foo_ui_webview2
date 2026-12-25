@@ -19,7 +19,7 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `recipients` | `integer` | 实际接收事件的打开窗口总数 |
+| `recipients` | `integer` | 广播的目标窗口数。指定 `excludeSelf` 且能定位发送窗口时，计数不含该窗口 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->

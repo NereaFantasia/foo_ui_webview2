@@ -57,26 +57,22 @@ foobar2000 的 profile 目录不受此限：便携版装在 `C:\Program Files\` 
 
 非系统盘目录通常放行，支持 NAS 网络共享与便携化安装布局。
 
+在系统盘上，`file.read`、`file.exists`、`file.list`、`file.getInfo` 与 `file.copy` 的源路径还接受媒体库监视目录内的路径与媒体库或播放列表中的曲目，与读取媒体的方法相同。因此 `file.write` 能写入的位置都能读取。
+
 ## `file.write`
 
-`file.write`、`file.delete`、`file.mkdir`、`file.copy` 的目标路径与 `file.move` 的两端路径均按 `FileWrite` 权限级别校验。系统受保护目录拒绝写入，foobar2000 的 profile 目录除外；除此之外，路径位于 foobar2000 配置目录、临时目录、媒体库监视目录内、任一非系统盘驱动器卷上（按盘符判定，UNC 路径不在此列），或是已建库或播放列表中的曲目时予以放行。该通道为主题可用的最大范围写入通道；各级别完整细则见[路径权限模型参考](./permissions.md)。
+`file.write`、`file.mkdir`、`file.copy` 与 `file.move` 的目标路径，以及 `http.download` 的 `saveTo` 均按 `FileWrite` 权限级别校验。`file.delete`、`file.rename` 与 `file.move` 的源路径按 `FileRemove` 级别校验：规则同 `FileWrite`，但用户文件夹本身与包含用户文件夹的文件夹不能删除或移走。系统受保护目录拒绝写入，foobar2000 的 profile 目录除外；除此之外，路径位于 foobar2000 配置目录、临时目录、`file.read` 放行的系统盘用户目录（`foobar2000.exe` 所在文件夹除外）、媒体库监视目录内、任一非系统卷上（包括远程共享；指向本机的共享按实际落点判定），或是已建库或播放列表中的曲目时予以放行。该通道为主题可用的最大范围写入通道；各级别完整细则见[路径权限模型参考](./permissions.md)。
 
-## `http.get` / `http.post`
+## HTTP 请求
 
-SSRF 安全防护机制默认拒绝访问以下地址与私有网段：
+所有发出请求的 `http.*` 方法默认拒绝本地目标：环回地址与 `localhost`，`10.x.x.x`、`172.16-31.x.x`、`192.168.x.x` 等私有网段，链路本地地址 `169.254.x.x`，以及组播与保留地址。IPv6 地址中嵌入的 IPv4 地址按该 IPv4 地址判断。`http.fetch` 另外拒绝 `100.64.0.0/10`。
 
-- `localhost` / `127.x.x.x`
-- `192.168.x.x`
-- `10.x.x.x`
-- `172.16-31.x.x`
-- `169.254.x.x`
-- `::1`
+主机名按解析出的每个地址检查。直连时，宿主还按实际连接的地址检查一次，因此 DNS 重绑定无法到达本地地址。每次重定向按同样的规则检查。
 
-::: tip 启用内网访问
-**Preferences → Advanced → Tools → WebView UI → Allow local network access**
+本地目标有两种放行方式：
 
-页面无法修改这一设置与无效证书设置，对它们调用 `config.setAdvancedConfigValue` 以 `PERMISSION_DENIED` 失败。
-:::
+- 用户开启 **Preferences → Advanced → Tools → WebView UI → Allow local network access**，之后所有 `http.*` 请求都能访问全部本地地址。页面无法修改这一设置与无效证书设置，对它们调用 `config.setAdvancedConfigValue` 以 `PERMISSION_DENIED` 失败。
+- 页面调用 [`http.requestLocalAccess`](../api/http.md#http-requestlocalaccess)，请用户允许访问本机上的某个端点，例如 `http://127.0.0.1:11434`。这项许可只对 `http.fetch` 生效，按模板、开发服务器或 URL 页面分别记录。
 
 ## DevTools
 

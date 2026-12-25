@@ -266,7 +266,7 @@ await fb.tray.setContextMenu(items, {
 
 ## Rows that follow host state
 
-The page is suspended while the window is hidden to the tray, so a menu it sent earlier can be out of date when the user right-clicks the icon. Rows that use the fields below are filled by the plugin each time the menu opens and run natively; they do not send `tray:menuItemClicked`.
+While the window is hidden to the tray, the browser throttles the page's timers, and page scripts stop entirely if the user has turned on deep suspend, so a menu sent earlier can be out of date when the user right-clicks the icon. Rows that use the fields below are filled by the plugin each time the menu opens and run natively; they do not send `tray:menuItemClicked`.
 
 - `hostState` with `states`: the row takes the `label` and `iconSvg` of the current playback, mute or playback-order state. The `webview` backend also writes the state name to `data-state`, so CSS can style it.
 - `playbackOrder`: a leaf that activates that order; the plugin checks the leaf of the active order.
@@ -343,13 +343,13 @@ await fb.tray.setContextMenu([
 
 Signature: `fb.tray.setClickAction(action: TraySetClickActionParams['action'], gesture?: TraySetClickActionParams['gesture']): Promise<TraySetClickActionResponse>`
 
-The default `event` action preserves click and double-click events. `toggleMainWindow` uses native window state: it hides a visible, non-minimized standalone main window, otherwise shows, restores and requests focus. A double-click toggles once. Placement, maximized state and always-on-top are preserved, including while the page is suspended. Windows may still refuse foreground activation.
+`toggleMainWindow` uses native window state: it hides a visible, non-minimized standalone main window, otherwise shows, restores and requests focus. With `followClick`, a double-click toggles once. Placement, maximized state and always-on-top are preserved, including while the page is suspended. Windows may still refuse foreground activation.
 
-`gesture` selects which gesture the action applies to: `'click'` (the default, the left click), `'doubleClick'` or `'middleClick'`. Every gesture accepts `toggleMainWindow`, `showMainWindow` (show, restore and focus without ever hiding) and the playback actions of `playbackAction`. A double click defaults to `followClick`, which runs the click action once; a middle click defaults to `none`. A native click action runs after the system double-click interval, so that a double click can replace it.
+`gesture` selects which gesture the action applies to: `'click'` (the default, the left click), `'doubleClick'` or `'middleClick'`. Every gesture accepts `toggleMainWindow`, `showMainWindow` (show, restore and focus without ever hiding) and the playback actions of `playbackAction`. A double click defaults to `followClick`, which runs the click action once; a middle click defaults to `none`. While the double click is set to an action other than `followClick`, a native click action waits the system double-click interval so that a double click can replace it. Otherwise it runs at once.
 
 This setting is process-wide and can precede `create()`. The latest successful caller wins; even a repeated setter cancels pending clicks. Repeated creation and Explorer recreation preserve it; `destroy()` restores the default of every gesture. Panel mode returns `PANEL_MODE_UNSUPPORTED`.
 
-Native mode emits neither `tray:click` nor `tray:doubleClick`; right-click menu events are unchanged. Remove window commands from legacy click handlers during initialization before switching modes. Already queued page events cannot be recalled; avoid switching during a user gesture.
+`tray:click` requires the `event` action for single clicks. A double-click emits `tray:doubleClick` when its own action is `event`, or when `followClick` inherits `event` from the single click. Right-click menu events are independent. Remove conflicting window commands from page listeners before enabling native actions. Change the settings between gestures because events already queued on the page still run.
 
 Check for `tray.setClickAction` in `fb.system.listApis()` to discover host support.
 

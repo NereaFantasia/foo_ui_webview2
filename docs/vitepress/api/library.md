@@ -2,6 +2,8 @@
 
 Methods for browsing and searching library tracks, albums, and artists, managing root directory indices, incremental sync, and caches.
 
+While foobar2000 starts, results read before the library has finished loading can be empty or incomplete. When `initialized` in [`library.getStatus`](#library-getstatus) is `false`, read again after the `library:initialized` event.
+
 ## library
 
 ### library.addListToPlaylist
@@ -17,6 +19,10 @@ Append tracks of a list from `library.createList` to a playlist. The target, the
 | `indices` | `integer[]` | No | Positions in the list to add, in this order; a position may repeat. Omitted, every track in list order. Must not be empty. Each item: at least `0`. |
 | `playlist` | `integer` | No | Index of the target playlist, as for `library.addToPlaylist`; omitted, the active playlist. At least `0`. |
 | `playlistGuid` | `string` | No | Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. |
+| `clearSelection` | `boolean` | No | Clear the playlist's previous selection once the tracks are inserted. Default: `false`. |
+| `selectInserted` | `boolean` | No | Select the inserted rows. Default: `false`. |
+| `focusInserted` | `boolean` | No | Focus the first inserted row, without activating the playlist or starting playback. Default: `false`. |
+| `replace` | `boolean` | No | Remove the tracks the playlist held before, as for `library.addToPlaylist`. An empty list empties the playlist. Default: `false`. |
 
 **Returns**
 
@@ -32,13 +38,17 @@ See [Adding many tracks to a playlist](#adding-many-tracks-to-a-playlist) for ho
 ### library.addToPlaylist
 
 <!-- api-schema:begin library.addToPlaylist -->
-Append tracks to a playlist by path. A path does not have to be in the library, and a file that does not exist is added all the same. A locked playlist fails with `LOCKED` and nothing is added.
+Append tracks to a playlist by path. A path does not have to be in the library, and a file that does not exist is added all the same. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change; nothing is added then.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `paths` | `string[]` | Yes | Paths to add, in this order; a `\|subsong:N` suffix selects a subsong. Must not be empty. |
 | `playlist` | `integer` | No | Index of the target playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. At least `0`. |
 | `playlistGuid` | `string` | No | Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. |
+| `clearSelection` | `boolean` | No | Clear the playlist's previous selection once the tracks are inserted. Default: `false`. |
+| `selectInserted` | `boolean` | No | Select the inserted rows. Default: `false`. |
+| `focusInserted` | `boolean` | No | Focus the first inserted row, without activating the playlist or starting playback. Default: `false`. |
+| `replace` | `boolean` | No | Remove the tracks the playlist held before, once the new ones are inserted. Both changes share one undo point. The lock must allow removing as well as adding; otherwise the call fails with `LOCKED` before any change. When the insertion fails, the old tracks stay. Default: `false`. |
 
 **Returns**
 
@@ -908,7 +918,7 @@ This method takes no parameters.
 | Field | Type | Description |
 | --- | --- | --- |
 | `enabled` | `boolean` | Whether the media library is enabled. |
-| `initialized` | `boolean` | Whether foobar2000 has finished loading the library at startup. Prior to completion, `library:itemsAdded` announces loaded tracks rather than newly added ones. |
+| `initialized` | `boolean` | Whether foobar2000 has finished loading the library at startup. Until then, `library.*` methods see only the tracks loaded so far, so an empty result does not mean an empty library, and `library:itemsAdded` announces loaded tracks rather than newly added ones. |
 | `scanning` | `boolean` | Always `false`; the host does not report scanning. |
 | `itemCount` | `integer` | Tracks in the library; `0` when it is disabled. |
 | `count` | `integer` | The same as `itemCount`. |
@@ -923,11 +933,11 @@ const result = await fb2k.invoke('library.getStatus');
 ### library.getTracks
 
 <!-- api-schema:begin library.getTracks -->
-Fetch library rows in the given handle order without reading media files. Missing handles (or all handles when disabled) are reported in `missing`. More than 5000 handles fail with `INVALID_PARAMS`. Rows are serialized off the main thread.
+Fetch library rows in the given handle order without reading media files. Missing handles (or all handles when disabled) are reported in `missing`. After validating `fields`, the host rejects too many handles with `INVALID_PARAMS`, `details.param` set to `"handles"` and the maximum count in `details.limit`. Rows are serialized off the main thread.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `handles` | `string[]` | Yes | Track handles to look up, as given by a track row's `handle`; at most 5000. |
+| `handles` | `string[]` | Yes | Track handles to look up, as given by a track row's `handle`. At most 5000 items. |
 | `fields` | `string[]` | No | Keys to include in each row, as in `library.query`. Must not be empty. |
 
 **Returns**
@@ -963,9 +973,11 @@ Fetch library rows in the given handle order without reading media files. Missin
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
-```js @ts-nocheck
+```js
+const page = await fb2k.invoke('library.search', { query: 'ALL', limit: 5, fields: ['handle'] });
+if (page.success === false) throw new Error(page.error);
 const res = await fb2k.invoke('library.getTracks', {
-    handles: changed,
+    handles: page.tracks.map(track => track.handle),
     fields: ['handle', 'title', 'artist', 'album', 'albumId', 'trackNumber', 'duration']
 });
 if (res.success === false) throw new Error(res.error);
@@ -1207,9 +1219,24 @@ A page can maintain a local library cache (such as in IndexedDB) keyed by each t
 pulling only incremental changes. Both `handle` values and the revision reported by
 `library.getChanges` persist across restarts.
 
-```js @ts-nocheck
+This example keeps the current page’s copy in a `Map`. To resume after a restart, save the rows and their `epoch` and `revision` together in IndexedDB.
+
+```js
 const PAGE = 5000;
 const FIELDS = ['handle', 'title', 'artist', 'album', 'duration'];
+const rows = new Map();
+/** @type {{ epoch?: string, revision?: number }} */
+let mark = {};
+const store = {
+    getMark() { return mark; },
+    setMark(epoch, revision) { mark = { epoch, revision }; },
+    put(tracks) { for (const track of tracks) rows.set(track.handle, track); },
+    delete(handles) { for (const handle of handles) rows.delete(handle); },
+    clear() {
+        rows.clear();
+        mark = {};
+    }
+};
 
 async function fetchRows(handles) {
     for (let i = 0; i < handles.length; i += PAGE) {
@@ -1246,6 +1273,9 @@ async function sync() {
     }
     await store.setMark(res.epoch, res.revision);
 }
+
+await sync();
+console.log(rows.size);
 ```
 
 - On a cold start, render the UI using the local cache first, then call `sync()`. While the
@@ -1288,7 +1318,7 @@ The list follows `sort`. When the page shows the tracks in another order, pass t
 - A table the page regroups itself: read the handles with `library.getListTracks` and look up each
   row's position by its handle.
 
-```js @ts-nocheck
+```js
 async function sendQuery(query, sort, playlistGuid, descending = false) {
     const made = await fb2k.invoke('library.createList', { query, sort });
     if (made.success === false) return made;
@@ -1310,6 +1340,19 @@ async function sendQuery(query, sort, playlistGuid, descending = false) {
   navigates, so do not keep a `listId` across navigations; on `NOT_FOUND`, create the list again.
 - A host without these methods rejects the call with `METHOD_NOT_FOUND`. Fall back to
   `library.query` followed by `library.addToPlaylist`.
+
+### Replacing the content of a playlist
+
+To replace what a playlist holds, pass `replace: true` to `library.addListToPlaylist` or
+`library.addToPlaylist`. The host checks the lock, inserts the new tracks and then removes the
+previous ones. A single undo restores them.
+
+Do not call `playlist.clear` and then add the tracks: a lock can allow removing but block adding, and
+when adding fails the previous tracks are already gone.
+
+Hosts before 2.4.0 do not know `replace`; they refuse the call with `INVALID_PARAMS` and leave the
+playlist as it is. There, call [`playlist.replaceAllAndPlay`](./playlist.md#playlist-replaceallandplay)
+with `autoPlay: false` and `stopFirst: false`. It takes only paths and makes the target playlist active.
 
 ## Field projection
 

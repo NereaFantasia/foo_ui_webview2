@@ -1,5 +1,7 @@
 # C. 曲目信息
 
+请先[注册组件](./index.md)，再在对应的 HTML 后运行示例。每段脚本独立使用，默认选取页面中第一个匹配的组件。
+
 ## `<fb-track-text>` {#fb-track-text}
 
 通用曲目文本显示组件，替代旧版 `fb-title`、`fb-artist` 与 `fb-album` 元素；支持内置元数据字段或自定义 TitleFormatting 表达式。
@@ -39,6 +41,10 @@
 **事件：**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbCoverArt | null} */
+const el = document.querySelector('fb-cover-art');
+if (!el) throw new Error('找不到 <fb-cover-art>');
+
 el.addEventListener('fb-cover-load', e => { /* 封面加载成功 */ });
 el.addEventListener('fb-cover-error', e => { /* 封面加载失败 */ });
 ```

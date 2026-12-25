@@ -17,4 +17,6 @@
 
 ## 页面在后台隐藏状态下的事件与调度考量 {#让页面在隐藏时也正常}
 
-当窗口最小化、隐入系统托盘或系统锁屏时，WebView 页面的 `document.visibilityState` 转为 `hidden`：浏览器内核将自动暂停 `requestAnimationFrame` 并大幅节流 `setInterval`/`setTimeout` 定时器。推荐采用事件驱动模式（`fb.on(...)` 或 `fb2k.on(...)`）监听状态变更，避免使用高频轮询；当窗口恢复可见时，视图能即时同步最新状态。若通过 CDP 或 MCP 开展自动化控制，可参考 [MCP 配置指南](/zh/mcp/setup) 启用保活机制维持后台渲染心跳。
+当窗口最小化、隐入系统托盘、经菜单隐藏或系统锁屏时，WebView 页面的 `document.visibilityState` 转为 `hidden`：浏览器内核将自动暂停 `requestAnimationFrame` 并大幅节流 `setInterval`/`setTimeout` 定时器，隐藏一段时间后定时器可能每分钟只触发一次。宿主事件与网络请求的回调照常执行。推荐采用事件驱动模式（`fb.on(...)` 或 `fb2k.on(...)`）监听状态变更，避免使用高频轮询；当窗口恢复可见时，视图能即时同步最新状态。若通过 CDP 或 MCP 开展自动化控制，可参考 [MCP 配置指南](/zh/mcp/setup) 启用保活机制维持后台渲染心跳。
+
+用户可以在首选项的 `性能` 页开启 `主窗口隐藏时深度挂起 WebView`（默认关闭）。开启后，主窗口隐藏期间页面脚本完全停止，宿主事件在窗口恢复显示后才送达，由主窗口页面驱动的桌面歌词等后台功能随之中断。控制着活动 [`jitSession`](../api/jit-session.md) 的页面不受影响。

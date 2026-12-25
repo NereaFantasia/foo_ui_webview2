@@ -12,11 +12,11 @@ Shows a modal confirmation dialog with custom buttons.
 | --- | --- | --- | --- |
 | `options.title` | `string` | No | Dialog title; defaults to `Confirm` in the UI language |
 | `options.message` | `string` | No | Confirmation message |
-| `options.type` | `string` | No | Icon: `info`, `warning`, `error` or `question`; defaults to `question`, which the task dialog shows with the information icon |
+| `options.type` | `string` | No | Icon: `info`, `warning`, `error` or `question`; defaults to `question`, which shows the information icon |
 | `options.defaultButton` | `number` | No | Index of the initially focused button; defaults to `0` |
 | `options.buttons` | `string[]` | No | Custom button labels, in order |
 
-`response` returns the zero-based index of the clicked button. Default button choices are OK and Cancel, where `0` indicates confirmation and `1` indicates cancellation; the response does not contain a `confirmed` boolean property. Esc and the window close button cannot dismiss the dialog; return values always originate from button clicks. A `response` of `-1` occurs only when even the host's fallback message box fails to display.
+`response` returns the zero-based index of the clicked button. Default button choices are OK and Cancel, where `0` indicates confirmation and `1` indicates cancellation; the response does not contain a `confirmed` boolean property. The dialog follows the light or dark mode of foobar2000. It has no close button and Esc does not dismiss it, so every result comes from a button click. A `response` of `-1` occurs only when the host cannot show the dialog.
 
 ```javascript
 const res = await fb.dialog.confirm({

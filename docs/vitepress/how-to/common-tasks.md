@@ -28,6 +28,7 @@ async function initPlayer() {
         if (current.success === false) throw new Error(current.error);
         const track = current.track;
         if (!track) return;
+        currentDuration = track.duration;
         updateTrackInfo(track);
         
         if (isStaticLocalFile(track.absolutePath)) {
@@ -182,6 +183,9 @@ async function loadAlbums() {
 
 ## Scenario 4: window and appearance
 
+Mica requires Windows 11 build 22000 or later. Acrylic requires build 22621 or later.
+Keep the page background transparent wherever the window backdrop should show through.
+
 ```javascript
 // ========== Window chrome ==========
 document.getElementById('btn-minimize').onclick = () => fb2k.invoke('window.minimize');
@@ -191,7 +195,7 @@ document.getElementById('btn-close').onclick = () => fb2k.invoke('window.close')
 // ========== Mica / acrylic ==========
 async function applyMicaEffect() {
     await fb2k.invoke('window.setMica', { enabled: true });
-    // Acrylic is available on Windows 10:
+    // To use Acrylic instead, replace the call above with this one.
     // await fb2k.invoke('window.setAcrylic', { enabled: true });
 }
 
@@ -209,12 +213,27 @@ fb2k.on('panel:focus', () => {
 fb2k.on('panel:blur', () => {
     document.body.classList.add('window-inactive');
 });
+```
 
-// ========== Custom title-bar drag ==========
-document.getElementById('titlebar').setAttribute('data-webview-drag', 'true');
-document.querySelectorAll('.titlebar-button').forEach(btn => {
-    btn.setAttribute('data-webview-drag', 'false');
-});
+### Title bar
+
+The main window starts without a native title bar or caption buttons, so the page draws its own. [`<fb-titlebar>`](../components/window.md#fb-titlebar) and [`<fb-window-controls>`](../components/window.md#fb-window-controls) provide a draggable title bar with minimize, maximize and close buttons. A custom title bar marks its drag area with CSS, and elements inside that area that take clicks need `no-drag`. To use the native frame instead, call [`window.setFrameless`](../api/window.md#window-setframeless) with `frameless: false`.
+
+```css
+#titlebar { -webkit-app-region: drag; }
+#titlebar button { -webkit-app-region: no-drag; }
+```
+
+### Right-click menu
+
+A right-click that the page does not cancel opens a native menu with the foobar2000 main menu commands. SDK components already cancel it where they handle the right-click themselves. To keep the menu out of an area, call `preventDefault()` in a `contextmenu` listener on that area. To keep it off the whole page, call it in the capture phase. Bubble-phase listeners on `document` and `window` run after the host's listener and have no effect. See [`ui.showContextMenu`](../api/ui.md#ui-showcontextmenu) for details.
+
+```javascript
+// No native menu over the playlist area
+document.getElementById('playlist')?.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// No native menu anywhere on the page
+document.addEventListener('contextmenu', (e) => e.preventDefault(), { capture: true });
 ```
 
 ## Scenario 5: global hotkeys
@@ -285,25 +304,31 @@ async function exportPlaylistToFile() {
 
 ## Scenario 7: path handling and artwork best practices
 
+Portable installations can return `file-relative://` paths. If the host cannot resolve the path to a local file, `artwork.getForTrack` fails with `PERMISSION_DENIED`.
+
 ```javascript
-// ❌ Avoid: path may be a non-filesystem URI or relative path
+const result = await fb2k.invoke('artwork.getForTrack', { path: 'file-relative://Music/song.flac' });
+if (result.success === false) console.log(result.code);
+```
+
+For local files, pass `absolutePath` instead.
+
+```javascript
 const tracks = await fb2k.invoke('playlist.getTracks', { count: 1 });
 if (tracks.success === false) throw new Error(tracks.error);
-const artwork = await fb2k.invoke('artwork.getForTrack', {
-    path: tracks.tracks[0].path  // May be file-relative://...
-});
-
-// ✅ Correct: use absolutePath
-const t = tracks.tracks[0];
-if (getFileType(t.absolutePath) !== 'stream') {
+const [track] = tracks.tracks;
+if (track?.absolutePath && !track.absolutePath.includes('://')) {
     const artwork = await fb2k.invoke('artwork.getForTrack', {
-        path: t.absolutePath
+        path: track.absolutePath
     });
 }
+```
 
-// ✅ Best: getByPlaylistItem resolves artwork without manual path management
+For a playlist row, let the host resolve the path. This example reads the first row of the active playlist.
+
+```javascript
 const artwork = await fb2k.invoke('artwork.getByPlaylistItem', {
-    playlist: 0, index: 0, type: 'front'
+    index: 0, type: 'front'
 });
 
 // ========== Batch cover loading ==========

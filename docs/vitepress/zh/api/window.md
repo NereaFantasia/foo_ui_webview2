@@ -45,8 +45,8 @@ console.log(result.maximized ? '已最大化' : '已还原');
 | `isFocused` | `boolean` | 与 `focused` 相同。 |
 | `width` | `integer` | 宽度，物理像素，含边框。 |
 | `height` | `integer` | 高度，物理像素，含边框。 |
-| `x` | `integer` | 左边缘的屏幕坐标。 |
-| `y` | `integer` | 上边缘的屏幕坐标。 |
+| `x` | `integer` | 左边缘的屏幕横坐标，单位为物理像素 |
+| `y` | `integer` | 上边缘的屏幕纵坐标，单位为物理像素 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
@@ -115,7 +115,7 @@ if (state.isMaximized) {
 ## window.setFullscreen
 
 <!-- api-schema:begin window.setFullscreen -->
-进入或退出全屏。设为窗口已有的状态照常成功。退出全屏时恢复进入前的矩形、最大化状态与置顶状态。面板模式下失败。
+进入或退出全屏。设为窗口已有的状态照常成功。退出全屏时恢复进入前的矩形、最大化状态与置顶状态。面板模式下不传 `windowId` 时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -142,12 +142,13 @@ await fb2k.invoke('window.setFullscreen', { enabled: false });
 ## window.setBounds
 
 <!-- api-schema:begin window.setBounds -->
-一次移动或缩放调用方窗口；省略的键保持当前值，小数部分舍去。面板模式与没有窗口时失败。
+一次移动或缩放窗口；省略的键保持当前值，小数部分舍去。不传 `windowId` 时取调用方窗口，面板模式与没有窗口时失败。按 `windowId` 指定 popup 时，从面板调用也可以。popup 的新矩形不在任何显示器上时，移进离它最近的显示器的工作区。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `x` | `number` | 否 | 新的左边缘屏幕坐标。 |
-| `y` | `number` | 否 | 新的上边缘屏幕坐标。 |
+| `windowId` | `string` | 否 | `main` 或 popup 的 id。省略或为空串时取调用方的顶层窗口。 |
+| `x` | `number` | 否 | 左边缘的屏幕横坐标，单位为物理像素 |
+| `y` | `number` | 否 | 上边缘的屏幕纵坐标，单位为物理像素 |
 | `width` | `number` | 否 | 新的宽度，物理像素，含边框。 |
 | `height` | `number` | 否 | 新的高度，物理像素，含边框。 |
 
@@ -265,7 +266,7 @@ console.log('窗口标题:', result.title);
 ## window.showSystemMenu
 
 <!-- api-schema:begin window.showSystemMenu -->
-打开调用方窗口的系统菜单（还原、移动、大小、最小化、最大化、关闭）并执行选中的命令。坐标是屏幕像素，小数部分舍去。`w` 与 `h` 都为正时菜单在矩形 `x`、`y`、`w`、`h` 下方弹出并避开它，否则在 `x`、`y` 处弹出。面板模式、没有窗口时失败；窗口没有系统菜单时以 `OPERATION_FAILED` 失败。
+打开调用方窗口的系统菜单（还原、移动、大小、最小化、最大化、关闭）并执行选中的命令。位置与尺寸都是屏幕物理像素，小数部分舍去。`w` 与 `h` 都为正时菜单在矩形 `x`、`y`、`w`、`h` 下方弹出并避开它，否则在 `x`、`y` 处弹出。面板模式、没有窗口时失败；Windows 没有给出菜单时以 `OPERATION_FAILED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -280,19 +281,28 @@ console.log('窗口标题:', result.title);
 <!-- api-schema:end -->
 
 ```javascript
-// 在自定义标题栏按钮旁显示系统菜单，避免遮挡按钮
-const btn = document.querySelector('.title-bar-icon');
-const rect = btn.getBoundingClientRect();
-await fb2k.invoke('window.showSystemMenu', {
-    x: rect.left, y: rect.top,
-    w: rect.width, h: rect.height
+// 点击自定义标题栏按钮时，在按钮下方显示系统菜单，避免遮挡按钮
+const btn = document.getElementById('title-bar-icon');
+btn.addEventListener('click', async (e) => {
+    const rect = btn.getBoundingClientRect();
+    const res = await fb2k.invoke('window.getZoom');
+    if (res.success === false) throw new Error(res.error);
+    // screenX 不含页面缩放，clientX 与 rect 含页面缩放，两者乘的比例不同
+    const dpr = window.devicePixelRatio;
+    const scale = dpr / res.zoom;
+    await fb2k.invoke('window.showSystemMenu', {
+        x: e.screenX * scale + (rect.left - e.clientX) * dpr,
+        y: e.screenY * scale + (rect.top - e.clientY) * dpr,
+        w: rect.width * dpr,
+        h: rect.height * dpr
+    });
 });
 ```
 
 ## window.startDrag
 
 <!-- api-schema:begin window.startDrag -->
-开始用鼠标拖动调用方窗口，效果与按住标题栏相同。在 `mousedown` 处理函数里、按键仍按着时调用。面板模式与没有窗口时失败。
+开始用鼠标或手指拖动调用方窗口，效果与按住标题栏相同。在 `pointerdown` 处理函数里调用。`mousedown` 只适用于鼠标：触摸时它在手指抬起后才触发，此时调用不起作用。窗口开始跟随手指后，页面收到 `pointercancel`。面板模式与没有窗口时失败。
 
 无参数。
 
@@ -740,14 +750,14 @@ const result = await fb2k.invoke('window.confirmClose');
 ### window.createPopup
 
 <!-- api-schema:begin window.createPopup -->
-打开一个拥有独立 WebView 与桥的 popup 窗口；最多同时打开 8 个。从 DUI/CUI 面板也能调用。已有 8 个 popup 或窗口创建失败时以 `OPERATION_FAILED` 失败。
+打开一个拥有独立 WebView 与桥的 popup 窗口；最多同时打开 8 个。从 DUI/CUI 面板也能调用。`x`、`y`、`width`、`height` 给出的矩形不在任何显示器上时，移进离它最近的显示器的工作区。已有 8 个 popup 或窗口创建失败时以 `OPERATION_FAILED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `url` | `string` | 否 | 要加载的页面。`http://`、`https://`、`file:///` 或 `data:` 地址原样加载；含 `.html` 的路径从主题（或开发服务器）加载；其他值（含空串）加载主题的 `index.html`，并把该值作为 `route` 查询参数。除 `data:` 外每个地址都会加上 `windowId` 查询参数。`http://` 或 `https://` 地址的页面只有在调用方页面已经信任该来源时才能使用桥，其他绝对地址加载的页面都不能。这样的页面照常显示，但调用以 `ORIGIN_DENIED` 失败，也收不到任何事件。默认 `""`。 |
 | `title` | `string` | 否 | 窗口标题。默认 `""`。 |
-| `x` | `number` | 否 | 左边缘的屏幕坐标；省略时由 Windows 决定位置。小数部分舍去。 |
-| `y` | `number` | 否 | 上边缘的屏幕坐标；省略时由 Windows 决定位置。小数部分舍去。 |
+| `x` | `number` | 否 | 左边缘的屏幕横坐标，单位为物理像素。小数部分舍去。省略时按主显示器宽度水平居中 |
+| `y` | `number` | 否 | 上边缘的屏幕纵坐标，单位为物理像素。小数部分舍去。省略时按主显示器高度垂直居中 |
 | `width` | `number` | 否 | 宽度，物理像素；小数部分舍去。默认 `400`。 |
 | `height` | `number` | 否 | 高度，物理像素；小数部分舍去。默认 `300`。 |
 | `minWidth` | `number` | 否 | 调整大小时的最小宽度，物理像素。默认 `200`。 |
@@ -789,7 +799,7 @@ const { windowId } = res;
 ### window.enterFullscreen
 
 <!-- api-schema:begin window.enterFullscreen -->
-进入全屏。窗口已经全屏时以 `OPERATION_FAILED` 失败。面板模式下失败。
+进入全屏。窗口已经全屏时以 `OPERATION_FAILED` 失败。面板模式下不传 `windowId` 时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -812,7 +822,7 @@ const result = await fb2k.invoke('window.enterFullscreen');
 ### window.exitFullscreen
 
 <!-- api-schema:begin window.exitFullscreen -->
-退出全屏并恢复进入前的状态。窗口不在全屏时以 `OPERATION_FAILED` 失败。面板模式下失败。
+退出全屏并恢复进入前的状态。窗口不在全屏时以 `OPERATION_FAILED` 失败。面板模式下不传 `windowId` 时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -932,16 +942,18 @@ const result = await fb2k.invoke('window.getAllWindows');
 ### window.getBounds
 
 <!-- api-schema:begin window.getBounds -->
-报告调用方窗口的矩形：屏幕坐标，物理像素，含边框。最小化时报的是 Windows 停放窗口的位置，不是还原后的几何。没有窗口时矩形全为 0。
+报告窗口的矩形：屏幕坐标，物理像素，含边框。最小化时报的是 Windows 停放窗口的位置，不是还原后的几何。不传 `windowId` 时取调用方窗口，没有窗口时矩形全为 0；显式传入的 `windowId` 没有对应窗口时以 `NOT_FOUND` 失败。
 
-无参数。
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `windowId` | `string` | 否 | `main` 或 popup 的 id。省略或为空串时取调用方的顶层窗口。 |
 
 **返回值**
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `x` | `integer` | 左边缘的屏幕坐标。 |
-| `y` | `integer` | 上边缘的屏幕坐标。 |
+| `x` | `integer` | 左边缘的屏幕横坐标，单位为物理像素 |
+| `y` | `integer` | 上边缘的屏幕纵坐标，单位为物理像素 |
 | `width` | `integer` | 宽度，物理像素，含边框。 |
 | `height` | `integer` | 高度，物理像素，含边框。 |
 
@@ -1273,7 +1285,7 @@ const result = await fb2k.invoke('window.refreshWebView');
 ### window.reload
 
 <!-- api-schema:begin window.reload -->
-重新加载调用方窗口的页面。调用方窗口自己没有 WebView 时（例如 DUI/CUI 面板）以 `NOT_FOUND` 失败。
+清空浏览器缓存后重新加载调用方窗口的页面，磁盘上改过的脚本、样式与图片因此生效；`location.reload()` 可能仍从缓存读取它们。缓存由所有窗口与面板共用。调用方窗口自己没有 WebView 时（例如 DUI/CUI 面板）以 `NOT_FOUND` 失败。
 
 无参数。
 
@@ -1351,7 +1363,7 @@ await fb2k.invoke('window.sendMessage', {
 ### window.setAcrylic
 
 <!-- api-schema:begin window.setAcrylic -->
-启用或禁用窗口的 Acrylic（亚克力）背景材质。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带状态字段。面板模式下不支持。
+启用或禁用窗口的 Acrylic（亚克力）背景材质。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带状态字段。面板模式下须传 `windowId`。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1395,10 +1407,35 @@ await fb2k.invoke('window.setAlwaysOnTop', { enabled: true });
 ```
 
 
+### window.setAspectRatio
+
+<!-- api-schema:begin window.setAspectRatio -->
+用户拖动边框或经 `window.startResize` 调整窗口大小时，让客户区保持给定的宽高比；`0` 取消锁定。最小、最大尺寸优先于宽高比。设置时窗口当前的大小不变；程序改尺寸、最大化、贴靠与全屏不受宽高比约束。面板模式下不传 `windowId` 时失败；比例为负数时以 `INVALID_PARAMS` 失败。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `windowId` | `string` | 否 | 目标窗口：`main` 或 popup 的 id；省略或为空串时为调用方窗口。不会回退到主窗口：调用方不是插件的窗口时以 `NOT_FOUND` 失败，DUI/CUI 面板以 `PANEL_MODE_UNSUPPORTED` 失败。 |
+| `ratio` | `number` | 是 | 客户区的宽除以高，例如 `16 / 9`；`0` 取消锁定。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `windowId` | `string` | 调用实际作用的窗口的 id。 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+```js
+// 视频窗口：拖边时画面区域保持 16:9
+await fb2k.invoke('window.setAspectRatio', { ratio: 16 / 9 });
+```
+
+
 ### window.setBackgroundTransparency
 
 <!-- api-schema:begin window.setBackgroundTransparency -->
-设置窗口 WebView 背景为透明（透出底层背景材质效果）或不透明。面板模式下不支持；若窗口与 WebView 均未能应用变更，以 `OPERATION_FAILED` 失败（窗口有 WebView 时附带状态字段）。
+设置窗口 WebView 背景为透明（透出底层背景材质效果）或不透明。面板模式下须传 `windowId`；若窗口与 WebView 均未能应用变更，以 `OPERATION_FAILED` 失败（窗口有 WebView 时附带状态字段）。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1423,7 +1460,7 @@ await fb2k.invoke('window.setBackgroundTransparency', { transparent: true });
 ### window.setBlur
 
 <!-- api-schema:begin window.setBlur -->
-启用或禁用窗口的背景模糊效果。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带 `enabled` 状态。面板模式下不支持。
+启用或禁用窗口的背景模糊效果。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带 `enabled` 状态。面板模式下须传 `windowId`。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1526,7 +1563,7 @@ await fb2k.invoke('window.setCornerPreference', { mode: 'round' });
 ### window.setDarkMode
 
 <!-- api-schema:begin window.setDarkMode -->
-切换窗口背景的深色与浅色主题变体。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带 `enabled` 状态。面板模式下不支持。
+切换窗口背景的深色与浅色主题变体。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带 `enabled` 状态。面板模式下须传 `windowId`。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1578,7 +1615,7 @@ await fb2k.invoke('window.setDevServerConfig', {
 ### window.setFrameless
 
 <!-- api-schema:begin window.setFrameless -->
-去掉或恢复窗口的原生边框与标题栏。面板模式下失败。
+去掉或恢复窗口的原生边框与标题栏。面板模式下不传 `windowId` 时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1641,7 +1678,7 @@ window.addEventListener('resize', report);
 ### window.setMaxSize
 
 <!-- api-schema:begin window.setMaxSize -->
-设置窗口的最大尺寸；`0` 表示不设上限，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px（`0` 读回仍是 `0`）。窗口比新的上限大时立即缩小；最大化、全屏、最小化时不动。面板模式下失败。
+设置窗口的最大尺寸；`0` 表示不设上限，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px（`0` 读回仍是 `0`）。窗口比新的上限大时立即缩小；最大化、全屏、最小化时不动。面板模式下不传 `windowId` 时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1668,7 +1705,7 @@ await fb2k.invoke('window.setMaxSize', { width: 1920, height: 1080 });
 ### window.setMica
 
 <!-- api-schema:begin window.setMica -->
-启用或禁用窗口的 Mica 背景材质。若效果未能即时呈现（如启动时窗口处于隐藏状态），配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带状态字段。面板模式下不支持。
+启用或禁用窗口的 Mica 背景材质。若效果未能即时呈现（如启动时窗口处于隐藏状态），配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带状态字段。面板模式下须传 `windowId`。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1726,7 +1763,7 @@ await fb2k.invoke('window.setMicaEffect', { enabled: true });
 ### window.setMinSize
 
 <!-- api-schema:begin window.setMinSize -->
-设置窗口的最小尺寸，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px。窗口比新的下限小时立即长大；最大化、全屏时不动，最小化的窗口在还原时再长大。面板模式下失败。
+设置窗口的最小尺寸，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px。窗口比新的下限小时立即长大；最大化、全屏时不动，最小化的窗口在还原时再长大。面板模式下不传 `windowId` 时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1784,12 +1821,12 @@ await fb2k.invoke('window.setNoDragRegions', {
 ### window.setPosition
 
 <!-- api-schema:begin window.setPosition -->
-移动调用方窗口的左上角，大小不变，小数部分舍去。面板模式与没有窗口时失败。
+移动调用方窗口的左上角，大小不变，小数部分舍去。popup 移到的位置不在任何显示器上时，改为移进离它最近的显示器的工作区。面板模式与没有窗口时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `x` | `number` | 否 | 新的左边缘屏幕坐标。默认 `0`。 |
-| `y` | `number` | 否 | 新的上边缘屏幕坐标。默认 `0`。 |
+| `x` | `number` | 否 | 左边缘的屏幕横坐标，单位为物理像素。默认 `0`。 |
+| `y` | `number` | 否 | 上边缘的屏幕纵坐标，单位为物理像素。默认 `0`。 |
 
 **返回值**
 
@@ -1804,7 +1841,7 @@ await fb2k.invoke('window.setPosition', { x: 100, y: 100 });
 ### window.setResizable
 
 <!-- api-schema:begin window.setResizable -->
-设置用户能否拖动边框调整窗口大小。设为窗口已有的值照常成功。面板模式下失败；Windows 拒绝新样式时以 `OPERATION_FAILED` 失败，失败里带 `windowId`。
+设置用户能否拖动边框调整窗口大小。设为窗口已有的值照常成功。面板模式下不传 `windowId` 时失败；Windows 拒绝新样式时以 `OPERATION_FAILED` 失败，失败里带 `windowId`。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1919,7 +1956,7 @@ const { zoom } = res;
 ### window.startResize
 
 <!-- api-schema:begin window.startResize -->
-开始用鼠标从某条边或某个角调整调用方窗口的大小。在 `mousedown` 处理函数里、按键仍按着时调用。面板模式与没有窗口时失败。
+开始用鼠标或手指从某条边或某个角调整调用方窗口的大小。在 `pointerdown` 处理函数里调用；与 `window.startDrag` 相同，`mousedown` 只适用于鼠标。面板模式与没有窗口时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1959,7 +1996,7 @@ const result = await fb2k.invoke('window.toggleAlwaysOnTop');
 ### window.toggleFullscreen
 
 <!-- api-schema:begin window.toggleFullscreen -->
-进入全屏，窗口已全屏时退出。面板模式下失败。
+进入全屏，窗口已全屏时退出。面板模式下不传 `windowId` 时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

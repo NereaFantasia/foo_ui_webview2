@@ -155,6 +155,26 @@ const result = await fb.metadata.writeBatch([
 ]);
 ```
 
+## setBrowseInfo(tracks)
+
+Signature: `fb.metadata.setBrowseInfo(tracks: BrowseInfoEntry[]): Promise<MetadataSetBrowseInfoResponse>`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tracks` | `BrowseInfoEntry[]` | Yes | Per-track `path`, `fields` and an optional `duration` in seconds |
+
+Invokes [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo). foobar2000 uses the fields wherever the files' own tags leave a field empty, including its own views and title formatting; rows returned by host methods such as `queue.get` do not include them. Pass all tracks in one call.
+
+For tracks served by a web service, set the fields first and queue each URL with a `|subsong:0` suffix, so foobar2000 adds it without requesting it from the server:
+
+```javascript
+const tracks = [
+	{ path: 'http://127.0.0.1:3000/stream/1.mp3', fields: { title: 'Song', artist: 'Artist' }, duration: 215 },
+];
+await fb.metadata.setBrowseInfo(tracks);
+await fb.queue.insertNext(tracks.map(track => `${track.path}|subsong:0`), 0);
+```
+
 ## Raw File Read
 
 ### readRaw(path, opts?)
@@ -234,11 +254,11 @@ if (res.success === false) throw new Error(res.error);
 const { cancelled } = res;
 ```
 
-Cancelling aborts active disk reads immediately rather than waiting for task completion. The `metadata:probeComplete` event is still emitted with `cancelled: true`; unreached paths are omitted from subsequent results, and the interrupted track is omitted from both success and failure counters. A `cancelled` value of `false` indicates that the operation had already finished or the `operationId` was not found.
+An accepted cancellation interrupts the current read. The host sends any results already counted before `metadata:probeComplete` with `cancelled: true`. The interrupted path and remaining paths are omitted. Once the final path has been counted, `cancelProbe()` returns `cancelled: false` even if the page has yet to receive the completion event. An unknown ID also returns `cancelled: false`.
 
 ### Batching and event volume
 
-Progress events are dispatched in batched intervals: a batch is emitted whenever 64 items accumulate or 100ms elapse since the previous batch, whichever comes first. For example, 10,000 fully cached tracks consolidate into roughly `ceil(10000 / 64)` events. Disk-heavy runs use the 100ms time boundary to provide steady progress updates. The final partial batch always arrives before `metadata:probeComplete`.
+After each result the host checks whether it has 64 pending results or at least 100 ms have elapsed since the last batch. Either condition sends the batch. A slow operation can delay the next check. Remaining results arrive before `metadata:probeComplete`.
 
 ### Batch Path Validation Policy {#path-validation-is-all-or-nothing}
 

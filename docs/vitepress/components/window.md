@@ -1,5 +1,7 @@
 # E. Window Management
 
+[Register the components](./index.md) before running these examples. Each script runs independently after its HTML and selects the first matching element on the page.
+
 ## `<fb-titlebar>` {#fb-titlebar}
 
 Custom title-bar drag region. Double-clicking toggles maximize/restore, and right-clicking opens the system menu.
@@ -21,6 +23,10 @@ Custom title-bar drag region. Double-clicking toggles maximize/restore, and righ
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbTitlebar | null} */
+const el = document.querySelector('fb-titlebar');
+if (!el) throw new Error('Missing <fb-titlebar>.');
+
 el.addEventListener('fb-titlebar-dblclick', e => {
   console.log('Title bar double-clicked');
 });
@@ -49,6 +55,10 @@ Minimize, maximize/restore, and close buttons. The `maximize-button` and `restor
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbWindowControls | null} */
+const el = document.querySelector('fb-window-controls');
+if (!el) throw new Error('Missing <fb-window-controls>.');
+
 el.addEventListener('fb-window-minimize', e => { /* minimize requested */ });
 el.addEventListener('fb-window-maximize', e => { /* maximize/restore requested */ });
 el.addEventListener('fb-window-close', e => { /* close requested */ });
@@ -81,9 +91,15 @@ Declarative popup-window trigger. Removing the element closes its popup automati
 
 **Slots:** default slot (the clickable popup trigger)
 
-**JavaScript API:**
+**JavaScript API**
+
+Run this example in a module script for top-level `await`. To receive `fb-popup-open` for this call, attach the listener before calling `open()`.
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPopupPanel | null} */
+const el = document.querySelector('fb-popup-panel');
+if (!el) throw new Error('Missing <fb-popup-panel>.');
+
 const windowId = await el.open(); // opens once; returns the window ID or null
 await el.close();                 // requests closure; no-op when already closed
 console.log(el.windowId);         // current window ID or null
@@ -92,6 +108,10 @@ console.log(el.windowId);         // current window ID or null
 **Events:**
 
 ```js
+/** @type {import('foo-webview-sdk/components').FbPopupPanel | null} */
+const el = document.querySelector('fb-popup-panel');
+if (!el) throw new Error('Missing <fb-popup-panel>.');
+
 el.addEventListener('fb-popup-open', e => {
   console.log('Popup opened:', e.detail.windowId);
 });

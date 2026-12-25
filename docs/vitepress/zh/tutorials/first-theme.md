@@ -7,7 +7,7 @@
 ## 前置准备 {#开始之前}
 
 - foobar2000 v2.0 或更高版本，已安装 foo_ui_webview2 且界面选择为 `Webview2 UI`（详见[安装组件](/zh/how-to/install)）
-- Node.js 20.19 或更高版本（运行 `node --version` 验证）
+- Node.js 20.x 中的 20.19 或更高版本，或 Node.js 22.12 及以上版本。用 `node --version` 查看版本。
 - foobar2000 播放列表中包含可播放的曲目
 
 本文以组件语言设置为简体中文时的界面文案为准。
@@ -30,7 +30,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "foo-webview-sdk": "2.0.0"
+    "foo-webview-sdk": "^2.0.0"
   },
   "devDependencies": {
     "vite": "8.3.1"
@@ -77,6 +77,10 @@ export default defineConfig({
     <title>My foobar2000 theme</title>
   </head>
   <body>
+    <fb-titlebar hidden>
+      <fb-window-controls slot="right"></fb-window-controls>
+    </fb-titlebar>
+
     <main class="player">
       <fb-cover-art class="cover"></fb-cover-art>
 
@@ -103,13 +107,22 @@ export default defineConfig({
 </html>
 ```
 
-创建 `src` 目录，并在其中编写入口脚本 `src/main.js`，负责注册组件并引入样式表：
+独立主窗口默认没有系统标题栏。拖动 `fb-titlebar` 的空白区可以移动窗口，双击可以最大化或还原。右侧的 `fb-window-controls` 提供最小化、最大化或还原、关闭按钮。
+
+创建 `src/main.js`，注册组件并引入样式。只在独立主窗口显示标题栏，浏览器预览、面板和弹窗中保持隐藏。
 
 ```js
+import fb from 'foo-webview-sdk';
 import { registerComponents } from 'foo-webview-sdk/components';
 import './style.css';
 
 registerComponents();
+
+fb.ui.getMode().then((res) => {
+  if (res.success && !res.panelMode && res.windowId === 'main') {
+    document.querySelector('fb-titlebar').hidden = false;
+  }
+});
 ```
 
 编写样式表 `src/style.css`。SDK 组件遵循零样式规范，不附带视觉规则；通过 `::part(...)` 选择器直接为内部部件配置样式（例如播放按钮主体、进度条填充轨道）：
@@ -130,15 +143,61 @@ body {
   place-items: center;
 }
 
+body:has(fb-titlebar:not([hidden])) {
+  grid-template-rows: auto 1fr;
+}
+
+fb-titlebar[hidden] {
+  display: none;
+}
+
+fb-titlebar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  width: 100%;
+  background: #202020;
+}
+
+fb-window-controls::part(controls) {
+  display: flex;
+}
+
+fb-window-controls::part(minimize-button),
+fb-window-controls::part(maximize-button),
+fb-window-controls::part(restore-icon),
+fb-window-controls::part(close-button) {
+  width: 46px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: inherit;
+}
+
+fb-window-controls:not([maximized])::part(restore-icon),
+fb-window-controls[maximized]::part(maximize-button) {
+  display: none;
+}
+
+fb-window-controls::part(minimize-button):hover,
+fb-window-controls::part(maximize-button):hover,
+fb-window-controls::part(restore-icon):hover {
+  background: #ffffff1a;
+}
+
+fb-window-controls::part(close-button):hover {
+  background: #c42b1c;
+}
+
 .player {
-  width: 320px;
+  width: min(320px, 100%);
   display: grid;
   gap: 16px;
 }
 
 .cover {
-  width: 320px;
-  height: 320px;
+  width: 100%;
+  aspect-ratio: 1;
   border-radius: 8px;
   overflow: hidden;
   background: #2b2b2b;
@@ -254,7 +313,9 @@ npm run dev
 
 foobar2000 窗口将重新加载并呈现该页面。播放任意曲目：封面、曲目标题与艺术家即时呈现，播放进度随之推进，播放按钮自动切换为暂停状态。点击进度条任意位置可直接定位，同时支持上一曲与下一曲控制。
 
-若窗口仍显示原有主题，说明未能成功连接开发服务器（宿主回退至本地模板）。请确认终端中 `npm run dev` 正常运行且端口一致，必要时重启 foobar2000。
+若窗口仍显示原有主题，请在 foobar2000 控制台查找 `Dev server navigation failed`。无法连接开发服务器时，宿主会加载本地主题。请确认终端中的 `npm run dev` 仍在运行，且地址与开发者设置中的 URL 一致，必要时重启 foobar2000。
+
+此示例用不透明的深色背景。要显示宿主配置的 Mica 等材质，请将 `:root` 和 `fb-titlebar` 的背景改为 `transparent`，并确保页面没有其他不透明的全屏背景。
 
 ## 体验热重载（修改强调色） {#改个颜色}
 
@@ -275,7 +336,7 @@ foobar2000 窗口将重新加载并呈现该页面。播放任意曲目：封面
 
 ## 编写业务逻辑与状态监听 {#显示播放状态}
 
-此前的数据获取与界面响应均由 Web Components 自主完成。接下来直接调用 SDK 编写业务逻辑：添加状态文本展示当前播放状态，并新增一个随机播放按钮。
+接下来用 SDK 显示当前播放状态，并添加一个随机播放按钮。
 
 在 `index.html` 的 `<main>` 容器内追加状态栏结构（紧跟 `.controls` 元素之后）：
 
@@ -310,14 +371,20 @@ foobar2000 窗口将重新加载并呈现该页面。播放任意曲目：封面
 }
 ```
 
-在 `src/main.js` 中引入 `fb` 核心实例并注册事件监听：
+在 `src/main.js` 中添加高亮的代码，读取播放状态并监听后续变化。
 
 ```js
-import fb from 'foo-webview-sdk'; // [!code ++]
+import fb from 'foo-webview-sdk';
 import { registerComponents } from 'foo-webview-sdk/components';
 import './style.css';
 
 registerComponents();
+
+fb.ui.getMode().then((res) => {
+  if (res.success && !res.panelMode && res.windowId === 'main') {
+    document.querySelector('fb-titlebar').hidden = false;
+  }
+});
 
 const status = document.querySelector('#status'); // [!code ++:15]
 
@@ -336,7 +403,7 @@ document.querySelector('#random').addEventListener('click', () => {
 });
 ```
 
-`fb.player.getState()` 用于初始化时拉取当前播放状态；`fb.on('playback:stateChanged', ...)` 持续监听状态流转并在变更时回调。SDK 异步调用统一返回结果信封，`success` 字段指示调用是否成功；宿主桥接环境缺失时 `success` 为 `false`，因此外部浏览器中将常驻显示缺省文本。
+`fb.player.getState()` 读取初始播放状态，`fb.on('playback:stateChanged', ...)` 在状态变化时更新界面。`success` 表示本次调用是否成功。浏览器中没有宿主时，调用返回 `success: false`，页面保留默认文本。
 
 保存修改后，文本即时更新为 “Playing”。在 foobar2000 中暂停，文本随之变为 “Paused”；点击 `Random track` 按钮，播放器将随机切播下一首曲目。
 
@@ -357,7 +424,7 @@ npm run build
 在 foobar2000 中回到 `WebView2 UI` 主首选项页（`File → Preferences → Display → WebView2 UI`）：
 
 1. 点击 `管理...` 弹出模板菜单，选择 `新建...`，输入名称 `my-theme` 并确认。宿主将在 profile 中创建模板目录并写入占位文件，同时自动选中该模板
-2. 点击 `打开...` 在文件资源管理器中定位当前模板目录
+2. 点击 `打开` 在文件资源管理器中定位当前模板目录
 3. 将项目 `dist` 目录下的所有文件及子目录复制到模板目录中，覆盖原有的占位 `index.html`
 4. 点击 `应用`
 

@@ -95,7 +95,7 @@ handler 自己报告的失败同样放在 `result` 里，`fb2k.invoke()` 照常 
 
 ## 操作结果 {#operation-results}
 
-耗时的调用（展开播放列表文件、复制文件、探测标签等）立即返回一张回执，结束情况另由事件报告。回执里有操作 id（`operationId`），结束事件带同一个 id。
+耗时的调用（展开播放列表文件、复制文件、探测标签、解析拖入的内容等）立即返回一张回执，结束情况另由事件报告。回执里有操作 id（`operationId`，拖放复制为 `copyId`），结束事件带同一个 id。
 
 - **回执不是结果。** 回执里的 `status: 'pending'` 只表示宿主受理了调用。
 - **如何结束。** 结束事件与状态查询在适用时使用这几个值：`completed`、`partial`（做了一部分）、`cancelled`、`failed`（什么也没做成）、`unknown`（宿主无从得知）。各方法写明它会报哪些值。
@@ -120,7 +120,7 @@ async function addPathsAndWait(paths) {
 }
 ```
 
-- **错过的事件。** 方法提供状态查询时（如 `jitSession.getOperation`），页面重载后、或事件可能早于订阅到达时，用它补查。
+- **错过的事件。** 方法提供状态查询时（`dnd.getResolveState`、`dnd.getCopyState`、`jitSession.getOperation`），页面重载后、或事件可能早于订阅到达时，用它补查。
 - **命令不回报结果。** 菜单命令的应答带 `completion: 'unknown'`：foobar2000 宿主不提供菜单命令的完成状态回报，亦不报告其弹出的对话框是否被取消。
 - **超时不等于失败。** `fb2k.invoke()` 等待响应的最长时间为 30 秒，超时将以 `code: 'TIMEOUT'` 拒绝。此时宿主可能仍在执行该操作或已执行完毕，后续到达的迟延响应将被丢弃，调用方应将操作结果视为状态未知。弹出模态对话框或菜单的调用（如 `dialog.openFile`、重命名播放列表的菜单命令）会一直等到对话框或菜单关闭，开着期间不会超时（2.3.0+）。
 
