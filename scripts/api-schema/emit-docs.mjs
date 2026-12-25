@@ -40,12 +40,13 @@ export const ERRORS_PAGE = 'reference/errors.md';
 export const NAMESPACE_INDEX = 'index:namespaces';
 const REGION_RE = /<!-- api-schema:begin ([\w.:]+) -->\n[\s\S]*?<!-- api-schema:end -->/g;
 export const PERMISSIONS_PAGE = 'reference/permissions.md';
-export const SECURITY_LEVELS = ['Read', 'Write', 'MediaRead', 'MediaWrite', 'FileWrite'];
+export const SECURITY_LEVELS = ['Read', 'Write', 'MediaRead', 'MediaWrite', 'FileWrite', 'FileRemove'];
 
 const L = {
   en: {
     param: 'Parameter', field: 'Field', type: 'Type', required: 'Required', desc: 'Description', yes: 'Yes', no: 'No', returns: '**Returns**', none: 'This method takes no parameters.', def: (v) => `Default: \`${v}\`.`, each: 'each key',
     notEmpty: 'Must not be empty.', minLength: (n) => `At least ${n} characters.`, minItems: (n) => `At least ${n} items.`,
+    maxItems: (n) => `At most ${n} ${n === 1 ? 'item' : 'items'}.`,
     between: (a, b) => `Between \`${a}\` and \`${b}\` inclusive.`, atLeast: (a) => `At least \`${a}\`.`, atMost: (b) => `At most \`${b}\`.`,
     eachItem: (s) => `Each item: ${s[0].toLowerCase()}${s.slice(1)}`,
     envelope: (link) => `\`success\` is \`true\` on success. On failure the response is \`{ success: false, error, code }\`; see [Error codes](${link}) for \`code\`.`,
@@ -57,8 +58,8 @@ const L = {
     perm: {
       countHeader: '| Level | Spec count | Meaning |',
       total: (specs, apis) => `| **Total** | **${specs}** | **${apis} unique APIs** |`,
-      meaning: { Read: 'Ordinary filesystem read checks', Write: 'Strict write destinations (config/temp style policy)', MediaRead: 'Media-context read checks', MediaWrite: 'Media-context write checks', FileWrite: 'General file writes (`file.*`)' },
-      label: { Read: 'filesystem read', Write: 'strict write destinations', MediaRead: 'media reads', MediaWrite: 'media mutation', FileWrite: 'general file writes' },
+      meaning: { Read: 'Ordinary filesystem read checks', Write: 'Strict write destinations (config/temp style policy)', MediaRead: 'Media-context read checks', MediaWrite: 'Media-context write checks', FileWrite: 'General file writes (`file.*`)', FileRemove: 'Deleting or moving away (`FileWrite`, except a user folder itself or a folder that contains one)' },
+      label: { Read: 'filesystem read', Write: 'strict write destinations', MediaRead: 'media reads', MediaWrite: 'media mutation', FileWrite: 'general file writes', FileRemove: 'deleting or moving away' },
       heading: (level, label, n) => `### ${level} — ${label} (${n} ${n === 1 ? 'spec' : 'specs'})`,
       tableHeader: '| API | Parameter | Array | Nested key |',
       yes: 'yes',
@@ -71,6 +72,7 @@ const L = {
   zh: {
     param: '参数', field: '字段', type: '类型', required: '必填', desc: '说明', yes: '是', no: '否', returns: '**返回值**', none: '无参数。', def: (v) => `默认 \`${v}\`。`, each: '每个键',
     notEmpty: '不能为空。', minLength: (n) => `至少 ${n} 个字符。`, minItems: (n) => `至少 ${n} 项。`,
+    maxItems: (n) => `最多 ${n} 项。`,
     between: (a, b) => `取值 \`${a}\` 到 \`${b}\`（含端点）。`, atLeast: (a) => `不小于 \`${a}\`。`, atMost: (b) => `不大于 \`${b}\`。`,
     eachItem: (s) => `每一项${s}`,
     envelope: (link) => `成功时 \`success\` 为 \`true\`；失败时返回 \`{ success: false, error, code }\`，\`code\` 见[错误码](${link})。`,
@@ -82,8 +84,8 @@ const L = {
     perm: {
       countHeader: '| 级别 | spec 条数 | 含义 |',
       total: (specs, apis) => `| **合计** | **${specs}** | **${apis} 个唯一 API** |`,
-      meaning: { Read: '普通文件系统只读校验', Write: '严格写入目标（配置/临时目录策略）', MediaRead: '媒体上下文只读校验', MediaWrite: '媒体上下文写校验', FileWrite: '通用文件写入（`file.*`）' },
-      label: { Read: '只读文件系统', Write: '严格写入目标', MediaRead: '读取媒体文件', MediaWrite: '修改媒体文件', FileWrite: '通用文件写入' },
+      meaning: { Read: '普通文件系统只读校验', Write: '严格写入目标（配置/临时目录策略）', MediaRead: '媒体上下文只读校验', MediaWrite: '媒体上下文写校验', FileWrite: '通用文件写入（`file.*`）', FileRemove: '删除或移走（`FileWrite`，用户文件夹本身及包含它的文件夹除外）' },
+      label: { Read: '只读文件系统', Write: '严格写入目标', MediaRead: '读取媒体文件', MediaWrite: '修改媒体文件', FileWrite: '通用文件写入', FileRemove: '删除或移走' },
       heading: (level, label, n) => `### ${level} — ${label}（${n} 条）`,
       tableHeader: '| API | 参数 | 数组 | 嵌套键 |',
       yes: '是',
@@ -172,6 +174,7 @@ function constraintText(p, lang) {
   if (range) out.push(range);
   if (p.minItems === 1) out.push(l.notEmpty);
   else if (p.minItems !== undefined) out.push(l.minItems(p.minItems));
+  if (p.maxItems !== undefined) out.push(l.maxItems(p.maxItems));
   // Number bounds on an array's items apply to every element.
   const items = p.kind === 'array' ? rangeText(p.items, l) : undefined;
   if (items) out.push(l.eachItem(items));
@@ -185,6 +188,11 @@ function joinSentences(parts, lang) {
   const ended = lang === 'zh' ? /[。！？]$/ : /[.!?]$/;
   const stop = lang === 'zh' ? '。' : '.';
   return present.map((s, i) => (i < present.length - 1 && !ended.test(s) ? s + stop : s)).join(lang === 'zh' ? '' : ' ');
+}
+
+export function sdkFieldDescription(p) {
+  if (p.maxItems === undefined) return p.description;
+  return joinSentences([p.description, L.en.maxItems(p.maxItems)], 'en');
 }
 
 function rangeText(p, l) {

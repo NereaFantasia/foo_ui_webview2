@@ -11,6 +11,7 @@
 // emitTsNamedTypes renders every such interface once, common.ts ones first, so the SDK
 // exports one `Track` or one `FileFilter` rather than a copy per method.
 import { allProperties, COMMON_NAMESPACE, findType, SchemaError } from './schema.mjs';
+import { sdkFieldDescription } from './emit-docs.mjs';
 
 const INDENT = '    ';
 
@@ -75,7 +76,7 @@ function members(obj, indent, { forceOptional }, used, properties = obj.properti
   for (const p of properties) {
     const t = tsType(p, indent, used);
     const optional = forceOptional || !p.required;
-    const doc = [p.description, p.default !== undefined ? `@default ${JSON.stringify(p.default)}` : null];
+    const doc = [sdkFieldDescription(p), p.default !== undefined ? `@default ${JSON.stringify(p.default)}` : null];
     out.push(...jsdoc(doc, indent), `${indent}${p.key}${optional ? '?' : ''}: ${t};`);
     types.add(t);
   }

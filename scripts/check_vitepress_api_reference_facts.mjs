@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { SECURITY_LEVELS } from './api-schema/emit-docs.mjs';
 import { loadNamespaces } from './api-schema/schema.mjs';
 import { UNDECLARED_RAW } from './api-schema/registrations.mjs';
 
@@ -162,8 +163,10 @@ function parsePositiveInt(value) {
   return match ? Number(match[1]) : null;
 }
 
+const LEVEL_PATTERN = new RegExp(`\\b(None|${SECURITY_LEVELS.join('|')})\\b`);
+
 function normalizedLevel(value) {
-  const match = String(value).replace(/`|\*/g, '').match(/\b(None|Read|Write|MediaRead|MediaWrite|FileWrite)\b/);
+  const match = String(value).replace(/`|\*/g, '').match(LEVEL_PATTERN);
   return match?.[1] || null;
 }
 

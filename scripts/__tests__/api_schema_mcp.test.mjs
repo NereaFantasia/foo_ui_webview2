@@ -88,6 +88,17 @@ const only = (actions, extra) => plan(tool(actions, extra))[0];
 const actionOf = (t, api) => t.actions.find((a) => a.api === api);
 
 describe('api-schema · MCP method lifecycle', () => {
+  test('handler array limits leave MCP tool and action validation unchanged', () => {
+    const table = tool({ 'demo.run': { description: 'Run.' } });
+    const tools = (bounds) => planTools(table, [parseNamespace({
+      namespace: 'demo',
+      methods: { run: method(params({
+        ids: { type: 'array', items: { type: 'string' }, description: 'Ids.', minItems: 1, ...bounds },
+      }, ['ids'])) },
+    }, FILE)]);
+    assert.equal(emitToolsTs(tools({ maxItems: 5 })), emitToolsTs(tools({})));
+  });
+
   test('action notices survive sentence truncation in both locales without changing execution or annotations', () => {
     const plain = parseNamespace({ namespace: 'demo', methods: { run: method() } }, FILE);
     const marked = parseNamespace({ namespace: 'demo', methods: { run: method(undefined, 'read', {

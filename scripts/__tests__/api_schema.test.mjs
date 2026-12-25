@@ -908,6 +908,29 @@ interface LogParams {
   rejects('@effect on a parameter', api('run(params: P): void;', '/**\n * x\n * @effect read\n */\na: string;'), /@effect applies to a method only/);
   rejects('@idempotent on an event', 'export interface Events {\n  /**\n   * x\n   * @delivery caller\n   * @idempotent\n   */\n  reset: void;\n}\n', /@idempotent does not apply to an event/);
 
+  const withLimit = (value, type = 'string[]', extra = '') =>
+    api('run(params: P): void;', `/**\n * Ids.\n * @zh 编号\n * @maxItems ${value}\n${extra} */\nids: ${type};`);
+  rejects('@maxItems on a scalar', withLimit(3, 'string'), /unsupported keyword "maxItems"/);
+  rejects('a nonnumeric @maxItems', withLimit('many'), /@maxItems needs a number/);
+  rejects('a fractional @maxItems', withLimit(1.5), /"maxItems" must be a non-negative integer/);
+  rejects('a negative @maxItems', withLimit(-1), /"maxItems" must be a non-negative integer/);
+  rejects('@maxItems on a result', withLimit(3).replace('run(params: P): void;', 'run(): P;'), /"maxItems" is only allowed on params/);
+  rejects('an impossible array length', withLimit(3, 'string[]', ' * @minItems 4\n'), /minItems.*maxItems/);
+
+  test('@maxItems documents the handler limit without changing the generated parser', () => {
+    const source = withLimit(5, 'string[]', ' * @minItems 1\n');
+    const demo = load(source);
+    const plain = load(source.replace(' * @maxItems 5\n', ''));
+    const [run] = demo.methods;
+    assert.equal(run.params.properties[0].maxItems, 5);
+    assert.equal(load(withLimit(0)).methods[0].params.properties[0].maxItems, 0);
+    assert.match(renderRegion(run, 'en'), /Must not be empty\. At most 5 items\./);
+    assert.match(renderRegion(run, 'zh'), /不能为空。最多 5 项。/);
+    assert.match(emitTsParams(run, 'RunParams'), /Ids\. At most 5 items\./);
+    assert.match(emitTsParams(run, 'RunParams'), /ids: string\[\];/);
+    assert.equal(emitCppHeader(demo, [demo]), emitCppHeader(plain, [plain]));
+  });
+
   test('@minimum and @maximum on an array of numbers bound every item, and the C++ parser checks each one', () => {
     const src = `import type { Int } from './common';
 export interface Api {

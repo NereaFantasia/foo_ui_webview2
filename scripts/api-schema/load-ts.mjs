@@ -51,6 +51,7 @@ const TAG_KEYS = {
   minimum: 'minimum',
   maximum: 'maximum',
   minItems: 'minItems',
+  maxItems: 'maxItems',
   default: 'default',
   security: 'x-security',
   skipInvalid: 'x-skip-invalid',
@@ -160,7 +161,7 @@ function applyDoc(schema, doc, where) {
   for (const [name, raw] of Object.entries(doc.tags)) {
     if (METHOD_TAGS.includes(name)) fail(where, `@${name} applies to a method only`);
     let value = raw;
-    if (['minLength', 'minimum', 'maximum', 'minItems'].includes(name)) {
+    if (['minLength', 'minimum', 'maximum', 'minItems', 'maxItems'].includes(name)) {
       value = Number(raw);
       if (raw === '' || !Number.isFinite(value)) fail(where, `@${name} needs a number`);
     } else if (name === 'default') {

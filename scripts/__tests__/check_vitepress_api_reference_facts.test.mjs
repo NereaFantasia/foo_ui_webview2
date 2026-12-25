@@ -131,6 +131,45 @@ describe('check_vitepress_api_reference_facts', () => {
     assert.ok(j.findings.some((f) => f.findingKind === 'security-level-count-mismatch'));
   });
 
+  function checkFilePermissionCounts(zhRemoveCount) {
+    const rules = { facts: [{
+      id: 'permissions-contract', op: 'permissions-documentation-match-authority',
+      files: ['reference/permissions.md'], locales: ['root', 'zh'],
+    }] };
+    const page = (count) => [
+      '| Level | Spec count | Meaning |', '| --- | ---: | --- |',
+      '| `FileWrite` | 1 | Write |', `| \`FileRemove\` | ${count} | Remove |`,
+      '### FileWrite (1)', '| API | Parameter |', '| --- | --- |', '| `file.write` | `path` |',
+      '### FileRemove (1)', '| API | Parameter |', '| --- | --- |', '| `file.delete` | `path` |',
+    ].join('\n');
+    const base = writeCase(`file-remove-${zhRemoveCount}`, {
+      'rules.json': JSON.stringify(rules),
+      'src/api/schema/file.json': declaration('file', { write: 'FileWrite', delete: 'FileRemove' }),
+      'docs/reference/permissions.md': page(1),
+      'locale/reference/permissions.md': page(zhRemoveCount),
+    });
+    return run([
+      '--repo-root', base, '--docs-root', path.join(base, 'docs'), '--locale-root', path.join(base, 'locale'),
+      '--authority-root', base, '--rules', path.join(base, 'rules.json'), '--strict', '--json',
+    ]);
+  }
+
+  test('counts FileRemove separately from FileWrite in both locales', () => {
+    const r = checkFilePermissionCounts(1);
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    assert.deepEqual(JSON.parse(r.stdout).findings, []);
+  });
+
+  test('reports a wrong FileRemove count only in the affected locale', () => {
+    const r = checkFilePermissionCounts(0);
+    assert.equal(r.status, 1);
+    const { findings } = JSON.parse(r.stdout);
+    assert.deepEqual(findings.map(({ findingKind, locale, level, expected, actual }) =>
+      [findingKind, locale, level, expected, actual]), [
+      ['permissions-document-count-mismatch', 'zh', 'FileRemove', 1, 0],
+    ]);
+  });
+
   test('permissions summaries and level tables must match the declared security levels', () => {
     const rules = { facts: [{
       id: 'permissions-contract', op: 'permissions-documentation-match-authority',

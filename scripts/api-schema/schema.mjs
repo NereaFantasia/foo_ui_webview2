@@ -12,7 +12,7 @@ export const SCHEMA_DIR = 'src/api/schema';
 const KEY_RE = /^[A-Za-z][A-Za-z0-9]*$/;
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const TYPE_NAME_RE = /^[A-Z][A-Za-z0-9]*$/;
-const SECURITY = new Set(['Read', 'Write', 'MediaRead', 'MediaWrite', 'FileWrite']);
+const SECURITY = new Set(['Read', 'Write', 'MediaRead', 'MediaWrite', 'FileWrite', 'FileRemove']);
 // nullable: the value may also be null. On params the bridge reads a null key as absent.
 const COMMON = ['description', 'x-description-zh', 'nullable'];
 // x-name: the TypeScript interface a nested object came from, reused as its C++ struct and
@@ -29,7 +29,7 @@ const ALLOWED = {
   // Any JSON value, passed through unchanged. null is already one of its values, so it takes
   // no "nullable"; it takes no default or constraint either.
   json: ['type', 'description', 'x-description-zh'],
-  array: ['type', 'items', 'minItems', 'x-security', 'x-skip-invalid', 'x-path-key', ...COMMON],
+  array: ['type', 'items', 'minItems', 'maxItems', 'x-security', 'x-skip-invalid', 'x-path-key', ...COMMON],
   object: ['type', 'properties', 'required', 'additionalProperties', ...NAMED, ...COMMON],
   // A use of a named interface inside its own declaration (a recursive type): only the name.
   ref: ['type', 'x-ref', 'x-common', 'description', 'x-description-zh'],
@@ -176,6 +176,13 @@ function parseProp(node, where, { role, describe, nested = false }) {
     if (node.minItems !== undefined) {
       if (!Number.isInteger(node.minItems) || node.minItems < 0) fail(where, '"minItems" must be a non-negative integer');
       prop.minItems = node.minItems;
+    }
+    // The handler owns the limit check. A generated check would change error details and precedence.
+    if (node.maxItems !== undefined) {
+      if (role !== 'params' && role !== 'type') fail(where, '"maxItems" is only allowed on params');
+      if (!Number.isSafeInteger(node.maxItems) || node.maxItems < 0) fail(where, '"maxItems" must be a non-negative integer');
+      if (prop.minItems > node.maxItems) fail(where, '"minItems" cannot exceed "maxItems"');
+      prop.maxItems = node.maxItems;
     }
   }
   if (prop.security && kind !== 'string' && kind !== 'array') fail(where, '"x-security" is only allowed on strings and arrays of strings');

@@ -157,10 +157,10 @@ describe('createSignatureRenderer against sdk/src', () => {
   });
 
   test('types come from the SDK, parameter names from the page when the counts agree', () => {
-    const kept = render('library', 'addToPlaylist', ['paths', 'playlistIndex']);
-    assert.match(kept.code, /^fb\.library\.addToPlaylist\(paths: string\[\], playlistIndex\?: PlaylistRef\): Promise<\w+>$/);
+    const kept = render('library', 'addToPlaylist', ['paths', 'playlistIndex', 'options']);
+    assert.match(kept.code, /^fb\.library\.addToPlaylist\(paths: string\[\], playlistIndex\?: PlaylistRef, options\?: [^)]+\): Promise<\w+>$/);
     const own = render('library', 'addToPlaylist', ['onlyOne']);
-    assert.match(own.code, /^fb\.library\.addToPlaylist\(paths: string\[\], playlist\?: PlaylistRef\)/);
+    assert.match(own.code, /^fb\.library\.addToPlaylist\(paths: string\[\], playlist\?: PlaylistRef, options\?: /);
   });
 
   test('an overloaded method is shown by its implementation signature', () => {
