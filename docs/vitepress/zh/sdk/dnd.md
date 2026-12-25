@@ -508,7 +508,7 @@ fb.on('dnd:capabilitiesChanged', (caps) => {
 
 ## 拖出文件
 
-反向拖放：允许用户将页面内的可拖拽元素直接拖出至资源管理器或其他外部应用程序，并在放置时提供真实物理文件。页面在拖放过程中不直接暴露或传递文件系统路径，而是预先申请一次性安全凭证（token）；拖放开始时将 token 写入拖放数据，宿主据此关联并注入已通过校验的文件列表，然后自行执行拖拽。结果由 `dnd:dragEnded` 报告，并经 `applyDragToken` 写进元素的 `dragend`。
+反向拖放：允许用户将页面内的可拖拽元素直接拖出至资源管理器或其他外部应用程序，并在放置时提供真实物理文件。页面在拖放过程中不直接暴露或传递文件系统路径，而是预先申请一次性安全凭证（token）；拖放开始时将 token 写入拖放数据，宿主据此关联并注入已通过校验的文件列表，然后自行执行拖拽。拖拽结束时，结果由 [`dnd:dragCompleted`](#ondragcompleted-handler) 与元素 `dragend` 的 `dropEffect` 报告。
 
 提供这个手势之前，先查 [`getCapabilities()`](#getcapabilities) 的 `dragOut`。
 

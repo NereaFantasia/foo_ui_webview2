@@ -564,7 +564,7 @@ share them where it belongs.
 
 ## Dragging files out
 
-Reverse drag-out: allows users to drag draggable page elements directly into Windows File Explorer or external applications as real files. The page never directly handles raw paths during the drag gesture; instead, it requests a single-use token in advance. When the drag starts, the token is written to DataTransfer, and the host resolves it to the validated file list and runs the drag itself. The outcome is reported on `dnd:dragEnded` and, through `applyDragToken`, in the element's `dragend`.
+Reverse drag-out: allows users to drag draggable page elements directly into Windows File Explorer or external applications as real files. The page never directly handles raw paths during the drag gesture; instead, it requests a single-use token in advance. When the drag starts, the token is written to DataTransfer, and the host resolves it to the validated file list and runs the drag itself. When the drag ends, [`dnd:dragCompleted`](#ondragcompleted-handler) and the `dropEffect` of the element's `dragend` report the outcome.
 
 Check `dragOut` on [`getCapabilities()`](#getcapabilities) before offering the
 gesture.
