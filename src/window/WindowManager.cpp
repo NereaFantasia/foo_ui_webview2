@@ -497,6 +497,111 @@ bool WindowManager::CloseAllPopups() {
     return anyClosing;
 }
 
+void WindowManager::OpenChildWindow(const ChildWindowOpen& open, ICoreWebView2NewWindowRequestedEventArgs* args) {
+    if (!args) return;
+    if (!open.opener || !IsWindow(open.opener)) {
+        args->put_Handled(TRUE);
+        return;
+    }
+    InitializeForPanel();  // 面板模式下惰性初始化，同 window.createPopup；已初始化时不做任何事
+
+    const HWND owner = ::GetAncestor(open.opener, GA_ROOT);
+    const int dpi = owner ? static_cast<int>(GetDpiForWindow(owner)) : USER_DEFAULT_SCREEN_DPI;
+
+    PopupWindow::CreateParams cp;
+    cp.url = open.url;
+    cp.title = open.request.title;
+    cp.frame = open.request.frame;
+    cp.resizable = open.request.resizable;
+    cp.minWidth = 0;
+    cp.minHeight = 0;
+    cp.childContent = true;
+    cp.childModal = open.request.modal;
+    cp.childOpener = open.opener;
+    cp.childVirtualHostDirectory = open.virtualHostDirectory;
+    if (!open.request.backdrop.empty()) {
+        cp.backdropPolicy = {{"activeEffect", open.request.backdrop}, {"inactiveEffect", open.request.backdrop}};
+        cp.hasBackdropPolicy = true;
+    }
+
+    // features 的尺寸与位置按 CSS 像素解释，尺寸含边框，按归属窗口的 DPI 换成物理像素。
+    // 没给位置时放在归属窗口中央
+    int widthCss = 400;
+    int heightCss = 300;
+    std::optional<POINT> positionCss;
+    if (wil::com_ptr<ICoreWebView2WindowFeatures> features;
+        SUCCEEDED(args->get_WindowFeatures(&features)) && features) {
+        BOOL hasSize = FALSE;
+        BOOL hasPosition = FALSE;
+        if (SUCCEEDED(features->get_HasSize(&hasSize)) && hasSize) {
+            UINT32 w = 0;
+            UINT32 h = 0;
+            features->get_Width(&w);
+            features->get_Height(&h);
+            if (w > 0) widthCss = static_cast<int>(std::min<UINT32>(w, 16384));
+            if (h > 0) heightCss = static_cast<int>(std::min<UINT32>(h, 16384));
+        }
+        if (SUCCEEDED(features->get_HasPosition(&hasPosition)) && hasPosition) {
+            UINT32 left = 0;
+            UINT32 top = 0;
+            features->get_Left(&left);
+            features->get_Top(&top);
+            positionCss = POINT{static_cast<LONG>(std::min<UINT32>(left, 65535)),
+                                static_cast<LONG>(std::min<UINT32>(top, 65535))};
+        }
+    }
+    cp.width = MulDiv(widthCss, dpi, USER_DEFAULT_SCREEN_DPI);
+    cp.height = MulDiv(heightCss, dpi, USER_DEFAULT_SCREEN_DPI);
+    if (positionCss) {
+        cp.x = MulDiv(positionCss->x, dpi, USER_DEFAULT_SCREEN_DPI);
+        cp.y = MulDiv(positionCss->y, dpi, USER_DEFAULT_SCREEN_DPI);
+    } else if (RECT ownerRect{}; owner && GetWindowRect(owner, &ownerRect)) {
+        cp.x = ownerRect.left + (ownerRect.right - ownerRect.left - cp.width) / 2;
+        cp.y = ownerRect.top + (ownerRect.bottom - ownerRect.top - cp.height) / 2;
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (static_cast<int>(popups_.size()) >= MAX_POPUPS) {
+        console::printf("[WindowManager] OpenChildWindow failed: max popups reached (%d)", MAX_POPUPS);
+        args->put_Handled(TRUE);
+        return;
+    }
+
+    wil::com_ptr<ICoreWebView2Deferral> deferral;
+    if (FAILED(args->GetDeferral(&deferral)) || !deferral) {
+        args->put_Handled(TRUE);
+        return;
+    }
+
+    std::string windowId = GenerateId();
+    auto popup = std::make_unique<PopupWindow>();
+    popup->SetPendingNewWindow(args, deferral);
+    if (!popup->Create(cp, windowId, owner)) {
+        console::printf("[WindowManager] OpenChildWindow failed: window creation failed");
+        args->put_Handled(TRUE);
+        deferral->Complete();
+        return;
+    }
+    popups_[windowId] = std::move(popup);
+    FB2K_console_formatter() << "[WindowManager] Created child window: " << windowId.c_str()
+                             << ", total=" << (unsigned)popups_.size();
+}
+
+void WindowManager::AcquireModalOwner(HWND owner) {
+    if (!owner || !IsWindow(owner)) return;
+    if (modalOwnerCounts_[owner]++ == 0) {
+        EnableWindow(owner, FALSE);
+    }
+}
+
+void WindowManager::ReleaseModalOwner(HWND owner) {
+    auto it = modalOwnerCounts_.find(owner);
+    if (it == modalOwnerCounts_.end()) return;
+    if (--it->second > 0) return;
+    modalOwnerCounts_.erase(it);
+    if (IsWindow(owner)) EnableWindow(owner, TRUE);
+}
+
 void WindowManager::RemovePopup(const std::string& windowId) {
     std::lock_guard<std::mutex> lock(mutex_);
     

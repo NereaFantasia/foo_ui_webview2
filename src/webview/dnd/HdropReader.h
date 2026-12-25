@@ -3,10 +3,24 @@
 
 #include <string>
 #include <vector>
+#include <limits>
 
 struct IDataObject;
 
 namespace fb2k_dnd {
+
+struct HdropReadLimits {
+    std::size_t maxItems = std::numeric_limits<std::size_t>::max();
+    std::size_t maxPathChars = std::numeric_limits<std::size_t>::max();
+    std::size_t maxTotalChars = std::numeric_limits<std::size_t>::max();
+};
+
+struct HdropReadInfo {
+    std::size_t count = 0;
+    bool countKnown = false;
+    bool limitExceeded = false;
+    bool failed = false;
+};
 
 // Parses a raw DROPFILES blob into absolute paths.
 //
@@ -37,6 +51,7 @@ std::vector<std::wstring> ParseDropFilesBlob(const void* blob, size_t size);
 // Called from IDropTarget::DragEnter and Drop, which report through an HRESULT
 // and cannot absorb an exception, so allocation failure yields an empty vector
 // instead. noexcept is enforced, not merely intended.
-std::vector<std::wstring> ReadHdropPaths(IDataObject* dataObject, bool* hadHdrop) noexcept;
+std::vector<std::wstring> ReadHdropPaths(IDataObject* dataObject, bool* hadHdrop,
+    const HdropReadLimits& limits = {}, HdropReadInfo* info = nullptr) noexcept;
 
 }  // namespace fb2k_dnd

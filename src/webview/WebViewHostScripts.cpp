@@ -19,10 +19,12 @@ namespace {
 
 // 引导脚本的按键转发入口，页面经 chrome.webview.hostObjects.sync.fb2kShortcutRelay 同步调用
 // （热键转发规格 §12.4）。relay(虚拟键码, 修饰键) 返回是否执行了 foobar2000 快捷键，修饰键取
-// MOD_CONTROL、MOD_SHIFT。trustedPage 在宿主已析构或顶层文档不可信时返回 nullptr
+// MOD_CONTROL、MOD_SHIFT。F5 不是 foobar2000 快捷键，由 reload 重载页面，同样返回 true。
+// trustedPage 在宿主已析构或顶层文档不可信时返回 nullptr，此时两者都不执行
 class ShortcutRelayObject : public RuntimeClass<RuntimeClassFlags<ClassicCom>, IDispatch> {
 public:
-    explicit ShortcutRelayObject(std::function<HWND()> trustedPage) : trustedPage_(std::move(trustedPage)) {}
+    ShortcutRelayObject(std::function<HWND()> trustedPage, std::function<void()> reload)
+        : trustedPage_(std::move(trustedPage)), reload_(std::move(reload)) {}
 
     STDMETHODIMP GetTypeInfoCount(UINT* count) override {
         if (count) *count = 0;
@@ -47,8 +49,13 @@ public:
         bool ran = false;
         if (vk > 0 && vk <= 0xFF && (mods & ~(MOD_CONTROL | MOD_SHIFT)) == 0) {
             const HWND page = trustedPage_();
-            // 命令可能销毁本窗口与宿主，之后只写返回值
-            if (page) ran = host_shortcut_relay::TryRelayFromPage(page, static_cast<UINT>(vk), static_cast<UINT>(mods));
+            if (page && vk == VK_F5) {
+                reload_();
+                ran = true;
+            } else if (page) {
+                // 命令可能销毁本窗口与宿主，之后只写返回值
+                ran = host_shortcut_relay::TryRelayFromPage(page, static_cast<UINT>(vk), static_cast<UINT>(mods));
+            }
         }
         if (result) {
             VariantInit(result);
@@ -70,6 +77,7 @@ private:
     }
 
     std::function<HWND()> trustedPage_;
+    std::function<void()> reload_;
 };
 
 }  // namespace
@@ -91,7 +99,7 @@ void WebViewHost::InjectBridgeScript() {
     auto relay = Make<ShortcutRelayObject>([this, state = suspendState_]() -> HWND {
         if (!state->alive.load(std::memory_order_acquire)) return nullptr;
         return IsCurrentDocumentTrusted() ? parentHwnd_ : nullptr;
-    });
+    }, [this] { Reload(); });
     if (relay) {
         VARIANT object;
         VariantInit(&object);

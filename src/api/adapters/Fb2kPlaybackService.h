@@ -3,6 +3,7 @@
 // Delegates to foobar2000 SDK playback_control singleton.
 
 #include "interfaces/IPlaybackService.h"
+#include "api/PlaylistLock.h"
 #include "api/TrackRow.h"  // for BuildTrackRow
 #include "utils/SubsongUtils.h"  // for ParseSubsongPath
 
@@ -162,7 +163,7 @@ public:
         PathPlayResult result;
 
         try {
-            if (RefuseLockedActivePlaylist(result)) return result;
+            if (RefuseLockedActivePlaylist(result, false)) return result;
 
             pfc::string_list_impl pathList;
             pathList.add_item(filePath.c_str());
@@ -189,9 +190,6 @@ public:
                             handle = handles[i];
                             break;
                         }
-                    }
-                    if (!handle.is_valid() && subsongIndex < static_cast<int>(handles.get_count())) {
-                        handle = handles[subsongIndex];
                     }
                     if (!handle.is_valid()) {
                         handle = handles[0];
@@ -250,7 +248,7 @@ public:
         MultiPathPlayResult result;
 
         try {
-            if (RefuseLockedActivePlaylist(result)) return result;
+            if (RefuseLockedActivePlaylist(result, replace)) return result;
 
             auto pm = playlist_manager::get();
             metadb_handle_list allHandles;
@@ -279,6 +277,10 @@ public:
             t_size base;
             if (replace) {
                 pm->playlist_clear(playlist);
+                if (pm->playlist_get_item_count(playlist) != 0) {
+                    RecordRefusedInsert(result, playlist);
+                    return result;
+                }
                 base = 0;
             } else {
                 base = pm->playlist_get_item_count(playlist);
@@ -309,22 +311,23 @@ public:
     }
 
 private:
-    // playPath / playPaths 往活动列表写曲目，与 playlist.* 的写入端点同一口径：有锁就拒绝，
-    // 不看这把锁是否恰好放行添加。没有活动列表时随后会新建一个，不算上锁。
+    // playPath / playPaths 往活动列表写曲目，与 playlist.* 的写入端点同一口径：列表拦下添加时
+    // 拒绝，replace 时拦下删除也拒绝。没有活动列表时随后会新建一个，不算上锁。
     template <class Result>
-    static bool RefuseLockedActivePlaylist(Result& result) {
-        auto pm = playlist_manager::get();
-        const t_size active = pm->get_active_playlist();
-        if (active == pfc::infinite_size || !pm->playlist_lock_is_present(active)) return false;
+    static bool RefuseLockedActivePlaylist(Result& result, bool replace) {
+        const t_size active = playlist_manager::get()->get_active_playlist();
+        const std::uint32_t operations =
+            replace ? playlist_lock::filter_add | playlist_lock::filter_remove : playlist_lock::filter_add;
+        if (active == pfc::infinite_size || !OperationBlocked(active, operations)) return false;
         result.error = "Playlist is locked";
         result.locked = true;
         result.playlist = active;
         return true;
     }
 
-    // playlist_insert_items 整批拒绝（返回 SIZE_MAX）后的结果。入口查锁之后还要解析路径，
-    // process_locations 可能弹出界面，期间列表可能被加锁，所以这里再查一次锁来区分
-    // LOCKED 与其他失败。
+    // 核心拒绝了清空或整批插入（返回 SIZE_MAX）后的结果。入口查过之后，锁仍可拒绝这一次改动；
+    // 解析路径时 process_locations 可能弹出界面，期间列表也可能被加锁。所以这里再查一次锁，
+    // 区分 LOCKED 与其他失败。
     template <class Result>
     static void RecordRefusedInsert(Result& result, t_size playlist) {
         if (playlist_manager::get()->playlist_lock_is_present(playlist)) {

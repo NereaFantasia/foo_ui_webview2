@@ -14,6 +14,7 @@
 #include "api/ClipboardApi.h"
 #include "api/ShellApi.h"
 #include "api/HttpApi.h"
+#include "api/CredentialApi.h"
 #include "api/KeyboardApi.h"
 #include "api/UiApi.h"
 #include "api/CursorApi.h"
@@ -58,6 +59,7 @@ void WebViewPanel::RegisterAllApis() {
     RegisterClipboardApi();
     RegisterShellApi();
     RegisterHttpApi();
+    RegisterCredentialApi();
     RegisterKeyboardApi();
     RegisterUiApi();
     RegisterCursorApi();

@@ -12,6 +12,8 @@
 #include "webview/HostShortcutRelay.h"
 #include "webview/WebViewHost.h"
 #include "settings/AdvancedConfig.h"
+#include "settings/CredentialStore.h"
+#include "settings/LocalAccessConfig.h"
 #include "settings/SecurityConfig.h"
 #include "ui/UserInterface.h"
 #include "ui/BackgroundService.h"
@@ -283,7 +285,10 @@ bool RenameTemplate(const std::string& oldName, const std::string& newName) {
     // 这里若替调用方改写配置，就等于绕过那条保护。
     std::error_code ec;
     fs::rename(oldDir, newDir, ec);
-    return !ec;
+    if (ec) return false;
+    local_access::RevokeTemplate(oldName);
+    credential_store::RemoveTemplate(oldName);
+    return true;
 }
 
 bool DeleteTemplate(const std::string& name) {
@@ -303,6 +308,8 @@ bool DeleteTemplate(const std::string& name) {
     
     try {
         fs::remove_all(templateDir);
+        local_access::RevokeTemplate(name);
+        credential_store::RemoveTemplate(name);
         return true;
     } catch (...) {
         return false;
@@ -767,6 +774,10 @@ void WebViewPreferencesInstance::SyncControlsFromDraft() {
 // 控件获得焦点时的滚入可见区由基类处理；这里只接命令与选择变化。
 INT_PTR WebViewPreferencesInstance::OnMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     (void)lParam;
+    if (msg == WM_DROPFILES) {
+        InstallDroppedTheme(hwnd, reinterpret_cast<HDROP>(wParam), SelectWhenInstalled());
+        return TRUE;
+    }
     if (msg != WM_COMMAND) return FALSE;
     const WORD code = HIWORD(wParam);
     
@@ -789,6 +800,14 @@ INT_PTR WebViewPreferencesInstance::OnMessage(HWND hwnd, UINT msg, WPARAM wParam
         
     case IDM_TEMPLATE_DELETE:
         OnDeleteTemplate(hwnd);
+        return TRUE;
+        
+    case IDC_BTN_INSTALL_ZIP:
+        if (code == BN_CLICKED) PromptInstallTheme(hwnd, template_install::SourceKind::Zip, SelectWhenInstalled());
+        return TRUE;
+        
+    case IDC_BTN_INSTALL_FOLDER:
+        if (code == BN_CLICKED) PromptInstallTheme(hwnd, template_install::SourceKind::Folder, SelectWhenInstalled());
         return TRUE;
         
     case IDC_BTN_OPEN_FOLDER:
@@ -828,6 +847,14 @@ INT_PTR WebViewPreferencesInstance::OnMessage(HWND hwnd, UINT msg, WPARAM wParam
         
     case IDC_BTN_SHOW_API_LIST:
         if (code == BN_CLICKED) OnShowApiList(hwnd);
+        return TRUE;
+
+    case IDC_BTN_REVOKE_LOCAL_ACCESS:
+        if (code == BN_CLICKED) OnRevokeLocalAccess(hwnd);
+        return TRUE;
+
+    case IDC_BTN_DELETE_CREDENTIAL:
+        if (code == BN_CLICKED) OnDeleteCredential(hwnd);
         return TRUE;
         
     default:
@@ -883,6 +910,9 @@ void WebViewPreferencesInstance::CreateControls(HWND hwnd) {
     };
     
     createGroup(IDC_GROUP_TEMPLATE, TR("Web template", "Web 模板"));
+    createGroup(IDC_GROUP_INSTALL_THEME, TR("Install theme", "安装主题"));
+    createGroup(IDC_GROUP_LOCAL_ACCESS, TR("Local services", "本机服务"));
+    createGroup(IDC_GROUP_CREDENTIALS, TR("Credentials", "凭据"));
     createGroup(IDC_GROUP_APPEARANCE, TR("Appearance", "外观"));
     createGroup(IDC_GROUP_TOOLS, TR("Tools", "工具"));
     
@@ -894,7 +924,36 @@ void WebViewPreferencesInstance::CreateControls(HWND hwnd) {
     // 只读但可选中、可横向滚动、可复制：完整路径留在控件里，不写省略串。
     createReadOnlyEdit(IDC_EDIT_PATH, WS_EX_CLIENTEDGE, WS_TABSTOP);
     createButton(IDC_BTN_OPEN_FOLDER, TR("Open", "打开"), BS_PUSHBUTTON);
+
+    // ---- Install theme ----
+    createStatic(IDC_STATIC_INSTALL_THEME_NOTE,
+        TR("Drop a theme's .zip file or folder on this page, or choose one below. Themes can run programs and read "
+           "or write local files. Install themes only from sources you trust.",
+           "把主题的 .zip 文件或文件夹拖到本页，或在下方选择。主题可以运行程序、读写本机文件，请只安装来源可信的主题。"), 0);
+    createButton(IDC_BTN_INSTALL_ZIP, TR("Choose .zip File...", "选择 .zip 文件..."), BS_PUSHBUTTON);
+    createButton(IDC_BTN_INSTALL_FOLDER, TR("Choose Folder...", "选择文件夹..."), BS_PUSHBUTTON);
     
+    // ---- Local services ----
+    createStatic(IDC_STATIC_LOCAL_ACCESS, TR("Allowed", "已允许"), 0);
+    createCombo(IDC_COMBO_LOCAL_ACCESS);
+    createButton(IDC_BTN_REVOKE_LOCAL_ACCESS, TR("Revoke", "撤销"), BS_PUSHBUTTON);
+    createStatic(IDC_STATIC_LOCAL_ACCESS_NOTE,
+        TR("Pages ask before they connect to a service on this computer, such as a local AI model. "
+           "Revoking applies to new requests at once.",
+           "页面连接本机上的服务（例如本地 AI 模型）前会先征得你的同意。撤销对之后的请求立即生效。"), 0);
+    RefreshLocalAccessList(hwnd);
+
+    // ---- Credentials ----
+    createStatic(IDC_STATIC_CREDENTIALS, TR("Saved", "已保存"), 0);
+    createCombo(IDC_COMBO_CREDENTIALS);
+    createButton(IDC_BTN_DELETE_CREDENTIAL, TR("Delete", "删除"), BS_PUSHBUTTON);
+    createStatic(IDC_STATIC_CREDENTIALS_NOTE,
+        TR("API keys, tokens and passwords that pages saved, encrypted for the current Windows user. "
+           "Values are not shown here. After you delete one, the page asks for it again.",
+           "页面保存的 API 密钥、令牌与密码，按当前 Windows 用户加密存放，这里不显示它们的值。"
+           "删除后，页面会重新向你索取。"), 0);
+    RefreshCredentialList(hwnd);
+
     // ---- Appearance ----
     createStatic(IDC_STATIC_LANGUAGE, TR("Component language", "组件语言"), 0);
     HWND hComboLanguage = createCombo(IDC_COMBO_LANGUAGE);
@@ -935,6 +994,9 @@ void WebViewPreferencesInstance::CreateControls(HWND hwnd) {
     
     // 模板列表与路径
     RefreshTemplateList(hwnd);
+    
+    // 拖到任一子控件上也由本页接收
+    DragAcceptFiles(hwnd, TRUE);
 }
 
 // ============================================
@@ -949,6 +1011,26 @@ void WebViewPreferencesInstance::LayoutContent(prefs_layout::PageLayoutBuilder& 
     builder.BeginGroup(IDC_GROUP_TEMPLATE, {IDC_STATIC_TEMPLATE, IDC_STATIC_PATH});
     builder.LabelFieldButton(IDC_STATIC_TEMPLATE, IDC_COMBO_TEMPLATE, IDC_BTN_MANAGE, comboWindowHeight);
     builder.LabelFieldButton(IDC_STATIC_PATH, IDC_EDIT_PATH, IDC_BTN_OPEN_FOLDER);
+    builder.EndGroup();
+
+    // ---- Install theme ----
+    builder.BeginGroup(IDC_GROUP_INSTALL_THEME, {});
+    builder.Note(IDC_STATIC_INSTALL_THEME_NOTE);
+    builder.Buttons({IDC_BTN_INSTALL_ZIP, IDC_BTN_INSTALL_FOLDER});
+    builder.EndGroup();
+
+    // ---- Local services ----
+    builder.BeginGroup(IDC_GROUP_LOCAL_ACCESS, {IDC_STATIC_LOCAL_ACCESS});
+    builder.LabelFieldButton(IDC_STATIC_LOCAL_ACCESS, IDC_COMBO_LOCAL_ACCESS, IDC_BTN_REVOKE_LOCAL_ACCESS,
+        comboWindowHeight);
+    builder.Note(IDC_STATIC_LOCAL_ACCESS_NOTE);
+    builder.EndGroup();
+
+    // ---- Credentials ----
+    builder.BeginGroup(IDC_GROUP_CREDENTIALS, {IDC_STATIC_CREDENTIALS});
+    builder.LabelFieldButton(IDC_STATIC_CREDENTIALS, IDC_COMBO_CREDENTIALS, IDC_BTN_DELETE_CREDENTIAL,
+        comboWindowHeight);
+    builder.Note(IDC_STATIC_CREDENTIALS_NOTE);
     builder.EndGroup();
     
     // ---- Appearance ----
@@ -989,6 +1071,78 @@ void WebViewPreferencesInstance::RefreshTemplateFolderText() {
         std::error_code ec;
         EnableWindow(hOpen, fs::is_directory(path, ec) ? TRUE : FALSE);
     }
+}
+
+void WebViewPreferencesInstance::RefreshLocalAccessList(HWND hwnd) {
+    HWND combo = GetDlgItem(hwnd, IDC_COMBO_LOCAL_ACCESS);
+    if (!combo) return;
+    localAccessGrants_ = local_access::All();
+    SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+    for (const local_access::Grant& grant : localAccessGrants_) {
+        const std::wstring item = pfc::stringcvt::string_wide_from_utf8(grant.origin.c_str()).get_ptr() +
+                                  std::wstring(TR(" (", "（")) + local_access::ScopeDisplayName(grant.scope) +
+                                  TR(")", "）");
+        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
+    }
+    const bool any = !localAccessGrants_.empty();
+    if (!any) SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(TR("None", "无")));
+    SendMessageW(combo, CB_SETCURSEL, 0, 0);
+    EnableWindow(combo, any ? TRUE : FALSE);
+    if (HWND revoke = GetDlgItem(hwnd, IDC_BTN_REVOKE_LOCAL_ACCESS)) EnableWindow(revoke, any ? TRUE : FALSE);
+}
+
+namespace {
+
+// 自 Unix 纪元起的毫秒数，按用户的区域格式写成短日期与时间
+std::wstring FormatLocalTime(std::int64_t unixMs) {
+    constexpr std::int64_t kUnixEpochTicks = 116444736000000000LL;
+    const std::int64_t ticks = unixMs * 10000 + kUnixEpochTicks;
+    FILETIME utc = {static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
+    FILETIME local = {};
+    SYSTEMTIME time = {};
+    if (!FileTimeToLocalFileTime(&utc, &local) || !FileTimeToSystemTime(&local, &time)) return L"";
+    wchar_t date[64] = {};
+    wchar_t clock[64] = {};
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_SHORTDATE, &time, nullptr, date, 64, nullptr);
+    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &time, nullptr, clock, 64);
+    return std::wstring(date) + L" " + clock;
+}
+
+}  // namespace
+
+void WebViewPreferencesInstance::RefreshCredentialList(HWND hwnd) {
+    HWND combo = GetDlgItem(hwnd, IDC_COMBO_CREDENTIALS);
+    if (!combo) return;
+    credentials_ = credential_store::Load().All();
+    SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+    for (const credential_vault::ScopedEntry& credential : credentials_) {
+        const std::wstring item = pfc::stringcvt::string_wide_from_utf8(credential.entry.name.c_str()).get_ptr() +
+                                  std::wstring(TR(" (", "（")) + local_access::ScopeDisplayName(credential.scope) +
+                                  TR(", ", "，") + FormatLocalTime(credential.entry.updatedAt) + TR(")", "）");
+        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
+    }
+    const bool any = !credentials_.empty();
+    if (!any) SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(TR("None", "无")));
+    SendMessageW(combo, CB_SETCURSEL, 0, 0);
+    EnableWindow(combo, any ? TRUE : FALSE);
+    if (HWND remove = GetDlgItem(hwnd, IDC_BTN_DELETE_CREDENTIAL)) EnableWindow(remove, any ? TRUE : FALSE);
+}
+
+void WebViewPreferencesInstance::OnDeleteCredential(HWND hwnd) {
+    const auto selected = SendMessageW(GetDlgItem(hwnd, IDC_COMBO_CREDENTIALS), CB_GETCURSEL, 0, 0);
+    if (selected < 0 || static_cast<size_t>(selected) >= credentials_.size()) return;
+    const credential_vault::ScopedEntry& credential = credentials_[static_cast<size_t>(selected)];
+    credential_vault::Vault vault = credential_store::Load();
+    if (vault.Remove(credential.scope, credential.entry.name)) credential_store::Save(vault);
+    RefreshCredentialList(hwnd);
+}
+
+void WebViewPreferencesInstance::OnRevokeLocalAccess(HWND hwnd) {
+    const auto selected = SendMessageW(GetDlgItem(hwnd, IDC_COMBO_LOCAL_ACCESS), CB_GETCURSEL, 0, 0);
+    if (selected < 0 || static_cast<size_t>(selected) >= localAccessGrants_.size()) return;
+    const local_access::Grant& grant = localAccessGrants_[static_cast<size_t>(selected)];
+    local_access::Revoke(grant.scope, grant.origin);
+    RefreshLocalAccessList(hwnd);
 }
 
 void WebViewPreferencesInstance::RefreshDevServerStatus() {

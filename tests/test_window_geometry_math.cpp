@@ -322,3 +322,70 @@ TEST(WindowGeometryResize, AllEdgesKeepTheOppositeEdgesFixed) {
         EXPECT_EQ(next.height, item.expected.height);
     }
 }
+
+namespace {
+void ExpectRect(const ResizeRect& actual, const ResizeRect& expected) {
+    EXPECT_EQ(actual.x, expected.x);
+    EXPECT_EQ(actual.y, expected.y);
+    EXPECT_EQ(actual.width, expected.width);
+    EXPECT_EQ(actual.height, expected.height);
+}
+constexpr double kWide = 16.0 / 9.0;
+}  // namespace
+
+TEST(WindowGeometryAspect, HorizontalEdgeSetsTheHeight) {
+    ExpectRect(FitToAspectRatio({0, 0, 800, 500}, {false, true, false, false}, kWide, 0, 0, 0, 0, 0, 0),
+               {0, 0, 800, 450});
+}
+
+TEST(WindowGeometryAspect, VerticalEdgeSetsTheWidthAndKeepsTheDraggedHeight) {
+    ExpectRect(FitToAspectRatio({10, 20, 800, 540}, {false, false, false, true}, kWide, 0, 0, 0, 0, 0, 0),
+               {10, 20, 960, 540});
+}
+
+TEST(WindowGeometryAspect, RatioAppliesToTheClientArea) {
+    ExpectRect(FitToAspectRatio({0, 0, 816, 500}, {false, true, false, false}, kWide, 16, 39, 0, 0, 0, 0),
+               {0, 0, 816, 489});
+}
+
+TEST(WindowGeometryAspect, DraggedEdgeMovesAndTheOppositeOneStays) {
+    ExpectRect(FitToAspectRatio({100, 100, 640, 400}, {true, false, true, false}, kWide, 0, 0, 0, 0, 0, 0),
+               {100, 140, 640, 360});
+    ExpectRect(FitToAspectRatio({100, 100, 640, 400}, {true, false, false, false}, kWide, 0, 0, 0, 0, 0, 0),
+               {100, 100, 640, 360});
+}
+
+TEST(WindowGeometryAspect, MinimumAndMaximumKeepTheRatio) {
+    ExpectRect(FitToAspectRatio({0, 0, 200, 100}, {false, true, false, true}, kWide, 0, 0, 320, 180, 0, 0),
+               {0, 0, 320, 180});
+    ExpectRect(FitToAspectRatio({0, 0, 2000, 1000}, {false, true, false, false}, kWide, 0, 0, 0, 0, 1280, 600),
+               {0, 0, 1066, 600});
+}
+
+TEST(WindowGeometryAspect, MaximumWinsWhenNoSizeFitsBothBounds) {
+    ExpectRect(FitToAspectRatio({0, 0, 450, 450}, {false, true, false, false}, 1.0, 0, 0, 500, 500, 400, 400),
+               {0, 0, 400, 400});
+}
+
+TEST(WindowGeometryAspect, NonPositiveRatioLeavesTheRectAlone) {
+    ExpectRect(FitToAspectRatio({5, 6, 700, 300}, {false, true, false, true}, 0, 0, 0, 0, 0, 0, 0),
+               {5, 6, 700, 300});
+}
+
+TEST(WindowGeometryAspect, ExtremeRatioStaysWithinIntRange) {
+    const auto next = FitToAspectRatio({0, 0, 800, 600}, {false, true, false, false}, 1e-9, 0, 0, 0, 0, 0, 0);
+    EXPECT_EQ(next.width, 800);
+    EXPECT_GT(next.height, 0);
+    EXPECT_LE(next.height, 1 << 20);
+}
+
+TEST(WindowGeometryArea, RectMovesIntoTheArea) {
+    const ResizeRect area{0, 0, 1920, 1040};
+    ExpectRect(MoveIntoArea({-3000, 200, 400, 300}, area), {0, 200, 400, 300});
+    ExpectRect(MoveIntoArea({5000, 5000, 400, 300}, area), {1520, 740, 400, 300});
+    ExpectRect(MoveIntoArea({100, 100, 400, 300}, area), {100, 100, 400, 300});
+}
+
+TEST(WindowGeometryArea, OversizedRectAlignsToTheTopLeft) {
+    ExpectRect(MoveIntoArea({-50, 3000, 2500, 1200}, {1920, 0, 1920, 1040}), {1920, 0, 2500, 1200});
+}

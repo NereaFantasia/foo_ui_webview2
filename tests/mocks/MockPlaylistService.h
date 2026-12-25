@@ -427,6 +427,11 @@ public:
         return false;
     }
 
+    // A mock lock blocks every operation.
+    uint32_t playlist_lock_get_filter_mask(size_t index) const override {
+        return playlist_lock_is_present(index) ? ~0u : 0u;
+    }
+
     bool playlist_lock_query_name(size_t index, std::string& out) const override {
         lockQueryNameCallCount++;
         if (index < playlists.size() && !playlists[index].lockName.empty()) {
@@ -454,6 +459,7 @@ public:
                 (i == activePlaylist),
                 (i == playingPlaylist),
                 playlists[i].isLocked,
+                !playlists[i].isLocked,
                 playlists[i].isAutoplaylist,
                 playlists[i].guid
             });
@@ -476,6 +482,7 @@ public:
         d.isActive = (index == activePlaylist);
         d.isPlaying = (index == playingPlaylist);
         d.isLocked = playlists[index].isLocked;
+        d.canReorder = !playlists[index].isLocked;
         d.guid = playlists[index].guid;
         d.duration = includeDuration ? detailDuration : 0.0;
         return d;
@@ -549,23 +556,26 @@ public:
 
     // -- P4: Track removal --------------------------------------------
 
-    void remove_tracks(size_t playlist, const std::vector<size_t>& indices) override {
+    bool remove_tracks(size_t playlist, const std::vector<size_t>& indices) override {
         removeTracksCallCount++;
         lastRemoveTracksPlaylist = playlist;
         lastRemoveTracksIndices = indices;
+        return true;
     }
 
-    void remove_selection(size_t playlist) override {
+    bool remove_selection(size_t playlist) override {
         removeSelectionCallCount++;
         lastRemoveSelectionPlaylist = playlist;
+        return true;
     }
 
     // -- P4: Track movement + playback --------------------------------
 
-    void move_selection(size_t playlist, int delta) override {
+    bool move_selection(size_t playlist, int delta) override {
         moveSelectionCallCount++;
         lastMoveSelectionPlaylist = playlist;
         lastMoveSelectionDelta = delta;
+        return true;
     }
 
     void execute_default_action(size_t playlist, size_t trackIndex) override {
@@ -625,19 +635,24 @@ public:
         return redoRestoreResult;
     }
 
+    bool is_undo_available(size_t) override { return false; }
+    bool is_redo_available(size_t) override { return false; }
+
     // -- P5: Reorder / Sort -------------------------------------------
 
-    void reorder_items(size_t playlist, const size_t* order, size_t count) override {
+    bool reorder_items(size_t playlist, const size_t* order, size_t count) override {
         reorderItemsCallCount++;
         lastReorderItemsPlaylist = playlist;
         lastReorderItemsOrder.assign(order, order + count);
+        return true;
     }
 
-    void sort_by_format(size_t playlist, const char* pattern, bool selectedOnly) override {
+    bool sort_by_format(size_t playlist, const char* pattern, bool selectedOnly) override {
         sortByFormatCallCount++;
         lastSortPlaylist = playlist;
         lastSortPattern = pattern;
         lastSortSelectedOnly = selectedOnly;
+        return true;
     }
 
     // -- P5: Autoplaylist management ----------------------------------

@@ -53,6 +53,13 @@ public:
         bool beforeClose = false;  // true = 关闭时走异步 beforeClose 流程，false = 立即关闭
         bool trustAbsoluteUrl = false; // url 是 http(s) 绝对地址且打开它的页面已信任该来源时为 true，弹窗页面才能调用桥
 
+        // 子窗口（window/ChildWindowRequest.h）：WebView 交给打开者的 window.open，内容由打开者写入。
+        // url 是完整的请求地址，原样放进 window:popupOpened，打开者据此认出窗口
+        bool childContent = false;
+        bool childModal = false;                  // 显示期间禁用归属窗口
+        HWND childOpener = nullptr;               // 打开者页面的 HWND
+        std::wstring childVirtualHostDirectory;   // 打开者的模板目录，空串不建虚拟主机映射
+
         // 扩展策略（向后兼容）
         bool hasShowInTaskbar = false;
         bool hasProfile = false;
@@ -77,6 +84,21 @@ public:
     
     // 获取创建参数
     const CreateParams& GetCreateParams() const { return createParams_; }
+
+    // 子窗口：在 Create 之前交入 NewWindowRequested 的参数与 deferral。WebView 就绪后交给
+    // window.open；窗口先销毁或 WebView 创建失败时拦下请求并完成 deferral
+    void SetPendingNewWindow(wil::com_ptr<ICoreWebView2NewWindowRequestedEventArgs> args,
+                             wil::com_ptr<ICoreWebView2Deferral> deferral) {
+        pendingNewWindowArgs_ = std::move(args);
+        pendingNewWindowDeferral_ = std::move(deferral);
+    }
+
+    // 关闭 opener 页面打开的全部子窗口（投递 WM_CLOSE）。按窗口属性查找，不碰 WindowManager 的锁：
+    // 它在 WindowManager::Shutdown 持锁销毁窗口的途中也会被调用
+    static void CloseChildWindowsOf(HWND opener);
+
+    // 窗口矩形（屏幕坐标，物理像素）不在任何显示器上时，把 x、y 挪进离它最近的显示器的工作区
+    static void KeepOnScreen(int& x, int& y, int width, int height);
 
     // 获取策略信息
     json GetPopupBehaviorInfo() const;
@@ -237,6 +259,8 @@ public:
 protected:
     // Pooled surfaces may delegate visibility to their host instead of navigation completion.
     virtual bool OwnsStartupVisibility() const { return true; }
+    bool HostsOpenerContent() const override { return createParams_.childContent; }
+    void OnWebViewInitFailed() override;
     void OnWebViewReady() override;
     void OnNavigationCompleted(bool success) override;
     void OnWindowReadySignal(const std::string& source) override;
@@ -355,6 +379,15 @@ private:
     std::string lastBackdropEffect_;
     bool chromeBackdropBroadcastReady_ = false;
     
+    // 子窗口状态
+    wil::com_ptr<ICoreWebView2NewWindowRequestedEventArgs> pendingNewWindowArgs_;
+    wil::com_ptr<ICoreWebView2Deferral> pendingNewWindowDeferral_;
+    bool childHandedOff_ = false;
+    bool modalOwnerAcquired_ = false;
+    void HandOffChildWebView();
+    void AbandonPendingNewWindow();
+    void ReleaseModalOwner();
+
     // beforeClose 状态
     bool pendingClose_ = false;
     static constexpr UINT_PTR CLOSE_TIMER_ID = 1;
@@ -381,6 +414,8 @@ private:
     static LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT OnNcHitTest(LPARAM lParam);
+    // 客户区坐标处按下左键是否拖动窗口：CSS app-region、setDragRegions 或默认标题栏高度内
+    bool IsDragPoint(POINT pt);
     bool HandleDragAreaMouse(UINT msg, WPARAM wParam, LPARAM lParam);
     
     // 消息处理

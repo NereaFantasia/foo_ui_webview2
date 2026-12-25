@@ -89,7 +89,7 @@ TEST(TypedPathSecuritySpecs, ObjectArrayKeepsDistinctNestedKeysAndAccessLevels) 
 
     ASSERT_EQ(specs.size(), 2u);
     EXPECT_EQ(specs[0].nestedKey, "source");
-    EXPECT_EQ(specs[0].level, SecurityLevel::Read);
+    EXPECT_EQ(specs[0].level, SecurityLevel::MediaRead);
     EXPECT_EQ(specs[1].nestedKey, "destination");
     EXPECT_EQ(specs[1].level, SecurityLevel::FileWrite);
     for (const auto& spec : specs) {

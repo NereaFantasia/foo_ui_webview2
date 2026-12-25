@@ -38,8 +38,8 @@ interface EmitParams {
 
 interface EmitResult {
   /**
-   * How many windows the event was sent to, counted from the open windows.
-   * @zh 实际接收事件的打开窗口总数
+   * Number of windows targeted by the broadcast, excluding the sender when requested and identified.
+   * @zh 广播的目标窗口数。指定 `excludeSelf` 且能定位发送窗口时，计数不含该窗口
    */
   recipients: Int;
 }

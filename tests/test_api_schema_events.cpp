@@ -122,9 +122,21 @@ TEST(ApiSchemaEvents, UiEventsCarryTheRowTheToastOrNothing) {
     toast.position = "bottom-right";
     EXPECT_EQ(ToJson(toast), (json{{"message", "Saved"}, {"duration", 3000}, {"type", "info"}, {"position", "bottom-right"}}));
 
-    // 两个通知原先发 json::object()，页面收到的是 {} 而不是 null。
-    EXPECT_EQ(ToJson(ui::ColoursChangedPayload{}), json::object());
+    // 字体通知的载荷是 {}，页面收到的不是 null
     EXPECT_EQ(ToJson(ui::FontChangedPayload{}), json::object());
+
+    // 换色通知带配色；只属于另一种宿主的颜色键不出现
+    static_assert(std::is_same_v<ui::events::ColoursChanged::Payload, api::common::HostColourScheme>);
+    api::common::HostColourScheme scheme;
+    scheme.host = "dui";
+    scheme.darkMode = true;
+    scheme.colours.text = "#FFFFFF";
+    scheme.colours.background = "#202020";
+    scheme.colours.selectionBackground = "#0078D7";
+    scheme.colours.highlight = "#3399FF";
+    EXPECT_EQ(ToJson(scheme), (json{{"host", "dui"}, {"darkMode", true},
+                                    {"colours", {{"text", "#FFFFFF"}, {"background", "#202020"},
+                                                 {"selectionBackground", "#0078D7"}, {"highlight", "#3399FF"}}}}));
 }
 
 TEST(ApiSchemaEvents, SystemThemeChangedCarriesDarkMode) {
@@ -259,6 +271,7 @@ TEST(ApiSchemaEvents, DndEventsKeepTheirKeysWithThePathGateOpenOrClosed) {
     EXPECT_EQ(std::string_view(dnd::events::Drop::kName), "dnd:drop");
     EXPECT_EQ(std::string_view(dnd::events::CapabilitiesChanged::kName), "dnd:capabilitiesChanged");
     EXPECT_EQ(std::string_view(dnd::events::DragEnded::kName), "dnd:dragEnded");
+    EXPECT_EQ(std::string_view(dnd::events::DragCompleted::kName), "dnd:dragCompleted");
 
     // 闸打开：resolvedPaths 与 paths 等长，不是快捷方式的位置写 null。
     dnd::EnterPayload enter;
@@ -330,6 +343,10 @@ TEST(ApiSchemaEvents, DndEventsKeepTheirKeysWithThePathGateOpenOrClosed) {
     ended.error = "Drag token was rejected.";
     EXPECT_EQ(ToJson(ended),
               (json{{"result", "failed"}, {"code", "PERMISSION_DENIED"}, {"error", "Drag token was rejected."}}));
+
+    dnd::DragCompletedPayload completed;
+    completed.result = "copy";
+    EXPECT_EQ(ToJson(completed), (json{{"result", "copy"}}));
 }
 
 TEST(ApiSchemaEvents, WindowEventsKeepTheirKeys) {
@@ -1000,7 +1017,8 @@ TEST(ApiSchemaEvents, PlaybackEventsKeepTheirKeys) {
 
 TEST(ApiSchemaEvents, TrackEventsSendTheSharedTrackAndEmptyEventsAnObject) {
     namespace pb = api::playback;
-    static_assert(std::is_same_v<pb::events::TrackChanged::Payload, api::common::Track>);
+    static_assert(std::is_same_v<pb::events::TrackChanged::Payload, api::common::LocatedTrack>);
+    static_assert(std::is_base_of_v<api::common::Track, api::common::LocatedTrack>);
     static_assert(std::is_same_v<pb::events::Edited::Payload, api::common::Track>);
     static_assert(std::is_same_v<pb::events::ItemPlayed::Payload, api::common::Track>);
     EXPECT_EQ(std::string_view(pb::events::ItemPlayed::kName), "playback:itemPlayed");
@@ -1013,6 +1031,20 @@ TEST(ApiSchemaEvents, TrackEventsSendTheSharedTrackAndEmptyEventsAnObject) {
     EXPECT_EQ(row.at("handle"), "D:/m/a.cue|subsong:2");
     EXPECT_FALSE(row.contains("id"));
     EXPECT_FALSE(row.contains("fullPath"));
+
+    // trackChanged 的位置三个键只在有位置时写出，其余键与 Track 相同
+    api::common::LocatedTrack located;
+    static_cast<api::common::Track&>(located) = track;
+    json withoutLocation = ToJson(located);
+    EXPECT_EQ(withoutLocation, row);
+    located.playlist = 1;
+    located.playlistGuid = "{00000001-1111-2222-3031-323334353637}";
+    located.index = 7;
+    const json withLocation = ToJson(located);
+    EXPECT_EQ(withLocation.at("playlist"), 1);
+    EXPECT_EQ(withLocation.at("playlistGuid"), "{00000001-1111-2222-3031-323334353637}");
+    EXPECT_EQ(withLocation.at("index"), 7);
+    EXPECT_EQ(withLocation.at("handle"), "D:/m/a.cue|subsong:2");
 
     // 这两个事件原先发 null，现在与其他无字段的事件一样发空对象。
     EXPECT_EQ(ToJson(api::audio::DspPresetChangedPayload{}), json::object());

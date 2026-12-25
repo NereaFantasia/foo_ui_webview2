@@ -6,6 +6,7 @@
 #include "api/generated/TitleformatSchema.h"
 #include "utils/SubsongUtils.h"
 #include <algorithm>
+#include <map>
 
 // ============================================
 // Helper Functions
@@ -14,6 +15,23 @@
 // Unique separator for merging multiple titleformat fields.
 // Uses a sequence extremely unlikely to appear in real metadata.
 static constexpr const char* kFieldSeparator = "\x01\x1F\x01";
+
+struct FieldScript {
+    std::vector<std::string> names;
+    std::string pattern;
+};
+
+static FieldScript MergeFieldPatterns(const std::map<std::string, std::string>& fields) {
+    FieldScript script;
+    script.names.reserve(fields.size());
+    for (const auto& [name, pattern] : fields) {
+        // 空表达式也占一个字段，首项为空时仍需保留下一个分隔符
+        if (!script.names.empty()) script.pattern += kFieldSeparator;
+        script.pattern += pattern;
+        script.names.push_back(name);
+    }
+    return script;
+}
 
 // Render one track. metadb_handle::format_title reads only foobar2000's cache, where a local
 // file foobar2000 has not loaded (in no playlist or library) has a placeholder file_info, so
@@ -196,17 +214,7 @@ api::Result<api::titleformat::EvalFieldsResult> TitleformatEvalFields(const api:
 
         static_api_ptr_t<titleformat_compiler> compiler;
 
-        // 合并所有字段为单个 titleformat 脚本
-        std::vector<std::string> fieldNames;
-        std::string mergedPattern;
-
-        for (const auto& [fieldName, pattern] : p.fields) {
-            if (!mergedPattern.empty()) {
-                mergedPattern += kFieldSeparator;
-            }
-            mergedPattern += pattern;
-            fieldNames.push_back(fieldName);
-        }
+        const auto [fieldNames, mergedPattern] = MergeFieldPatterns(p.fields);
 
         api::titleformat::EvalFieldsResult out;
         out.path = path;
@@ -242,18 +250,7 @@ api::Result<api::titleformat::EvalFieldsBatchResult> TitleformatEvalFieldsBatch(
         const auto& paths = p.paths;
         static_api_ptr_t<titleformat_compiler> compiler;
 
-        // 合并所有字段模式为单个 ||| 分隔的 titleformat 脚本
-        // 100 路径 × 10 字段: 从 1000 次 format_title() 减少到 100 次 (~10× 提速)
-        std::vector<std::string> fieldNames;
-        std::string mergedPattern;
-
-        for (const auto& [fieldName, pattern] : p.fields) {
-            if (!mergedPattern.empty()) {
-                mergedPattern += kFieldSeparator;
-            }
-            mergedPattern += pattern;
-            fieldNames.push_back(fieldName);
-        }
+        const auto [fieldNames, mergedPattern] = MergeFieldPatterns(p.fields);
 
         api::titleformat::EvalFieldsBatchResult out;
         if (fieldNames.empty()) {

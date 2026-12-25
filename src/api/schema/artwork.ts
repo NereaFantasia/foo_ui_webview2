@@ -356,8 +356,8 @@ interface GetByPlaylistItemResult {
 
 interface GetAvailableTypesParams {
   /**
-   * Track path; omitted for the playing track.
-   * @zh 目标曲目路径；省略时默认检测当前播放曲目
+   * Track path; a `|subsong:N` suffix is dropped. Omitted for the playing track.
+   * @zh 目标曲目路径；剥离 `|subsong:N` 后缀。省略时检测当前播放曲目
    * @security MediaRead
    */
   path?: string;

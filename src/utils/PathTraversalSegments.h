@@ -25,9 +25,10 @@
 //   - 不剥 `|subsong:N` 后缀、不解协议前缀: 调用方把整条拼写原样交进来, 后缀之后
 //     藏的 `\..\` 同样成段、同样被拒。顺序契约见 PathSecurity 的 StripSubsongSuffix 注释。
 //
-// 只收单个文件名的参数 (歌词、封面的输出名, 日志文件名) 用 IsPlainFilename: 名字本身
-// 就是唯一一段, 同一条段判定之外再禁分隔符。这类参数是 UTF-8 窄串, 句点与空格都是
-// ASCII, 逐字节判定与宽串结论相同。
+// 只收单个文件名的参数 (歌词、封面的输出名, 日志文件名, file.rename 的新名称) 用
+// IsPlainFilename: 名字本身就是唯一一段, 同一条段判定之外再禁分隔符与 `:`。`X:name`
+// 拼到目录后面时, 结果按 X 盘的当前目录解析, 不再位于原目录; `name:stream` 指向备用
+// 数据流。这类参数是 UTF-8 窄串, 句点、空格与 `:` 都是 ASCII, 逐字节判定与宽串结论相同
 //
 // ============================================
 
@@ -65,10 +66,10 @@ inline bool IsTraversalSegment(std::string_view segment) {
     return detail::IsTraversalSegmentImpl(segment);
 }
 
-// 是否为可直接拼到目录后面的单个文件名: 不含分隔符, 本身也不是相对分量。
-// `Bonus Track..lrc`、`..jpg` 放行, `..`、`.`、`.. ` 拒绝。空名交调用方判定。
+// 是否为可直接拼到目录后面的单个文件名: 不含分隔符与 `:`, 本身也不是相对分量。
+// `Bonus Track..lrc`、`..jpg` 放行, `..`、`.`、`.. `、`C:x.log` 拒绝。空名交调用方判定
 inline bool IsPlainFilename(std::string_view name) {
-    return name.find_first_of("\\/") == std::string_view::npos && !IsTraversalSegment(name);
+    return name.find_first_of("\\/:") == std::string_view::npos && !IsTraversalSegment(name);
 }
 
 // 整条拼写中是否存在相对分量段。

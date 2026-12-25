@@ -2,6 +2,7 @@
 
 #include "pch.h"
 #include "window/WindowChromeState.h"
+#include "window/WindowGeometryMath.h"
 
 // ============================================
 // WindowShellCapabilities - 窗口壳能力描述
@@ -125,6 +126,20 @@ public:
     // 幂等设值（目标值与当前值相同）返回 true——「无变化」不是失败。
     virtual bool SetResizableShell(bool resizable) = 0;
     virtual bool IsResizableShell() const = 0;
+
+    // ========== 宽高比（用户拖边改尺寸） ==========
+    // 客户区的宽 / 高；0 表示不锁定
+    double aspectRatio_ = 0;
+    // 按 aspectRatio_ 改写拖边得到的窗口矩形（屏幕坐标，物理像素），并受最小、最大尺寸约束
+    void FitRectToAspectRatio(RECT& rect, const window_geometry::ResizeEdges& edges) const;
+    // WM_SIZING 用：wParam 是 WMSZ_* 边，lParam 指向窗口矩形
+    void FitSizingRectToAspectRatio(WPARAM edge, LPARAM rect) const;
+
+    // ========== 系统菜单 ==========
+    // 弹出系统菜单，选中的命令以 WM_SYSCOMMAND 投递给窗口。anchor 是屏幕坐标，物理像素：宽高都
+    // 为正时菜单在它下方弹出并避开它，否则在它的左上角弹出。菜单关闭后才返回，期间窗口可能已经
+    // 销毁，调用方不能再使用本对象。取不到菜单时返回 false
+    bool ShowSystemMenu(const RECT& anchor) const;
 
     // ========== 全屏预保存状态（per-window，Chromium 风格） ==========
     // savedWindowInfo_.has_value() == true 表示窗口当前处于全屏模式。

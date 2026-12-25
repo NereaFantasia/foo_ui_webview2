@@ -19,10 +19,14 @@
 // generated one into every file that includes it.
 namespace api::dnd {
 struct CapabilitiesChangedPayload;
+struct DragCompletedPayload;
 struct DragEndedPayload;
 }  // namespace api::dnd
 
 namespace fb2k_dnd {
+
+class DndReceiveSession;
+class DndHoverSummary;
 
 // Reads CF_HDROP for the path side channel, then forwards the very same
 // IDataObject downstream so the page still gets standard HTML5 drag events.
@@ -37,7 +41,7 @@ public:
     using EventSink = std::function<void(const char* event, const nlohmann::json&)>;
 
     DropTargetBridge(HWND target, std::unique_ptr<IDropTargetDelegate> delegate,
-                     EventSink sink);
+                     EventSink sink, HWND ownerWindow = nullptr);
 
     // Stops forwarding and event emission. Called before teardown so a drag
     // in flight cannot reach a half-destroyed WebView.
@@ -63,14 +67,18 @@ public:
     // a second one. Silent once shutdown has begun.
     void EmitCapabilitiesChanged(const api::dnd::CapabilitiesChangedPayload& payload) const;
 
-    // Reports the end of a drag out of this window. Same sink and the same
+    // Report a drag out of this window: EmitDragEnded that the host refused it,
+    // EmitDragCompleted how a drag the host ran ended. Same sink and the same
     // shutdown rule as EmitCapabilitiesChanged.
     void EmitDragEnded(const api::dnd::DragEndedPayload& payload) const;
+    void EmitDragCompleted(const api::dnd::DragCompletedPayload& payload) const;
 
     // See NativeFileDropSink.h. Cleared by BeginShutdown.
     void SetNativeFileSink(std::weak_ptr<NativeFileDropSink> sink) { nativeFileSink_ = std::move(sink); }
 
     DragSessionStore& Sessions() { return sessions_; }
+    std::shared_ptr<DndReceiveSession> Receiver() const { return receiver_; }
+    std::shared_ptr<DndHoverSummary> HoverSummary() const;
 
     // IUnknown
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) noexcept override;
@@ -127,6 +135,7 @@ private:
 
     LONG refCount_ = 1;
     HWND target_ = nullptr;
+    HWND ownerWindow_ = nullptr;
     std::unique_ptr<IDropTargetDelegate> delegate_;
     EventSink sink_;
     DragSessionStore sessions_;
@@ -134,8 +143,11 @@ private:
     bool enterForwarded_ = false;
     bool shuttingDown_ = false;
     bool pathsAllowed_ = false;
+    std::shared_ptr<DndReceiveSession> receiver_;
+    bool nativeReceiveOwned_ = false;
     std::weak_ptr<NativeFileDropSink> nativeFileSink_;
     bool nativeFileOwned_ = false;
+    std::shared_ptr<DndHoverSummary> hover_;
 
     // Which DragOver calls reach the WebView (DragOverThrottle.h); reset by
     // DragEnter.

@@ -13,6 +13,9 @@
 #include "domain/autoplaylist/ManagedAutoplaylist.h"
 #include "utils/GuidUtils.h"
 #include "utils/StringUtils.h"
+#include <algorithm>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 // ============================================
@@ -64,6 +67,54 @@ static void InvalidatePlaylistMembershipCaches() {
     PathSecurity::Instance().InvalidatePlaylistIndex();
 }
 
+// 发送 playlist:undoStateChanged。SDK 不通知撤销历史的变化，所以在列表曲目变动后重新读取。
+// SDK 未说明回调执行时撤销历史是否已更新，所以读取推迟到回调返回之后
+namespace {
+struct UndoState {
+    bool canUndo = false;
+    bool canRedo = false;
+};
+// 以列表 GUID 为键：增删列表会改变序号
+std::unordered_map<std::string, UndoState> g_sentUndoStates;
+std::vector<std::string> g_undoChecksPending;
+
+void SendChangedUndoStates() {
+    auto plm = playlist_manager_v5::get();
+    for (const std::string& guidText : std::exchange(g_undoChecksPending, {})) {
+        GUID guid;
+        const size_t index = GuidUtils::StringToGuid(guidText, guid) ? plm->find_playlist_by_guid(guid) : pfc::infinite_size;
+        if (index == pfc::infinite_size) {
+            g_sentUndoStates.erase(guidText);
+            continue;
+        }
+        const UndoState now{plm->playlist_is_undo_available(index), plm->playlist_is_redo_available(index)};
+        UndoState& sent = g_sentUndoStates[guidText];
+        if (now.canUndo == sent.canUndo && now.canRedo == sent.canRedo) continue;
+        sent = now;
+        pl::UndoStateChangedPayload payload;
+        payload.playlist = static_cast<std::int64_t>(index);
+        payload.playlistGuid = guidText;
+        payload.canUndo = now.canUndo;
+        payload.canRedo = now.canRedo;
+        api::emit::Broadcast<pl::events::UndoStateChanged>(payload);
+    }
+}
+
+void QueueUndoStateCheck(size_t playlist) {
+    std::string guid = GuidOfPlaylist(playlist);
+    auto& pending = g_undoChecksPending;
+    if (guid.empty() || std::find(pending.begin(), pending.end(), guid) != pending.end()) return;
+    pending.push_back(std::move(guid));
+    if (pending.size() == 1) {
+        fb2k::inMainThread([] {
+            try {
+                SendChangedUndoStates();
+            } catch (...) {}
+        });
+    }
+}
+}  // namespace
+
 // Use playlist_callback_static for static registration with service factory
 class PlaylistCallbackImpl : public playlist_callback_static {
 public:
@@ -83,6 +134,7 @@ public:
             const std::string version = content_version::hooks::PlaylistContentChanged(p_playlist);
             InvalidatePlaylistMembershipCaches();
             if (IsShadowPlaylist(p_playlist)) return;  // suppress JIT internal events
+            QueueUndoStateCheck(p_playlist);
             pl::ItemsAddedPayload payload;
             payload.playlist = static_cast<std::int64_t>(p_playlist);
             payload.playlistGuid = GuidOfPlaylist(p_playlist);
@@ -104,6 +156,7 @@ public:
             const std::string version = content_version::hooks::PlaylistContentChanged(p_playlist);
             InvalidatePlaylistMembershipCaches();
             if (IsShadowPlaylist(p_playlist)) return;  // suppress JIT internal events
+            QueueUndoStateCheck(p_playlist);
             pl::ItemsRemovedPayload payload;
             payload.playlist = static_cast<std::int64_t>(p_playlist);
             payload.playlistGuid = GuidOfPlaylist(p_playlist);
@@ -124,6 +177,7 @@ public:
             const std::string version = content_version::hooks::PlaylistContentChanged(p_playlist);
             Fb2kPlaylistService::InvalidatePlaylistCache();
             if (IsShadowPlaylist(p_playlist)) return;  // suppress JIT internal events
+            QueueUndoStateCheck(p_playlist);
             pl::ItemsReorderedPayload payload;
             payload.playlist = static_cast<std::int64_t>(p_playlist);
             payload.playlistGuid = GuidOfPlaylist(p_playlist);
@@ -177,6 +231,7 @@ public:
             // the item count does not.
             InvalidatePlaylistMembershipCaches();
             if (IsShadowPlaylist(p_playlist)) return;  // suppress JIT internal events
+            QueueUndoStateCheck(p_playlist);
             pl::ItemsReplacedPayload payload;
             payload.playlist = static_cast<std::int64_t>(p_playlist);
             payload.playlistGuid = GuidOfPlaylist(p_playlist);

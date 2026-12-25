@@ -17,10 +17,16 @@ using json = nlohmann::json;
 
 struct Track;
 struct TrackPartial;
+struct LocatedTrack;
+struct HostColours;
+struct HostColourScheme;
 struct SystemApiInfo;
 struct SystemPluginInfo;
 inline json ToJson(const Track& v);
 inline json ToJson(const TrackPartial& v);
+inline json ToJson(const LocatedTrack& v);
+inline json ToJson(const HostColours& v);
+inline json ToJson(const HostColourScheme& v);
 inline json ToJson(const SystemApiInfo& v);
 inline json ToJson(const SystemPluginInfo& v);
 
@@ -129,6 +135,86 @@ inline json ToJson(const TrackPartial& v) {
     api::results::Put(j, "channels", v.channels);
     api::results::Put(j, "codec", v.codec);
     api::results::Put(j, "rating", v.rating);
+    return j;
+}
+
+struct LocatedTrack : Track {
+    static constexpr std::array<std::string_view, 25> kFields{{"handle", "path", "absolutePath", "subsong", "title", "artist", "artists", "album", "albumId", "albumArtist", "albumArtists", "genre", "date", "trackNumber", "discNumber", "duration", "fileSize", "bitrate", "sampleRate", "channels", "codec", "rating", "playlist", "playlistGuid", "index"}};
+
+    std::optional<std::int64_t> playlist{};
+    std::optional<std::string> playlistGuid{};
+    std::optional<std::int64_t> index{};
+};
+
+inline json ToJson(const LocatedTrack& v) {
+    json j = json::object();
+    api::results::Put(j, "handle", v.handle);
+    api::results::Put(j, "path", v.path);
+    api::results::Put(j, "absolutePath", v.absolutePath);
+    api::results::Put(j, "subsong", v.subsong);
+    api::results::Put(j, "title", v.title);
+    api::results::Put(j, "artist", v.artist);
+    api::results::Put(j, "artists", v.artists);
+    api::results::Put(j, "album", v.album);
+    api::results::Put(j, "albumId", v.albumId);
+    api::results::Put(j, "albumArtist", v.albumArtist);
+    api::results::Put(j, "albumArtists", v.albumArtists);
+    api::results::Put(j, "genre", v.genre);
+    api::results::Put(j, "date", v.date);
+    api::results::Put(j, "trackNumber", v.trackNumber);
+    api::results::Put(j, "discNumber", v.discNumber);
+    api::results::Put(j, "duration", v.duration);
+    api::results::Put(j, "fileSize", v.fileSize);
+    api::results::Put(j, "bitrate", v.bitrate);
+    api::results::Put(j, "sampleRate", v.sampleRate);
+    api::results::Put(j, "channels", v.channels);
+    api::results::Put(j, "codec", v.codec);
+    api::results::Put(j, "rating", v.rating);
+    api::results::Put(j, "playlist", v.playlist);
+    api::results::Put(j, "playlistGuid", v.playlistGuid);
+    api::results::Put(j, "index", v.index);
+    return j;
+}
+
+struct HostColours {
+    static constexpr std::array<std::string_view, 8> kFields{{"text", "background", "selectionBackground", "highlight", "selectionText", "inactiveSelectionText", "inactiveSelectionBackground", "activeItemFrame"}};
+
+    std::string text{};
+    std::string background{};
+    std::string selectionBackground{};
+    std::optional<std::string> highlight{};
+    std::optional<std::string> selectionText{};
+    std::optional<std::string> inactiveSelectionText{};
+    std::optional<std::string> inactiveSelectionBackground{};
+    std::optional<std::string> activeItemFrame{};
+};
+
+inline json ToJson(const HostColours& v) {
+    json j = json::object();
+    api::results::Put(j, "text", v.text);
+    api::results::Put(j, "background", v.background);
+    api::results::Put(j, "selectionBackground", v.selectionBackground);
+    api::results::Put(j, "highlight", v.highlight);
+    api::results::Put(j, "selectionText", v.selectionText);
+    api::results::Put(j, "inactiveSelectionText", v.inactiveSelectionText);
+    api::results::Put(j, "inactiveSelectionBackground", v.inactiveSelectionBackground);
+    api::results::Put(j, "activeItemFrame", v.activeItemFrame);
+    return j;
+}
+
+struct HostColourScheme {
+    static constexpr std::array<std::string_view, 3> kFields{{"host", "darkMode", "colours"}};
+
+    std::string host{};
+    bool darkMode{};
+    HostColours colours{};
+};
+
+inline json ToJson(const HostColourScheme& v) {
+    json j = json::object();
+    api::results::Put(j, "host", v.host);
+    api::results::Put(j, "darkMode", v.darkMode);
+    api::results::Put(j, "colours", v.colours);
     return j;
 }
 

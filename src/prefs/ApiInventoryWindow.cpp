@@ -7,6 +7,7 @@
 #include "prefs/PreferencesPage.h"
 #include "prefs/PreferencesPageInternal.h"
 #include "api/BridgeCore.h"
+#include "ui/MessageDialog.h"
 #include <uxtheme.h>
 #include <algorithm>
 #include <string>
@@ -525,7 +526,8 @@ void WebViewPreferencesInstance::OnShowApiList(HWND hwnd) {
         if (RegisterClassExW(&wc)) {
             classRegistered = true;
         } else {
-            MessageBoxW(hwnd, TR("Failed to register window class.", "注册窗口类失败。"), TR("Error", "错误"), MB_OK | MB_ICONERROR);
+            message_dialog::Notify(hwnd, TR("Failed to register window class.", "注册窗口类失败。"),
+                                   message_dialog::Icon::Error, TR("Error", "错误"));
             return;
         }
     }
@@ -551,7 +553,8 @@ void WebViewPreferencesInstance::OnShowApiList(HWND hwnd) {
         nullptr);
     
     if (!hApiWnd) {
-        MessageBoxW(hwnd, TR("Failed to create API list window.", "创建 API 列表窗口失败。"), TR("Error", "错误"), MB_OK | MB_ICONERROR);
+        message_dialog::Notify(hwnd, TR("Failed to create API list window.", "创建 API 列表窗口失败。"),
+                               message_dialog::Icon::Error, TR("Error", "错误"));
     }
 }
 

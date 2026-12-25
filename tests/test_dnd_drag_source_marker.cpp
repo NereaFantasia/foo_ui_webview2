@@ -92,6 +92,14 @@ TEST(DragSourceMarker, WireNamesMatchTheDeclaration) {
     EXPECT_EQ(std::string(DragSourceToWire(DragSource::External)), "external");
 }
 
+TEST(DragSourceMarker, OnlyComponentPagesCountAsStartedInComponentPage) {
+    // Native receive hands these drags back to the page; another window's rows must
+    // reach the page even when they carry a file list for dragging out.
+    EXPECT_TRUE(StartedInComponentPage(DragSource::Self));
+    EXPECT_TRUE(StartedInComponentPage(DragSource::OtherWindow));
+    EXPECT_FALSE(StartedInComponentPage(DragSource::External));
+}
+
 // --- Session retention ---
 
 TEST(DragSourceMarker, SessionKeepsTheSourceUntilItExpires) {

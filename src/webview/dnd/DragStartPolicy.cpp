@@ -9,21 +9,23 @@ namespace fb2k_dnd {
 // console into this otherwise dependency-free policy; the unit test checks
 // them against ApiErrorCode.
 DragStartVerdict DecideDragStart(DragOutStage stage, bool carrierBlanked) {
+    const DragStartAction refusal =
+        carrierBlanked ? DragStartAction::HandBack : DragStartAction::Cancel;
     switch (stage) {
     case DragOutStage::FilesAttached:
-        return {true, nullptr, nullptr};
+        return {DragStartAction::HostDrag, nullptr, nullptr};
     case DragOutStage::TokenRejected:
-        return {carrierBlanked, "PERMISSION_DENIED", "Drag token was rejected."};
+        return {refusal, "PERMISSION_DENIED", "Drag token was rejected."};
     case DragOutStage::EffectsNotCopy:
-        return {carrierBlanked, "INVALID_PARAMS",
+        return {refusal, "INVALID_PARAMS",
                 "dataTransfer.effectAllowed must be 'copy' for a drag-out."};
     case DragOutStage::FilesNotAttached:
-        return {carrierBlanked, "OPERATION_FAILED",
-                "The drag's file list could not be prepared."};
+        return {refusal, "OPERATION_FAILED", "The drag's file list could not be prepared."};
     }
     // Unreachable for a valid stage; an out-of-range value gets the most
     // conservative refusal.
-    return {false, "OPERATION_FAILED", "The drag's file list could not be prepared."};
+    return {DragStartAction::Cancel, "OPERATION_FAILED",
+            "The drag's file list could not be prepared."};
 }
 
 }  // namespace fb2k_dnd

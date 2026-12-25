@@ -6,8 +6,9 @@
 
 namespace tray_click {
 // How left clicks are handled. Event sends the page events at once. Native runs
-// a host action and waits one double-click interval to tell a click from a
-// double click.
+// a host action. While the double click has its own action, a native click waits
+// one double-click interval so that a double click can replace it. Otherwise the
+// click runs at once and the double click that follows runs nothing more.
 enum class Action { Event, Native };
 enum class Input { Down, Up, DoubleClick };
 struct Timer {
@@ -66,16 +67,15 @@ public:
         if (input == Input::DoubleClick) {
             down_ = false;
             residualUp_ = true;
+            // A click is pending only while the double click is distinct.
             if (!pending_.id) return 0;
             CancelPending();
-            if (doubleDistinct_) {
-                if (doubleClick) *doubleClick = true;
-                return 0;
-            }
-            return 1;
+            if (doubleClick) *doubleClick = true;
+            return 0;
         }
         if (!down_) return 0;
         down_ = false;
+        if (!doubleDistinct_) return 1;
         const unsigned previous = pending_.id ? 1 : 0;
         // Each arm gets a different native timer id, including within one mode generation.
         if (++nextTimer_ == 0) ++nextTimer_;

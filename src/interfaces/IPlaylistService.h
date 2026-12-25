@@ -62,6 +62,8 @@ public:
     virtual bool playlist_lock_is_present(size_t index) const = 0;
     /** @brief Write the lock owner's name to out; false if unlocked. */
     virtual bool playlist_lock_query_name(size_t index, std::string& out) const = 0;
+    /** @brief Operations the lock blocks, as playlist_lock::filter_* bits; 0 if unlocked. */
+    virtual uint32_t playlist_lock_get_filter_mask(size_t index) const = 0;
 
     // -- Autoplaylist (lightweight check) -----------------------
 
@@ -78,6 +80,7 @@ public:
         bool isActive = false;
         bool isPlaying = false;
         bool isLocked = false;
+        bool canReorder = true;
         bool isAutoplaylist = false;
         GUID guid{};
     };
@@ -93,6 +96,7 @@ public:
         bool isActive = false;
         bool isPlaying = false;
         bool isLocked = false;
+        bool canReorder = true;
         double duration = 0.0;
         GUID guid{};
     };
@@ -119,15 +123,17 @@ public:
 
     // -- Track removal ------------------------------------------
 
-    /** @brief Remove the given track indices from the playlist. */
-    virtual void remove_tracks(size_t playlist, const std::vector<size_t>& indices) = 0;
-    /** @brief Remove the currently selected tracks. */
-    virtual void remove_selection(size_t playlist) = 0;
+    /** @brief Remove the given track indices from the playlist; false if foobar2000 refused, for
+        example because of the playlist's lock. Indices past the end are ignored. */
+    virtual bool remove_tracks(size_t playlist, const std::vector<size_t>& indices) = 0;
+    /** @brief Remove the currently selected tracks; false if foobar2000 refused, as remove_tracks. */
+    virtual bool remove_selection(size_t playlist) = 0;
 
     // -- Track movement + playback ------------------------------
 
-    /** @brief Move the selected tracks by delta positions (negative = up). */
-    virtual void move_selection(size_t playlist, int delta) = 0;
+    /** @brief Move the selected tracks by delta positions (negative = up); false if foobar2000
+        refused, for example because of the playlist's lock. */
+    virtual bool move_selection(size_t playlist, int delta) = 0;
     /** @brief Trigger the track's default action (usually start playback). */
     virtual void execute_default_action(size_t playlist, size_t trackIndex) = 0;
 
@@ -140,6 +146,7 @@ public:
         size_t invalidCount = 0;
         size_t countBefore = 0;
         size_t totalCount = 0;
+        bool refused = false;  // foobar2000 refused the insert, as a lock does
     };
     /** @brief Resolve handle specs and insert the tracks at position. */
     virtual InsertTracksResult insert_tracks(size_t playlist, size_t position, const nlohmann::json& handles) = 0;
@@ -181,13 +188,17 @@ public:
     virtual bool undo_restore(size_t playlist) = 0;
     /** @brief Re-apply an undone change (redo). */
     virtual bool redo_restore(size_t playlist) = 0;
+    virtual bool is_undo_available(size_t playlist) = 0;
+    virtual bool is_redo_available(size_t playlist) = 0;
 
     // -- Reorder / Sort -----------------------------------------
 
-    /** @brief Reorder tracks by an explicit index permutation. */
-    virtual void reorder_items(size_t playlist, const size_t* order, size_t count) = 0;
-    /** @brief Sort tracks by a titleformat pattern (optionally selected only). */
-    virtual void sort_by_format(size_t playlist, const char* pattern, bool selectedOnly) = 0;
+    /** @brief Reorder tracks by an explicit index permutation; false if foobar2000 refused, for
+        example because of the playlist's lock. */
+    virtual bool reorder_items(size_t playlist, const size_t* order, size_t count) = 0;
+    /** @brief Sort tracks by a titleformat pattern (optionally selected only); false if
+        foobar2000 refused, for example because of the playlist's lock. */
+    virtual bool sort_by_format(size_t playlist, const char* pattern, bool selectedOnly) = 0;
 
     // -- Autoplaylist management --------------------------------
 

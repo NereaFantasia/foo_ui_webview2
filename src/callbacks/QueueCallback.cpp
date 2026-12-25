@@ -16,6 +16,7 @@ namespace {
     // 抑制标志与"抑制期最后一次 origin"记录：SDK 规定 playlist_manager 所有方法仅
     // 主线程有效，简单静态变量即可，无需加锁。
     bool g_queueBroadcastSuppressed = false;
+    bool g_queueChangedWhileSuppressed = false;
     std::string g_lastSuppressedOrigin = "unknown";
 }  // namespace
 
@@ -46,6 +47,7 @@ QueueBroadcastSuppressor::QueueBroadcastSuppressor(const char* overrideOrigin)
     assert(!g_queueBroadcastSuppressed &&
            "QueueBroadcastSuppressor: nested suppression scopes are forbidden");
     g_queueBroadcastSuppressed = true;
+    g_queueChangedWhileSuppressed = false;
     g_lastSuppressedOrigin = "unknown";
 }
 
@@ -53,6 +55,7 @@ QueueBroadcastSuppressor::~QueueBroadcastSuppressor() {
     // 先清位再广播：即便 EmitQueueChanged 内部出现意外，也不会让抑制标
     // 志卡在置位状态。异常安全风格对齐既有 on_changed 的 catch(...)。
     g_queueBroadcastSuppressed = false;
+    if (!g_queueChangedWhileSuppressed) return;
     try {
         EmitQueueChanged(hasOverrideOrigin_ ? overrideOrigin_ : g_lastSuppressedOrigin);
     } catch (...) {}
@@ -83,6 +86,7 @@ public:
             // 写入段的 QueueBroadcastSuppressor 在析构时经 EmitQueueChanged
             // 统一广播一次。未置位时每次变化都各自广播。
             if (g_queueBroadcastSuppressed) {
+                g_queueChangedWhileSuppressed = true;
                 g_lastSuppressedOrigin = originStr;
                 return;
             }

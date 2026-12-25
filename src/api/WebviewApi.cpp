@@ -1,4 +1,4 @@
-﻿// WebviewApi.cpp - webview.* API, plus the onboarding page's private onboarding.__install
+﻿// WebviewApi.cpp - webview.* API, plus the onboarding page's private onboarding.__install and __installDefault
 //
 // Shapes are declared in src/api/schema/webview.ts; the parameter and result
 // structs come from the generated WebviewSchema.h.
@@ -10,6 +10,7 @@
 #include "api/ErrorEnvelope.h"
 #include "api/TypedApi.h"
 #include "api/generated/WebviewSchema.h"
+#include "core/HttpFetchRules.h"
 #include "core/WebViewContext.h"
 #include "core/WebViewPanel.h"
 #include "prefs/PreferencesPage.h"
@@ -117,30 +118,66 @@ api::Result<void> WebviewSetTemplate(const wv::SetTemplateParams& p) {
     return api::Ok();
 }
 
-// onboarding.__install {path}：引导页把系统对话框选中的路径交给安装流水线。
-// 只受理正在显示内置引导页的主窗口或后台窗口，其他调用方以 NOT_SUPPORTED 失败。
-// 受理后立即返回，结果经 onboarding:__state 通知
-json OnboardingInstall(const json& params) {
-    const auto path = params.find("path");
-    if (path == params.end() || !path->is_string() || path->get_ref<const std::string&>().empty()) {
-        return ApiEnvelope::MakeError("path must be a non-empty string", ApiErrorCode::INVALID_PARAMS);
-    }
+// 调用方是正在显示内置引导页的主窗口或后台窗口时返回该窗口，否则返回 nullptr。
+// 引导页的私有方法只受理这两种窗口
+MainWindow* OnboardingCaller(const json& params) {
     const WebViewPanel* caller = FindCallerInstance(CallerContext::FromParams(params));
     MainWindow* window = nullptr;
     if (auto* ui = WebViewUI::GetInstance(); ui && caller && ui->GetMainWindow() == caller) window = ui->GetMainWindow();
     if (MainWindow* background = background_service::GetBackgroundWindow(); background && background == caller) {
         window = background;
     }
-    if (!window || !window->GetOnboardingSink().Active()) {
-        return ApiEnvelope::MakeError("Only the built-in onboarding page can install themes",
-                                      ApiErrorCode::NOT_SUPPORTED);
+    return window && window->GetOnboardingSink().Active() ? window : nullptr;
+}
+
+json OnboardingRejected() {
+    return ApiEnvelope::MakeError("Only the built-in onboarding page can install themes", ApiErrorCode::NOT_SUPPORTED);
+}
+
+// onboarding.__install {path}：引导页把系统对话框选中的路径交给安装流水线。
+// 受理后立即返回，结果经 onboarding:__state 通知
+json OnboardingInstall(const json& params) {
+    const auto path = params.find("path");
+    if (path == params.end() || !path->is_string() || path->get_ref<const std::string&>().empty()) {
+        return ApiEnvelope::MakeError("path must be a non-empty string", ApiErrorCode::INVALID_PARAMS);
     }
+    MainWindow* window = OnboardingCaller(params);
+    if (!window) return OnboardingRejected();
     const std::string& utf8 = path->get_ref<const std::string&>();
     window->GetOnboardingSink().Take({pfc::stringcvt::string_wide_from_utf8(utf8.c_str()).get_ptr()});
     return {{"success", true}};
 }
 
+// onboarding.__installDefault：下载、核对并安装与本插件兼容的最新默认主题。
+// 受理后立即返回，结果经 onboarding:__state 通知
+json OnboardingInstallDefault(const json& params) {
+    MainWindow* window = OnboardingCaller(params);
+    if (!window) return OnboardingRejected();
+    window->GetOnboardingSink().TakeDefaultTheme();
+    return {{"success", true}};
+}
+
 }  // namespace
+
+std::optional<std::string> ResolveCallerScope(const CallerContext& caller) {
+    const WebViewPanel* instance = FindCallerInstance(caller);
+    if (!instance || caller.origin.empty()) return std::nullopt;
+    const Origin& origin = instance->GetFrontendOrigin();
+    switch (origin.kind) {
+    case Origin::Kind::Directory:
+        if (origin.templateName.empty() ||
+            caller.origin != http_fetch::Origin("https://" + ToUtf8(WebViewPanel::GetVirtualHostName()))) {
+            return std::nullopt;
+        }
+        return "template:" + origin.templateName;
+    case Origin::Kind::DevServer:
+    case Origin::Kind::Url:
+        if (caller.origin != http_fetch::Origin(ToUtf8(origin.url))) return std::nullopt;
+        return caller.origin;
+    default:
+        return std::nullopt;
+    }
+}
 
 void RegisterWebviewApi() {
     api::RegisterApi("webview.getSource", WebviewGetSource);
@@ -148,4 +185,5 @@ void RegisterWebviewApi() {
     api::RegisterApi("webview.setTemplate", WebviewSetTemplate);
 
     BridgeCore::GetInstance().RegisterUndeclaredApi("onboarding.__install", OnboardingInstall);
+    BridgeCore::GetInstance().RegisterUndeclaredApi("onboarding.__installDefault", OnboardingInstallDefault);
 }

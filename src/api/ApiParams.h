@@ -22,7 +22,7 @@ using json = nlohmann::json;
 
 // 路径参数要走的安全校验层级。取值与 BridgeCore.h 的 SecurityLevel 一一对应，
 // TypedApi.h 用 static_assert 保证两边不会错位；这里单独定义是为了不把 BridgeCore.h 带进测试工程。
-enum class PathAccess { Read = 1, Write = 2, MediaRead = 3, MediaWrite = 4, FileWrite = 5 };
+enum class PathAccess { Read = 1, Write = 2, MediaRead = 3, MediaWrite = 4, FileWrite = 5, FileRemove = 6 };
 
 struct PathParam {
     const char* key;

@@ -35,6 +35,12 @@ struct MoveDspParams;
 struct SetChainResult;
 struct DspChainSpec;
 struct SetChainParams;
+struct GetEqualizerResult;
+struct GetEqualizerParams;
+struct SetEqualizerResult;
+struct SetEqualizerParams;
+struct ShowConfigResult;
+struct ShowConfigParams;
 inline json ToJson(const DspChainEntry& v);
 inline json ToJson(const GetChainResult& v);
 inline bool FromJson(const json& j, GetChainParams& out, std::string& error, const std::string& where = {});
@@ -55,6 +61,12 @@ inline bool FromJson(const json& j, MoveDspParams& out, std::string& error, cons
 inline json ToJson(const SetChainResult& v);
 inline bool FromJson(const json& j, DspChainSpec& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, SetChainParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const GetEqualizerResult& v);
+inline bool FromJson(const json& j, GetEqualizerParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const SetEqualizerResult& v);
+inline bool FromJson(const json& j, SetEqualizerParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const ShowConfigResult& v);
+inline bool FromJson(const json& j, ShowConfigParams& out, std::string& error, const std::string& where = {});
 
 struct DspChainEntry {
     static constexpr std::array<std::string_view, 3> kFields{{"index", "guid", "name"}};
@@ -354,6 +366,105 @@ inline bool FromJson(const json& j, SetChainParams& out, std::string& error, con
     return r.IsObject()
         && r.OnlyKeys({"dsps"})
         && r.Required("dsps", out.dsps);
+}
+
+struct GetEqualizerResult {
+    static constexpr std::array<std::string_view, 4> kFields{{"available", "enabled", "gains", "frequencies"}};
+
+    bool available{};
+    bool enabled{};
+    std::optional<std::vector<std::int64_t>> gains{};
+    std::vector<std::int64_t> frequencies{};
+};
+
+inline json ToJson(const GetEqualizerResult& v) {
+    json j = json::object();
+    api::results::Put(j, "available", v.available);
+    api::results::Put(j, "enabled", v.enabled);
+    api::results::PutNullable(j, "gains", v.gains);
+    api::results::Put(j, "frequencies", v.frequencies);
+    return j;
+}
+
+struct GetEqualizerParams {
+    static constexpr const char* kMethod = "dsp.getEqualizer";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetEqualizerResult;
+};
+
+inline bool FromJson(const json& j, GetEqualizerParams&, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({});
+}
+
+struct SetEqualizerResult {
+    static constexpr std::array<std::string_view, 4> kFields{{"available", "enabled", "gains", "frequencies"}};
+
+    bool available{};
+    bool enabled{};
+    std::optional<std::vector<std::int64_t>> gains{};
+    std::vector<std::int64_t> frequencies{};
+};
+
+inline json ToJson(const SetEqualizerResult& v) {
+    json j = json::object();
+    api::results::Put(j, "available", v.available);
+    api::results::Put(j, "enabled", v.enabled);
+    api::results::PutNullable(j, "gains", v.gains);
+    api::results::Put(j, "frequencies", v.frequencies);
+    return j;
+}
+
+struct SetEqualizerParams {
+    static constexpr const char* kMethod = "dsp.setEqualizer";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = SetEqualizerResult;
+
+    std::optional<std::vector<std::int64_t>> gains{};
+    std::optional<bool> enabled{};
+};
+
+inline bool FromJson(const json& j, SetEqualizerParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"gains", "enabled"})
+        && r.Optional("gains", out.gains)
+        && r.ItemsRange("gains", out.gains, std::optional<std::int64_t>(-20), std::optional<std::int64_t>(20))
+        && r.Optional("enabled", out.enabled);
+}
+
+struct ShowConfigResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"changed", "targetGone"}};
+
+    bool changed{};
+    bool targetGone{};
+};
+
+inline json ToJson(const ShowConfigResult& v) {
+    json j = json::object();
+    api::results::Put(j, "changed", v.changed);
+    api::results::Put(j, "targetGone", v.targetGone);
+    return j;
+}
+
+struct ShowConfigParams {
+    static constexpr const char* kMethod = "dsp.showConfig";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = ShowConfigResult;
+
+    std::int64_t index{};
+    std::optional<std::string> guid{};
+};
+
+inline bool FromJson(const json& j, ShowConfigParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"index", "guid"})
+        && r.Required("index", out.index)
+        && r.Range("index", out.index, std::optional<std::int64_t>(0), std::nullopt)
+        && r.Optional("guid", out.guid)
+        && r.MinLength("guid", out.guid, 1);
 }
 
 }  // namespace api::dsp

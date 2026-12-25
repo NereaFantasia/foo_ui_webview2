@@ -1676,41 +1676,62 @@ api::Result<void> LibraryRescan(const lb::RescanParams& /*params*/) {
 
 
 // library.addToPlaylist 与 library.addListToPlaylist 共用。与 playlist.addPaths 等写入端点
-// 一致：目标列表有锁时拒绝，拒绝前不留撤销点。
-std::optional<api::Failure> ResolveUnlockedPlaylist(const std::optional<std::int64_t>& playlist,
-                                                    const std::optional<std::string>& playlistGuid,
-                                                    const char* method, size_t& playlistIndex) {
-  if (auto failure = api::ResolvePlaylistTarget(*GetPlaylistService(), playlist, playlistGuid,
+// 一致：目标列表拦下添加（p.replace 时还有删除）时拒绝，拒绝前不留撤销点。
+template <class Params>
+std::optional<api::Failure> ResolveAddablePlaylist(const Params& p, const char* method,
+                                                    size_t& playlistIndex) {
+  if (auto failure = api::ResolvePlaylistTarget(*GetPlaylistService(), p.playlist, p.playlistGuid,
                                                 playlistIndex)) {
     return failure;
   }
-  if (playlist_manager::get()->playlist_lock_is_present(playlistIndex)) {
+  std::uint32_t operations = playlist_lock::filter_add;
+  if (p.replace) operations |= playlist_lock::filter_remove;
+  if (OperationBlocked(playlistIndex, operations)) {
     return PlaylistLocked(playlistIndex, method);
   }
   return std::nullopt;
 }
 
-// 留撤销点后整批追加到末尾，插入被拒时一条也不进。
+// 掩码放行之后，核心仍没有接受这次改动
+api::Failure PlaylistChangeRefused(size_t playlistIndex, const char* method, const char* error) {
+  if (playlist_manager::get()->playlist_lock_is_present(playlistIndex)) {
+    return PlaylistLocked(playlistIndex, method);
+  }
+  return api::Fail(error, ApiErrorCode::OPERATION_FAILED);
+}
+
+// 留撤销点后整批追加到末尾，插入被拒时不追加任何曲目。p.replace 时再删掉原有的行；先加后删，
+// 插入被拒不会让列表变空。最后按 p 调整选区与焦点
+template <class Params>
 std::optional<api::Failure> AppendWithUndo(size_t playlistIndex, const metadb_handle_list& handles,
-                                           const char* method) {
+                                           const char* method, const Params& p) {
   auto plm = playlist_manager::get();
+  const size_t replaced = p.replace ? plm->playlist_get_item_count(playlistIndex) : 0;
+  if (handles.get_count() == 0 && replaced == 0) return std::nullopt;
   plm->playlist_undo_backup(playlistIndex);
 
-  // 整批插入或整批拒绝，拒绝时返回 SIZE_MAX。
-  if (plm->playlist_insert_items(playlistIndex, pfc::infinite_size, handles,
-                                 pfc::bit_array_false()) == SIZE_MAX) {
-    if (plm->playlist_lock_is_present(playlistIndex)) {
-      return PlaylistLocked(playlistIndex, method);
+  size_t first = 0;
+  if (handles.get_count() > 0) {
+    // 整批插入或整批拒绝，拒绝时返回 SIZE_MAX。
+    first = plm->playlist_insert_items(playlistIndex, pfc::infinite_size, handles,
+                                       pfc::bit_array_false());
+    if (first == SIZE_MAX) {
+      return PlaylistChangeRefused(playlistIndex, method, "Failed to add tracks to the playlist");
     }
-    return api::Fail("Failed to add tracks to the playlist", ApiErrorCode::OPERATION_FAILED);
   }
+  if (replaced > 0) {
+    if (!plm->playlist_remove_items(playlistIndex, pfc::bit_array_range(0, replaced))) {
+      return PlaylistChangeRefused(playlistIndex, method, "Failed to remove the previous tracks");
+    }
+    first = 0;
+  }
+  api::ApplyInsertedRowOptions(*GetPlaylistService(), playlistIndex, first, handles.get_count(), p);
   return std::nullopt;
 }
 
 api::Result<lb::AddToPlaylistResult> LibraryAddToPlaylist(const lb::AddToPlaylistParams& p) {
   size_t playlistIndex = 0;
-  if (auto failure = ResolveUnlockedPlaylist(p.playlist, p.playlistGuid, "library.addToPlaylist",
-                                             playlistIndex)) {
+  if (auto failure = ResolveAddablePlaylist(p, "library.addToPlaylist", playlistIndex)) {
     return std::move(*failure);
   }
 
@@ -1731,7 +1752,7 @@ api::Result<lb::AddToPlaylistResult> LibraryAddToPlaylist(const lb::AddToPlaylis
     return api::Fail("No valid tracks", ApiErrorCode::OPERATION_FAILED);
   }
 
-  if (auto failure = AppendWithUndo(playlistIndex, handles, "library.addToPlaylist")) {
+  if (auto failure = AppendWithUndo(playlistIndex, handles, "library.addToPlaylist", p)) {
     return std::move(*failure);
   }
 
@@ -2259,17 +2280,14 @@ api::Result<lb::AddListToPlaylistResult> LibraryAddListToPlaylist(
   }
 
   size_t playlistIndex = 0;
-  if (auto failure = ResolveUnlockedPlaylist(p.playlist, p.playlistGuid,
-                                             "library.addListToPlaylist", playlistIndex)) {
+  if (auto failure = ResolveAddablePlaylist(p, "library.addListToPlaylist", playlistIndex)) {
+    return std::move(*failure);
+  }
+  if (auto failure = AppendWithUndo(playlistIndex, handles, "library.addListToPlaylist", p)) {
     return std::move(*failure);
   }
 
   lb::AddListToPlaylistResult result;
-  if (handles.get_count() > 0) {
-    if (auto failure = AppendWithUndo(playlistIndex, handles, "library.addListToPlaylist")) {
-      return std::move(*failure);
-    }
-  }
   result.added = static_cast<std::int64_t>(handles.get_count());
   return result;
 }
@@ -2841,6 +2859,12 @@ LibraryLists<metadb_handle_list>& Lists() {
   static auto* lists = new LibraryLists<metadb_handle_list>(media::RandomToken);
   return *lists;
 }
+
+metadb_handle_list* FindCallerList(const CallerContext& caller, const std::string& listId) {
+  return ::FindCallerList(caller, listId);
+}
+
+api::Failure ListNotFound() { return ::ListNotFound(); }
 }  // namespace library_lists
 
 void RegisterLibraryApi() {

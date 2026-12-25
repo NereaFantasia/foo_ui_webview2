@@ -15,8 +15,9 @@
 #include "api/MediaReadQueue.h"
 #include "api/TypedApi.h"
 #include "api/generated/FileSchema.h"
+#include "domain/PathSecurity.h"
 #include "utils/PathExpansion.h"
-// PathSecurity validation is now handled by BridgeCore decorator
+#include "utils/PathTraversalSegments.h"
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -342,6 +343,7 @@ namespace {
                 }
                 WriteContent(file, content, encoding);
                 file.close();
+                if (file.fail()) return api::Fail("write failed", ApiErrorCode::OPERATION_FAILED);
             }
             
             // Get written size
@@ -603,12 +605,13 @@ namespace {
     //==========================================================================
     // file.rename - Rename a file or directory
     //==========================================================================
-    api::Result<fileapi::RenameResult> FileRename(const fileapi::RenameParams& p) {
+    api::Result<fileapi::RenameResult> FileRename(const fileapi::RenameParams& p, const CallerContext& caller) {
         const std::string& newName = p.newName;
 
-        // Validate newName doesn't contain path separators
-        if (newName.find('/') != std::string::npos || newName.find('\\') != std::string::npos) {
-            return api::Fail("newName cannot contain path separators", ApiErrorCode::INVALID_PARAMS);
+        if (!path_traversal::IsPlainFilename(newName)) {
+            return api::Fail("newName must be a single name without '/', '\\' or ':', "
+                             "and not made up of periods and spaces only",
+                             ApiErrorCode::INVALID_PARAMS);
         }
 
         try {
@@ -622,6 +625,16 @@ namespace {
             fs::path src(srcPath);
             fs::path dest = src.parent_path() / Utf8ToWide(newName);
             if (auto tooLong = PathTooLong(dest)) return std::move(*tooLong);
+
+            // 桥接层只校验了 path，新位置要单独校验：按库成员身份放行的文件改名后不再是成员，
+            // 被放行的用户文件夹本身改名后落在它的上一级目录。对话框授权同样适用于新位置
+            auto& security = PathSecurity::Instance();
+            std::wstring pathError;
+            if (!security.ValidateFileWriteAccess(dest.wstring(), pathError) &&
+                !security.IsGranted(caller.callerHwnd, caller.origin, dest.wstring(),
+                                    PathSecurity::GrantNeed::Write)) {
+                return api::Fail(WideToUtf8(pathError), ApiErrorCode::PERMISSION_DENIED);
+            }
 
             if (fs::exists(dest)) {
                 return api::Fail("A file with the new name already exists", ApiErrorCode::OPERATION_FAILED);
@@ -1807,29 +1820,29 @@ void RegisterFileApi() {
 
     // file.copyAsync - 异步批量复制 (worker 线程, 可取消)
     //
-    // 声明在 items 上写 @pathKey source=Read destination=FileWrite, 同一个
+    // 声明在 items 上写 @pathKey source=MediaRead destination=FileWrite, 同一个
     // paramKey 生成两条规格: 包装层的循环对每条各调一次 ValidatePathParam, 每次
     // 完整走一遍 items 数组并只看自己那个成员, 两条互不干扰。档位与同步版
     // file.copy 一致 —— source 读、destination 写。顺序也要紧: 缺成员与空串都
     // 报第一条失败的规格, e2e FO-15 按「source 先报」断言。
     static_assert(fileapi::CopyAsyncParams::kPathParams.size() == 2 &&
                       IsItemsPathParam(fileapi::CopyAsyncParams::kPathParams[0], "source",
-                                       api::params::PathAccess::Read) &&
+                                       api::params::PathAccess::MediaRead) &&
                       IsItemsPathParam(fileapi::CopyAsyncParams::kPathParams[1], "destination",
                                        api::params::PathAccess::FileWrite),
-                  "file.copyAsync checks items[].source as Read, then items[].destination as FileWrite");
+                  "file.copyAsync checks items[].source as MediaRead, then items[].destination as FileWrite");
     api::RegisterApi("file.copyAsync", FileCopyAsync);
 
     // file.moveAsync - 异步批量移动 (跨卷自动回退成复制加删源, 可取消)
-    // 两端都是写: 移动会删掉 source。与同步版 file.move 同档。source 这条若被
-    // 写丢, 被删的一端就不再过 FileWrite 校验, 而没有一条 e2e 能发现, 所以同样
-    // 在编译期钉住。
+    // 移动会删掉 source, 所以 source 走 FileRemove, destination 走 FileWrite, 与同步版
+    // file.move 同档。source 这条若被写丢, 被删的一端就不再过校验, 而没有一条 e2e
+    // 能发现, 所以同样在编译期钉住。
     static_assert(fileapi::MoveAsyncParams::kPathParams.size() == 2 &&
                       IsItemsPathParam(fileapi::MoveAsyncParams::kPathParams[0], "source",
-                                       api::params::PathAccess::FileWrite) &&
+                                       api::params::PathAccess::FileRemove) &&
                       IsItemsPathParam(fileapi::MoveAsyncParams::kPathParams[1], "destination",
                                        api::params::PathAccess::FileWrite),
-                  "file.moveAsync checks items[].source, then items[].destination, both as FileWrite");
+                  "file.moveAsync checks items[].source as FileRemove, then items[].destination as FileWrite");
     api::RegisterApi("file.moveAsync", FileMoveAsync);
 
     // file.deleteAsync - 异步批量删除 (可取消)

@@ -625,7 +625,8 @@ api::Result<art::GetAvailableTypesResult> AvailableTypesOf(const std::string& pa
 
     try {
         abort_callback_dummy abort;
-        auto extractor = album_art_extractor::g_open_allowempty(nullptr, path.c_str(), abort);
+        const std::string filePath = ArtworkParseSubsongPath(path).first;
+        auto extractor = album_art_extractor::g_open_allowempty(nullptr, filePath.c_str(), abort);
         if (!extractor.is_valid()) return result;
 
         // The probe order is the reported order.

@@ -78,10 +78,6 @@ namespace mainwindow_detail {
         }
     }
 
-    bool S_IsPluginManagedBackdropEffect(const std::string& effect) {
-        return effect == "mica" || effect == "mica-alt" || effect == "acrylic";
-    }
-    
     // 检测 foobar2000 是否处于深色模式
     bool IsFoobar2000DarkMode() {
         auto api = ui_config_manager::tryGet();

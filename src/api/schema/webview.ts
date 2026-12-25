@@ -2,12 +2,10 @@ import type { Int } from './common.js';
 
 export interface Api {
   /**
-   * Report where the host loaded the calling WebView's page from: the development server, a
-   * URL, a template folder, or the built-in "Frontend not found" page. The host records this
-   * when it submits the navigation; a page that later navigates elsewhere by itself is still
-   * reported by that record. Fails with `NOT_FOUND` when the caller is not a WebView of this
-   * plugin or the host has not loaded a page into it.
-   * @zh 获取调用方 WebView 页面的加载来源。来源包括开发服务器、自定义 URL、模板文件夹或内置「Frontend not found」缺省页。宿主在发起导航时记录来源；页面后续自行重定向仍返回该记录。调用方非本插件 WebView 或尚未加载页面时返回 `NOT_FOUND`
+   * Report the source the host used to load this WebView. A later navigation by the page
+   * does not change this record. The call fails with `NOT_FOUND` if the caller is not a WebView
+   * of this plugin or the host has not yet loaded a page into it.
+   * @zh 获取宿主加载当前 WebView 页面时记录的来源。页面后续自行导航不改变该记录。调用方不是本插件的 WebView 或宿主尚未加载页面时，调用以 `NOT_FOUND` 失败
    */
   getSource(): GetSourceResult;
 
@@ -58,8 +56,8 @@ interface GetSourceResult {
    * the panel's own template. `activeTemplate`: the global active template. `componentDirectory`:
    * `foo_ui_webview2_resources\dist` in the component's folder. `defaultTemplate`:
    * `webview-ui\default`, reached because the folders before it had no `index.html`.
-   * `builtInPage`: the page shown when no folder had an `index.html`.
-   * @zh 页面加载来源。`devServer`：开发服务器；`url`：面板配置 URL 或传给 `window.createPopup` 的绝对 URL；`panelTemplate`：面板独立模板；`activeTemplate`：全局活动模板；`componentDirectory`：组件内置资源目录（`foo_ui_webview2_resources\dist`）；`defaultTemplate`：回退默认模板（`webview-ui\default`，各前序目录均缺失 `index.html` 时使用）；`builtInPage`：各模板均未找到 `index.html` 时展示的内置缺省页
+   * `builtInPage`: the main window's theme installer or the missing-template page.
+   * @zh 页面加载来源。`devServer`：开发服务器；`url`：面板配置 URL 或传给 `window.createPopup` 的绝对 URL；`panelTemplate`：面板独立模板；`activeTemplate`：全局活动模板；`componentDirectory`：组件内置资源目录（`foo_ui_webview2_resources\dist`）；`defaultTemplate`：回退默认模板（`webview-ui\default`，各前序目录均缺失 `index.html` 时使用）；`builtInPage`：主窗口的主题安装引导页或缺少模板时的提示页
    */
   source:
     | 'devServer'

@@ -11,8 +11,10 @@ export interface Api {
 
   /**
    * Read the value stored under a key. A key that is not there is not an error: `found` is
-   * `false` and `value` is `default`, or `null` when no default was given.
-   * @zh 读取指定键下存储的值；键不存在时不报错，返回 `found: false`，且 `value` 取 `default` 传入值（未提供时为 `null`）
+   * `false` and `value` is `default`, or `null` when no default was given. When the store cannot
+   * be read, the call fails with `OPERATION_FAILED`; the key may still hold a value, which a
+   * `config.set` with defaults would replace.
+   * @zh 读取指定键下存储的值；键不存在时不报错，返回 `found: false`，且 `value` 取 `default` 传入值（未提供时为 `null`）。存储无法读取时以 `OPERATION_FAILED` 失败，此时键下可能仍有值，用默认值调用 `config.set` 会覆盖它
    */
   get(params: GetParams): GetResult;
 

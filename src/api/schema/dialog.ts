@@ -2,26 +2,34 @@ import type { Int } from './common.js';
 
 export interface Api {
   /**
-   * Show the system dialog for opening files.
-   * @zh 弹出系统原生文件打开对话框
+   * Show the system dialog for opening files. Until the calling page navigates, reloads or closes,
+   * it can read the chosen files even where the path rules would refuse them; system directories
+   * stay refused.
+   * @zh 弹出系统原生文件打开对话框。在发起调用的页面导航、重新加载或关闭之前，它可以读取选中的文件，即使路径规则原本会拒绝；系统保护目录仍然拒绝
    */
   openFile(params: OpenFileParams): OpenFileResult;
 
   /**
-   * Show the system dialog for saving a file.
-   * @zh 弹出系统原生文件保存对话框
+   * Show the system dialog for saving a file. Until the calling page navigates, reloads or closes,
+   * it can read, write and delete the chosen file even where the path rules would refuse it;
+   * system directories stay refused.
+   * @zh 弹出系统原生文件保存对话框。在发起调用的页面导航、重新加载或关闭之前，它可以读取、写入和删除选中的文件，即使路径规则原本会拒绝；系统保护目录仍然拒绝
    */
   saveFile(params: SaveFileParams): SaveFileResult;
 
   /**
-   * Show the system dialog for choosing a folder.
-   * @zh 弹出系统原生文件夹选择对话框
+   * Show the system dialog for choosing a folder. Until the calling page navigates, reloads or
+   * closes, it can read, write, delete and rename the chosen folder and everything in it even where
+   * the path rules would refuse them. System directories stay refused, and a user folder itself,
+   * or a folder that contains one, still cannot be deleted or moved.
+   * @zh 弹出系统原生文件夹选择对话框。在发起调用的页面导航、重新加载或关闭之前，它可以读取、写入、删除和重命名选中的文件夹及其中的全部内容，即使路径规则原本会拒绝。系统保护目录仍然拒绝，用户文件夹本身与包含用户文件夹的文件夹仍不能删除或移走
    */
   openFolder(params: OpenFolderParams): OpenFolderResult;
 
   /**
-   * Show a modal task dialog with custom buttons. Escape and the close button do not dismiss it.
-   * @zh 弹出模态系统任务对话框（Windows TaskDialog；支持自定义按钮；Esc 键与窗口关闭按钮均不可直接关闭）
+   * Show a modal dialog with custom buttons. It follows the light or dark mode of foobar2000, has no close
+   * button, and Escape does not dismiss it.
+   * @zh 弹出带自定义按钮的模态对话框。对话框跟随 foobar2000 的深浅色，没有关闭按钮，Esc 键也不能关闭它
    */
   confirm(params: ConfirmParams): ConfirmResult;
 }
@@ -154,8 +162,8 @@ interface ConfirmParams {
    */
   message?: string;
   /**
-   * Icon. The task dialog shows `question` with the information icon.
-   * @zh 对话框图标类型（TaskDialog 原生无问号图标，question 将显示为信息图标）
+   * Icon. `question` shows the information icon.
+   * @zh 对话框图标类型（question 显示为信息图标）
    * @default "question"
    */
   type?: 'info' | 'warning' | 'error' | 'question';
@@ -174,9 +182,8 @@ interface ConfirmParams {
 
 interface ConfirmResult {
   /**
-   * Zero-based index of the clicked button in `buttons`. `-1` only when not even the fallback
-   * message box could be shown.
-   * @zh 用户点击的按钮在 buttons 中的零基索引（仅在连备用消息框都无法弹出显示时返回 -1）
+   * Zero-based index of the clicked button in `buttons`. `-1` only when the dialog could not be shown.
+   * @zh 用户点击的按钮在 buttons 中的零基索引（仅在对话框无法弹出时返回 -1）
    */
   response: Int;
 }

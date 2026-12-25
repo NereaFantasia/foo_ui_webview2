@@ -108,7 +108,9 @@ std::vector<std::wstring> ParseDropFilesBlob(const void* blob, size_t size) {
     return ScanAnsiList(static_cast<const char*>(list), available);
 }
 
-std::vector<std::wstring> ReadHdropPaths(IDataObject* dataObject, bool* hadHdrop) noexcept {
+std::vector<std::wstring> ReadHdropPaths(IDataObject* dataObject, bool* hadHdrop,
+                                      const HdropReadLimits& limits, HdropReadInfo* info) noexcept {
+    if (info) *info = {};
     if (hadHdrop) {
         *hadHdrop = false;
     }
@@ -153,6 +155,12 @@ std::vector<std::wstring> ReadHdropPaths(IDataObject* dataObject, bool* hadHdrop
 
         if (auto hdrop = static_cast<HDROP>(medium.hGlobal)) {
             const UINT count = ::DragQueryFileW(hdrop, 0xFFFFFFFFu, nullptr, 0);
+            if (info) { info->count = count; info->countKnown = true; }
+            if (count > limits.maxItems) {
+                if (info) info->limitExceeded = true;
+                return {};
+            }
+            std::size_t totalChars = 0;
             // count comes from the untrusted HDROP, so it only guides the
             // reservation; the loop bound is what actually limits the work.
             paths.reserve(count < kReserveCap ? count : kReserveCap);
@@ -160,6 +168,11 @@ std::vector<std::wstring> ReadHdropPaths(IDataObject* dataObject, bool* hadHdrop
                 // Query the exact length per entry: paths can exceed MAX_PATH, so a
                 // fixed-size buffer would silently truncate them.
                 const UINT length = ::DragQueryFileW(hdrop, i, nullptr, 0);
+                if (length > limits.maxPathChars || length > limits.maxTotalChars - totalChars) {
+                    if (info) info->limitExceeded = true;
+                    return {};
+                }
+                totalChars += length;
                 if (length == 0) {
                     continue;
                 }
@@ -173,6 +186,7 @@ std::vector<std::wstring> ReadHdropPaths(IDataObject* dataObject, bool* hadHdrop
             }
         }
     } catch (...) {
+        if (info) info->failed = true;
         // A partial list is worse than none: it would drop files without saying
         // so. Cleared instead, which makes the caller's hasFiles false.
         paths.clear();

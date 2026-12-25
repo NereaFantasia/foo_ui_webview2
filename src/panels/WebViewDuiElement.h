@@ -63,6 +63,7 @@ protected:
 
     // DUI 当前的背景色（ui_color_background）。
     COLORREF QueryHostBackground() override;
+    bool QueryHostColours(api::common::HostColourScheme& out) override;
 
 private:
     // 窗口类名

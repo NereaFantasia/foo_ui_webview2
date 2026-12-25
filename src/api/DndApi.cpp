@@ -16,6 +16,8 @@
 
 #include "pch.h"
 #include "api/DndApi.h"
+#include "api/DndResolveApi.h"
+#include "api/DndCopyApi.h"
 #include "api/BridgeCore.h"
 #include "api/CallerContext.h"
 #include "api/ErrorEnvelope.h"
@@ -28,6 +30,9 @@
 #include "webview/WebViewHost.h"
 #include "webview/dnd/DndOriginPolicy.h"
 #include "webview/dnd/DndRegistrar.h"
+#include "api/DndReceiveApi.h"
+#include "webview/dnd/DndHoverSummary.h"
+#include "webview/dnd/DndResolveNative.h"
 #include "webview/dnd/DragOutPathPolicy.h"
 #include "webview/dnd/DragOutTokens.h"
 #include "webview/dnd/DragSourceMarker.h"
@@ -90,6 +95,15 @@ namespace {
 
     api::Failure NoRegistration() {
         return api::Fail("Caller window has no drag-drop registration.", ApiErrorCode::NOT_FOUND);
+    }
+
+    api::Result<dnd::GetHoverSummaryResult> DndGetHoverSummary(
+        const dnd::GetHoverSummaryParams& params, const CallerContext& caller) {
+        auto* registrar = ResolveCallerRegistrar(caller.callerHwnd);
+        if (!registrar || !registrar->Bridge()) return NoRegistration();
+        const auto summary = registrar->Bridge()->HoverSummary();
+        if (!summary) return api::Fail("No drag summary is available.", ApiErrorCode::NOT_FOUND);
+        return summary->Read(fb2k_dnd::CaptureResolveOwner(caller.callerHwnd), params.sessionId);
     }
 
     //==========================================================================
@@ -360,6 +374,10 @@ namespace {
 // Register Drag-and-Drop API
 //==========================================================================
 void RegisterDndApi() {
+    api::RegisterApi("dnd.getHoverSummary", DndGetHoverSummary);
+    RegisterDndReceiveApi();
+    RegisterDndCopyApi();
+    RegisterDndResolveApi();
     // dnd.getPathsAsync - Real paths of a drag session, queried from the host
     api::RegisterApi("dnd.getPathsAsync", DndGetPathsAsync);
 
@@ -388,5 +406,5 @@ void RegisterDndApi() {
     // dnd.startDrag - Always reports NOT_SUPPORTED
     api::RegisterApi("dnd.startDrag", DndStartDrag);
 
-    LOG("Drag-and-Drop API registered (4 APIs)");
+    LOG("Drag-and-Drop API registered (10 APIs)");
 }

@@ -34,6 +34,9 @@
 using namespace Microsoft::WRL;  // For Callback<> (MoveFocusRequested handler)
 
 namespace {
+    // 子窗口上记着打开者页面的 HWND，打开者导航或销毁时按它找到并关闭子窗口
+    constexpr wchar_t kChildOpenerProp[] = L"foo_ui_webview2.childOpener";
+
     static BOOL S_DwmDefWindowProc(HWND h, UINT msg, WPARAM w, LPARAM l, LRESULT* r) {
         return ::DwmDefWindowProc(h, msg, w, l, r);
     }
@@ -318,7 +321,8 @@ HWND PopupWindow::Create(const CreateParams& params, const std::string& windowId
         if (x == CW_USEDEFAULT) x = (screenWidth - params.width) / 2;
         if (y == CW_USEDEFAULT) y = (screenHeight - params.height) / 2;
     }
-    
+    KeepOnScreen(x, y, params.width, params.height);
+
     // 尺寸约束的运行时状态：从创建参数取初值。
     //
     // createParams_ 的 min/max 是 **wire 单位（物理像素）**，而运行时字段以
@@ -372,7 +376,8 @@ HWND PopupWindow::Create(const CreateParams& params, const std::string& windowId
     }
     
     HWND owner = nullptr;
-    if (resolvedBehavior_.owner == "main" && ownerHwnd_ && IsWindow(ownerHwnd_)) {
+    // 子窗口的 ownerHwnd_ 是打开者的顶层窗口：浮在它之上，不进任务栏，随它最小化
+    if ((params.childContent || resolvedBehavior_.owner == "main") && ownerHwnd_ && IsWindow(ownerHwnd_)) {
         owner = ownerHwnd_;
     } else if (resolvedBehavior_.noActivate || params.clickThrough) {
         // overlay / noActivate popup：以隐藏 activation sink 为 owner，
@@ -399,7 +404,11 @@ HWND PopupWindow::Create(const CreateParams& params, const std::string& windowId
         console::printf("[PopupWindow] Failed to create window, error: %u", GetLastError());
         return nullptr;
     }
-    
+
+    if (params.childContent && params.childOpener) {
+        SetPropW(hwnd_, kChildOpenerProp, params.childOpener);
+    }
+
     // frame=false 时触发 SWP_FRAMECHANGED，使 WM_NCCALCSIZE 生效
     if (!params.frame) {
         SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
@@ -431,6 +440,7 @@ void PopupWindow::Destroy() {
     
     // 不手动 webView_.reset()，让 DestroyWindow → WM_DESTROY → OnDestroy → DestroyWebView
     // 正确处理注销+释放顺序，避免 WebViewContext 中出现悬空指针
+    ReleaseModalOwner();
     if (hwnd_ && IsWindow(hwnd_)) {
         DestroyWindow(hwnd_);
         hwnd_ = nullptr;
@@ -1163,6 +1173,9 @@ LRESULT PopupWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             EmitActivationEvidence("WM_EXITSIZEMOVE");
             break;  // fall through to DefWindowProc
         }
+        case WM_SIZING:
+            FitSizingRectToAspectRatio(wParam, lParam);
+            break;
         case WM_CAPTURECHANGED: {
             EndOverlayResize();
             std::ostringstream extra;
@@ -1179,6 +1192,21 @@ LRESULT PopupWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_CANCELMODE:
             EndOverlayResize();
+            break;
+
+        // 触摸直接交给页面。拖拽区域与穿透模式的非热区仍由系统合成鼠标消息，走下面的鼠标路径
+        case WM_POINTERENTER:
+        case WM_POINTERDOWN:
+        case WM_POINTERUPDATE:
+        case WM_POINTERUP:
+        case WM_POINTERLEAVE:
+        case WM_POINTERCAPTURECHANGED:
+            if (webView_ && webView_->HandleTouchMessage(msg, wParam, [this](POINT pt) {
+                    return IsDragPoint(pt) || (clickThrough_ && !clickThroughExcludeRegions_.empty() &&
+                                               !IsPointInExcludeRegion(pt));
+                })) {
+                return 0;
+            }
             break;
 
         case WM_MOUSEMOVE:
@@ -1303,6 +1331,16 @@ LRESULT PopupWindow::OnNcHitTest(LPARAM lParam) {
     return HTCLIENT;
 }
 
+bool PopupWindow::IsDragPoint(POINT pt) {
+    const int regionKind = webView_->GetNonClientRegionAtPoint(pt);
+    if (regionKind == 1) return true;  // CSS app-region: drag
+    const bool inTitlebarHeight = pt.y < titlebarHeight_;
+    if ((regionKind == 0 && inTitlebarHeight) || IsPointInNoDragRegion(pt.x, pt.y)) return false;
+    if (IsPointInDragRegion(pt.x, pt.y)) return true;
+    std::lock_guard<std::mutex> lock(regionsMutex_);
+    return dragRegions_.empty() && inTitlebarHeight;
+}
+
 // frame=false 拖拽区域鼠标拦截
 bool PopupWindow::HandleDragAreaMouse(UINT msg, WPARAM /*wParam*/, LPARAM lParam) {
     if (!webView_ || !webView_->IsReady())
@@ -1337,20 +1375,7 @@ bool PopupWindow::HandleDragAreaMouse(UINT msg, WPARAM /*wParam*/, LPARAM lParam
 
     POINT pt;
     POINTSTOPOINT(pt, lParam);
-    int regionKind = webView_->GetNonClientRegionAtPoint(pt);
-    bool inNoDragRegion = IsPointInNoDragRegion(pt.x, pt.y);
-    bool inCustomDragRegion = IsPointInDragRegion(pt.x, pt.y);
-    bool hasCustomDragRegions = false;
-    {
-        std::lock_guard<std::mutex> lock(regionsMutex_);
-        hasCustomDragRegions = !dragRegions_.empty();
-    }
-    bool inDefaultTitlebarRegion = (!hasCustomDragRegions && pt.y < titlebarHeight_);
-    bool noDragByCss = (regionKind == 0 && pt.y < titlebarHeight_);
-    bool dragByCss = (regionKind == 1);
-    bool shouldDrag = dragByCss || (!noDragByCss && !inNoDragRegion &&
-        (inCustomDragRegion || inDefaultTitlebarRegion));
-    if (!shouldDrag)
+    if (!IsDragPoint(pt))
         return false;
 
     if (msg == WM_LBUTTONDOWN) {
@@ -1383,13 +1408,11 @@ bool PopupWindow::HandleDragAreaMouse(UINT msg, WPARAM /*wParam*/, LPARAM lParam
         return true;
     }
     if (msg == WM_RBUTTONUP) {
-        // 右键标题栏显示系统菜单
-        POINT screenPt = pt;
-        ClientToScreen(hwnd_, &screenPt);
-        HMENU sysMenu = GetSystemMenu(hwnd_, FALSE);
-        if (sysMenu) {
-            TrackPopupMenu(sysMenu, TPM_RIGHTBUTTON,
-                screenPt.x, screenPt.y, 0, hwnd_, nullptr);
+        // 右键标题栏显示系统菜单；WS_POPUP 样式的 popup（如桌面歌词）不弹
+        if (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_SYSMENU) {
+            POINT screenPt = pt;
+            ClientToScreen(hwnd_, &screenPt);
+            ShowSystemMenu({screenPt.x, screenPt.y, screenPt.x, screenPt.y});
         }
         return true;
     }
@@ -1452,11 +1475,12 @@ void PopupWindow::UpdateOverlayResize() {
         cursor.x - overlayResizeStartCursor_.x, cursor.y - overlayResizeStartCursor_.y, edges,
         window_geometry::DipToPhysical(minWidthDip_, dpi), window_geometry::DipToPhysical(minHeightDip_, dpi),
         window_geometry::DipToPhysical(maxWidthDip_, dpi), window_geometry::DipToPhysical(maxHeightDip_, dpi));
+    RECT target{next.x, next.y, next.x + next.width, next.y + next.height};
+    FitRectToAspectRatio(target, edges);
     RECT current{};
-    if (GetWindowRect(hwnd_, &current) && current.left == next.x && current.top == next.y &&
-        current.right - current.left == next.width && current.bottom - current.top == next.height) return;
-    SetWindowPos(hwnd_, nullptr, next.x, next.y, next.width, next.height,
-        SWP_NOZORDER | SWP_NOACTIVATE);
+    if (GetWindowRect(hwnd_, &current) && EqualRect(&current, &target)) return;
+    SetWindowPos(hwnd_, nullptr, target.left, target.top, target.right - target.left,
+        target.bottom - target.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void PopupWindow::EndOverlayResize() {
@@ -1504,14 +1528,111 @@ void PopupWindow::OnCreate() {
     // 初始化 WebView2（基类方法）
     if (!InitializeWebView(hwnd_, WebViewPanelMode::Standalone)) {
         console::printf("[PopupWindow] ERROR: Failed to start WebView2 initialization");
+        if (createParams_.childContent) {
+            // 子窗口没有可交给 window.open 的 WebView，拦下请求后关闭
+            AbandonPendingNewWindow();
+            PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+            return;
+        }
         // WebView 初始化失败，立即显示窗口
         TryCommitStartupReveal();
     }
 }
 
+void PopupWindow::OnWebViewInitFailed() {
+    if (!createParams_.childContent) return;
+    AbandonPendingNewWindow();
+    if (hwnd_) PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+}
+
+void PopupWindow::AbandonPendingNewWindow() {
+    if (pendingNewWindowArgs_) pendingNewWindowArgs_->put_Handled(TRUE);
+    if (pendingNewWindowDeferral_) pendingNewWindowDeferral_->Complete();
+    pendingNewWindowArgs_.reset();
+    pendingNewWindowDeferral_.reset();
+}
+
+// 把 WebView 交给打开者的 window.open。交出之前不导航、不注入桥；虚拟主机映射与打开者一致，
+// 打开者克隆过来的样式表与图片地址才能在子窗口里加载
+void PopupWindow::HandOffChildWebView() {
+    ResizeWebView();
+    chromeBackdropBroadcastReady_ = true;
+    ApplyResolvedChrome(true);
+
+    if (!createParams_.childVirtualHostDirectory.empty()) {
+        webView_->SetVirtualHostMapping(GetVirtualHostName(), createParams_.childVirtualHostDirectory);
+    }
+    const HWND self = hwnd_;
+    webView_->SetWindowCloseRequestedCallback([self]() {
+        if (IsWindow(self)) PostMessageW(self, WM_CLOSE, 0, 0);
+    });
+
+    // 交不出时也要设 Handled，否则 WebView2 会另开一个不归宿主管理的默认窗口
+    HRESULT hr = E_FAIL;
+    if (pendingNewWindowArgs_) {
+        if (ICoreWebView2* webView = webView_->GetWebView()) hr = pendingNewWindowArgs_->put_NewWindow(webView);
+        pendingNewWindowArgs_->put_Handled(TRUE);
+    }
+    if (pendingNewWindowDeferral_) pendingNewWindowDeferral_->Complete();
+    pendingNewWindowArgs_.reset();
+    pendingNewWindowDeferral_.reset();
+
+    if (FAILED(hr)) {
+        console::printf("[PopupWindow] Child window hand-off failed (hr=0x%08X): %s",
+                        static_cast<unsigned>(hr), GetWindowId().c_str());
+        PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+        return;
+    }
+    childHandedOff_ = true;
+
+    RECT rect;
+    GetClientRect(hwnd_, &rect);
+    OnSize(rect.right, rect.bottom);
+
+    // 首次导航完成时显示；导航完成事件不来时由超时显示
+    ArmStartupFallbackTimer();
+
+    api::window::PopupOpenedPayload payload;
+    payload.windowId = GetWindowId();
+    payload.title = createParams_.title;
+    payload.url = createParams_.url;
+    api::emit::Broadcast<api::window::events::PopupOpened>(payload);
+}
+
+void PopupWindow::ReleaseModalOwner() {
+    if (!modalOwnerAcquired_) return;
+    modalOwnerAcquired_ = false;
+    WindowManager::GetInstance().ReleaseModalOwner(ownerHwnd_);
+}
+
+void PopupWindow::KeepOnScreen(int& x, int& y, int width, int height) {
+    const RECT rect{x, y, x + width, y + height};
+    if (MonitorFromRect(&rect, MONITOR_DEFAULTTONULL)) return;
+    MONITORINFO mi{sizeof(mi)};
+    if (!GetMonitorInfoW(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST), &mi)) return;
+    const auto moved = window_geometry::MoveIntoArea({x, y, width, height},
+        {mi.rcWork.left, mi.rcWork.top, mi.rcWork.right - mi.rcWork.left, mi.rcWork.bottom - mi.rcWork.top});
+    x = moved.x;
+    y = moved.y;
+}
+
+void PopupWindow::CloseChildWindowsOf(HWND opener) {
+    if (!opener) return;
+    EnumThreadWindows(
+        GetCurrentThreadId(),
+        [](HWND hwnd, LPARAM param) -> BOOL {
+            if (GetPropW(hwnd, kChildOpenerProp) == reinterpret_cast<HANDLE>(param)) {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(opener));
+}
+
 void PopupWindow::OnClose() {
-    // 如果未启用 beforeClose，直接关闭
+    // 如果未启用 beforeClose，直接关闭。模态子窗口先恢复归属窗口，激活才会回到它
     if (!createParams_.beforeClose) {
+        ReleaseModalOwner();
         DestroyWindow(hwnd_);
         return;
     }
@@ -1710,6 +1831,11 @@ void PopupWindow::OnDestroy() {
     WindowManager::GetInstance().UnregisterActivationTarget(hwnd_);
     pendingActivationUndoId_ = 0;
     console::printf("[PopupWindow] OnDestroy: %s", GetWindowId().c_str());
+
+    // 子窗口：WebView 还没交出时拦下 window.open；DestroyWindow 不经 OnClose 时也恢复归属窗口
+    AbandonPendingNewWindow();
+    ReleaseModalOwner();
+    RemovePropW(hwnd_, kChildOpenerProp);
     
     // 移除 WebView2 子 HWND 子类化（必须在 DestroyWebView 之前，
     // 否则子 HWND 可能已不存在导致 RemoveWindowSubclass 失败）
@@ -2126,7 +2252,12 @@ static bool HasDevServerUrl() {
 
 void PopupWindow::OnWebViewReady() {
     console::printf("[PopupWindow] OnWebViewReady: %s", GetWindowId().c_str());
-    
+
+    if (createParams_.childContent) {
+        HandOffChildWebView();
+        return;
+    }
+
     // 不调用基类 OnWebViewReady()，因为它内部会调用 LoadFrontendPage() 导航到裸 index.html，
     // 然后我们又要 Navigate(BuildNavigationUrl()) 到带 query params 的 URL，造成双重导航。
     // 改为手动调用基类各步骤，跳过 LoadFrontendPage。
@@ -2134,8 +2265,8 @@ void PopupWindow::OnWebViewReady() {
     bridge_->SetWebView(webView_.get());
     RegisterAllApis();
     InitializeCallbacks();
-    webView_->SetMessageHandler([this](const std::wstring& json) {
-        HandleWebMessage(json);
+    webView_->SetMessageHandler([this](const std::wstring& json, const std::wstring& source) {
+        HandleWebMessage(json, source);
     });
     
     // WebView2 子 HWND 子类化：拦截 Chromium 内部的 WM_MOUSEACTIVATE，
@@ -2162,6 +2293,8 @@ void PopupWindow::OnWebViewReady() {
     if (NavigateToPage(viaDevServer) && viaDevServer) {
         devServerNavPending_ = true;
     }
+    // 导航提交失败，或服务器收下请求却不应答时，没有导航完成事件，由超时显示窗口
+    ArmStartupFallbackTimer();
 
     // 注册 SelectionWatcher
     SelectionWatcher::GetInstance().RegisterPanel(this);
@@ -2187,6 +2320,12 @@ void PopupWindow::OnWebViewReady() {
 
 void PopupWindow::OnNavigationCompleted(bool success) {
     if (!startupRevealPending_ || startupRevealCommitted_) return;
+
+    if (createParams_.childContent) {
+        // 交出前的失败由 OnWebViewInitFailed 关窗；交出后子窗口没有就绪信号，首次导航完成就显示
+        if (!childHandedOff_) return;
+        startupReadySignaled_ = true;
+    }
 
     startupNavigationCompleted_ = true;
 
@@ -2226,12 +2365,6 @@ void PopupWindow::OnWindowReadySignal(const std::string& source) {
 }
 
 bool PopupWindow::IsStartupRevealChromeReady() const {
-    const bool hasPluginEffect =
-        S_IsPluginManagedBackdropEffect(resolvedChromeState_.effectiveActiveEffect) ||
-        S_IsPluginManagedBackdropEffect(resolvedChromeState_.effectiveInactiveEffect);
-    if (!hasPluginEffect && !resolvedChromeState_.transparentBackground) {
-        return false;
-    }
     return webView_ && webView_->IsReady();
 }
 
@@ -2445,6 +2578,11 @@ void PopupWindow::TryCommitStartupReveal() {
     ShowWindow(hwnd_, showCmd);
     LogSurfaceDiagnostics("ShowWindow.after");
     TraceWindowPhase("ShowWindow.after", nullptr, nullptr, nullptr, nullptr, showExtra.c_str());
+
+    if (createParams_.childContent && createParams_.childModal && !modalOwnerAcquired_) {
+        modalOwnerAcquired_ = true;
+        WindowManager::GetInstance().AcquireModalOwner(ownerHwnd_);
+    }
 
     UpdateWindow(hwnd_);
 
@@ -2757,6 +2895,13 @@ void PopupWindow::ApplyResolvedBehaviorToStyles(DWORD& style, DWORD& exStyle) co
     } else {
         exStyle &= ~WS_EX_NOACTIVATE;
     }
+
+    // 子窗口是对话框：有归属窗口就不进任务栏与 Alt+Tab，不需要 TOOLWINDOW（它会把标题栏变窄）；
+    // 随归属窗口最小化，自己不带最小化按钮
+    if (createParams_.childContent) {
+        exStyle &= ~(WS_EX_TOOLWINDOW | WS_EX_APPWINDOW);
+        style &= ~WS_MINIMIZEBOX;
+    }
 }
 
 void PopupWindow::ApplyResolvedBehaviorRuntime() {
@@ -2777,7 +2922,7 @@ void PopupWindow::ApplyResolvedBehaviorRuntime() {
     }
 
     HWND owner = nullptr;
-    if (resolvedBehavior_.owner == "main" && ownerHwnd_ && IsWindow(ownerHwnd_)) {
+    if ((createParams_.childContent || resolvedBehavior_.owner == "main") && ownerHwnd_ && IsWindow(ownerHwnd_)) {
         owner = ownerHwnd_;
     } else if (resolvedBehavior_.noActivate || overlayIntent_ || createParams_.clickThrough) {
         // 与 Create 同口径：overlay / noActivate popup 改用 activation sink 作 owner。

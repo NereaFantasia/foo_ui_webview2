@@ -2,130 +2,135 @@ import type { Int } from './common.js';
 
 export interface Api {
   /**
-   * Create the tray icon. It must exist to receive input or display notifications.
-   * Keeps the click action previously set with `setClickAction`, including on repeated calls.
-   * Fails in panel mode, when the main window has no handle, and when the shell refuses the
-   * icon.
-   * @zh 创建系统托盘图标（图标成功创建后方可接收用户输入与展示气泡通知；重复调用将保留此前通过 setClickAction 设置的点击动作；面板模式下、主窗口句柄缺失或 Shell 拒绝注册时调用失败）
+   * Create the tray icon to receive input or display notifications. Repeated calls preserve
+   * the actions configured with `setClickAction`. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * The call also fails if the shell refuses to register the icon.
+   * @zh 创建托盘图标以接收输入和显示通知。重复调用保留 `setClickAction` 设置的动作。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败。系统拒绝注册图标时调用也会失败
    */
   create(params: CreateParams): void;
 
   /**
-   * Remove the tray icon, cancel pending clicks and restore the default action of every icon
-   * gesture (see `setClickAction`). A main window hidden to the tray is shown again, since nothing
-   * else could bring it back.
-   * @zh 销毁系统托盘图标（取消挂起的待处理点击，并将各图标手势的动作恢复为缺省值，见 setClickAction；若主窗口当前处于隐藏到托盘状态，将自动恢复显示以防界面无法唤回）
+   * Remove the icon, cancel pending clicks and reset every gesture to its default action.
+   * If the main window is hidden in the tray, the host restores it.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 移除托盘图标，取消待处理的点击并恢复各手势的默认动作。若主窗口已隐藏到托盘，宿主会将其恢复显示。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   destroy(): void;
 
   /**
-   * Replace the tray icon image; fails while no icon is created.
-   * @zh 更换系统托盘图标图像（若尚未通过 tray.create 创建图标则调用失败）
+   * Replace the image of an existing tray icon. Create the icon with `tray.create` first.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 更换托盘图标的图像。请先调用 `tray.create` 创建图标。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setIcon(params: SetIconParams): void;
 
   /**
-   * Update the icon's hover text; fails while no icon is created.
-   * @zh 更新系统托盘图标的悬停提示文本（若尚未通过 tray.create 创建图标则调用失败）
+   * Set the tooltip of an existing tray icon. Create the icon with `tray.create` first.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 设置托盘图标的悬停提示文字。请先调用 `tray.create` 创建图标。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setTooltip(params: SetTooltipParams): void;
 
   /**
-   * Show a balloon notification from the tray icon; fails while no icon is created.
-   * @zh 通过系统托盘图标弹出气泡通知（若尚未通过 tray.create 创建图标则调用失败）
+   * Show a balloon notification from an existing tray icon. Create the icon with `tray.create` first.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 通过托盘图标显示气泡通知。请先调用 `tray.create` 创建图标。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   showBalloon(params: ShowBalloonParams): void;
 
   /**
-   * Replace the user rows of one menu zone (`config.customPosition`, default `top`); the
-   * other zones are left as they are. Nothing is stored when any row is rejected or the
-   * resource limits are exceeded. An ordinary row reports its click through
-   * `tray:menuItemClicked`; the built-in playback and system rows, and rows declaring
-   * `playbackAction`, `playbackOrder` or `bind`, run natively and do not. To replace every zone
-   * at once, use `setMenuZones`.
-   * @zh 整体替换指定分区（由 config.customPosition 指定，默认为 top）的自定义菜单项（其余分区保持不变；任一菜单项校验失败或超出资源配额时整体放弃更新；普通菜单项点击时通过 tray:menuItemClicked 派发事件，内置播放/系统项与声明了 playbackAction、playbackOrder 或 bind 的项由宿主原生直接执行而不派发事件；如需单次原子更新全部三个分区请使用 setMenuZones）
+   * Replace the custom items in one menu zone. `config.customPosition` defaults to `top`.
+   * Other zones are unchanged. An invalid item or a resource limit violation prevents the
+   * entire update. Selecting a custom item emits `tray:menuItemClicked` unless it declares
+   * `playbackAction`, `playbackOrder` or `bind`. These items and the built-in playback and system
+   * items run natively without emitting the event. Use `setMenuZones` to replace all zones at once.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 替换 `config.customPosition` 指定分区的自定义菜单项，默认分区为 `top`。其他分区保持不变。任一项校验失败或超出资源限额时，整次更新不生效。选择普通自定义菜单项会触发 `tray:menuItemClicked`。内置播放项、系统项和声明了 `playbackAction`、`playbackOrder` 或 `bind` 的项由宿主直接执行，不派发此事件。一次替换所有分区请用 `setMenuZones`。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setContextMenu(params: SetContextMenuParams): void;
 
   /**
-   * Replace the user rows of all three zones in one call; a zone that is not given is cleared.
-   * Rows and `config` follow the rules of `setContextMenu`, and nothing is stored, `config`
-   * included, when any row is rejected or the resource limits are exceeded. Use it when the
-   * whole menu changes, instead of `clearMenuItems` followed by `appendMenuItems`: the menu
-   * can open between separate calls and show only part of the update, and two such updates
-   * that interleave add their rows twice.
-   * @zh 单次原子替换全部三个分区的自定义菜单项（未传入的分区将被清空；菜单项校验规则与 config 语义同 setContextMenu，任一菜单项校验失败或超限时整体放弃保存且不修改配置；整份菜单更新时建议优先使用本方法，避免通过 clearMenuItems 与 appendMenuItems 组合调用导致中间状态闪烁或并发交错重复）
+   * Replace all three menu zones at once. Omitted zones are cleared. Items and `config`
+   * follow the rules of `setContextMenu`. If any item is invalid or exceeds a resource limit,
+   * the menu and its configuration stay unchanged. Use this call for a complete update to avoid
+   * displaying a partial menu or duplicating rows when separate clear and append calls overlap.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 一次替换全部三个菜单分区，省略的分区会清空。菜单项和 `config` 沿用 `setContextMenu` 的规则。任一项校验失败或超出资源限额时，菜单和配置均保持不变。整批更新可避免分次清空和追加时显示不完整的菜单，也可避免多次更新交错导致菜单项重复。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setMenuZones(params: SetMenuZonesParams): void;
 
   /**
-   * Append rows to one menu zone; the same validation as `setContextMenu`.
-   * @zh 向指定菜单分区追加菜单项（参数校验规则与 setContextMenu 保持一致）
+   * Append items to one menu zone using the validation rules of `setContextMenu`.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 向一个菜单分区追加菜单项。校验规则同 `setContextMenu`。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   appendMenuItems(params: AppendMenuItemsParams): void;
 
   /**
-   * Remove rows by id from every zone, submenus included.
-   * @zh 按菜单项唯一标识符 id 从所有分区（递归包含子菜单）中移除匹配的菜单项
+   * Remove items with the given IDs from all zones, including submenus.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 按 ID 从所有分区及其子菜单中移除匹配项。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   removeMenuItems(params: RemoveMenuItemsParams): RemoveMenuItemsResult;
 
   /**
-   * Clear one zone, or every zone when `position` is omitted.
-   * @zh 清空指定菜单分区的自定义菜单项（省略 position 时同时清空全部三个分区）
+   * Clear custom items from one menu zone. Omit `position` to clear all three zones.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 清空一个菜单分区的自定义菜单项。省略 `position` 时清空全部三个分区。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   clearMenuItems(params: ClearMenuItemsParams): void;
 
   /**
-   * List the user rows of every zone, flattened in `top`, `playback`, `bottom` order, as they
-   * were stored. The rows the runtime injects for `showPlaybackControls` and
-   * `showSystemItems` are not included.
-   * @zh 平铺获取全部存储的自定义菜单项列表（按 top、playback、bottom 分区顺序排列；运行时自动注入的 showPlaybackControls 与 showSystemItems 菜单项不包含在内）
+   * List stored custom items in `top`, `playback`, `bottom` order as a single array.
+   * The list excludes items added at runtime by `showPlaybackControls` and `showSystemItems`.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 按 `top`、`playback`、`bottom` 的顺序将各分区保存的自定义菜单项合并为一个数组返回。结果不含 `showPlaybackControls` 和 `showSystemItems` 在运行时添加的项。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   getMenuItems(): GetMenuItemsResult;
 
   /**
-   * Change one row's `checked` or `enabled` state in place, searching every zone and submenu
-   * for the id. Giving `checked` (even `false`) makes the row checkable. The native menu is
-   * rebuilt each time it opens, so the change shows on the next opening.
-   * @zh 原地更新指定菜单项的 checked 或 enabled 状态（跨全部三个分区递归检索子菜单匹配 id；传入 checked 参数（含 false）将自动使该项具备可勾选属性；原生菜单在每次弹出时动态重建，状态变更于下一次展开菜单时生效）
+   * Update `checked` or `enabled` by item ID across all zones and submenus. Setting `checked`,
+   * even to `false`, makes the item checkable. Changes appear the next time the menu opens.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 按 ID 在所有分区和子菜单中查找菜单项，更新其 `checked` 或 `enabled` 状态。指定 `checked` 后菜单项即可勾选，即使传入的是 `false`。改动在下次打开菜单时显示。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setMenuItemState(params: SetMenuItemStateParams): SetMenuItemStateResult;
 
   /**
-   * Hide the window to the tray instead of the taskbar when it is minimized. Without a tray icon
-   * from `create` the window is minimized as usual. `create` resets this from the preferences, so
-   * call it afterwards.
-   * @zh 配置主窗口最小化时是否自动隐藏至系统托盘（未通过 create 创建托盘图标时维持系统默认最小化行为；tray.create 会根据首选项重置该状态，故须在 create 之后调用）
+   * Hide the main window in the tray when minimized. Without a tray icon the window minimizes
+   * normally. Call this after `tray.create`, which restores the preference setting.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 设置最小化主窗口时是否将其隐藏到托盘。未创建图标时，窗口照常最小化。`tray.create` 会恢复首选项中的设置，请在创建图标后调用。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setMinimizeToTray(params: SetMinimizeToTrayParams): void;
 
   /**
-   * Hide the window to the tray instead of quitting when it is closed. Without a tray icon from
-   * `create` the window is minimized instead, so it can still be found on the taskbar. `create`
-   * resets this from the preferences, so call it afterwards.
-   * @zh 配置主窗口关闭时是否拦截退出并隐藏至系统托盘（未通过 create 创建托盘图标时将降级为最小化窗口以防失去窗口句柄；tray.create 会根据首选项重置该状态，故须在 create 之后调用）
+   * Hide the main window in the tray when closed. Without a tray icon the window minimizes
+   * to the taskbar. Call this after `tray.create`, which restores the preference setting.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 设置关闭主窗口时是否将其隐藏到托盘。未创建图标时，窗口会最小化到任务栏。`tray.create` 会恢复首选项中的设置，请在创建图标后调用。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setCloseToTray(params: SetCloseToTrayParams): void;
 
   /**
-   * Set the process-wide action of one icon gesture, even before `create`; `gesture` defaults
-   * to `click`, the left click. `event` is the default and emits the existing click events.
-   * `toggleMainWindow` hides a visible, non-minimized standalone main window, or shows,
-   * restores and requests focus otherwise; `showMainWindow` only shows, restores and requests
-   * focus. The playback actions are those of `TrayMenuItem.playbackAction`. Native actions run
-   * without page execution and without the old click events. Pending clicks are cancelled on
-   * every setter call; the latest successful caller wins. Shell recreation preserves the
-   * settings; `destroy` resets every gesture. Fails with `PANEL_MODE_UNSUPPORTED` in panels.
-   * Remove legacy click handlers that issue window commands before enabling native actions;
-   * already queued page events cannot be recalled. The OS may refuse foreground activation.
-   * @zh 配置系统托盘图标某一手势的进程级动作（支持在 create 前预先设置；gesture 缺省为 click 即左键单击；默认 event 派发常规点击事件；toggleMainWindow 由宿主原生切换独立主窗口的显隐与恢复聚焦状态；showMainWindow 只显示、恢复并请求聚焦；播放动作与 TrayMenuItem.playbackAction 相同；原生动作无需唤醒页面脚本亦不派发点击事件；调用时自动取消挂起的待处理点击，以最后一次成功设置的值为准；Shell 重建时保留配置，destroy 时全部手势恢复缺省；面板模式下调用返回 PANEL_MODE_UNSUPPORTED；启用原生动作前应移除前端已注册的窗口控制监听器，系统可能因焦点策略拒绝前台激活）
+   * Set the process-wide action for a tray gesture, even before `create`. The default gesture
+   * is a left click (`click`) and its default action is `event`. Native actions run without
+   * page scripts and emit no click event for that gesture. `toggleMainWindow` hides a visible,
+   * non-minimized window and otherwise shows it. `showMainWindow` only shows it. Both restore
+   * a minimized window when showing it and request focus, which Windows may decline. Playback
+   * actions match `TrayMenuItem.playbackAction`. Each call cancels pending clicks. The latest
+   * successful setting survives shell recreation until `destroy` resets all gestures.
+   * Remove conflicting window commands from page listeners before switching to native actions.
+   * Events already queued on the page still run.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 设置托盘手势的进程级动作，可在 `create` 前调用。默认手势为左键单击 `click`，默认动作为 `event`。原生动作无需执行页面脚本，也不派发该手势的点击事件。`toggleMainWindow` 隐藏可见且未最小化的主窗口，其他情况下显示主窗口。`showMainWindow` 只负责显示。两者在显示时都会还原最小化的窗口并请求焦点，系统可能拒绝聚焦。播放动作同 `TrayMenuItem.playbackAction`。每次调用都会取消待处理的点击。系统外壳重建后保留最后一次成功设置的动作，`destroy` 将全部手势恢复为默认值。启用原生动作前请先移除页面监听器中重复的窗口命令，已进入页面队列的事件仍会执行。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setClickAction(params: SetClickActionParams): void;
 
   /**
-   * Report whether the tray icon exists.
-   * @zh 查询当前系统托盘图标是否存在并处于激活状态
+   * Check whether the tray icon exists.
+   * Requires the standalone main window. Otherwise the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 查询托盘图标是否存在。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   isVisible(): IsVisibleResult;
 }
@@ -140,8 +145,9 @@ export interface Events {
   click: ClickPayload;
 
   /**
-   * The tray icon was double-clicked with the left button in the `event` click action.
-   * @zh 系统托盘图标被鼠标左键双击时广播（仅在 event 点击模式下派发）
+   * A left double-click on the tray icon. Emitted when the double-click action is `event`,
+   * or when it is `followClick` and the single-click action is `event`.
+   * @zh 左键双击托盘图标时广播。双击动作设为 `event` 时直接派发。双击动作设为 `followClick` 时，仅在单击动作是 `event` 时派发
    * @delivery broadcast
    */
   doubleClick: CursorPositionPayload;
@@ -452,9 +458,9 @@ interface TrayMenuItem {
   submenu?: TrayMenuItem[];
   /**
    * A playback command the plugin runs natively when the row is picked, so it keeps working
-   * while the page is suspended (minimized, hidden to the tray, session locked). Such a row does
-   * not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with
-   * `playbackOrder`; any other placement fails the whole call.
+   * while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a
+   * `normal` leaf only, and not together with `playbackOrder`; any other placement fails the
+   * whole call.
    * @zh 声明由宿主原生直接执行的播放命令（支持在主页面挂起、最小化或锁屏状态下稳定响应；配置后点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，且不能与 playbackOrder 同时出现）
    */
   playbackAction?: 'play-pause' | 'previous' | 'next' | 'stop' | 'toggle-mute' | 'volume-up' | 'volume-down';
@@ -722,9 +728,10 @@ interface SetClickActionParams {
    * the playback actions. `click` also accepts `event`; `doubleClick` accepts `event` and
    * `followClick`, its default, which runs the click action once (or sends
    * `tray:doubleClick` while the click action is `event`); `middleClick` accepts `none`, its
-   * default. A native `click` action runs after the system double-click interval, so that a
-   * double click can replace it. Any other combination fails with `INVALID_PARAMS`.
-   * @zh 手势对应的动作（三种手势都接受 toggleMainWindow、showMainWindow 与播放动作；click 另接受 event；doubleClick 另接受 event 与缺省值 followClick，后者执行一次单击动作，单击为 event 时则派发 tray:doubleClick；middleClick 另接受缺省值 none；单击的原生动作要等系统双击间隔过后才执行，以便双击取代它；其他组合以 INVALID_PARAMS 失败）
+   * default. Any other combination fails with `INVALID_PARAMS`. While `doubleClick` is set to
+   * an action other than `followClick`, a native `click` action waits the system double-click
+   * interval so that a double click can replace it. Otherwise it runs at once.
+   * @zh 手势对应的动作（三种手势都接受 toggleMainWindow、showMainWindow 与播放动作；click 另接受 event；doubleClick 另接受 event 与缺省值 followClick，后者执行一次单击动作，单击为 event 时则派发 tray:doubleClick；middleClick 另接受缺省值 none；其他组合以 INVALID_PARAMS 失败；双击设为 followClick 以外的动作时，单击的原生动作要等系统双击间隔过后才执行，以便双击取代它，否则立即执行）
    */
   action:
     | 'event'

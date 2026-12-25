@@ -2,6 +2,7 @@
 #pragma once
 #include "api/ApiParams.h"
 #include "api/ApiResult.h"
+#include "api/generated/CommonSchema.h"
 
 #include <array>
 #include <cstdint>
@@ -30,7 +31,6 @@ struct SetModuleResult;
 struct SetModuleParams;
 struct MenuItemClickedPayload;
 struct ToastPayload;
-struct ColoursChangedPayload;
 struct FontChangedPayload;
 inline json ToJson(const ShowCustomMenuResult& v);
 inline bool FromJson(const json& j, UiMenuItem& out, std::string& error, const std::string& where = {});
@@ -47,7 +47,6 @@ inline json ToJson(const SetModuleResult& v);
 inline bool FromJson(const json& j, SetModuleParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const MenuItemClickedPayload& v);
 inline json ToJson(const ToastPayload& v);
-inline json ToJson(const ColoursChangedPayload& v);
 inline json ToJson(const FontChangedPayload& v);
 
 struct ShowCustomMenuResult {
@@ -294,15 +293,6 @@ inline json ToJson(const ToastPayload& v) {
     return j;
 }
 
-struct ColoursChangedPayload {
-    static constexpr std::array<std::string_view, 0> kFields{};
-};
-
-inline json ToJson(const ColoursChangedPayload&) {
-    json j = json::object();
-    return j;
-}
-
 struct FontChangedPayload {
     static constexpr std::array<std::string_view, 0> kFields{};
 };
@@ -329,7 +319,7 @@ struct Toast {
 struct ColoursChanged {
     static constexpr const char* kName = "ui:coloursChanged";
     static constexpr bool kCustomName = false;
-    using Payload = ColoursChangedPayload;
+    using Payload = api::common::HostColourScheme;
 };
 
 struct FontChanged {

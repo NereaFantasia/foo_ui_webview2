@@ -47,9 +47,10 @@ export interface Api {
 
   /**
    * Append tracks to a playlist by path. A path does not have to be in the library, and a file
-   * that does not exist is added all the same. A locked playlist fails with `LOCKED` and nothing
-   * is added.
-   * @zh 按文件路径将曲目追加至指定播放列表；路径无需存在于媒体库中，不存在的文件亦照常添加；目标播放列表已锁定时以 `LOCKED` 失败且不添加任何曲目
+   * that does not exist is added all the same. Fails with `LOCKED` when the playlist blocks adding
+   * tracks, as `playlist.getLockInfo` reports, or its lock refuses the change; nothing is added
+   * then.
+   * @zh 按文件路径将曲目追加至指定播放列表；路径无需存在于媒体库中，不存在的文件亦照常添加；目标播放列表拦下添加曲目（见 `playlist.getLockInfo`）或其锁拒绝这次改动时以 `LOCKED` 失败，不添加任何曲目
    */
   addToPlaylist(params: AddToPlaylistParams): AddToPlaylistResult;
 
@@ -228,9 +229,10 @@ export interface Api {
 
   /**
    * Fetch library rows in the given handle order without reading media files. Missing handles (or
-   * all handles when disabled) are reported in `missing`. More than 5000 handles fail with
-   * `INVALID_PARAMS`. Rows are serialized off the main thread.
-   * @zh 按传入的 handle 顺序批量获取媒体库曲目行；数据直接从内存读取，不访问媒体文件；未收录或媒体库禁用时的 handle 归入 `missing` 列表；请求超过 5000 个 handle 时以 `INVALID_PARAMS` 失败；数据在后台线程序列化写出
+   * all handles when disabled) are reported in `missing`. After validating `fields`, the host
+   * rejects too many handles with `INVALID_PARAMS`, `details.param` set to `"handles"` and the
+   * maximum count in `details.limit`. Rows are serialized off the main thread.
+   * @zh 按传入顺序从内存读取曲目行，不访问媒体文件。未收录的 handle 归入 `missing`，媒体库禁用时全部归入 `missing`。宿主先校验 `fields`，再检查 handle 数量。超出上限时返回 `INVALID_PARAMS`，`details.param` 为 `"handles"`，`details.limit` 为上限。曲目行在后台线程序列化。
    * @effect read
    */
   getTracks(params: GetTracksParams): GetTracksResult;
@@ -797,6 +799,32 @@ interface AddToPlaylistParams {
    */
   playlist?: Int;
   playlistGuid?: PlaylistGuid;
+  /**
+   * Clear the playlist's previous selection once the tracks are inserted.
+   * @zh 插入后清除播放列表原有的选区
+   * @default false
+   */
+  clearSelection?: boolean;
+  /**
+   * Select the inserted rows.
+   * @zh 选中新插入的行
+   * @default false
+   */
+  selectInserted?: boolean;
+  /**
+   * Focus the first inserted row, without activating the playlist or starting playback.
+   * @zh 把焦点移到第一条新插入的行，不激活播放列表，也不开始播放
+   * @default false
+   */
+  focusInserted?: boolean;
+  /**
+   * Remove the tracks the playlist held before, once the new ones are inserted. Both changes share
+   * one undo point. The lock must allow removing as well as adding; otherwise the call fails with
+   * `LOCKED` before any change. When the insertion fails, the old tracks stay.
+   * @zh 插入新曲目后移除播放列表原有的曲目，两步共用一个撤销点。锁须同时允许添加与删除，否则在任何改动之前以 `LOCKED` 失败。插入失败时原有曲目保留
+   * @default false
+   */
+  replace?: boolean;
 }
 
 interface AddToPlaylistResult {
@@ -1225,9 +1253,10 @@ interface GetStatusResult {
    */
   enabled: boolean;
   /**
-   * Whether foobar2000 has finished loading the library at startup. Prior to completion,
-   * `library:itemsAdded` announces loaded tracks rather than newly added ones.
-   * @zh 启动初始化是否已完成媒体库载入；完成前收到的 `library:itemsAdded` 表示存量载入曲目而非新增
+   * Whether foobar2000 has finished loading the library at startup. Until then, `library.*`
+   * methods see only the tracks loaded so far, so an empty result does not mean an empty library,
+   * and `library:itemsAdded` announces loaded tracks rather than newly added ones.
+   * @zh 启动初始化是否已完成媒体库载入。完成之前，`library.*` 方法只能读到已载入的曲目，结果为空不表示媒体库为空；此时收到的 `library:itemsAdded` 表示存量载入曲目而非新增
    */
   initialized: boolean;
   /**
@@ -1863,8 +1892,9 @@ interface GetChangesResult {
 
 interface GetTracksParams {
   /**
-   * Track handles to look up, as given by a track row's `handle`; at most 5000.
-   * @zh 待批量查询的曲目 handle 列表（最多 5000 项）
+   * Track handles to look up, as given by a track row's `handle`.
+   * @zh 要查询的曲目行的 `handle` 列表
+   * @maxItems 5000
    */
   handles: string[];
   /**
@@ -2002,6 +2032,31 @@ interface AddListToPlaylistParams {
    */
   playlist?: Int;
   playlistGuid?: PlaylistGuid;
+  /**
+   * Clear the playlist's previous selection once the tracks are inserted.
+   * @zh 插入后清除播放列表原有的选区
+   * @default false
+   */
+  clearSelection?: boolean;
+  /**
+   * Select the inserted rows.
+   * @zh 选中新插入的行
+   * @default false
+   */
+  selectInserted?: boolean;
+  /**
+   * Focus the first inserted row, without activating the playlist or starting playback.
+   * @zh 把焦点移到第一条新插入的行，不激活播放列表，也不开始播放
+   * @default false
+   */
+  focusInserted?: boolean;
+  /**
+   * Remove the tracks the playlist held before, as for `library.addToPlaylist`. An empty list
+   * empties the playlist.
+   * @zh 移除播放列表原有的曲目，规则同 `library.addToPlaylist`。列表为空时播放列表被清空
+   * @default false
+   */
+  replace?: boolean;
 }
 
 interface AddListToPlaylistResult {

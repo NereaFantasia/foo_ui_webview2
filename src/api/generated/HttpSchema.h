@@ -31,8 +31,16 @@ struct DownloadResult;
 struct DownloadParams;
 struct AbortResult;
 struct AbortParams;
+struct FetchResult;
+struct FetchParams;
+struct RequestLocalAccessResult;
+struct RequestLocalAccessParams;
 struct ResponsePayload;
 struct DownloadCompletePayload;
+struct FetchHeadPayload;
+struct FetchChunkPayload;
+struct FetchEndPayload;
+struct FetchProgressPayload;
 inline json ToJson(const GetResult& v);
 inline bool FromJson(const json& j, GetParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const PostResult& v);
@@ -49,8 +57,16 @@ inline json ToJson(const DownloadResult& v);
 inline bool FromJson(const json& j, DownloadParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const AbortResult& v);
 inline bool FromJson(const json& j, AbortParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const FetchResult& v);
+inline bool FromJson(const json& j, FetchParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const RequestLocalAccessResult& v);
+inline bool FromJson(const json& j, RequestLocalAccessParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const ResponsePayload& v);
 inline json ToJson(const DownloadCompletePayload& v);
+inline json ToJson(const FetchHeadPayload& v);
+inline json ToJson(const FetchChunkPayload& v);
+inline json ToJson(const FetchEndPayload& v);
+inline json ToJson(const FetchProgressPayload& v);
 
 struct GetResult {
     static constexpr std::array<std::string_view, 6> kFields{{"requestId", "async", "status", "headers", "body", "responseType"}};
@@ -395,7 +411,7 @@ inline json ToJson(const DownloadResult& v) {
 
 struct DownloadParams {
     static constexpr const char* kMethod = "http.download";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"saveTo", api::params::PathAccess::Write, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"saveTo", api::params::PathAccess::FileWrite, false, false, nullptr}}};
     using Result = DownloadResult;
 
     std::string url{};
@@ -451,6 +467,98 @@ inline bool FromJson(const json& j, AbortParams& out, std::string& error, const 
         && r.OnlyKeys({"requestId"})
         && r.Required("requestId", out.requestId)
         && r.MinLength("requestId", out.requestId, 1);
+}
+
+struct FetchResult {
+    static constexpr std::array<std::string_view, 1> kFields{{"requestId"}};
+
+    std::string requestId{};
+};
+
+inline json ToJson(const FetchResult& v) {
+    json j = json::object();
+    api::results::Put(j, "requestId", v.requestId);
+    return j;
+}
+
+struct FetchParams {
+    static constexpr const char* kMethod = "http.fetch";
+    static constexpr std::array<api::params::PathParam, 2> kPathParams{{{"bodyFile", api::params::PathAccess::MediaRead, false, false, nullptr}, {"saveTo", api::params::PathAccess::FileWrite, false, false, nullptr}}};
+    using Result = FetchResult;
+
+    std::string url{};
+    std::string method = "GET";
+    std::optional<std::map<std::string, std::string>> headers{};
+    std::optional<std::string> body{};
+    std::optional<std::string> bodyBase64{};
+    std::optional<std::string> bodyFile{};
+    std::optional<std::string> saveTo{};
+    std::int64_t connectTimeout = 30000;
+    std::int64_t idleTimeout = 300000;
+    std::int64_t totalTimeout = 0;
+    std::string redirect = "follow";
+    bool insecureTls = false;
+    std::int64_t maxBytes = 104857600;
+    std::optional<std::string> username{};
+    std::optional<std::string> password{};
+};
+
+inline bool FromJson(const json& j, FetchParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"url", "method", "headers", "body", "bodyBase64", "bodyFile", "saveTo", "connectTimeout", "idleTimeout", "totalTimeout", "redirect", "insecureTls", "maxBytes", "username", "password"})
+        && r.Required("url", out.url)
+        && r.MinLength("url", out.url, 1)
+        && r.Optional("method", out.method)
+        && r.Optional("headers", out.headers)
+        && r.Optional("body", out.body)
+        && r.Optional("bodyBase64", out.bodyBase64)
+        && r.Optional("bodyFile", out.bodyFile)
+        && r.MinLength("bodyFile", out.bodyFile, 1)
+        && r.Optional("saveTo", out.saveTo)
+        && r.MinLength("saveTo", out.saveTo, 1)
+        && r.Optional("connectTimeout", out.connectTimeout)
+        && r.Optional("idleTimeout", out.idleTimeout)
+        && r.Optional("totalTimeout", out.totalTimeout)
+        && r.Optional("redirect", out.redirect)
+        && r.OneOf("redirect", out.redirect, {"follow", "error", "manual"})
+        && r.Optional("insecureTls", out.insecureTls)
+        && r.Optional("maxBytes", out.maxBytes)
+        && r.Range("maxBytes", out.maxBytes, std::optional<std::int64_t>(1), std::nullopt)
+        && r.Optional("username", out.username)
+        && r.MinLength("username", out.username, 1)
+        && r.Optional("password", out.password);
+}
+
+struct RequestLocalAccessResult {
+    static constexpr std::array<std::string_view, 1> kFields{{"granted"}};
+
+    bool granted{};
+};
+
+inline json ToJson(const RequestLocalAccessResult& v) {
+    json j = json::object();
+    api::results::Put(j, "granted", v.granted);
+    return j;
+}
+
+struct RequestLocalAccessParams {
+    static constexpr const char* kMethod = "http.requestLocalAccess";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = RequestLocalAccessResult;
+
+    std::string origin{};
+    std::string reason{};
+};
+
+inline bool FromJson(const json& j, RequestLocalAccessParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"origin", "reason"})
+        && r.Required("origin", out.origin)
+        && r.MinLength("origin", out.origin, 1)
+        && r.Required("reason", out.reason)
+        && r.MinLength("reason", out.reason, 1);
 }
 
 struct ResponsePayload {
@@ -509,6 +617,90 @@ inline json ToJson(const DownloadCompletePayload& v) {
     return j;
 }
 
+struct FetchHeadPayload {
+    static constexpr std::array<std::string_view, 7> kFields{{"requestId", "status", "headers", "setCookie", "url", "redirected", "protocol"}};
+
+    std::string requestId{};
+    std::int64_t status{};
+    std::map<std::string, std::string> headers{};
+    std::optional<std::vector<std::string>> setCookie{};
+    std::string url{};
+    bool redirected{};
+    std::string protocol{};
+};
+
+inline json ToJson(const FetchHeadPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "requestId", v.requestId);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "headers", v.headers);
+    api::results::Put(j, "setCookie", v.setCookie);
+    api::results::Put(j, "url", v.url);
+    api::results::Put(j, "redirected", v.redirected);
+    api::results::Put(j, "protocol", v.protocol);
+    return j;
+}
+
+struct FetchChunkPayload {
+    static constexpr std::array<std::string_view, 3> kFields{{"requestId", "seq", "data"}};
+
+    std::string requestId{};
+    std::int64_t seq{};
+    std::string data{};
+};
+
+inline json ToJson(const FetchChunkPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "requestId", v.requestId);
+    api::results::Put(j, "seq", v.seq);
+    api::results::Put(j, "data", v.data);
+    return j;
+}
+
+struct FetchEndPayload {
+    static constexpr std::array<std::string_view, 8> kFields{{"requestId", "success", "bytes", "status", "path", "error", "code", "cancelled"}};
+
+    std::string requestId{};
+    bool success{};
+    std::int64_t bytes{};
+    std::optional<std::int64_t> status{};
+    std::optional<std::string> path{};
+    std::optional<std::string> error{};
+    std::optional<std::string> code{};
+    std::optional<bool> cancelled{};
+};
+
+inline json ToJson(const FetchEndPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "requestId", v.requestId);
+    api::results::Put(j, "success", v.success);
+    api::results::Put(j, "bytes", v.bytes);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "path", v.path);
+    api::results::Put(j, "error", v.error);
+    api::results::Put(j, "code", v.code);
+    api::results::Put(j, "cancelled", v.cancelled);
+    return j;
+}
+
+struct FetchProgressPayload {
+    static constexpr std::array<std::string_view, 4> kFields{{"requestId", "phase", "bytes", "total"}};
+
+    std::string requestId{};
+    std::string phase{};
+    std::int64_t bytes{};
+    std::optional<std::int64_t> total{};
+};
+
+inline json ToJson(const FetchProgressPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "requestId", v.requestId);
+    api::results::Put(j, "phase", v.phase);
+    api::results::Put(j, "bytes", v.bytes);
+    api::results::Put(j, "total", v.total);
+    return j;
+}
+
 namespace events {
 
 struct Response {
@@ -521,6 +713,30 @@ struct DownloadComplete {
     static constexpr const char* kName = "http:downloadComplete";
     static constexpr bool kCustomName = false;
     using Payload = DownloadCompletePayload;
+};
+
+struct FetchHead {
+    static constexpr const char* kName = "http:fetchHead";
+    static constexpr bool kCustomName = false;
+    using Payload = FetchHeadPayload;
+};
+
+struct FetchChunk {
+    static constexpr const char* kName = "http:fetchChunk";
+    static constexpr bool kCustomName = false;
+    using Payload = FetchChunkPayload;
+};
+
+struct FetchEnd {
+    static constexpr const char* kName = "http:fetchEnd";
+    static constexpr bool kCustomName = false;
+    using Payload = FetchEndPayload;
+};
+
+struct FetchProgress {
+    static constexpr const char* kName = "http:fetchProgress";
+    static constexpr bool kCustomName = false;
+    using Payload = FetchProgressPayload;
 };
 
 }  // namespace events

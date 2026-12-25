@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "core/HttpFetchRules.h"
 
+#include <algorithm>
 #include <cctype>
 
 namespace http_fetch {
@@ -114,7 +115,68 @@ bool AllZero(const std::uint8_t* b, size_t n) {
     return true;
 }
 
+// IPv4 地址本身，或 IPv6 里嵌入的 IPv4（兼容、映射、NAT64 与 6to4 形式）；都不是时返回 nullptr
+const std::uint8_t* Ipv4Of(const IpAddress& address) {
+    const std::uint8_t* b = address.bytes;
+    if (!address.v6) return b;
+    if (AllZero(b, 12)) return b + 12;                                       // ::a.b.c.d，含 :: 与 ::1
+    if (AllZero(b, 10) && b[10] == 0xFF && b[11] == 0xFF) return b + 12;      // ::ffff:0:0/96
+    if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B && AllZero(b + 4, 8)) return b + 12;  // 64:ff9b::/96
+    if (b[0] == 0x20 && b[1] == 0x02) return b + 2;                          // 2002::/16
+    return nullptr;
+}
+
+std::string Lowercase(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+// 127.0.0.0/8 中的点分十进制地址
+bool IsLoopbackIpv4Literal(std::string_view host) {
+    int octets = 0;
+    int first = -1;
+    while (!host.empty()) {
+        size_t digits = 0;
+        int value = 0;
+        while (digits < host.size() && digits < 4 && host[digits] >= '0' && host[digits] <= '9') {
+            value = value * 10 + (host[digits] - '0');
+            ++digits;
+        }
+        if (digits == 0 || digits > 3 || value > 255) return false;
+        if (first < 0) first = value;
+        ++octets;
+        host.remove_prefix(digits);
+        if (host.empty()) break;
+        if (host.front() != '.' || octets == 4) return false;
+        host.remove_prefix(1);
+        if (host.empty()) return false;
+    }
+    return octets == 4 && first == 127;
+}
+
 }  // namespace
+
+std::string Origin(std::string_view url) {
+    const size_t schemeLength = SchemeLength(url);
+    if (schemeLength == 0) return {};
+    const std::string scheme = Lowercase(url.substr(0, schemeLength));
+    const UriParts parts = SplitRelative(StripFragment(url.substr(schemeLength + 1)));
+    if (!parts.hasAuthority) return {};
+    std::string_view hostPort = parts.authority;
+    if (const size_t at = hostPort.rfind('@'); at != std::string_view::npos) hostPort.remove_prefix(at + 1);
+    // 端口在最后一个冒号之后；IPv6 字面量的冒号都在方括号里
+    std::string_view host = hostPort;
+    std::string_view port;
+    if (const size_t colon = hostPort.rfind(':');
+        colon != std::string_view::npos && hostPort.find(']', colon) == std::string_view::npos) {
+        host = hostPort.substr(0, colon);
+        port = hostPort.substr(colon + 1);
+    }
+    if (port.empty()) port = scheme == "https" ? "443" : scheme == "http" ? "80" : "";
+    while (port.size() > 1 && port.front() == '0') port.remove_prefix(1);
+    return scheme + "://" + Lowercase(host) + ":" + std::string(port);
+}
 
 std::optional<std::string> ResolveReference(std::string_view base, std::string_view reference) {
     base = StripFragment(base);
@@ -162,18 +224,103 @@ std::optional<std::string> ResolveReference(std::string_view base, std::string_v
 }
 
 bool IsPrivateAddress(const IpAddress& address) {
+    if (const std::uint8_t* v4 = Ipv4Of(address)) return IsPrivateIpv4(v4);
     const std::uint8_t* b = address.bytes;
-    if (!address.v6) return IsPrivateIpv4(b);
-
-    if (AllZero(b, 12)) return IsPrivateIpv4(b + 12);  // ::a.b.c.d 兼容形式，含 :: 与 ::1
-    if (AllZero(b, 10) && b[10] == 0xFF && b[11] == 0xFF) return IsPrivateIpv4(b + 12);  // ::ffff:0:0/96
-    if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B && AllZero(b + 4, 8)) {
-        return IsPrivateIpv4(b + 12);  // NAT64 64:ff9b::/96
-    }
-    if (b[0] == 0x20 && b[1] == 0x02) return IsPrivateIpv4(b + 2);  // 6to4 2002::/16
-    if ((b[0] & 0xFE) == 0xFC) return true;                        // fc00::/7
-    if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) return true;        // fe80::/10
+    if ((b[0] & 0xFE) == 0xFC) return true;                  // fc00::/7
+    if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) return true;  // fe80::/10
     return false;
+}
+
+bool IsLoopbackAddress(const IpAddress& address) {
+    const std::uint8_t* b = address.bytes;
+    if (address.v6 && AllZero(b, 15) && b[15] == 1) return true;  // ::1
+    const std::uint8_t* v4 = Ipv4Of(address);
+    return v4 && v4[0] == 127;
+}
+
+bool IsSharedAddress(const IpAddress& address) {
+    const std::uint8_t* v4 = Ipv4Of(address);
+    return v4 && v4[0] == 100 && (v4[1] & 0xC0) == 64;
+}
+
+std::string FetchRedirectMethod(int status, std::string_view method) {
+    if ((status == 301 || status == 302) && IEquals(method, "POST")) return "GET";
+    if (status == 303 && !IEquals(method, "GET") && !IEquals(method, "HEAD")) return "GET";
+    return std::string(method);
+}
+
+std::optional<std::string> NormalizeFetchMethod(std::string_view method) {
+    constexpr std::string_view kTokenSymbols = "!#$%&'*+-.^_`|~";
+    const auto isTokenChar = [&](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || kTokenSymbols.find(c) != std::string_view::npos;
+    };
+    if (method.empty() || !std::all_of(method.begin(), method.end(), isTokenChar)) return std::nullopt;
+    for (const std::string_view forbidden : {"CONNECT", "TRACE", "TRACK"}) {
+        if (IEquals(method, forbidden)) return std::nullopt;
+    }
+    for (const std::string_view known : {"DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"}) {
+        if (IEquals(method, known)) return std::string(known);
+    }
+    return std::string(method);
+}
+
+bool SameOrigin(std::string_view a, std::string_view b) {
+    const std::string origin = Origin(a);
+    return !origin.empty() && origin == Origin(b);
+}
+
+std::optional<std::string> LoopbackOrigin(std::string_view text) {
+    const size_t schemeLength = SchemeLength(text);
+    if (schemeLength == 0 || text.find('#') != std::string_view::npos) return std::nullopt;
+    const std::string scheme = Lowercase(text.substr(0, schemeLength));
+    if (scheme != "http" && scheme != "https") return std::nullopt;
+    const UriParts parts = SplitRelative(text.substr(schemeLength + 1));
+    if (!parts.hasAuthority || parts.hasQuery || (!parts.path.empty() && parts.path != "/")) return std::nullopt;
+    if (parts.authority.find('@') != std::string_view::npos) return std::nullopt;
+
+    std::string_view host = parts.authority;
+    std::string_view port;
+    if (const size_t colon = host.rfind(':');
+        colon != std::string_view::npos && host.find(']', colon) == std::string_view::npos) {
+        port = host.substr(colon + 1);
+        host = host.substr(0, colon);
+        if (port.empty() || port.size() > 5) return std::nullopt;
+        int value = 0;
+        for (const char c : port) {
+            if (c < '0' || c > '9') return std::nullopt;
+            value = value * 10 + (c - '0');
+        }
+        if (value < 1 || value > 65535) return std::nullopt;
+    }
+    if (!IEquals(host, "localhost") && host != "[::1]" && !IsLoopbackIpv4Literal(host)) return std::nullopt;
+    return Origin(text);
+}
+
+void StripRedirectHeaders(std::vector<Header>& headers, bool bodyDropped, bool crossOrigin) {
+    constexpr std::string_view kBodyHeaders[] = {"Content-Type", "Content-Encoding", "Content-Language",
+                                                 "Content-Location"};
+    constexpr std::string_view kCredentialHeaders[] = {"Authorization", "Proxy-Authorization", "Cookie", "Host"};
+    const auto listed = [](const std::string& name, const auto& list) {
+        return std::any_of(std::begin(list), std::end(list), [&name](std::string_view n) { return IEquals(name, n); });
+    };
+    std::erase_if(headers, [&](const Header& header) {
+        return (bodyDropped && listed(header.name, kBodyHeaders)) ||
+               (crossOrigin && listed(header.name, kCredentialHeaders));
+    });
+}
+
+MergedHeaders MergeHeaders(const std::vector<Header>& headers) {
+    MergedHeaders merged;
+    for (const Header& header : headers) {
+        std::string name = Lowercase(header.name);
+        if (name == "set-cookie") {
+            merged.setCookie.push_back(header.value);
+            continue;
+        }
+        auto [it, inserted] = merged.headers.try_emplace(std::move(name), header.value);
+        if (!inserted) it->second += ", " + header.value;
+    }
+    return merged;
 }
 
 bool IsLocalhostName(std::string_view host) {

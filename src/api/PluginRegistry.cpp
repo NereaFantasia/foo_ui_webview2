@@ -76,7 +76,7 @@ PluginRegistry& PluginRegistry::GetInstance() {
     return instance;
 }
 
-// 导出函数供外部插件调用
+// 只有本函数导出，成员函数未导出，见头文件说明
 extern "C" WEBVIEW_API PluginRegistry& GetPluginRegistry() {
     return PluginRegistry::GetInstance();
 }

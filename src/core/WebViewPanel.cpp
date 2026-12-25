@@ -10,13 +10,19 @@
 #include "webview/dnd/DndRegistrar.h"
 #include "api/BridgeCore.h"
 #include "api/EventEmit.h"
+#include "api/HttpApi.h"
 #include "api/KeyboardApi.h"
 #include "api/PortHub.h"
 #include "api/generated/PanelSchema.h"
+#include "api/generated/UiSchema.h"
 #include "api/generated/WebviewSchema.h"
+#include "window/ChildWindowRequest.h"
+#include "window/PopupWindow.h"
 #include "window/WindowChromeTrace.h"
+#include "window/WindowManager.h"
 #include "core/PanelCrashDiagnostics.h"
 #include "core/FrontendDirectoryResolver.h"
+#include "domain/PathSecurity.h"
 #include "utils/I18n.h"
 
 #include "selection/SelectionWatcher.h"
@@ -76,16 +82,28 @@ bool WebViewPanel::InitializeWebView(HWND hwnd, WebViewPanelMode mode) {
         HandleNavigationCompleted(success);
     });
 
-    // 页面开始顶层导航时，旧页面打开的端口、注册的全局热键与保留键随它关闭。回调在新文档存在之前、
-    // UI 线程上运行，新页面的消息同样在 UI 线程上分发且只能晚于它，所以新页面重新打开的端口
-    // 与热键不会被清掉。
+    // 页面开始顶层导航时，旧页面打开的端口、注册的全局热键与保留键随它关闭，发起的 http.fetch
+    // 随之取消，对话框授予的路径权限随之撤销。回调在新文档存在之前、UI 线程上运行，新页面的消息
+    // 同样在 UI 线程上分发且只能晚于它，所以新页面重新打开的端口、热键、请求与授权不会被清掉。
     webView_->SetNavigationStartingCallback([this, myGeneration, weakAlive]() {
         if (weakAlive.expired()) return;
         if (myGeneration != webViewGeneration_) return;
         PortHub::Instance().CleanupPagePorts(hwnd_);
         CleanupPageKeyboard(hwnd_);
+        CancelHttpFetchesForPage(hwnd_);
+        PathSecurity::Instance().RevokeGrants(hwnd_);
+        // 子窗口的内容属于旧文档，随它一起关闭
+        PopupWindow::CloseChildWindowsOf(hwnd_);
         OnTopLevelNavigationStarting();
     });
+
+    webView_->SetContentOnly(HostsOpenerContent());
+    webView_->SetNewWindowRequestedHandler(
+        [this, myGeneration, weakAlive](ICoreWebView2NewWindowRequestedEventArgs* args) {
+            if (weakAlive.expired()) return;
+            if (myGeneration != webViewGeneration_) return;
+            HandleChildWindowRequest(args);
+        });
 
     // 进程崩溃回调（Visual Hosting 模式下进程崩溃只剩空窗口的诊断/恢复入口）
     webView_->SetProcessFailedCallback(
@@ -130,6 +148,9 @@ void WebViewPanel::CompleteWebViewInit(uint64_t generation) {
 
     OnWebViewReady();
 
+    // 子窗口没有桥，不注册拖放
+    if (HostsOpenerContent()) return;
+
     // Registered after OnWebViewReady rather than inside it: PopupWindow
     // overrides that virtual without calling the base, so a virtual hook would
     // silently skip the main Visual Hosting host.
@@ -162,14 +183,21 @@ void WebViewPanel::DestroyWebView() {
         webView_->SetNavigationStartingCallback({});
         webView_->SetFocusChangedCallback({});
         webView_->SetProcessFailedCallback({});
+        webView_->SetNewWindowRequestedHandler({});
+        webView_->SetWindowCloseRequestedCallback({});
     }
+    PopupWindow::CloseChildWindowsOf(hwnd_);
+    // 窗口句柄会被系统复用，授权不能留给以后拿到同一句柄的窗口
+    PathSecurity::Instance().RevokeGrants(hwnd_);
     
     if (hwnd_ && webViewReady_) {
         WebViewContext::GetInstance().UnregisterInstance(hwnd_);
         // 页面随 WebView 一起消失，它打开的端口也关闭；先注销再清理，
-        // port:disconnected 不再投给这个正在销毁的页面。它注册的全局热键与保留键一并注销。
+        // port:disconnected 不再投给这个正在销毁的页面。它注册的全局热键与保留键一并注销，
+        // 发起的 http.fetch 一并取消。
         PortHub::Instance().CleanupPagePorts(hwnd_);
         CleanupPageKeyboard(hwnd_);
+        CancelHttpFetchesForPage(hwnd_);
     }
     
     webView_.reset();
@@ -187,28 +215,62 @@ COLORREF WebViewPanel::QueryHostBackground() {
     return WebViewHost::kDefaultOpaqueBackground;
 }
 
+bool WebViewPanel::QueryHostColours(api::common::HostColourScheme&) {
+    return false;
+}
+
+void WebViewPanel::EmitHostColoursChanged() {
+    if (!IsWebViewReady() || !bridge_) return;
+    api::common::HostColourScheme scheme;
+    if (QueryHostColours(scheme)) {
+        api::emit::Emit<api::ui::events::ColoursChanged>(*bridge_, scheme);
+    }
+}
+
+std::string WebViewPanel::FormatHostColour(COLORREF colour) {
+    char hex[8];
+    sprintf_s(hex, "#%02X%02X%02X", GetRValue(colour), GetGValue(colour), GetBValue(colour));
+    return hex;
+}
+
 void WebViewPanel::EraseHostBackground(HWND hwnd, HDC hdc) {
     RECT client;
     GetClientRect(hwnd, &client);
+    const COLORREF hostColour = QueryHostBackground();
+    const auto fill = [hostColour](HDC target, const RECT& rect) {
+        SetDCBrushColor(target, hostColour);
+        FillRect(target, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    };
 
-    if (const HWND parent = GetParent(hwnd)) {
-        POINT origin = {0, 0};
-        MapWindowPoints(hwnd, parent, &origin, 1);
-
-        // 父窗口按自己的客户区坐标绘制：把 DC 原点挪到本窗口在父窗口里的位置，
-        // 并把剪裁限制在本窗口的客户区，它画不到别处。
-        const int saved = SaveDC(hdc);
-        OffsetViewportOrgEx(hdc, -origin.x, -origin.y, nullptr);
-        IntersectClipRect(hdc, origin.x, origin.y, origin.x + client.right, origin.y + client.bottom);
-        const LRESULT erased = SendMessageW(parent, WM_ERASEBKGND, reinterpret_cast<WPARAM>(hdc), 0);
-        RestoreDC(hdc, saved);
-        if (erased) return;
+    const bool transparent = webView_ && webView_->IsBackgroundTransparent();
+    const HWND parent = GetParent(hwnd);
+    RECT parentClient{};
+    if (!transparent || !parent || !GetClientRect(parent, &parentClient) || IsRectEmpty(&parentClient)) {
+        fill(hdc, client);
+        return;
     }
 
-    if (HBRUSH brush = CreateSolidBrush(QueryHostBackground())) {
-        FillRect(hdc, &client, brush);
-        DeleteObject(brush);
+    // 父窗口在离屏位图上按自己的客户区坐标绘制背景，再从位图复制本窗口所在的区域。
+    // 有的容器绘制时忽略 DC 的视口偏移，所以不把偏移过的 DC 直接交给父窗口。
+    // 父窗口返回非 0 时也可能没有绘制，因此忽略返回值，并先用宿主色填满位图
+    // ponytail: parent repaints its whole client on every erase; clip to this panel's rect if large layouts resize slowly
+    const SIZE size{parentClient.right, parentClient.bottom};
+    if (!parentBackdrop_ || parentBackdropSize_.cx != size.cx || parentBackdropSize_.cy != size.cy) {
+        parentBackdrop_.reset(CreateCompatibleBitmap(hdc, size.cx, size.cy));
+        parentBackdropSize_ = parentBackdrop_ ? size : SIZE{};
     }
+    wil::unique_hdc backdrop(CreateCompatibleDC(hdc));
+    if (!parentBackdrop_ || !backdrop) {
+        fill(hdc, client);
+        return;
+    }
+    const auto selected = wil::SelectObject(backdrop.get(), parentBackdrop_.get());
+    fill(backdrop.get(), parentClient);
+    SendMessageW(parent, WM_ERASEBKGND, reinterpret_cast<WPARAM>(backdrop.get()), 0);
+
+    POINT origin{0, 0};
+    MapWindowPoints(hwnd, parent, &origin, 1);
+    BitBlt(hdc, 0, 0, client.right, client.bottom, backdrop.get(), origin.x, origin.y, SRCCOPY);
 }
 
 void WebViewPanel::ApplyPanelBackground(bool transparent) {
@@ -263,6 +325,45 @@ void WebViewPanel::Reload() {
 // 虚函数默认实现
 // ============================================
 
+namespace {
+
+// 请求来自顶层文档。iframe 里的脚本即使与页面同源也不能开子窗口；运行时无法报告来源框架时同样拒绝
+bool IsMainFrameRequest(ICoreWebView2NewWindowRequestedEventArgs* args) {
+    wil::com_ptr<ICoreWebView2NewWindowRequestedEventArgs3> args3;
+    wil::com_ptr<ICoreWebView2FrameInfo> frame;
+    wil::com_ptr<ICoreWebView2FrameInfo2> frame2;
+    COREWEBVIEW2_FRAME_KIND kind = COREWEBVIEW2_FRAME_KIND_UNKNOWN;
+    return SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&args3))) &&
+           SUCCEEDED(args3->get_OriginalSourceFrameInfo(&frame)) && frame &&
+           SUCCEEDED(frame->QueryInterface(IID_PPV_ARGS(&frame2))) &&
+           SUCCEEDED(frame2->get_FrameKind(&kind)) && kind == COREWEBVIEW2_FRAME_KIND_MAIN_FRAME;
+}
+
+}  // namespace
+
+void WebViewPanel::HandleChildWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args) {
+    wil::unique_cotaskmem_string uri;
+    if (!args || FAILED(args->get_Uri(&uri)) || !uri) return;
+    const std::string uriUtf8 = pfc::stringcvt::string_utf8_from_wide(uri.get()).get_ptr();
+    if (!child_window::HasMarker(uriUtf8)) return;
+
+    auto request = child_window::ParseRequest(uriUtf8);
+    if (!request || !webView_ || !webView_->IsCurrentDocumentTrusted() || !IsMainFrameRequest(args)) {
+        LOG("Child window request rejected: ", request ? "untrusted document or not the main frame" : "malformed");
+        args->put_Handled(TRUE);
+        return;
+    }
+
+    WindowManager::ChildWindowOpen open;
+    open.opener = hwnd_;
+    open.url = uriUtf8;
+    open.request = std::move(*request);
+    if (frontendOrigin_.kind == FrontendOrigin::Kind::Directory) {
+        open.virtualHostDirectory = frontendOrigin_.directory;
+    }
+    WindowManager::GetInstance().OpenChildWindow(open, args);
+}
+
 void WebViewPanel::OnWebViewReady() {
     LOG("WebViewPanel::OnWebViewReady");
     
@@ -277,8 +378,8 @@ void WebViewPanel::OnWebViewReady() {
 
     InitializeCallbacks();
 
-    webView_->SetMessageHandler([this](const std::wstring& json) {
-        HandleWebMessage(json);
+    webView_->SetMessageHandler([this](const std::wstring& json, const std::wstring& source) {
+        HandleWebMessage(json, source);
     });
 
     // 全局或面板任一开启 DevTools 即可用。
@@ -299,7 +400,7 @@ void WebViewPanel::OnWebViewReady() {
     LOG("WebViewPanel::OnWebViewReady completed");
 }
 
-void WebViewPanel::HandleWebMessage(const std::wstring& json) {
+void WebViewPanel::HandleWebMessage(const std::wstring& json, const std::wstring& source) {
     // 拦截内部 windowReady / startupProbe 消息，不交给 BridgeCore
     if (json.find(L"\"windowReady\"") != std::wstring::npos ||
         json.find(L"\"visualReady\"") != std::wstring::npos ||
@@ -352,7 +453,7 @@ void WebViewPanel::HandleWebMessage(const std::wstring& json) {
         }
     }
     // API 都注册在单例 BridgeCore 上；响应回到本实例的 WebViewHost。
-    BridgeCore::GetInstance().HandleMessage(json, webView_.get(), hwnd_);
+    BridgeCore::GetInstance().HandleMessage(json, webView_.get(), hwnd_, source);
 }
 
 void WebViewPanel::OnSetFocus() {
@@ -407,9 +508,10 @@ void WebViewPanel::OnWebViewProcessFailed(COREWEBVIEW2_PROCESS_FAILED_KIND faile
         webViewProcessDead_ = true;
         if (hwnd_) {
             WebViewContext::GetInstance().UnregisterInstance(hwnd_);
-            // 页面已不可用，它打开的端口与注册的热键不再有人接收。
+            // 页面已不可用，它打开的端口、注册的热键与发起的 http.fetch 不再有人接收。
             PortHub::Instance().CleanupPagePorts(hwnd_);
             CleanupPageKeyboard(hwnd_);
+            CancelHttpFetchesForPage(hwnd_);
         }
     }
 
@@ -509,7 +611,7 @@ void WebViewPanel::ReloadFrontend() {
         panelConfig_.templateName.empty() ? "(global)" : panelConfig_.templateName.c_str());
     
     // 重新执行前端加载流程，按当前配置重新解析前端目录
-    LoadFrontendPage();
+    webView_->ClearBrowserCacheThen([this] { LoadFrontendPage(); });
 }
 
 void WebViewPanel::ApplyConfig(const PanelConfig& oldCfg, const PanelConfig& newCfg) {
@@ -536,6 +638,8 @@ void WebViewPanel::ApplyConfig(const PanelConfig& oldCfg, const PanelConfig& new
             oldCfg.transparentBackground ? "true" : "false", " -> ", 
             newCfg.transparentBackground ? "true" : "false");
         ApplyPanelBackground(newCfg.transparentBackground);
+        // 透明度决定 EraseHostBackground 的绘制方式，切换后重新擦除背景
+        InvalidateRect(hwnd_, nullptr, TRUE);
     }
     
     // grabFocus 在运行时读取，无需额外操作。
@@ -575,7 +679,7 @@ void WebViewPanel::ApplyConfig(const PanelConfig& oldCfg, const PanelConfig& new
     }
     
     if (needNavigate) {
-        LoadFrontendPage();
+        ReloadFrontend();
     }
     
     if (bridge_) {
@@ -623,6 +727,7 @@ void WebViewPanel::LoadFrontendPage() {
 
     if (!LoadFallbackFrontendPage()) {
         LOG("ERROR: no frontend page could be submitted for navigation");
+        HandleNavigationCompleted(false);
     }
 }
 

@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "interfaces/IPlaylistService.h"
+#include "api/PlaylistLock.h"
 #include "domain/autoplaylist/ManagedAutoplaylist.h"
 #include <stdexcept>
 
@@ -83,6 +84,10 @@ public:
         return ok;
     }
 
+    uint32_t playlist_lock_get_filter_mask(size_t index) const override {
+        return playlist_manager::get()->playlist_lock_get_filter_mask(index);
+    }
+
     // -- Autoplaylist ------------------------------------------------
 
     bool autoplaylist_is_client_present(size_t index) const override {
@@ -125,6 +130,7 @@ public:
                 }
             }
 
+            // 锁注册期间掩码不变，换锁会走 on_playlist_locked 使缓存失效
             s_cachedPlaylists_.push_back({
                 i,
                 std::string(name.c_str()),
@@ -132,6 +138,7 @@ public:
                 (i == activeIdx),
                 (i == playingIdx),
                 isLocked,
+                !OperationBlocked(i, playlist_lock::filter_reorder),
                 isAuto,
                 plm->playlist_get_guid(i)
             });
@@ -164,6 +171,7 @@ public:
         d.isActive = (index == plm->get_active_playlist());
         d.isPlaying = (index == plm->get_playing_playlist());
         d.isLocked = plm->playlist_lock_is_present(index);
+        d.canReorder = !OperationBlocked(index, playlist_lock::filter_reorder);
         d.guid = playlist_manager_v5::get()->playlist_get_guid(index);
         d.duration = 0.0;
 
@@ -247,7 +255,7 @@ public:
 
     // -- Track removal ------------------------------------------
 
-    void remove_tracks(size_t playlist, const std::vector<size_t>& indices) override {
+    bool remove_tracks(size_t playlist, const std::vector<size_t>& indices) override {
         auto plm = playlist_manager::get();
         size_t count = plm->playlist_get_item_count(playlist);
         pfc::bit_array_bittable mask(count);
@@ -255,19 +263,22 @@ public:
             if (i < count) mask.set(i, true);
         }
         plm->playlist_undo_backup(playlist);
-        plm->playlist_remove_items(playlist, mask);
+        return RemoveRows(playlist, count, mask);
     }
 
-    void remove_selection(size_t playlist) override {
+    bool remove_selection(size_t playlist) override {
         auto plm = playlist_manager::get();
+        size_t count = plm->playlist_get_item_count(playlist);
+        pfc::bit_array_bittable mask(count);
+        plm->playlist_get_selection_mask(playlist, mask);
         plm->playlist_undo_backup(playlist);
-        plm->playlist_remove_selection(playlist, false);
+        return RemoveRows(playlist, count, mask);
     }
 
     // -- Track movement + playback ------------------------------
 
-    void move_selection(size_t playlist, int delta) override {
-        playlist_manager::get()->playlist_move_selection(playlist, delta);
+    bool move_selection(size_t playlist, int delta) override {
+        return playlist_manager::get()->playlist_move_selection(playlist, delta);
     }
 
     void execute_default_action(size_t playlist, size_t trackIndex) override {
@@ -295,14 +306,22 @@ public:
         return playlist_manager::get()->playlist_redo_restore(playlist);
     }
 
-    // -- Reorder / Sort ------------------------------------------
-
-    void reorder_items(size_t playlist, const size_t* order, size_t count) override {
-        playlist_manager::get()->playlist_reorder_items(playlist, order, count);
+    bool is_undo_available(size_t playlist) override {
+        return playlist_manager::get()->playlist_is_undo_available(playlist);
     }
 
-    void sort_by_format(size_t playlist, const char* pattern, bool selectedOnly) override {
-        playlist_manager::get()->playlist_sort_by_format(playlist, pattern, selectedOnly);
+    bool is_redo_available(size_t playlist) override {
+        return playlist_manager::get()->playlist_is_redo_available(playlist);
+    }
+
+    // -- Reorder / Sort ------------------------------------------
+
+    bool reorder_items(size_t playlist, const size_t* order, size_t count) override {
+        return playlist_manager::get()->playlist_reorder_items(playlist, order, count);
+    }
+
+    bool sort_by_format(size_t playlist, const char* pattern, bool selectedOnly) override {
+        return playlist_manager::get()->playlist_sort_by_format(playlist, pattern, selectedOnly);
     }
 
     // -- Autoplaylist management ---------------------------------
@@ -414,4 +433,11 @@ public:
         const std::string& operationId,
         std::function<void(const AsyncAddOutcome&)> onComplete) override;
     ReplaceAllResult replace_all(size_t playlist, const nlohmann::json& paths) override;
+
+private:
+    // 没有要删的行时不交给核心：SDK 没有约定空掩码的返回值，不能当作被拒
+    static bool RemoveRows(size_t playlist, size_t count, const pfc::bit_array& mask) {
+        if (mask.find_first(true, 0, count) >= count) return true;
+        return playlist_manager::get()->playlist_remove_items(playlist, mask);
+    }
 };

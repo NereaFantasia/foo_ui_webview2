@@ -1,8 +1,9 @@
 ﻿/**
- * PluginRegistry.h - external-plugin API registration system
- * 
- * Lets other foobar2000 components register their APIs with foo_ui_webview2,
- * with namespace isolation, API discovery and dynamic-load notifications.
+ * PluginRegistry.h - plugin namespace and API registry
+ *
+ * Backs the system.* discovery methods and the plugin:* / api:* events. Only
+ * code inside this DLL can register: the member functions are not exported,
+ * so another component cannot link against them.
  */
 
 #pragma once
@@ -88,14 +89,12 @@ struct PluginInfo {
 // ============================================
 
 /**
- * @brief Registration hub for external-plugin APIs.
+ * @brief Registry of plugin namespaces and their API handlers.
  *
- * Manages API registration from other foobar2000 components, providing:
- * - namespace isolation
- * - API discovery
- * - dynamic-load notifications
+ * Provides namespace isolation, API discovery and registration events. See the
+ * file comment for why other components cannot register.
  *
- * Usage example (inside an external plugin):
+ * Usage example:
  * @code
  * #include "PluginRegistry.h"
  *
@@ -281,6 +280,7 @@ private:
 /**
  * @brief Exported accessor returning the PluginRegistry singleton.
  *
- * External plugins call this to obtain the registration hub instance.
+ * Only this accessor is exported; another component that obtains the
+ * reference still cannot call the non-exported member functions.
  */
 extern "C" WEBVIEW_API PluginRegistry& GetPluginRegistry();

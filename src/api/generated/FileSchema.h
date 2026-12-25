@@ -96,7 +96,7 @@ inline json ToJson(const ReadResult& v) {
 
 struct ReadParams {
     static constexpr const char* kMethod = "file.read";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::Read, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaRead, false, false, nullptr}}};
     using Result = ReadResult;
 
     std::string path{};
@@ -166,7 +166,7 @@ inline json ToJson(const ExistsResult& v) {
 
 struct ExistsParams {
     static constexpr const char* kMethod = "file.exists";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::Read, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaRead, false, false, nullptr}}};
     using Result = ExistsResult;
 
     std::string path{};
@@ -198,7 +198,7 @@ inline json ToJson(const ListResult& v) {
 
 struct ListParams {
     static constexpr const char* kMethod = "file.list";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::Read, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaRead, false, false, nullptr}}};
     using Result = ListResult;
 
     std::string path{};
@@ -218,7 +218,7 @@ inline bool FromJson(const json& j, ListParams& out, std::string& error, const s
 
 struct DeleteParams {
     static constexpr const char* kMethod = "file.delete";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::FileWrite, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::FileRemove, false, false, nullptr}}};
     using Result = void;
 
     std::string path{};
@@ -280,7 +280,7 @@ inline json ToJson(const CopyResult& v) {
 
 struct CopyParams {
     static constexpr const char* kMethod = "file.copy";
-    static constexpr std::array<api::params::PathParam, 2> kPathParams{{{"source", api::params::PathAccess::Read, false, false, nullptr}, {"destination", api::params::PathAccess::FileWrite, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 2> kPathParams{{{"source", api::params::PathAccess::MediaRead, false, false, nullptr}, {"destination", api::params::PathAccess::FileWrite, false, false, nullptr}}};
     using Result = CopyResult;
 
     std::string source{};
@@ -315,7 +315,7 @@ inline json ToJson(const MoveResult& v) {
 
 struct MoveParams {
     static constexpr const char* kMethod = "file.move";
-    static constexpr std::array<api::params::PathParam, 2> kPathParams{{{"source", api::params::PathAccess::FileWrite, false, false, nullptr}, {"destination", api::params::PathAccess::FileWrite, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 2> kPathParams{{{"source", api::params::PathAccess::FileRemove, false, false, nullptr}, {"destination", api::params::PathAccess::FileWrite, false, false, nullptr}}};
     using Result = MoveResult;
 
     std::string source{};
@@ -348,7 +348,7 @@ inline json ToJson(const RenameResult& v) {
 
 struct RenameParams {
     static constexpr const char* kMethod = "file.rename";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::FileWrite, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::FileRemove, false, false, nullptr}}};
     using Result = RenameResult;
 
     std::string path{};
@@ -393,7 +393,7 @@ inline json ToJson(const GetInfoResult& v) {
 
 struct GetInfoParams {
     static constexpr const char* kMethod = "file.getInfo";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::Read, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaRead, false, false, nullptr}}};
     using Result = GetInfoResult;
 
     std::string path{};
@@ -438,7 +438,7 @@ inline bool FromJson(const json& j, FileOpEntry& out, std::string& error, const 
 
 struct CopyAsyncParams {
     static constexpr const char* kMethod = "file.copyAsync";
-    static constexpr std::array<api::params::PathParam, 2> kPathParams{{{"items", api::params::PathAccess::Read, true, false, "source"}, {"items", api::params::PathAccess::FileWrite, true, false, "destination"}}};
+    static constexpr std::array<api::params::PathParam, 2> kPathParams{{{"items", api::params::PathAccess::MediaRead, true, false, "source"}, {"items", api::params::PathAccess::FileWrite, true, false, "destination"}}};
     using Result = CopyAsyncResult;
 
     std::vector<FileOpEntry> items{};
@@ -470,7 +470,7 @@ inline json ToJson(const MoveAsyncResult& v) {
 
 struct MoveAsyncParams {
     static constexpr const char* kMethod = "file.moveAsync";
-    static constexpr std::array<api::params::PathParam, 2> kPathParams{{{"items", api::params::PathAccess::FileWrite, true, false, "source"}, {"items", api::params::PathAccess::FileWrite, true, false, "destination"}}};
+    static constexpr std::array<api::params::PathParam, 2> kPathParams{{{"items", api::params::PathAccess::FileRemove, true, false, "source"}, {"items", api::params::PathAccess::FileWrite, true, false, "destination"}}};
     using Result = MoveAsyncResult;
 
     std::vector<FileOpEntry> items{};
@@ -502,7 +502,7 @@ inline json ToJson(const DeleteAsyncResult& v) {
 
 struct DeleteAsyncParams {
     static constexpr const char* kMethod = "file.deleteAsync";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"paths", api::params::PathAccess::FileWrite, true, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"paths", api::params::PathAccess::FileRemove, true, false, nullptr}}};
     using Result = DeleteAsyncResult;
 
     std::vector<std::string> paths{};

@@ -40,7 +40,8 @@ std::string GetViewerModeString() {
     return "prefer_selection";
 }
 
-// 获取选择类型的字符串表示
+} // namespace
+
 std::string GetSelectionTypeString(const GUID& type) {
     if (type == contextmenu_item::caller_now_playing) {
         return "now_playing";
@@ -60,25 +61,10 @@ std::string GetSelectionTypeString(const GUID& type) {
     return "unknown";
 }
 
-// 队列与选择共用的 handle 串：原生路径，仅 subsong > 0 时附加 "|subsong:N"。
-std::string HandleStringOf(const metadb_handle_ptr& track) {
-    pfc::string8 nativePath;
-    filesystem::g_get_native_path(track->get_path(), nativePath);
-    std::string handlePath = nativePath.get_ptr();
-    t_uint32 subsong = track->get_subsong_index();
-    if (subsong > 0) {
-        handlePath += "|subsong:" + std::to_string(subsong);
-    }
-    return handlePath;
-}
-
-} // namespace
-
 // ==========================================================================
 // Selection API handler functions
 // ==========================================================================
 namespace {
-
 
 // ========== selection.getViewerMode ==========
 // 获取用户在 Preferences > Display > Selection Viewers 中的设置
@@ -171,7 +157,7 @@ api::Result<selection::GetViewingTrackResult> SelectionGetViewingTrack(const sel
 
     result.found = true;
     result.source = source;
-    result.handle = HandleStringOf(track);
+    result.handle = TrackIdentityOf(track).handle;
 
     // 列表与行成对报告：选中的曲目不在活动列表里时，只报列表会被当成「在这张列表里」。
     if (playlistIndex != pfc::infinite_size && itemIndex != pfc::infinite_size
@@ -202,33 +188,23 @@ api::Result<selection::GetResult> SelectionGet(const selection::GetParams& param
 
     const size_t count = selectionList.get_count();
 
-    // 分页参数：limit 省略时按 100 封顶并报告 truncated；limit 为 0 表示全部
-    const size_t offset = static_cast<size_t>(params.offset);
-    size_t limit = params.limit.has_value() ? static_cast<size_t>(*params.limit) : 100;
-    if (limit == 0) {
-        limit = count;
-    }
-
-    bool truncated = false;
-    if (count > 100 && !params.limit.has_value()) {
-        truncated = true;
-        limit = 100;
-    }
+    constexpr std::int64_t defaultLimit = 100;
+    const auto total = static_cast<std::int64_t>(count);
+    const auto start = std::min(params.offset, total);
+    const auto limit = params.limit.value_or(defaultLimit);
+    const auto end = limit == 0 ? total : start + std::min(limit, total - start);
 
     selection::GetResult result;
-    const size_t end = std::min(offset + limit, count);
-    for (size_t i = offset; i < end; i++) {
-        result.handles.push_back(HandleStringOf(selectionList[i]));
+    for (auto i = start; i < end; ++i) {
+        result.handles.push_back(TrackIdentityOf(selectionList[static_cast<size_t>(i)]).handle);
     }
 
-    result.count = static_cast<std::int64_t>(count);
+    result.count = total;
     result.type = GetSelectionTypeString(type);
-    result.offset = static_cast<std::int64_t>(offset);
-    if (truncated) {
+    result.offset = params.offset;
+    result.hasMore = end < total;
+    if (!params.limit && total > defaultLimit) {
         result.truncated = true;
-        result.hasMore = true;
-    } else {
-        result.hasMore = (end < count);
     }
     return result;
 }

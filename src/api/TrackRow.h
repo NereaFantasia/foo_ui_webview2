@@ -62,8 +62,7 @@ inline TrackIdentity TrackIdentityOf(const metadb_handle_ptr& track) {
     id.subsong = track->get_subsong_index();
     if (id.subsong == 0 && rawPathSubsong > 0) id.subsong = rawPathSubsong;
 
-    id.handle = id.absolutePath;
-    if (id.subsong > 0 && !id.absolutePath.empty()) id.handle += std::format("|subsong:{}", id.subsong);
+    id.handle = fb2k_paths::JoinSubsongPath(id.absolutePath, id.subsong);
     id.path = StringUtils::SafeUtf8(rawPath.c_str());
     return id;
 }

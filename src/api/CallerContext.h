@@ -30,6 +30,8 @@ struct CallerContext {
     HWND callerHwnd = nullptr;
     std::string windowId;
     BridgeCore* bridge = nullptr;
+    // 发出调用的文档的来源，见 http_fetch::Origin。只有 FromParams 填写；消息不经页面时为空
+    std::string origin;
 
     // Build CallerContext from API params
     static CallerContext FromParams(const json& params);

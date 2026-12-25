@@ -271,28 +271,12 @@ QueueManager::PreloadResult QueueManager::PreloadBatch(
 //==============================================================================
 
 std::pair<pfc::string8, t_uint32> QueueManager::ParseSubsongUrl(const std::string& url) {
-    pfc::string8 pathStr;
-    t_uint32 subsongIndex = 0;
-    
-    auto pipePos = url.find('|');
-    if (pipePos != std::string::npos) {
-        auto subsongPrefix = url.substr(pipePos + 1);
-        if (subsongPrefix.rfind("subsong:", 0) == 0) {
-            pathStr = pfc::string8(url.substr(0, pipePos).c_str());
-            try {
-                subsongIndex = static_cast<t_uint32>(std::stoul(subsongPrefix.substr(8)));
-            } catch (...) {
-                FB2K_console_print("[JIT Queue] Invalid subsong format: ", url.c_str());
-                pathStr = pfc::string8(url.c_str());
-            }
-        } else {
-            pathStr = pfc::string8(url.c_str());
-        }
-    } else {
-        pathStr = pfc::string8(url.c_str());
+    const fb2k_paths::SubsongPath parts = fb2k_paths::SplitSubsongPath(url);
+    if (parts.hasSuffix && !parts.suffixValid) {
+        FB2K_console_print("[JIT Queue] Invalid subsong format: ", url.c_str());
+        return { pfc::string8(url.c_str()), 0 };
     }
-    
-    return { pathStr, subsongIndex };
+    return { pfc::string8(parts.path.c_str()), parts.subsong };
 }
 
 metadb_handle_list QueueManager::BuildHandlesFromUrls(const std::vector<std::string>& urls) {

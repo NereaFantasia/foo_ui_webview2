@@ -112,6 +112,126 @@ TEST(HttpFetchRules, PrivateIpv6RangesAndEmbeddedIpv4) {
     EXPECT_FALSE(hf::IsPrivateAddress(V6({0x2002, 0x0808, 0x0808, 0, 0, 0, 0, 0})));
 }
 
+TEST(HttpFetchRules, SharedAddressSpace) {
+    EXPECT_TRUE(hf::IsSharedAddress(V4(100, 64, 0, 1)));
+    EXPECT_TRUE(hf::IsSharedAddress(V4(100, 127, 255, 255)));
+    // ::ffff:100.100.100.100（Tailscale 的 MagicDNS 地址）与 6to4 形式
+    EXPECT_TRUE(hf::IsSharedAddress(V6({0, 0, 0, 0, 0, 0xffff, 0x6464, 0x6464})));
+    EXPECT_TRUE(hf::IsSharedAddress(V6({0x2002, 0x6440, 0x0001, 0, 0, 0, 0, 0})));
+
+    EXPECT_FALSE(hf::IsSharedAddress(V4(100, 63, 255, 255)));
+    EXPECT_FALSE(hf::IsSharedAddress(V4(100, 128, 0, 0)));
+    EXPECT_FALSE(hf::IsSharedAddress(V4(10, 0, 0, 1)));
+    EXPECT_FALSE(hf::IsSharedAddress(V6({0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 1})));
+}
+
+TEST(HttpFetchRules, FetchRedirectMethod) {
+    EXPECT_EQ(hf::FetchRedirectMethod(301, "POST"), "GET");
+    EXPECT_EQ(hf::FetchRedirectMethod(302, "POST"), "GET");
+    EXPECT_EQ(hf::FetchRedirectMethod(301, "PUT"), "PUT");
+    EXPECT_EQ(hf::FetchRedirectMethod(302, "DELETE"), "DELETE");
+    EXPECT_EQ(hf::FetchRedirectMethod(303, "PUT"), "GET");
+    EXPECT_EQ(hf::FetchRedirectMethod(303, "POST"), "GET");
+    EXPECT_EQ(hf::FetchRedirectMethod(303, "HEAD"), "HEAD");
+    EXPECT_EQ(hf::FetchRedirectMethod(307, "POST"), "POST");
+    EXPECT_EQ(hf::FetchRedirectMethod(308, "PATCH"), "PATCH");
+    EXPECT_EQ(hf::FetchRedirectMethod(301, "PROPFIND"), "PROPFIND");
+    EXPECT_EQ(hf::FetchRedirectMethod(303, "PROPFIND"), "GET");
+}
+
+TEST(HttpFetchRules, NormalizeFetchMethod) {
+    EXPECT_EQ(hf::NormalizeFetchMethod("get"), "GET");
+    EXPECT_EQ(hf::NormalizeFetchMethod("Post"), "POST");
+    EXPECT_EQ(hf::NormalizeFetchMethod("patch"), "PATCH");
+    EXPECT_EQ(hf::NormalizeFetchMethod("PROPFIND"), "PROPFIND");
+    EXPECT_EQ(hf::NormalizeFetchMethod("mkcol"), "mkcol");
+    EXPECT_EQ(hf::NormalizeFetchMethod("X-Custom_1.~"), "X-Custom_1.~");
+    EXPECT_FALSE(hf::NormalizeFetchMethod(""));
+    EXPECT_FALSE(hf::NormalizeFetchMethod("GET /"));
+    EXPECT_FALSE(hf::NormalizeFetchMethod("GET\r\nX: 1"));
+    EXPECT_FALSE(hf::NormalizeFetchMethod("M\xC3\xA9"));
+    EXPECT_FALSE(hf::NormalizeFetchMethod("connect"));
+    EXPECT_FALSE(hf::NormalizeFetchMethod("TRACE"));
+    EXPECT_FALSE(hf::NormalizeFetchMethod("Track"));
+}
+
+TEST(HttpFetchRules, SameOrigin) {
+    EXPECT_TRUE(hf::SameOrigin("https://a.example/x?q", "https://A.EXAMPLE:443/y"));
+    EXPECT_TRUE(hf::SameOrigin("http://a.example/", "http://user:pw@a.example:80/"));
+    EXPECT_TRUE(hf::SameOrigin("http://[::1]:8080/a", "http://[::1]:8080/b"));
+    EXPECT_FALSE(hf::SameOrigin("https://a.example/", "http://a.example/"));
+    EXPECT_FALSE(hf::SameOrigin("https://a.example/", "https://b.example/"));
+    EXPECT_FALSE(hf::SameOrigin("http://a.example/", "http://a.example:8080/"));
+    EXPECT_FALSE(hf::SameOrigin("http://[::1]/", "http://[::1]:8080/"));
+    EXPECT_FALSE(hf::SameOrigin("/relative", "/relative"));
+}
+
+TEST(HttpFetchRules, LoopbackOrigin) {
+    const auto origin = [](std::string_view text) { return hf::LoopbackOrigin(text).value_or("<nullopt>"); };
+    EXPECT_EQ(origin("http://127.0.0.1:11434"), "http://127.0.0.1:11434");
+    EXPECT_EQ(origin("HTTP://LocalHost:1234/"), "http://localhost:1234");
+    EXPECT_EQ(origin("https://localhost"), "https://localhost:443");
+    EXPECT_EQ(origin("http://[::1]:8080"), "http://[::1]:8080");
+    EXPECT_EQ(origin("http://127.10.0.1"), "http://127.10.0.1:80");
+
+    for (const char* bad : {"http://192.168.1.2:11434", "http://example.com", "ftp://127.0.0.1",
+                            "http://127.0.0.1:11434/api", "http://127.0.0.1:11434?a", "http://127.0.0.1#x",
+                            "http://user@127.0.0.1", "http://127.0.0.1:0", "http://127.0.0.1:65536",
+                            "http://127.0.0.1:", "http://127.0.0", "http://127.0.0.1.5", "http://127.0.0.256",
+                            "http://api.localhost", "http://[::2]", "127.0.0.1:11434", ""}) {
+        EXPECT_EQ(origin(bad), "<nullopt>") << bad;
+    }
+}
+
+TEST(HttpFetchRules, LoopbackAddress) {
+    EXPECT_TRUE(hf::IsLoopbackAddress(V4(127, 0, 0, 1)));
+    EXPECT_TRUE(hf::IsLoopbackAddress(V4(127, 255, 0, 9)));
+    EXPECT_TRUE(hf::IsLoopbackAddress(V6({0, 0, 0, 0, 0, 0, 0, 1})));
+    EXPECT_TRUE(hf::IsLoopbackAddress(V6({0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x0001})));
+    EXPECT_FALSE(hf::IsLoopbackAddress(V4(10, 0, 0, 1)));
+    EXPECT_FALSE(hf::IsLoopbackAddress(V6({0, 0, 0, 0, 0, 0, 0, 0})));
+    EXPECT_FALSE(hf::IsLoopbackAddress(V6({0xfe80, 0, 0, 0, 0, 0, 0, 1})));
+}
+
+TEST(HttpFetchRules, StripRedirectHeaders) {
+    const std::vector<hf::Header> original = {{"authorization", "Bearer k"}, {"Content-Type", "application/json"},
+                                              {"Cookie", "a=1"},           {"X-Api-Key", "k"},
+                                              {"Proxy-Authorization", "p"}, {"content-language", "en"},
+                                              {"Host", "h"},               {"Accept", "*/*"}};
+    const auto names = [](const std::vector<hf::Header>& headers) {
+        std::vector<std::string> out;
+        for (const auto& h : headers) out.push_back(h.name);
+        return out;
+    };
+
+    auto kept = original;
+    hf::StripRedirectHeaders(kept, false, false);
+    EXPECT_EQ(kept.size(), original.size());
+
+    kept = original;
+    hf::StripRedirectHeaders(kept, true, false);
+    EXPECT_EQ(names(kept), (std::vector<std::string>{"authorization", "Cookie", "X-Api-Key", "Proxy-Authorization",
+                                                     "Host", "Accept"}));
+
+    kept = original;
+    hf::StripRedirectHeaders(kept, false, true);
+    EXPECT_EQ(names(kept),
+              (std::vector<std::string>{"Content-Type", "X-Api-Key", "content-language", "Accept"}));
+}
+
+TEST(HttpFetchRules, MergeHeadersLowercasesJoinsAndKeepsSetCookieLines) {
+    const auto merged = hf::MergeHeaders({{"Content-Type", "text/event-stream"},
+                                          {"Vary", "Accept"},
+                                          {"Set-Cookie", "a=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT"},
+                                          {"vary", "Origin"},
+                                          {"set-cookie", "b=2"}});
+    EXPECT_EQ(merged.headers.size(), 2u);
+    EXPECT_EQ(merged.headers.at("content-type"), "text/event-stream");
+    EXPECT_EQ(merged.headers.at("vary"), "Accept, Origin");
+    EXPECT_EQ(merged.setCookie,
+              (std::vector<std::string>{"a=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT", "b=2"}));
+}
+
 TEST(HttpFetchRules, LocalhostNames) {
     EXPECT_TRUE(hf::IsLocalhostName("localhost"));
     EXPECT_TRUE(hf::IsLocalhostName("LOCALHOST."));

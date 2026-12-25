@@ -109,44 +109,7 @@ namespace SubsongUtils {
         return track;
     }
 
-    // Normalize a media path into the native form that std::filesystem / Win32 file
-    // APIs accept. fb2k's logical path for a local file is "file://D:\dir\x.flac"
-    // (two slashes, native backslashes, not escaped); handing that to a file API
-    // produces a path containing ':', which is a reserved Win32 filename character.
-    //
-    // Returns false when the input is not a local filesystem path — the caller must
-    // then give up on file IO rather than concatenating and trying anyway. Rejected
-    // forms include other protocols (archive://, unpack://, file-relative://, http://),
-    // standard three-slash file URIs ("file:///D:/x.flac", unsupported by design) and
-    // relative paths.
-    //
-    // A "|subsong:N" suffix is carried through verbatim; MakeSidecarPath's per-track
-    // naming depends on it. The shape check applies to the path in front of it.
-    inline bool TryMakeNativeMediaPath(const std::string& in, std::string& out) {
-        out.clear();
-        if (in.empty()) return false;
-
-        std::string body = in;
-        if (in.rfind("file://", 0) == 0) {
-            // Byte-for-byte the same rule as the SDK's extract_native_path: drop 7 chars.
-            body = in.substr(7);
-        } else if (in.find("://") != std::string::npos) {
-            return false;
-        }
-
-        const std::string base = ParseSubsongPath(body).first;
-
-        const bool driveRooted =
-            base.size() >= 3 &&
-            ((base[0] >= 'A' && base[0] <= 'Z') || (base[0] >= 'a' && base[0] <= 'z')) &&
-            base[1] == ':' && (base[2] == '\\' || base[2] == '/');
-        const bool unc = base.size() >= 2 && base[0] == '\\' && base[1] == '\\';
-
-        if (!driveRooted && !unc) return false;
-
-        out = body;
-        return true;
-    }
+    using fb2k_paths::TryMakeNativeMediaPath;
 
 
     // Same contract as TryMakeNativeMediaPath, plus the one form that only

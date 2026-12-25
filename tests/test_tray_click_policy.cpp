@@ -5,9 +5,12 @@ using tray_click::Action;
 using tray_click::Input;
 using tray_click::Policy;
 
-static Policy NativeTray() {
+// A click waits on a timer only while the double click has its own action, so
+// the timer cases default to that mode.
+static Policy NativeTray(bool doubleDistinct = true) {
     Policy policy;
     policy.SetAction(Action::Native);
+    policy.SetDoubleDistinct(doubleDistinct);
     policy.Created();
     return policy;
 }
@@ -23,15 +26,18 @@ TEST(TrayClickPolicy, SingleClickWaitsForSystemDoubleClickInterval) {
     EXPECT_EQ(p.Expire(timer, 700), 0u);
 }
 
-TEST(TrayClickPolicy, DoubleClickAndItsFinalUpToggleOnce) {
-    auto p = NativeTray();
-    p.Handle(Input::Down, 10, 500);
-    p.Handle(Input::Up, 20, 500);
-    const auto old = p.Pending();
-    EXPECT_EQ(p.Handle(Input::DoubleClick, 50, 500), 1u);
-    EXPECT_EQ(p.Handle(Input::Up, 60, 500), 0u);
-    EXPECT_EQ(p.Expire(old, 800), 0u);
+TEST(TrayClickPolicy, FollowClickRunsAtOnceAndItsDoubleClickRunsNothingMore) {
+    auto p = NativeTray(false);
+    EXPECT_EQ(p.Handle(Input::Down, 10, 500), 0u);
+    EXPECT_EQ(p.Handle(Input::Up, 20, 500), 1u);
     EXPECT_EQ(p.Pending().id, 0u);
+    bool doubleClick = true;
+    EXPECT_EQ(p.Handle(Input::DoubleClick, 50, 500, &doubleClick), 0u);
+    EXPECT_FALSE(doubleClick);
+    EXPECT_EQ(p.Handle(Input::Up, 60, 500), 0u);
+    EXPECT_EQ(p.Pending().id, 0u);
+    p.Handle(Input::Down, 700, 500);
+    EXPECT_EQ(p.Handle(Input::Up, 710, 500), 1u);
 }
 
 TEST(TrayClickPolicy, IndependentClicksDoNotOverwritePendingToggle) {
@@ -52,7 +58,7 @@ TEST(TrayClickPolicy, RepeatedSetterRejectsOldTimerAndResidualDoubleClickUp) {
     p.Handle(Input::Down, 10, 500);
     p.Handle(Input::Up, 20, 500);
     const auto old = p.Pending();
-    EXPECT_EQ(p.Handle(Input::DoubleClick, 50, 500), 1u);
+    EXPECT_EQ(p.Handle(Input::DoubleClick, 50, 500), 0u);
     p.SetAction(Action::Native);
     p.SetAction(Action::Native);
     EXPECT_EQ(p.Handle(Input::Up, 60, 500), 0u);
@@ -105,9 +111,8 @@ TEST(TrayClickPolicy, DestroyResetsModeAndInvalidatesPriorTimer) {
     EXPECT_EQ(p.Expire(old, 900), 0u);
     p.SetAction(Action::Native);
     p.Handle(Input::Down, 50, 500);
-    p.Handle(Input::Up, 60, 500);
+    EXPECT_EQ(p.Handle(Input::Up, 60, 500), 1u);
     EXPECT_EQ(p.Expire(old, 900), 0u);
-    EXPECT_EQ(p.Expire(p.Pending(), 900), 1u);
 }
 
 TEST(TrayClickPolicy, EventModeTracksHeldButtonAcrossModeChange) {
@@ -118,8 +123,7 @@ TEST(TrayClickPolicy, EventModeTracksHeldButtonAcrossModeChange) {
     p.Handle(Input::Up, 20, 500);
     EXPECT_EQ(p.Pending().id, 0u);
     p.Handle(Input::Down, 30, 500);
-    p.Handle(Input::Up, 40, 500);
-    EXPECT_EQ(p.Expire(p.Pending(), 540), 1u);
+    EXPECT_EQ(p.Handle(Input::Up, 40, 500), 1u);
 }
 
 TEST(TrayClickPolicy, RepeatedSetterCancelsPendingSingleClick) {

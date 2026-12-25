@@ -65,6 +65,7 @@ bool WebViewHost::SetVisible(bool visible) {
     if (visible) {
         // 任何恢复可见的动作都使在途 TrySuspend 完成回调过期。
         suspendState_->generation.fetch_add(1, std::memory_order_acq_rel);
+        suspendState_->suspended.store(false, std::memory_order_release);
     }
 
     if (!controller_) {
@@ -78,7 +79,7 @@ bool WebViewHost::SetVisible(bool visible) {
         // controller 通常会自动 Resume，锁屏解除的系统切换窗口存在低频竞态；
         // 显式 Resume 使 renderer 恢复先于 DComp surface 重新呈现。
         wil::com_ptr<ICoreWebView2_3> wv3;
-        if (SUCCEEDED(webview_.try_query_to(&wv3)) && wv3) {
+        if (webview_.try_query_to(&wv3)) {
             // 官方示例直接 Resume，不先读 IsSuspended。避免 get=false 后
             // TrySuspend 才完成的 TOCTOU 窗口。
             window_behavior_trace::Com(parentHwnd_, "webview.Resume");
@@ -128,7 +129,7 @@ void WebViewHost::SetMemoryUsageLow(bool low) {
     // put_MemoryUsageTargetLevel 属于 ICoreWebView2_19。当前 pin 的 SDK 已支持；
     // 若用户安装的 WebView2 Runtime 偏老导致 query 失败，则安全 no-op。
     wil::com_ptr<ICoreWebView2_19> wv19;
-    if (SUCCEEDED(webview_.try_query_to(&wv19)) && wv19) {
+    if (webview_.try_query_to(&wv19)) {
         window_behavior_trace::Com(parentHwnd_, "webview.put_MemoryUsageTargetLevel", low ? 1 : 0);
         wv19->put_MemoryUsageTargetLevel(
             low ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
@@ -157,7 +158,7 @@ void WebViewHost::TrySuspendDeep() {
         "generation=" + std::to_string(generation));
 
     wil::com_ptr<ICoreWebView2_3> wv3;
-    if (FAILED(webview_.try_query_to(&wv3)) || !wv3) {
+    if (!webview_.try_query_to(&wv3)) {
         // Runtime 过老：深挂起降级为现状 Low 路径（失败是降级不是错误）
         console::print("[WebView2 UI] deep suspend unavailable (ICoreWebView2_3), falling back to low memory target");
         SetMemoryUsageLow(true);
@@ -196,7 +197,7 @@ void WebViewHost::TrySuspendDeep() {
                     if (!state->pageHidden.load(std::memory_order_acquire) ||
                         state->keepRunning.load(std::memory_order_acquire)) {
                         wil::com_ptr<ICoreWebView2_3> wv3Late;
-                        if (SUCCEEDED(webview.try_query_to(&wv3Late)) && wv3Late) {
+                        if (webview.try_query_to(&wv3Late)) {
                             BOOL suspended = FALSE;
                             if (SUCCEEDED(wv3Late->get_IsSuspended(&suspended)) && suspended) {
                                 wv3Late->Resume();
@@ -207,6 +208,7 @@ void WebViewHost::TrySuspendDeep() {
                     return S_OK;
                 }
                 if (SUCCEEDED(errorCode) && isSuccessful) {
+                    state->suspended.store(true, std::memory_order_release);
                     console::print("[WebView2 UI] deep suspend engaged (renderer timers frozen)");
                 } else {
                     // sleeping tabs 排除条件（如 DevTools 打开）→ 回退 Low
@@ -214,7 +216,7 @@ void WebViewHost::TrySuspendDeep() {
                         "[WebView2 UI] deep suspend declined (hr=0x%08X success=%d), falling back to low memory target",
                         (unsigned)errorCode, (int)(isSuccessful != FALSE));
                     wil::com_ptr<ICoreWebView2_19> wv19;
-                    if (SUCCEEDED(webview.try_query_to(&wv19)) && wv19) {
+                    if (webview.try_query_to(&wv19)) {
                         wv19->put_MemoryUsageTargetLevel(
                             COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
                     }
@@ -236,7 +238,7 @@ void WebViewHost::TrySuspendDeep() {
 bool WebViewHost::IsSuspended() const {
     if (!webview_) return false;
     wil::com_ptr<ICoreWebView2_3> wv3;
-    if (FAILED(webview_.try_query_to(&wv3)) || !wv3) return false;
+    if (!webview_.try_query_to(&wv3)) return false;
     BOOL suspended = FALSE;
     if (FAILED(wv3->get_IsSuspended(&suspended))) return false;
     return suspended != FALSE;
@@ -248,8 +250,9 @@ void WebViewHost::KeepRunningWhileHidden(bool keep) {
     if (!keep || !webview_) return;
     // 作废在途的挂起请求；它若晚于这里完成，回调按 keepRunning 再恢复。
     suspendState_->generation.fetch_add(1, std::memory_order_acq_rel);
+    suspendState_->suspended.store(false, std::memory_order_release);
     wil::com_ptr<ICoreWebView2_3> wv3;
-    if (FAILED(webview_.try_query_to(&wv3)) || !wv3) return;
+    if (!webview_.try_query_to(&wv3)) return;
     BOOL suspended = FALSE;
     if (SUCCEEDED(wv3->get_IsSuspended(&suspended)) && suspended) {
         window_behavior_trace::Com(parentHwnd_, "webview.Resume");
@@ -283,8 +286,32 @@ void WebViewHost::OpenDevTools() {
 }
 
 void WebViewHost::Reload() {
-    window_behavior_trace::Com(parentHwnd_, "webview.Reload");
-    const HRESULT hr = webview_ ? webview_->Reload() : E_POINTER;
-    LogLifecycle("page.reload",
-        "hr=" + std::to_string((long long)hr));
+    ClearBrowserCacheThen([this] {
+        window_behavior_trace::Com(parentHwnd_, "webview.Reload");
+        const HRESULT hr = webview_ ? webview_->Reload() : E_POINTER;
+        LogLifecycle("page.reload",
+            "hr=" + std::to_string((long long)hr));
+    });
+}
+
+void WebViewHost::ClearBrowserCacheThen(const std::function<void()>& done) {
+    const HRESULT hr = !webview_ ? E_POINTER : webview_->CallDevToolsProtocolMethod(
+        L"Network.clearBrowserCache", L"{}",
+        Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
+            [this, state = suspendState_, done](HRESULT result, LPCWSTR) -> HRESULT {
+                if (!state->alive.load(std::memory_order_acquire)) return S_OK;
+                // 异常不能穿过 COM 回调边界
+                try {
+                    if (FAILED(result)) {
+                        LogLifecycle("cache.clear.failed", "hr=" + std::to_string((long long)result));
+                    }
+                    done();
+                } catch (...) {
+                }
+                return S_OK;
+            }).Get());
+    if (FAILED(hr)) {
+        LogLifecycle("cache.clear.failed", "hr=" + std::to_string((long long)hr));
+        done();
+    }
 }

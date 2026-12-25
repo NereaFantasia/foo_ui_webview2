@@ -71,10 +71,11 @@ export interface Api {
   rename(params: RenameParams): void;
 
   /**
-   * Remove every track from a playlist, saving an undo point first. A locked playlist fails with
-   * `LOCKED` before anything changes; tracks left behind afterwards fail with `OPERATION_FAILED`,
-   * the failure carrying the same fields as a success.
-   * @zh 移除播放列表里的全部曲目，事先保存撤销点。已上锁的列表在任何改动之前以 `LOCKED` 失败；清除后仍有曲目时以 `OPERATION_FAILED` 失败，失败里带与成功时相同的字段。
+   * Remove every track from a playlist, saving an undo point first. Fails with `LOCKED` when the
+   * playlist blocks removing tracks, as `playlist.getLockInfo` reports, or its lock refuses the
+   * change; tracks left behind for another reason fail with `OPERATION_FAILED`, the failure
+   * carrying the same fields as a success.
+   * @zh 移除播放列表里的全部曲目，事先保存撤销点。列表拦下删除曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败；因其他原因清除后仍有曲目时以 `OPERATION_FAILED` 失败，失败里带与成功时相同的字段。
    * @effect destructive
    * @idempotent
    */
@@ -116,6 +117,14 @@ export interface Api {
    * @effect destructive
    */
   redo(params: RedoParams): void;
+
+  /**
+   * Report whether a playlist has a change to undo and a change to redo. A lock on the playlist can
+   * still refuse `playlist.undo` or `playlist.redo` while `canUndo` or `canRedo` is `true`.
+   * `playlist:undoStateChanged` reports later changes.
+   * @zh 报告播放列表是否有可撤销的改动与可重做的改动。`canUndo` 或 `canRedo` 为 `true` 时，列表上的锁仍可能拒绝 `playlist.undo` 或 `playlist.redo`。之后的变化由 `playlist:undoStateChanged` 通知。
+   */
+  getUndoState(params: GetUndoStateParams): GetUndoStateResult;
 
   /**
    * Report whether a playlist has an autoplaylist-manager client, including third-party clients,
@@ -218,8 +227,9 @@ export interface Api {
   showAutoplaylistUI(params: ShowAutoplaylistUIParams): ShowAutoplaylistUIResult;
 
   /**
-   * Report whether a playlist carries a lock, such as an autoplaylist's.
-   * @zh 报告一个播放列表是否带锁，例如自动播放列表的锁。
+   * Report whether a playlist carries a lock, such as an autoplaylist's, and which operations the
+   * lock blocks.
+   * @zh 报告一个播放列表是否带锁，以及锁拦截哪些操作。自动播放列表就带有锁。
    * @effect read
    */
   getLockInfo(params: GetLockInfoParams): GetLockInfoResult;
@@ -233,6 +243,27 @@ export interface Api {
   isLocked(params: IsLockedParams): IsLockedResult;
 
   /**
+   * Lock a playlist: foobar2000 refuses the given operations on it, whoever requests them, until
+   * `playlist.unlock` removes the lock or the user picks the playlist under View > WebView2 UI >
+   * Unlock Playlist. The lock is kept across restarts. On a playlist that already carries this
+   * lock, the new operations replace the old ones; a lock placed by another component fails with
+   * `LOCKED`.
+   * @zh 给播放列表加锁：在 `playlist.unlock` 解除，或用户在 视图 > WebView2 UI > 解锁播放列表 中选中它之前，无论由谁请求，foobar2000 都拒绝对它执行给出的操作。锁在重启后保留。列表已带这种锁时，新给的操作取代原来的；列表带其他组件的锁时以 `LOCKED` 失败。
+   * @effect write
+   * @idempotent
+   */
+  lock(params: LockParams): void;
+
+  /**
+   * Remove the lock that `playlist.lock` placed on a playlist. A playlist without a lock is left
+   * as it is; a lock placed by another component fails with `LOCKED`.
+   * @zh 解除 `playlist.lock` 给播放列表加的锁。列表没有锁时保持不变；锁由其他组件所加时以 `LOCKED` 失败。
+   * @effect write
+   * @idempotent
+   */
+  unlock(params: UnlockParams): void;
+
+  /**
    * List the playlist columns that foobar2000 and the installed components define for the
    * Default UI playlist view.
    * @zh 列出 foobar2000 与已装组件为默认界面播放列表视图定义的列。
@@ -241,36 +272,40 @@ export interface Api {
   getAvailableColumns(): GetAvailableColumnsResult;
 
   /**
-   * Sort a playlist by a Title Formatting pattern, saving an undo point first. A locked playlist
-   * fails with `LOCKED`.
-   * @zh 按 Title Formatting 模式给播放列表排序，事先保存撤销点。已上锁的列表以 `LOCKED` 失败。
+   * Sort a playlist by a Title Formatting pattern, saving an undo point first. Fails with `LOCKED`
+   * when the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses
+   * the change.
+   * @zh 按 Title Formatting 模式给播放列表排序，事先保存撤销点。列表拦下重排（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
    * @effect destructive
    * @idempotent
    */
   sort(params: SortParams): void;
 
   /**
-   * Put a playlist's tracks in random order, saving an undo point first. A locked playlist fails
-   * with `LOCKED`.
-   * @zh 把播放列表的曲目打乱成随机顺序，事先保存撤销点。已上锁的列表以 `LOCKED` 失败。
+   * Put a playlist's tracks in random order, saving an undo point first. Fails with `LOCKED` when
+   * the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the
+   * change.
+   * @zh 把播放列表的曲目打乱成随机顺序，事先保存撤销点。列表拦下重排（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
    * @effect destructive
    */
   shuffle(params: ShuffleParams): void;
 
   /**
-   * Reverse the order of a playlist's tracks, saving an undo point first. A locked playlist fails
-   * with `LOCKED`.
-   * @zh 反转播放列表中的曲目顺序，操作前自动保存撤销历史。若目标列表已锁定，以 `LOCKED` 失败。
+   * Reverse the order of a playlist's tracks, saving an undo point first. Fails with `LOCKED` when
+   * the playlist blocks reordering, as `playlist.getLockInfo` reports, or its lock refuses the
+   * change.
+   * @zh 反转播放列表中的曲目顺序，事先保存撤销点。列表拦下重排（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
    * @effect destructive
    */
   reverse(params: ReverseParams): void;
 
   /**
    * Reorder a playlist's tracks, saving an undo point first: `newOrder[i]` is the current row of
-   * the track that moves to row `i`. A locked playlist fails with `LOCKED`, a list whose length is
-   * not the track count or that names a row twice with `INVALID_PARAMS`, an entry past the last
-   * row with `INVALID_INDEX`.
-   * @zh 重排播放列表的曲目，事先保存撤销点：`newOrder[i]` 是移到第 `i` 行的那首曲目的当前行号。已上锁的列表以 `LOCKED` 失败，长度与曲目数不同或同一行出现两次时以 `INVALID_PARAMS` 失败，某一项超出最后一行时以 `INVALID_INDEX` 失败。
+   * the track that moves to row `i`. Fails with `LOCKED` when the playlist blocks reordering, as
+   * `playlist.getLockInfo` reports, or its lock refuses the change, with `INVALID_PARAMS` for a
+   * list whose length is not the track count or that names a row twice, and with `INVALID_INDEX`
+   * for an entry past the last row.
+   * @zh 重排播放列表的曲目，事先保存撤销点：`newOrder[i]` 是移到第 `i` 行的那首曲目的当前行号。列表拦下重排（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败，长度与曲目数不同或同一行出现两次时以 `INVALID_PARAMS` 失败，某一项超出最后一行时以 `INVALID_INDEX` 失败。
    * @effect destructive
    */
   reorder(params: ReorderParams): ReorderResult;
@@ -317,26 +352,29 @@ export interface Api {
   deselectAll(params: DeselectAllParams): void;
 
   /**
-   * Remove rows from a playlist, saving an undo point first. Rows past the last one are ignored;
-   * a negative row fails with `INVALID_PARAMS`. A locked playlist fails with `LOCKED`.
-   * @zh 从播放列表移除行，事先保存撤销点。超出最后一行的行号忽略，负数行号以 `INVALID_PARAMS` 失败。已上锁的列表以 `LOCKED` 失败。
+   * Remove rows from a playlist, saving an undo point first. Rows past the last one are ignored; a
+   * negative row fails with `INVALID_PARAMS`. Fails with `LOCKED` when the playlist blocks removing
+   * tracks, as `playlist.getLockInfo` reports, or its lock refuses the change.
+   * @zh 从播放列表移除行，事先保存撤销点。超出最后一行的行号忽略，负数行号以 `INVALID_PARAMS` 失败。列表拦下删除曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
    * @effect destructive
    */
   removeTracks(params: RemoveTracksParams): RemoveTracksResult;
 
   /**
-   * Remove the selected rows from a playlist, saving an undo point first. A locked playlist fails
-   * with `LOCKED`.
-   * @zh 从播放列表移除选中的行，事先保存撤销点。已上锁的列表以 `LOCKED` 失败。
+   * Remove the selected rows from a playlist, saving an undo point first. Fails with `LOCKED` when
+   * the playlist blocks removing tracks, as `playlist.getLockInfo` reports, or its lock refuses the
+   * change.
+   * @zh 从播放列表移除选中的行，事先保存撤销点。列表拦下删除曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
    * @effect destructive
    */
   removeSelectedTracks(params: RemoveSelectedTracksParams): void;
 
   /**
    * Move the selected rows of a playlist by `delta` positions, saving an undo point first. When
-   * `items` is specified, it replaces the current selection before moving, and the caller's own selection is lost. A locked playlist fails
-   * with `LOCKED`.
-   * @zh 将播放列表中选中的曲目平移 `delta` 个位置，操作前自动保存撤销历史。若指定 `items`，移动前先用这些行替换现有选区，调用方原有的选区随之丢失。若目标列表已锁定，以 `LOCKED` 失败。
+   * `items` is specified, it replaces the current selection before moving, and the caller's own
+   * selection is lost. Fails with `LOCKED` when the playlist blocks reordering, as
+   * `playlist.getLockInfo` reports, or its lock refuses the change.
+   * @zh 将播放列表中选中的曲目平移 `delta` 个位置，事先保存撤销点。若指定 `items`，移动前先用这些行替换现有选区，调用方原有的选区随之丢失。列表拦下重排（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
    * @effect destructive
    */
   moveTracks(params: MoveTracksParams): MoveTracksResult;
@@ -389,8 +427,9 @@ export interface Api {
    * Insert tracks at a position of a playlist, saving an undo point first. Each entry of `handles`
    * is a path with an optional `|subsong:N` suffix, or `{ path, subsong }`; entries that are
    * neither, or that name nothing, are counted in `invalidCount`. When none is usable the call
-   * fails with `NOT_FOUND`. A locked playlist fails with `LOCKED`.
-   * @zh 在播放列表的某个位置插入曲目，事先保存撤销点。`handles` 的每一项是路径（可带 `|subsong:N` 后缀）或 `{ path, subsong }`；两者都不是或指不到任何东西的项计入 `invalidCount`。一项都不可用时以 `NOT_FOUND` 失败。已上锁的列表以 `LOCKED` 失败。
+   * fails with `NOT_FOUND`. Fails with `LOCKED` when the playlist blocks adding tracks, as
+   * `playlist.getLockInfo` reports, or its lock refuses the change.
+   * @zh 在播放列表的某个位置插入曲目，事先保存撤销点。`handles` 的每一项是路径（可带 `|subsong:N` 后缀）或 `{ path, subsong }`；两者都不是或指不到任何东西的项计入 `invalidCount`。一项都不可用时以 `NOT_FOUND` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
    * @effect write
    */
   insertTracks(params: InsertTracksParams): InsertTracksResult;
@@ -401,31 +440,33 @@ export interface Api {
    * dropped and the rows are sorted by the user's incoming-item order, so they do not keep the
    * given order (`playlist.addPathsSequential` does). Entries longer than 2048 characters, and
    * entries that resolve to nothing, are counted in `invalidCount`. When nothing is added the call
-   * fails with `NOT_FOUND`. A locked playlist fails with `LOCKED`. foobar2000 can show a progress
+   * fails with `NOT_FOUND`. Fails with `LOCKED` when the playlist blocks adding tracks, as
+   * `playlist.getLockInfo` reports, or its lock refuses the change. foobar2000 can show a progress
    * dialog while it resolves the paths, and the playlist is looked up again afterwards: moved
    * meanwhile, the tracks still go into it and `playlist` in the result is its new index; removed
    * meanwhile, the call fails with `OPERATION_FAILED`.
-   * @zh 把文件、文件夹或 URL 追加到播放列表，事先保存撤销点。foobar2000 按它自己的「添加文件」处理这批路径：展开文件夹与播放列表文件、去掉重复项，并按用户设置的新增项顺序排序，所以不保持传入顺序（要保序用 `playlist.addPathsSequential`）。超过 2048 个字符的项与解析不出任何曲目的项计入 `invalidCount`。一首都没加上时以 `NOT_FOUND` 失败。已上锁的列表以 `LOCKED` 失败。foobar2000 解析路径时可能显示进度框，解析完会重新查找这张列表：期间被挪动，曲目照样加进它，结果里的 `playlist` 是它的新索引；期间被删掉，以 `OPERATION_FAILED` 失败。
+   * @zh 把文件、文件夹或 URL 追加到播放列表，事先保存撤销点。foobar2000 按它自己的「添加文件」处理这批路径：展开文件夹与播放列表文件、去掉重复项，并按用户设置的新增项顺序排序，所以不保持传入顺序（要保序用 `playlist.addPathsSequential`）。超过 2048 个字符的项与解析不出任何曲目的项计入 `invalidCount`。一首都没加上时以 `NOT_FOUND` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。foobar2000 解析路径时可能显示进度框，解析完会重新查找这张列表：期间被挪动，曲目照样加进它，结果里的 `playlist` 是它的新索引；期间被删掉，以 `OPERATION_FAILED` 失败。
    * @effect write
    */
   addPaths(params: AddPathsParams): AddPathsResult;
 
   /**
    * Append tracks to a playlist, saving an undo point first. `handles` takes the same entries as
-   * `playlist.insertTracks`; when none is usable the call fails with `NOT_FOUND`. A locked playlist
-   * fails with `LOCKED`.
-   * @zh 把曲目追加到播放列表，事先保存撤销点。`handles` 的项与 `playlist.insertTracks` 相同；一项都不可用时以 `NOT_FOUND` 失败。已上锁的列表以 `LOCKED` 失败。
+   * `playlist.insertTracks`; when none is usable the call fails with `NOT_FOUND`. Fails with
+   * `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports, or its lock
+   * refuses the change.
+   * @zh 把曲目追加到播放列表，事先保存撤销点。`handles` 的项与 `playlist.insertTracks` 相同；一项都不可用时以 `NOT_FOUND` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。
    * @effect write
    */
   addHandles(params: AddHandlesParams): AddHandlesResult;
 
   /**
-   * Append paths to a playlist in the given order, saving an undo point first; a path that
-   * expands to several tracks (a folder, a cue sheet) keeps its place. Entries longer than 2048
-   * characters, and entries that resolve to nothing, are skipped. A locked playlist fails with
-   * `LOCKED`. A playlist moved or removed while the paths are resolved is handled as in
-   * `playlist.addPaths`.
-   * @zh 按传入顺序把路径追加到播放列表，事先保存撤销点；展开成多首曲目的路径（文件夹、cue）占住它自己的位置。超过 2048 个字符的项与解析不出任何曲目的项跳过。已上锁的列表以 `LOCKED` 失败。解析路径期间列表被挪动或删掉时，处理同 `playlist.addPaths`。
+   * Append paths to a playlist in the given order, saving an undo point first; a path that expands
+   * to several tracks (a folder, a cue sheet) keeps its place. Entries longer than 2048 characters,
+   * and entries that resolve to nothing, are skipped. Fails with `LOCKED` when the playlist blocks
+   * adding tracks, as `playlist.getLockInfo` reports, or its lock refuses the change. A playlist
+   * moved or removed while the paths are resolved is handled as in `playlist.addPaths`.
+   * @zh 按传入顺序把路径追加到播放列表，事先保存撤销点；展开成多首曲目的路径（文件夹、cue）占住它自己的位置。超过 2048 个字符的项与解析不出任何曲目的项跳过。列表拦下添加曲目（见 `playlist.getLockInfo`）或锁拒绝这次改动时以 `LOCKED` 失败。解析路径期间列表被挪动或删掉时，处理同 `playlist.addPaths`。
    * @effect write
    */
   addPathsSequential(params: AddPathsSequentialParams): AddPathsSequentialResult;
@@ -435,25 +476,26 @@ export interface Api {
    * `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs
    * are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are
    * expanded in the background. Entries that are empty or longer than 2048 characters are counted
-   * in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. A locked
-   * playlist fails with `LOCKED`. The expanded tracks go into the same playlist even if it was
-   * moved meanwhile; if it was removed or locked meanwhile they are dropped.
-   * @zh 开始向播放列表追加路径，不等它完成：调用返回一张回执，完成情况由带同一 `operationId` 的 `playlist:addComplete` 报告。普通文件与 URL 在调用返回前就已加入；播放列表文件（`.pls`、`.m3u`、`.cue` 等）在后台展开。为空或超过 2048 个字符的项计入 `invalidCount`；一项都不剩时以 `INVALID_PARAMS` 失败。已上锁的列表以 `LOCKED` 失败。展开出的曲目加进同一张列表，期间它被挪动也一样；期间它被删掉或上锁，这些曲目就丢弃。
+   * in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. Fails with
+   * `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports. The
+   * expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed
+   * meanwhile, or its lock refuses them, they are dropped.
+   * @zh 开始向播放列表追加路径，不等它完成：调用返回一张回执，完成情况由带同一 `operationId` 的 `playlist:addComplete` 报告。普通文件与 URL 在调用返回前就已加入；播放列表文件（`.pls`、`.m3u`、`.cue` 等）在后台展开。为空或超过 2048 个字符的项计入 `invalidCount`；一项都不剩时以 `INVALID_PARAMS` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）时以 `LOCKED` 失败。展开出的曲目加进同一张列表，期间它被挪动也一样；期间它被删掉，或锁拒绝加入，这些曲目就丢弃。
    */
   addPathsAsync(params: AddPathsAsyncParams): AddPathsAsyncResult;
 
   /**
-   * Replace the whole content of a playlist and play it: stop playback, clear the playlist
-   * (saving an undo point), add the paths in the given order as `playlist.addPathsSequential`
-   * does, make the playlist active and play or focus `playIndex`. Unlike `playlist.addPaths`,
-   * duplicates are kept and the user's incoming-item order is not applied. Entries longer than
-   * 2048 characters, and entries that resolve to nothing, are skipped. When nothing could be
-   * added the call fails with `NOT_FOUND`,
-   * and the playlist stays empty. A locked playlist fails with `LOCKED` before anything changes.
-   * The paths are resolved after the clear, as in `playlist.addPaths`: a playlist moved meanwhile
-   * is still the one filled and played; one removed meanwhile fails with `OPERATION_FAILED`, and
-   * one locked meanwhile fails with `LOCKED` and stays empty.
-   * @zh 替换播放列表的全部内容并播放：停止播放，清空列表（保存撤销点），像 `playlist.addPathsSequential` 那样按传入顺序加入路径，把列表设为活动列表，再播放或聚焦 `playIndex`。与 `playlist.addPaths` 不同，重复项保留，也不按用户设置的新增项顺序排序。超过 2048 个字符的项与解析不出任何曲目的项跳过。一首都没加上时以 `NOT_FOUND` 失败，列表保持为空。已上锁的列表在任何改动之前以 `LOCKED` 失败。路径在清空之后解析，处理同 `playlist.addPaths`：期间被挪动的列表照样被填充和播放；期间被删掉时以 `OPERATION_FAILED` 失败；期间被上锁时以 `LOCKED` 失败，列表保持为空。
+   * Replace the playlist in the order of `paths`, activate it and play or focus `playIndex`.
+   * Duplicates are kept, as in `playlist.addPathsSequential`. By default the host stops playback
+   * first. Set `stopFirst` to `false` to skip that step.
+   * If the lock blocks removal or insertion, the call fails with `LOCKED` before any change.
+   * If clearing fails with `LOCKED`, the tracks remain but playback may have stopped.
+   * The host saves an undo point and clears the playlist before resolving paths. It skips entries
+   * over 2048 characters and paths that yield no tracks. If no tracks resolve, the call fails
+   * with `NOT_FOUND` and the playlist stays empty. If the playlist moves during resolution, it
+   * remains the target. Removing it causes `OPERATION_FAILED`. If a lock refuses insertion after
+   * the clear, the call fails with `LOCKED` and the playlist stays empty.
+   * @zh 按 `paths` 的顺序替换播放列表内容，激活列表并播放或聚焦 `playIndex` 指定的行。与 `playlist.addPathsSequential` 一样保留重复项。默认先停止播放，设为 `stopFirst: false` 可跳过这一步。若锁禁止删除或添加曲目，调用在任何改动前以 `LOCKED` 失败。若锁在清空时拒绝操作，调用以 `LOCKED` 失败，原曲目保留，但播放可能已经停止。宿主先保存撤销点并清空列表，再解析路径。超过 2048 个字符或无法解析出曲目的路径会被跳过。若未解析出任何曲目，调用以 `NOT_FOUND` 失败，列表保持为空。解析期间列表移动后仍是操作目标。若列表已删除，调用以 `OPERATION_FAILED` 失败。若清空后锁拒绝添加曲目，调用以 `LOCKED` 失败，列表保持为空
    * @effect destructive
    */
   replaceAllAndPlay(params: ReplaceAllAndPlayParams): ReplaceAllAndPlayResult;
@@ -607,6 +649,15 @@ export interface Events {
    * @delivery broadcast
    */
   lockChanged: LockChangedPayload;
+
+  /**
+   * A playlist's `canUndo` or `canRedo` changed. The host checks after each change to the
+   * playlist's tracks, including changes made by foobar2000 or other components, and sends this
+   * event after the events for those changes.
+   * @zh 播放列表的 `canUndo` 或 `canRedo` 发生了变化。宿主在列表曲目每次变动后检查，包括 foobar2000 或其他组件造成的变动。本事件在这些变动的事件之后发出。
+   * @delivery broadcast
+   */
+  undoStateChanged: UndoStateChangedPayload;
 
   /**
    * An accepted native autoplaylist editor call returned or failed. Sent at most once per
@@ -780,6 +831,12 @@ interface PlaylistInfo {
    */
   isLocked: boolean;
   /**
+   * Whether the playlist allows reordering its tracks: `reorder` is absent from its
+   * `blockedOperations` in `playlist.getLockInfo`. `true` when it carries no lock.
+   * @zh 播放列表是否允许重排曲目，即 `playlist.getLockInfo` 的 `blockedOperations` 里没有 `reorder`。不带锁时为 `true`。
+   */
+  canReorder: boolean;
+  /**
    * Whether the playlist is an autoplaylist, as `playlist.isAutoplaylist` reports it.
    * @zh 是否为自动播放列表，口径同 `playlist.isAutoplaylist`。
    */
@@ -883,6 +940,12 @@ interface GetActiveResult {
    */
   isLocked?: boolean;
   /**
+   * Whether it allows reordering its tracks: `reorder` is absent from its `blockedOperations` in
+   * `playlist.getLockInfo`. `true` when it carries no lock.
+   * @zh 它是否允许重排曲目，即 `playlist.getLockInfo` 的 `blockedOperations` 里没有 `reorder`。不带锁时为 `true`。
+   */
+  canReorder?: boolean;
+  /**
    * Total length of its tracks in seconds; tracks of unknown length count as `0`.
    * @zh 曲目总时长，单位秒；时长未知的曲目按 `0` 计。
    */
@@ -937,6 +1000,12 @@ interface GetPlayingResult {
    * @zh 它是否带锁。
    */
   isLocked?: boolean;
+  /**
+   * Whether it allows reordering its tracks: `reorder` is absent from its `blockedOperations` in
+   * `playlist.getLockInfo`. `true` when it carries no lock.
+   * @zh 它是否允许重排曲目，即 `playlist.getLockInfo` 的 `blockedOperations` 里没有 `reorder`。不带锁时为 `true`。
+   */
+  canReorder?: boolean;
   /**
    * Total length of its tracks in seconds; tracks of unknown length count as `0`.
    * @zh 曲目总时长，单位秒；时长未知的曲目按 `0` 计。
@@ -1128,6 +1197,37 @@ interface RedoParams {
    */
   playlist?: Int;
   playlistGuid?: PlaylistGuid;
+}
+
+interface GetUndoStateParams {
+  /**
+   * Index of the playlist; omitted, the active playlist. An index past the last playlist fails
+   * with `INVALID_INDEX`; with this omitted and no active playlist the call fails with
+   * `NO_ACTIVE_ITEM`.
+   * @zh 播放列表的索引；省略时为活动播放列表。超出最后一个播放列表的索引以 `INVALID_INDEX` 失败；省略且没有活动播放列表时以 `NO_ACTIVE_ITEM` 失败。
+   * @minimum 0
+   */
+  playlist?: Int;
+  playlistGuid?: PlaylistGuid;
+}
+
+interface GetUndoStateResult {
+  /**
+   * Index of the playlist.
+   * @zh 播放列表的索引。
+   */
+  playlist: Int;
+  playlistGuid: ReportedPlaylistGuid;
+  /**
+   * Whether the playlist has a change to undo.
+   * @zh 播放列表是否有可撤销的改动。
+   */
+  canUndo: boolean;
+  /**
+   * Whether the playlist has a change to redo.
+   * @zh 播放列表是否有可重做的改动。
+   */
+  canRedo: boolean;
 }
 
 interface IsAutoplaylistParams {
@@ -1605,6 +1705,65 @@ interface GetLockInfoResult {
    * @zh 它是否带锁。
    */
   isLocked: boolean;
+  /**
+   * Whether it allows reordering its tracks: `reorder` is absent from its `blockedOperations` in
+   * `playlist.getLockInfo`. `true` when it carries no lock.
+   * @zh 它是否允许重排曲目，即 `playlist.getLockInfo` 的 `blockedOperations` 里没有 `reorder`。不带锁时为 `true`。
+   */
+  canReorder: boolean;
+  /**
+   * Operations covered by the playlist lock. Empty for an unlocked playlist. `replace` means
+   * replacing a track in place. With `defaultAction`, the lock can handle a track's default
+   * action or let normal playback proceed. Only the host can change tracks on the `jitQueue`
+   * shadow playlist and `__webview_restore__` playlists, so these also block `add`, `remove`,
+   * `reorder` and `replace`.
+   * @zh 播放列表锁控制的操作。未加锁时为空数组。`replace` 表示原位替换曲目。`defaultAction` 表示锁可以接管曲目的默认动作，也可以允许正常播放。`jitQueue` 影子列表和 `__webview_restore__` 列表的曲目仅由宿主修改，因此还会禁止 `add`、`remove`、`reorder` 和 `replace`
+   */
+  blockedOperations: PlaylistLockOperation[];
+  /**
+   * Whether the lock was placed by `playlist.lock`, so that `playlist.unlock` can remove it.
+   * @zh 锁是否由 `playlist.lock` 所加，因而能用 `playlist.unlock` 解除。
+   */
+  pageLock: boolean;
+}
+
+type PlaylistLockOperation =
+  | 'add'
+  | 'remove'
+  | 'reorder'
+  | 'replace'
+  | 'rename'
+  | 'removePlaylist'
+  | 'defaultAction';
+
+interface LockParams {
+  /**
+   * Index of the playlist to lock. An index past the last playlist fails with `INVALID_INDEX`.
+   * Give this or `playlistGuid`; with neither the call fails with `INVALID_PARAMS`.
+   * @zh 要加锁的播放列表的索引。超出最后一个播放列表的索引以 `INVALID_INDEX` 失败。给它或 `playlistGuid` 之一；两个都没给时以 `INVALID_PARAMS` 失败。
+   * @minimum 0
+   */
+  playlist?: Int;
+  playlistGuid?: PlaylistGuid;
+  /**
+   * Operations to refuse, among `add`, `remove`, `reorder`, `replace`, `rename` and
+   * `removePlaylist`, named as in `blockedOperations` of `playlist.getLockInfo`; omitted, all six.
+   * Any other value fails with `INVALID_PARAMS`.
+   * @zh 要拒绝的操作，取 `add`、`remove`、`reorder`、`replace`、`rename` 与 `removePlaylist`，名称与 `playlist.getLockInfo` 的 `blockedOperations` 相同；省略时为全部六种。其他取值以 `INVALID_PARAMS` 失败。
+   * @minItems 1
+   */
+  operations?: string[];
+}
+
+interface UnlockParams {
+  /**
+   * Index of the playlist to unlock. An index past the last playlist fails with `INVALID_INDEX`.
+   * Give this or `playlistGuid`; with neither the call fails with `INVALID_PARAMS`.
+   * @zh 要解锁的播放列表的索引。超出最后一个播放列表的索引以 `INVALID_INDEX` 失败。给它或 `playlistGuid` 之一；两个都没给时以 `INVALID_PARAMS` 失败。
+   * @minimum 0
+   */
+  playlist?: Int;
+  playlistGuid?: PlaylistGuid;
 }
 
 interface IsLockedParams {
@@ -2075,6 +2234,24 @@ interface InsertTracksParams {
    */
   handles: Json[];
   expectedVersion?: ExpectedContentVersion;
+  /**
+   * Clear the playlist's previous selection once the tracks are inserted.
+   * @zh 插入后清除播放列表原有的选区。
+   * @default false
+   */
+  clearSelection?: boolean;
+  /**
+   * Select the inserted rows.
+   * @zh 选中新插入的行。
+   * @default false
+   */
+  selectInserted?: boolean;
+  /**
+   * Focus the first inserted row, without activating the playlist or starting playback.
+   * @zh 把焦点移到第一条新插入的行，不激活播放列表，也不开始播放。
+   * @default false
+   */
+  focusInserted?: boolean;
 }
 
 interface InsertTracksResult {
@@ -2192,6 +2369,24 @@ interface AddHandlesParams {
    * @pathKey path
    */
   handles: Json[];
+  /**
+   * Clear the playlist's previous selection once the tracks are inserted.
+   * @zh 插入后清除播放列表原有的选区。
+   * @default false
+   */
+  clearSelection?: boolean;
+  /**
+   * Select the inserted rows.
+   * @zh 选中新插入的行。
+   * @default false
+   */
+  selectInserted?: boolean;
+  /**
+   * Focus the first inserted row, without activating the playlist or starting playback.
+   * @zh 把焦点移到第一条新插入的行，不激活播放列表，也不开始播放。
+   * @default false
+   */
+  focusInserted?: boolean;
 }
 
 interface AddHandlesResult {
@@ -2505,9 +2700,10 @@ interface GetSelectedTracksResult {
 
 interface GetGroupRunsParams {
   /**
-   * One or two Title Formatting patterns; the second sub-groups each run.
-   * @zh 一个或两个 Title Formatting 模式；第二个在每个游程内再分组。
+   * Title Formatting patterns. The second pattern groups tracks within each run.
+   * @zh 用于分组的标题格式表达式。第二个表达式在每个游程内再分组。
    * @minItems 1
+   * @maxItems 2
    */
   patterns: string[];
   /**
@@ -2869,6 +3065,25 @@ interface LockChangedPayload {
   locked: boolean;
 }
 
+interface UndoStateChangedPayload {
+  /**
+   * Index of the playlist.
+   * @zh 播放列表的序号。
+   */
+  playlist: Int;
+  playlistGuid: ReportedPlaylistGuid;
+  /**
+   * Whether the playlist has a change to undo now.
+   * @zh 播放列表现在是否有可撤销的改动。
+   */
+  canUndo: boolean;
+  /**
+   * Whether the playlist has a change to redo now.
+   * @zh 播放列表现在是否有可重做的改动。
+   */
+  canRedo: boolean;
+}
+
 interface AddCompletePayload {
   /**
    * Id from the call's answer.
@@ -2896,15 +3111,15 @@ interface AddCompletePayload {
    */
   status: 'completed' | 'partial' | 'failed' | 'cancelled';
   /**
-   * Why tracks were dropped: the playlist was removed (`targetRemoved`) or locked (`locked`)
-   * before they could be added. Present with `partial` and `failed`.
-   * @zh 曲目被丢弃的原因：加入之前列表被删掉（`targetRemoved`）或上锁（`locked`）。`status` 为 `partial`、`failed` 时才有。
+   * Why tracks were dropped: the playlist was removed before they could be added
+   * (`targetRemoved`), or its lock refused them (`locked`). Present with `partial` and `failed`.
+   * @zh 曲目被丢弃的原因：加入之前列表被删掉（`targetRemoved`），或列表的锁拒绝加入（`locked`）。`status` 为 `partial`、`failed` 时才有。
    */
   reason?: 'targetRemoved' | 'locked';
   /**
    * Tracks added, after expanding playlists and cue sheets. Tracks dropped because the playlist
-   * was removed or locked before the expansion finished are not counted.
-   * @zh 展开播放列表与 cue 之后加入的曲目数。展开完成前列表被删掉或上锁而丢弃的曲目不计入。
+   * was removed, or its lock refused them, are not counted.
+   * @zh 展开播放列表与 cue 之后加入的曲目数。因列表被删掉或锁拒绝加入而丢弃的曲目不计入。
    */
   addedCount: Int;
   /**

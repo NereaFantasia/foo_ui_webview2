@@ -72,6 +72,8 @@ inline bool ParseKeyString(const std::string& keyStr, UINT& modifiers, UINT& vk)
         {"HOME", VK_HOME}, {"END", VK_END},
         {"PAGEUP", VK_PRIOR}, {"PAGEDOWN", VK_NEXT},
         {"UP", VK_UP}, {"DOWN", VK_DOWN}, {"LEFT", VK_LEFT}, {"RIGHT", VK_RIGHT},
+        // KeyboardEvent.key 对方向键的叫法
+        {"ARROWUP", VK_UP}, {"ARROWDOWN", VK_DOWN}, {"ARROWLEFT", VK_LEFT}, {"ARROWRIGHT", VK_RIGHT},
 
         // Media keys
         {"PLAYPAUSE", VK_MEDIA_PLAY_PAUSE}, {"MEDIASTOP", VK_MEDIA_STOP},

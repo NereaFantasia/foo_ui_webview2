@@ -80,7 +80,7 @@ PlaybackCallback (src/callbacks) ──> api::emit::Broadcast<…>（src/api/Eve
 
 ### 4. 路径安全 6 档
 
-`SecurityLevel`（`None / Read / Write / MediaRead / MediaWrite / FileWrite`）对应 `domain/PathSecurity.h` 的不同校验函数，在桥接分发前按声明统一拦截。
+`SecurityLevel`（`None / Read / Write / MediaRead / MediaWrite / FileWrite / FileRemove`）对应 `domain/PathSecurity.h` 的不同校验函数，在桥接分发前按声明统一拦截。
 
 ### 5. 插件扩展
 

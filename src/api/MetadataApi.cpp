@@ -34,6 +34,7 @@
 #include <random>
 #include <set>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 #include "core/WebViewContext.h"
@@ -207,8 +208,9 @@ static ArtworkOutcome EmbedArtworkInternal(const std::string& path,
                                            const std::vector<uint8_t>& bytes,
                                            const std::string& type) {
   try {
+    // Pictures belong to the file, so a subsong suffix selects the whole container.
     pfc::string8 canonicalPath;
-    filesystem::g_get_canonical_path(path.c_str(), canonicalPath);
+    filesystem::g_get_canonical_path(SubsongUtils::ParseSubsongPath(path).first.c_str(), canonicalPath);
 
     if (!album_art_editor::g_is_supported_path(canonicalPath.c_str())) {
       return api::Fail("Album art editing not supported for this file format",
@@ -297,6 +299,9 @@ static ArtworkOutcome SaveArtworkToDirectory(const std::string& audioPath,
     out.write(reinterpret_cast<const char*>(bytes.data()),
               static_cast<std::streamsize>(bytes.size()));
     out.close();
+    if (out.fail()) {
+      return api::Fail("Failed to write artwork file", ApiErrorCode::OPERATION_FAILED);
+    }
 
     LOG("metadata.embedArtwork: Saved %zu bytes of %s art to %s",
         bytes.size(), type.c_str(), WideToUtf8(outputPath).c_str());
@@ -376,8 +381,7 @@ static json CollectFlatMetadata(const file_info &info, const metadb_handle_ptr& 
   return CollectFlatMetadataFromInfo(info, handle->get_filesize());
 }
 
-// 从路径解析 CUE subsong 索引
-// 支持三种格式: cueIndex 参数 > |subsong:N > #N
+// 曲目路径与 cueIndex 的解析规则见 fb2k_paths::SplitLegacyTrackPath，序号收窄为 int
 struct SubsongParseResult {
   std::string cleanPath;
   int subsongIndex = 0;
@@ -385,46 +389,9 @@ struct SubsongParseResult {
 
 static SubsongParseResult ParseSubsongIndex(const std::string &path,
                                             int explicitCueIndex) {
-  // Always strip |subsong:N from cleanPath first
-  // (g_get_canonical_path must never receive a path with |subsong:N)
-  std::string cleanPath = path;
-  int pathSubsong = 0;
-
-  size_t pipePos = path.find("|subsong:");
-  if (pipePos != std::string::npos) {
-    cleanPath = path.substr(0, pipePos);
-    try {
-      pathSubsong = std::stoi(path.substr(pipePos + 9));
-    } catch (...) {
-      pathSubsong = 0;
-    }
-  }
-
-  if (explicitCueIndex >= 0) {
-    return {cleanPath, explicitCueIndex};
-  }
-
-  if (pipePos != std::string::npos) {
-    return {cleanPath, pathSubsong};
-  }
-
-  // #N 格式 (向后兼容)
-  size_t hashPos = path.rfind('#');
-  if (hashPos == std::string::npos || hashPos >= path.length() - 1) {
-    return {path, 0};
-  }
-
-  std::string indexStr = path.substr(hashPos + 1);
-  if (indexStr.empty() ||
-      !std::all_of(indexStr.begin(), indexStr.end(), ::isdigit)) {
-    return {path, 0};
-  }
-
-  try {
-    return {path.substr(0, hashPos), std::stoi(indexStr)};
-  } catch (...) {
-    return {path, 0};
-  }
+  fb2k_paths::LegacyTrackPath parts =
+      fb2k_paths::SplitLegacyTrackPath(path, explicitCueIndex);
+  return {std::move(parts.path), static_cast<int>(parts.subsong)};
 }
 
 // 标签值类型分发 — 按 JSON 类型分类到 set/remove
@@ -523,93 +490,45 @@ static int ExtractTrackNumberFromFilename(const std::string &filename) {
   return ExtractWrappedTrackNumber(filename);
 }
 
-static contextmenu_node *FindNamedPopupChild(contextmenu_node *parent,
-                                             const char *utf8Fragment,
-                                             const char *asciiFragment,
-                                             std::string &matchedName) {
-  if (!parent) {
-    return nullptr;
-  }
+// foo_playcount 的「Rating」命令，GUID 不随界面语言变化。子项按位置排列：第 0 项清除评分，
+// 第 1–5 项设为对应分数
+constexpr GUID kPlaycountRatingCommand = {
+    0x15d9655c, 0xf6de, 0x4b98, {0x89, 0x42, 0xa9, 0xda, 0xe2, 0xf9, 0xad, 0x75}};
 
-  for (t_size index = 0; index < parent->get_num_children(); index++) {
-    contextmenu_node *child = parent->get_child(index);
-    if (!child || !child->get_name() ||
-        child->get_type() != contextmenu_item_node::TYPE_POPUP) {
-      continue;
-    }
-
-    std::string childName = child->get_name();
-    const bool matchedUtf8 = utf8Fragment && childName.find(utf8Fragment) != std::string::npos;
-    const bool matchedAscii = asciiFragment &&
-                              (childName == asciiFragment ||
-                               childName.find(asciiFragment) != std::string::npos);
-    if (!matchedUtf8 && !matchedAscii) {
-      continue;
-    }
-
-    matchedName = childName;
-    return child;
-  }
-
-  return nullptr;
-}
-
-// Runs the rating command under a foo_playcount "Rating" popup and reports the
-// menu path that ran; nullopt when the popup is missing, the entry is not a
-// command, or executing it threw.
-static std::optional<std::string> ExecuteRatingMenuNode(contextmenu_node *ratingMenu,
-                                                        const std::string &statsName,
-                                                        const std::string &ratingName,
-                                                        int rating) {
-  if (!ratingMenu) {
-    return std::nullopt;
-  }
-
-  const t_size targetIndex = rating == 0 ? 0 : static_cast<t_size>(rating);
-  if (targetIndex >= ratingMenu->get_num_children()) {
-    return std::nullopt;
-  }
-
-  contextmenu_node *targetItem = ratingMenu->get_child(targetIndex);
-  if (!targetItem ||
-      targetItem->get_type() != contextmenu_item_node::TYPE_COMMAND) {
-    return std::nullopt;
-  }
-
+// 经 foo_playcount 设置评分，返回执行的命令路径。没有这条命令、子项与上述排列不符或执行抛出异常时
+// 返回 nullopt
+static std::optional<std::string> RunPlaycountRating(const metadb_handle_list &items, int rating) {
   try {
-    targetItem->execute();
-    return statsName + "/" + ratingName + "/" +
-           (targetItem->get_name() ? targetItem->get_name()
-                                   : std::to_string(rating));
+    service_ptr_t<contextmenu_item> command;
+    t_uint32 index = 0;
+    if (!menu_item_resolver::g_resolve_context_command(kPlaycountRatingCommand, command, index)) {
+      return std::nullopt;
+    }
+    const GUID caller = contextmenu_item::caller_undefined;
+    const std::unique_ptr<contextmenu_item_node_root> root(command->instantiate_item(index, items, caller));
+    const auto position = static_cast<t_size>(rating);
+    if (!root || root->get_type() != contextmenu_item_node::TYPE_POPUP ||
+        position >= root->get_children_count()) {
+      return std::nullopt;
+    }
+    contextmenu_item_node *child = root->get_child(position);
+    pfc::string8 name;
+    unsigned flags = 0;
+    if (!child || child->get_type() != contextmenu_item_node::TYPE_COMMAND ||
+        !child->get_display_data(name, flags, items, caller)) {
+      return std::nullopt;
+    }
+    // 第 0 项的名字随界面语言变化，只核对 1–5 的数字名
+    if (rating > 0 && std::string(name.c_str()) != std::to_string(rating)) {
+      return std::nullopt;
+    }
+    child->execute(items, caller);
+    pfc::string8 commandName;
+    command->get_item_name(index, commandName);
+    return std::string(commandName.c_str()) + "/" + name.c_str();
   } catch (...) {
     return std::nullopt;
   }
-}
-
-// 通过 UTF-8 字节模式直接搜索上下文菜单中的评级项
-// 绕过源码编码与运行时编码的错配问题
-static std::optional<std::string> TryRatingViaUtf8Fallback(contextmenu_node *root, int rating) {
-  if (!root || root->get_type() != contextmenu_item_node::TYPE_POPUP) {
-    return std::nullopt;
-  }
-
-  // UTF-8: "播放统计" = E6 92 AD E6 94 BE E7 BB 9F E8 AE A1
-  //        "等级"     = E7 AD 89 E7 BA A7
-  const char *utf8_stats =
-      "\xE6\x92\xAD\xE6\x94\xBE\xE7\xBB\x9F\xE8\xAE\xA1";
-  const char *utf8_rating_menu = "\xE7\xAD\x89\xE7\xBA\xA7";
-
-  std::string statsName;
-  contextmenu_node *statsMenu =
-      FindNamedPopupChild(root, utf8_stats, "Playback Statist", statsName);
-  if (!statsMenu) {
-    return std::nullopt;
-  }
-
-  std::string ratingName;
-  contextmenu_node *ratingMenu =
-      FindNamedPopupChild(statsMenu, utf8_rating_menu, "Rating", ratingName);
-  return ExecuteRatingMenuNode(ratingMenu, statsName, ratingName, rating);
 }
 
 //==========================================================================
@@ -881,6 +800,43 @@ api::Result<md::WriteBatchResult> MetadataWriteBatch(const md::WriteBatchParams 
   return result;
 }
 
+api::Result<void> MetadataSetBrowseInfo(const md::SetBrowseInfoParams &p) {
+  struct Entry {
+    metadb_handle_ptr track;
+    file_info_impl info;
+  };
+  std::vector<Entry> entries;
+  entries.reserve(p.tracks.size());
+  for (size_t i = 0; i < p.tracks.size(); i++) {
+    const md::BrowseInfoEntry &track = p.tracks[i];
+    const std::string where = "tracks[" + std::to_string(i) + "]";
+    Entry entry;
+    for (const auto &[name, value] : track.fields) {
+      if (!file_info::g_is_valid_field_name(name.c_str())) {
+        return api::Fail("Invalid field name in " + where + ".fields: " + json(name).dump(),
+                         ApiErrorCode::INVALID_PARAMS,
+                         {{"details", json{{"param", where + ".fields"}}}});
+      }
+      if (!value.empty()) entry.info.meta_set(name.c_str(), value.c_str());
+    }
+    if (track.duration) entry.info.set_length(*track.duration);
+    entry.track = SubsongUtils::CreateTrackHandle(track.path);
+    if (!entry.track.is_valid()) {
+      return api::Fail("No track can be made from " + where + ".path", ApiErrorCode::INVALID_PARAMS,
+                       {{"details", json{{"param", where + ".path"}}}});
+    }
+    entries.push_back(std::move(entry));
+  }
+
+  // Browse info, not primary info: foobar2000 replaces primary info whenever it reads the file,
+  // and a forced primary hint would hide the file's own tags.
+  metadb_hint_list_v2::ptr hints = metadb_hint_list_v2::create();
+  const t_filetimestamp now = filetimestamp_from_system_timer();
+  for (const Entry &entry : entries) hints->add_hint_browse(entry.track, entry.info, now);
+  hints->on_done();
+  return api::Ok();
+}
+
 //==========================================================================
 // metadata.embedArtwork - Write artwork to a file or its sibling sidecar
 // Supports: front, back, disc, icon, artist
@@ -981,9 +937,9 @@ api::Result<md::RemoveEmbeddedArtResult> MetadataRemoveEmbeddedArt(
   const std::string &path = p.path;
 
   try {
-    // Convert path to canonical form (essential for Unicode paths)
+    // Same rule as EmbedArtworkInternal: the subsong suffix selects the container file.
     pfc::string8 canonicalPath;
-    filesystem::g_get_canonical_path(path.c_str(), canonicalPath);
+    filesystem::g_get_canonical_path(SubsongUtils::ParseSubsongPath(path).first.c_str(), canonicalPath);
 
     // Check if album_art_editor supports this file format
     if (!album_art_editor::g_is_supported_path(canonicalPath.c_str())) {
@@ -1432,144 +1388,11 @@ api::Result<api::rating::SetResult> RatingSet(const api::rating::SetParams &p) {
     return result;
   };
 
-  // Build rating menu path - supports multiple menu structures
-  // foo_playcount may place Rating menu at different locations depending on version:
-  // - Direct: "等级/X" or "Rating/X"
-  // - Nested: "播放统计信息/等级/X" or "Playback Statistics/Rating/X"
-  std::vector<std::string> pathVariants;
-  if (rating == 0) {
-    // Multiple variants for "clear rating" / "unset" menu item
-    // Based on screenshot: 播放统计信息 > 等级 > <未设置>
-    pathVariants = {
-        // Nested paths (confirmed from user's screenshot)
-        "播放统计信息/等级/<未设置>",
-        "播放统计信息/等级/<not set>",
-        "Playback Statistics/Rating/<not set>",
-        "Playback Statistics/Rating/<未设置>",
-        // Direct paths (fallback for some versions)
-        "等级/<未设置>",
-        "等级/<not set>",
-        "Rating/<not set>",
-    };
-  } else {
-    pathVariants = {
-        // Direct paths
-        std::string("等级/") + std::to_string(rating),
-        std::string("Rating/") + std::to_string(rating),
-        // Nested paths
-        std::string("播放统计信息/等级/") + std::to_string(rating),
-        std::string("Playback Statistics/Rating/") + std::to_string(rating),
-    };
-  }
-
-  // Create context menu manager
-  auto mgr = contextmenu_manager::g_create();
-  mgr->init_context(items, contextmenu_manager::flag_view_full);
-
-  contextmenu_node *root = mgr->get_root();
-  if (!root) {
-    return RatingWriteTag(items[0], rating, displayPath, "foo_playcount not available, written to file tag");
-  }
-
-  // Helper lambda to split path
-  auto splitPath = [](const std::string &path) -> std::vector<std::string> {
-    std::vector<std::string> parts;
-    std::stringstream ss(path);
-    std::string segment;
-    while (std::getline(ss, segment, '/')) {
-      if (!segment.empty()) {
-        parts.push_back(segment);
-      }
-    }
-    return parts;
-  };
-
-  // Helper lambda to find node by path
-  std::function<contextmenu_node *(contextmenu_node *,
-                                   const std::vector<std::string> &, size_t)>
-      findNode;
-  findNode = [&findNode](contextmenu_node *node,
-                         const std::vector<std::string> &pathParts,
-                         size_t index) -> contextmenu_node * {
-    if (!node || index >= pathParts.size())
-      return nullptr;
-
-    if (node->get_type() != contextmenu_item_node::TYPE_POPUP) {
-      return nullptr;
-    }
-
-    t_size childCount = node->get_num_children();
-    for (t_size i = 0; i < childCount; i++) {
-      contextmenu_node *child = node->get_child(i);
-      if (!child)
-        continue;
-
-      const char *childName = child->get_name();
-      if (!childName)
-        continue;
-
-      if (std::string(childName) != pathParts[index])
-        continue;
-
-      if (index == pathParts.size() - 1) {
-        // 最后一段路径：接受 COMMAND 或 POPUP
-        if (child->get_type() == contextmenu_item_node::TYPE_COMMAND ||
-            child->get_type() == contextmenu_item_node::TYPE_POPUP)
-          return child;
-      } else if (child->get_type() == contextmenu_item_node::TYPE_POPUP) {
-        contextmenu_node *found = findNode(child, pathParts, index + 1);
-        if (found)
-          return found;
-      }
-    }
-    return nullptr;
-  };
-
-  // Try each path variant
-  for (const auto &menuPath : pathVariants) {
-    std::vector<std::string> pathParts = splitPath(menuPath);
-    if (pathParts.empty())
-      continue;
-
-    if (root->get_type() != contextmenu_item_node::TYPE_POPUP)
-      continue;
-
-    contextmenu_node *targetNode = nullptr;
-    t_size childCount = root->get_num_children();
-    for (t_size i = 0; i < childCount && !targetNode; i++) {
-      contextmenu_node *child = root->get_child(i);
-      if (!child)
-        continue;
-      const char *childName = child->get_name();
-      if (!childName)
-        continue;
-      if (std::string(childName) != pathParts[0])
-        continue;
-
-      if (pathParts.size() == 1 &&
-          child->get_type() == contextmenu_item_node::TYPE_COMMAND) {
-        targetNode = child;
-      } else {
-        targetNode = findNode(child, pathParts, 1);
-      }
-    }
-
-    if (targetNode) {
-      try {
-        targetNode->execute();
-        return statsResult(menuPath);
-      } catch (...) {
-        continue; // Try next variant
-      }
-    }
-  }
-
-  // Fallback: directly search menu by UTF-8 byte patterns
-  if (const auto menuPath = TryRatingViaUtf8Fallback(root, rating)) {
+  if (const auto menuPath = RunPlaycountRating(items, rating)) {
     return statsResult(*menuPath);
   }
-
-  return RatingWriteTag(items[0], rating, displayPath, "foo_playcount menu not found, written to file tag");
+  return RatingWriteTag(items[0], rating, displayPath,
+                        "foo_playcount rating command not available, written to file tag");
 }
 
 //==========================================================================
@@ -1913,6 +1736,8 @@ api::Result<md::ProbeBatchAsyncResult> MetadataProbeBatchAsync(
 
     const std::string operationId = NextProbeOperationId();
     auto abortToken = std::make_shared<abort_callback_impl>();
+    const size_t totalCount = targets->size();
+    auto progress = std::make_shared<fb2k_api::BatchProgress>(totalCount);
     // 窗口维度在主线程于派工前解析：popup 关闭时 PopupWindow::OnDestroy 按
     // windowId 一次取消该窗口发起的全部未完成探测。没有这一步，worker 会把整个
     // 队列跑完，结果发往一个已经不存在的窗口。
@@ -1921,7 +1746,7 @@ api::Result<md::ProbeBatchAsyncResult> MetadataProbeBatchAsync(
     // "main" 而不是空串，它不被窗口级取消触及的原因是 CancelAllForWindow 的
     // 唯一调用点只传 popup 的 windowId，而非因为归属为空。
     const std::string callerWindowId = caller.windowId;
-    if (!GetProbeRegistry().Register(operationId, abortToken, callerWindowId)) {
+    if (!GetProbeRegistry().Register(operationId, abortToken, callerWindowId, progress)) {
       // operationId 撞了就不派工：拿不到取消能力的异步操作不该存在。
       return api::Fail("Failed to register probe operation", ApiErrorCode::OPERATION_FAILED);
     }
@@ -1930,25 +1755,14 @@ api::Result<md::ProbeBatchAsyncResult> MetadataProbeBatchAsync(
     ProbeRegistrationGuard registration(operationId);
 
     const bool includeTags = p.includeTags;
-    const size_t totalCount = targets->size();
 
     // 事件路由上下文在主线程取，但只带 _callerHwnd 的值过去：
     // CallerContext 持的是裸 BridgeCore*，面板销毁后跨线程持有会悬垂，
     // 所以在发射前于主线程重新解析（同 AudioApi.cpp 中 ExecuteWaveformGeneration 的做法）。
     json callerSeed = CallerSeed(caller);
 
-    // 读盘在 worker，参考 AudioApi.cpp 中的 ExecuteWaveformGeneration。
-    //
-    // 整个 worker 体标 noexcept 并自己兜住所有异常：抛出去会落进 fb2k 的
-    // 线程池，等于 std::terminate。范式同 HttpApi.cpp AsyncRequestManager::ExecuteAsync
-    // 的外层守卫。
-    //
-    // 「兜住所有异常」必须连最外层 catch 自己的 handler 体一起兜：C++ 规定
-    // handler 体内抛出的异常不由同一个 try 的其他 handler 处理，最外层 handler
-    // 一抛就直接冲出 noexcept。所以下面最外层 catch 的体内还嵌了一层 try。
-    // 内层那两个 catch handler（探测循环的 std::exception / ... ）不需要这层：
-    // 它们位于最外层 try 的体内，抛出会被最外层 handler 接住。
-    fb2k::inCpuWorkerThread([targets, abortToken, operationId, includeTags,
+    // 工作线程的异常不能传出 noexcept 回调。最外层处理异常时，日志本身也可能抛出
+    fb2k::inCpuWorkerThread([targets, abortToken, progress, operationId = operationId, includeTags,
                              totalCount, callerSeed]() noexcept {
       try {
         // 每次发射都必须包 fb2k::inMainThread：EmitEvent 最终落到 WebView2
@@ -1975,21 +1789,22 @@ api::Result<md::ProbeBatchAsyncResult> MetadataProbeBatchAsync(
           });
         };
 
-        size_t done = 0;
-        size_t successCount = 0;
-        size_t failureCount = 0;
-        bool cancelled = false;
+        bool interrupted = false;
+        std::vector<md::MetadataProbeResultItem> pending;
+        auto flush = [&] {
+          if (pending.empty()) return;
+          emitProgress(BuildProbeProgressPayload(operationId, progress->Done(), totalCount,
+                                                 std::exchange(pending, {})));
+        };
 
         try {
           // 分批发射，不逐条：单次拖放几十上百条逐条发射就是 IPC 洪泛。
           fb2k_api::BatchEmitScheduler scheduler;
           scheduler.Start(ProbeNowMillis());
 
-          std::vector<md::MetadataProbeResultItem> pending;
-
           for (const auto &target : *targets) {
             if (abortToken->is_aborting()) {
-              cancelled = true;
+              interrupted = true;
               break;
             }
 
@@ -2000,47 +1815,39 @@ api::Result<md::ProbeBatchAsyncResult> MetadataProbeBatchAsync(
               item.success = false;
               item.infoSource = "none";
               item.failure = target.earlyFailure;
-              ++failureCount;
             } else {
               ProbeItemOutcome outcome =
                   ProbeOneTrack(target.handle, includeTags, *abortToken);
               if (outcome.aborted) {
                 // 取消掉的那一条不入结果：它既不是成功也不是失败原因，
                 // 报成 read-error 会让「取消」和「读坏了」分不开。
-                cancelled = true;
+                interrupted = true;
                 break;
               }
               item.success = (outcome.failure == nullptr);
               item.infoSource = outcome.infoSource;
               if (outcome.failure) {
                 item.failure = outcome.failure;
-                ++failureCount;
               } else {
                 item.info = std::move(outcome.info);
                 if (outcome.hasTags) {
                   item.tags = outcome.tags.get<std::map<std::string, json>>();
                 }
-                ++successCount;
               }
             }
 
+            // 缓冲区扩容可能失败，写入后再计数。若取消先获受理，只丢弃当前结果
             pending.push_back(std::move(item));
-            ++done;
+            if (!progress->Commit(pending.back().success)) {
+              pending.pop_back();
+              break;
+            }
 
             const int64_t now = ProbeNowMillis();
             if (scheduler.ShouldFlush(pending.size(), now)) {
-              emitProgress(
-                  BuildProbeProgressPayload(operationId, done, totalCount, std::move(pending)));
-              pending.clear();
+              flush();
               scheduler.MarkFlushed(now);
             }
-          }
-
-          // 最后一批不得丢。fb2k::inMainThread 保证 FIFO（SDK 在其声明处写明），
-          // 所以这一批一定排在 probeComplete 之前。
-          if (!pending.empty()) {
-            emitProgress(
-                BuildProbeProgressPayload(operationId, done, totalCount, std::move(pending)));
           }
         } catch (const std::exception &e) {
           // 探测循环失败：仍要发 probeComplete，否则页面永远等不到收尾。
@@ -2051,8 +1858,15 @@ api::Result<md::ProbeBatchAsyncResult> MetadataProbeBatchAsync(
                           operationId.c_str());
         }
 
-        emitComplete(BuildProbeCompletePayload(operationId, totalCount, successCount,
-                                               failureCount, cancelled));
+        const bool cancelled = progress->Finish(interrupted);
+        // 最后一批仍经同一主线程队列发出，排在 probeComplete 之前
+        try {
+          flush();
+        } catch (...) {
+          // 即使进度消息未能入队，也要尝试通知页面探测已结束
+        }
+        emitComplete(BuildProbeCompletePayload(operationId, totalCount, progress->SuccessCount(),
+                                               progress->FailureCount(), cancelled));
       } catch (...) {
         // 外层守卫。走到这里意味着连 probeComplete 都发不出去（基本只有
         // OOM），页面会等不到收尾事件 —— 记录下来，不要 terminate 宿主。
@@ -2209,6 +2023,9 @@ void RegisterMetadataApi() {
   // metadata.writeBatch - Write tags to multiple files
   api::RegisterApi("metadata.writeBatch", MetadataWriteBatch);
 
+  // metadata.setBrowseInfo - Set fields that do not come from the files
+  api::RegisterApi("metadata.setBrowseInfo", MetadataSetBrowseInfo);
+
   // metadata.embedArtwork - Embed artwork into file
   api::RegisterApi("metadata.embedArtwork", MetadataEmbedArtwork);
 
@@ -2227,5 +2044,5 @@ void RegisterMetadataApi() {
   // rating.get - Get track rating
   api::RegisterApi("rating.get", RatingGet);
 
-  LOG("Metadata API registered (14 APIs)");
+  LOG("Metadata API registered (15 APIs)");
 }

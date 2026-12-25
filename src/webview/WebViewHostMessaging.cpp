@@ -6,6 +6,7 @@
  */
 #include "pch.h"
 #include "webview/WebViewHost.h"
+#include "webview/dnd/DndResolveNative.h"
 #include "api/ErrorEnvelope.h"
 #include "api/LibraryApi.h"
 #include "webview/dnd/DndTrace.h"
@@ -58,7 +59,7 @@ void WebViewHost::RegisterMessageHandler() {
                 
                 if (wil::unique_cotaskmem_string message;
                     SUCCEEDED(args->get_WebMessageAsJson(&message)) && message && messageHandler_) {
-                    messageHandler_(message.get());
+                    messageHandler_(message.get(), messageSource.get());
                 }
                 
                 return S_OK;
@@ -79,6 +80,7 @@ void WebViewHost::RegisterMessageHandler() {
                 if (fb2k_dnd::DndTraceEnabled() && args) {
                     TraceNavigationRequest("nav.starting", parentHwnd_, args);
                 }
+                fb2k_dnd::InvalidateResolveDocument(parentHwnd_, *this);
                 artworkLifecycle_.OnNavigationStarting();
                 ClearMediaRequests();
                 library_lists::Lists().InvalidateHost(instanceSerial_);
@@ -137,14 +139,15 @@ void WebViewHost::RegisterMessageHandler() {
     // 页面没有接住的文件放下，WebView2 的默认做法是为那个文件发 NewWindowRequested，
     // 不处理就自己开一个窗口显示它（音频文件是 Chromium 自带的媒体页）。那个窗口不归
     // 宿主管，也不是页面要的，所以 file: 地址的新窗口一律拦下；拖进来的文件照常经
-    // dnd:drop 与页面自己的 drop 处理。其他地址保持默认行为。处理函数不捕获 this，
-    // 随 webview_ 释放。
+    // dnd:drop 与页面自己的 drop 处理。其余地址先交给 newWindowRequestedHandler_（子窗口），
+    // 它不接管时保持默认行为。处理函数随 webview_ 释放；宿主先析构时经 alive 退出。
     {
         const HWND host = parentHwnd_;
         EventRegistrationToken newWindowToken{};
         webview_->add_NewWindowRequested(
             Callback<ICoreWebView2NewWindowRequestedEventHandler>(
-                [host](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                [this, host, state = suspendState_](ICoreWebView2*,
+                                                    ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
                     if (!args) {
                         return S_OK;
                     }
@@ -157,6 +160,10 @@ void WebViewHost::RegisterMessageHandler() {
                     }
                     if (isFile) {
                         args->put_Handled(TRUE);
+                        return S_OK;
+                    }
+                    if (state->alive.load(std::memory_order_acquire) && newWindowRequestedHandler_) {
+                        newWindowRequestedHandler_(args);
                     }
                     return S_OK;
                 }
@@ -164,7 +171,22 @@ void WebViewHost::RegisterMessageHandler() {
             &newWindowToken
         );
     }
-    
+
+    {
+        EventRegistrationToken closeToken{};
+        webview_->add_WindowCloseRequested(
+            Callback<ICoreWebView2WindowCloseRequestedEventHandler>(
+                [this, state = suspendState_](ICoreWebView2*, IUnknown*) -> HRESULT {
+                    if (state->alive.load(std::memory_order_acquire) && windowCloseRequestedCallback_) {
+                        windowCloseRequestedCallback_();
+                    }
+                    return S_OK;
+                }
+            ).Get(),
+            &closeToken
+        );
+    }
+
     LOG("Message handlers registered");
 }
 

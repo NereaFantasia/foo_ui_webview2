@@ -49,10 +49,11 @@ DWORD ChooseDropEffect(DWORD downstream, DWORD allowedMask, bool hasFiles,
 // Whether a drag out of the window may go ahead with the effects the page
 // offered through dataTransfer.effectAllowed.
 //
-// Only an exact DROPEFFECT_COPY passes. With CF_HDROP on board it is the drop
-// target that carries out a MOVE, by relocating the user's files itself, so the
-// source's one and only defence is never to offer that effect. A mask that is
-// wider than COPY, or empty, is refused before any file list is exposed.
+// Only an exact DROPEFFECT_COPY passes; a mask that is wider than COPY, or
+// empty, is refused before any file list is exposed. The page may ask for no
+// more than the host's drag offers: with CF_HDROP on board a drop target
+// carries out a MOVE by relocating the user's files itself, so the host's drag
+// offers COPY alone.
 bool DragOutMaskIsCopyOnly(DWORD allowedMask);
 
 }  // namespace fb2k_dnd

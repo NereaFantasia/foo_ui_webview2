@@ -6,6 +6,7 @@
 #include "prefs/PreferencesPageBase.h"
 #include "prefs/PreferencesLayout.h"
 #include "settings/SecurityConfig.h"
+#include "ui/MessageDialog.h"
 #include "utils/I18n.h"
 #include <uxtheme.h>
 #include <algorithm>
@@ -314,7 +315,7 @@ void PreferencesPageBase::ShowApplyError(const wchar_t* message) {
     HWND owner = hwnd_ ? GetAncestor(hwnd_, GA_ROOT) : nullptr;
     // 模态期间宿主可能销毁本页并释放实例，先持有自引用。
     service_ptr_t<PreferencesPageBase> keepAlive(this);
-    MessageBoxW(owner, message, L"WebView2 UI", MB_OK | MB_ICONERROR);
+    message_dialog::Notify(owner, message, message_dialog::Icon::Error);
 }
 
 // ============================================

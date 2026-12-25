@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "webview/WebViewHost.h"
 #include "api/LibraryApi.h"
+#include "webview/dnd/DndResolveNative.h"
 #include "webview/WebViewEnvironment.h"
 #include "webview/ArtworkWorkerQueue.h"
 #include "window/WindowBehaviorTrace.h"
@@ -24,6 +25,7 @@ using namespace Microsoft::WRL;
 
 WebViewHost::~WebViewHost() {
     try {
+    fb2k_dnd::InvalidateResolveDocument(parentHwnd_, *this);
     LogLifecycle("host.destroy.begin");
     suspendState_->alive.store(false, std::memory_order_release);
     suspendState_->generation.fetch_add(1, std::memory_order_acq_rel);
@@ -164,6 +166,7 @@ void WebViewHost::CreateControllerWithEnvironment(ICoreWebView2Environment* env,
                     window_behavior_trace::Com(parentHwnd_, "controller.put_IsVisible", 1);
                     controller_->put_IsVisible(TRUE);
                     controller_->get_CoreWebView2(&webview_);
+                    fb2k_dnd::InvalidateResolveDocument(parentHwnd_, *this);
                     artworkLifecycle_.OnControllerCreated();
                     if (!artworkWorkerQueue_) {
                         artworkWorkerQueue_ =
@@ -193,8 +196,10 @@ void WebViewHost::CreateControllerWithEnvironment(ICoreWebView2Environment* env,
                     SetupMediaProtocol();
                     RegisterMessageHandler();
                     SetupProcessFailedHandling();
-                    InjectBridgeScript();
-                    InjectSdkBridgeScript();
+                    if (!contentOnly_) {
+                        InjectBridgeScript();
+                        InjectSdkBridgeScript();
+                    }
 
                     LogLifecycle("controller.create.ready", "mode=composition");
                     
@@ -229,6 +234,7 @@ void WebViewHost::CreateControllerWithEnvironment(ICoreWebView2Environment* env,
                 window_behavior_trace::Com(parentHwnd_, "controller.put_IsVisible", 1);
                 controller_->put_IsVisible(TRUE);
                 controller->get_CoreWebView2(&webview_);
+                fb2k_dnd::InvalidateResolveDocument(parentHwnd_, *this);
                 artworkLifecycle_.OnControllerCreated();
                 if (!artworkWorkerQueue_) {
                     artworkWorkerQueue_ =
@@ -246,8 +252,10 @@ void WebViewHost::CreateControllerWithEnvironment(ICoreWebView2Environment* env,
                 SetupMediaProtocol();
                 RegisterMessageHandler();
                 SetupProcessFailedHandling();
-                InjectBridgeScript();
-                InjectSdkBridgeScript();
+                if (!contentOnly_) {
+                    InjectBridgeScript();
+                    InjectSdkBridgeScript();
+                }
 
                 LogLifecycle("controller.create.ready", "mode=standard");
                 

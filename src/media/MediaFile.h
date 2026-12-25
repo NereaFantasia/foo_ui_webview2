@@ -44,6 +44,8 @@ private:
 // 返回 false 表示任务未入队，此时两个回调都不会执行，由调用方完成响应。
 // 分配或线程创建失败仍可抛异常；cancelled 的再次投递也可能失败，不能保证错误响应必达。
 bool QueueMediaIo(std::function<void()> task, std::function<void()> cancelled = {});
+// 与 QueueMediaIo 相同，但在单独的单个线程上执行可能读完整个文件的任务，不占用媒体路由的读取线程
+bool QueueMediaScan(std::function<void()> task, std::function<void()> cancelled = {});
 // 在主线程停止入队并等待 worker；底层驱动的同步 IO 没有可保证的退出时限。
 void StopMediaIo();
 

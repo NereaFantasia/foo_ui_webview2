@@ -741,16 +741,7 @@ namespace {
                 path = h.value("path", "");
                 subsong = h.value("subsong", 0);
             } else if (h.is_string()) {
-                path = h.get<std::string>();
-                auto pos = path.find("|subsong:");
-                if (pos != std::string::npos) {
-                    try {
-                        subsong = static_cast<t_uint32>(std::stoul(path.substr(pos + 9)));
-                    } catch (...) {
-                        subsong = 0;
-                    }
-                    path = path.substr(0, pos);
-                }
+                std::tie(path, subsong) = SubsongUtils::ParseSubsongPath(h.get<std::string>());
             } else {
                 continue;
             }

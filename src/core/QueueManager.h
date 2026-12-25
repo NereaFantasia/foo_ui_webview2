@@ -70,7 +70,10 @@ public:
     // 原生接管交还用的专用单曲列表：启动时清空不在用的首个列表、删掉不在用的多余列表，并重新加锁。
     // 在主线程、不持有 m_mutex 时调用。
     void TidyNativeRestoreLists();
-    
+
+    // 宿主自己写入的列表：影子列表与装着交还锁的 __webview_restore__ 列表。在主线程调用
+    bool OwnsPlaylist(size_t index) const;
+
     //==========================================================================
     // Core API Methods
     //==========================================================================
@@ -403,7 +406,9 @@ private:
     // Install playlist lock on shadow playlist for index tracking & protection
     void InstallPlaylistLock(size_t playlistIndex);
 
-    // Parse "path|subsong:N" format -> (path, subsongIndex)
+    // Splits "path|subsong:N" by fb2k_paths::SplitSubsongPath. An unreadable index returns
+    // the whole location unchanged, so callers that compare the path with the location
+    // treat it as naming no subsong and the add fails instead of playing subsong 0.
     static std::pair<pfc::string8, t_uint32> ParseSubsongUrl(const std::string& url);
 
     // Converts URL strings to metadb handles.

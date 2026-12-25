@@ -13,6 +13,8 @@
 #include "pch.h"
 #include "api/QueueApi.h"
 #include "api/ApiConstants.h"
+#include "api/CallerContext.h"
+#include "api/LibraryApi.h"
 #include "api/PlaylistApi.h"
 #include "api/PlaylistLock.h"
 #include "api/PlaylistTarget.h"
@@ -29,32 +31,6 @@ namespace {
     namespace queue = api::queue;
     namespace jitq = api::jitQueue;
 
-    struct ParsedPlayablePath {
-        std::string path;
-        t_uint32 subsong = 0;
-        bool hasSubsong = false;
-    };
-
-    // 解析 path|subsong:N，避免把后缀当成普通路径文本
-    ParsedPlayablePath ParsePlayablePath(const std::string& input) {
-        ParsedPlayablePath result;
-        result.path = input;
-
-        size_t pos = input.find("|subsong:");
-        if (pos == std::string::npos) {
-            return result;
-        }
-
-        result.hasSubsong = true;
-        result.path = input.substr(0, pos);
-        try {
-            result.subsong = static_cast<t_uint32>(std::stoul(input.substr(pos + 9)));
-        } catch (...) {
-            result.subsong = 0;
-        }
-        return result;
-    }
-
     void ResolveQueuePathsToHandles(const std::vector<std::string>& paths, metadb_handle_list& outItems, size_t& invalidCount) {
         auto piif = playlist_incoming_item_filter::get();
 
@@ -63,7 +39,7 @@ namespace {
         metadb_handle_list subsongHandles;
 
         for (const std::string& pathValue : paths) {
-            ParsedPlayablePath parsed = ParsePlayablePath(pathValue);
+            fb2k_paths::SubsongPath parsed = SubsongUtils::SplitSubsongPath(pathValue);
             if (parsed.path.empty()) {
                 invalidCount++;
                 continue;
@@ -77,7 +53,7 @@ namespace {
                 continue;
             }
 
-            if (parsed.hasSubsong) {
+            if (parsed.hasSuffix) {
                 // 创建 subsong handle 前先规范化路径，使同一播放位置与
                 // 普通路径解析结果具有一致的 metadb 身份。
                 metadb_handle_ptr handle = SubsongUtils::CreateCanonicalHandle(parsed.path, parsed.subsong);
@@ -144,7 +120,7 @@ namespace {
         };
 
         for (const std::string& pathValue : paths) {
-            ParsedPlayablePath parsed = ParsePlayablePath(pathValue);
+            fb2k_paths::SubsongPath parsed = SubsongUtils::SplitSubsongPath(pathValue);
             if (parsed.path.empty()) {
                 continue;
             }
@@ -153,7 +129,7 @@ namespace {
                 continue;
             }
 
-            if (parsed.hasSubsong) {
+            if (parsed.hasSuffix) {
                 // 先 flush 掉之前攒的连续裸路径段——它在原始数组中出现
                 // 得更早，必须排在本 subsong 项前面（保序）。
                 flushRun();
@@ -229,6 +205,12 @@ namespace {
         return static_cast<std::int64_t>(playlist_manager::get()->queue_get_count());
     }
 
+    // 队列满时内核会忽略追加请求，queue_add_item_playlist 没有返回值
+    void SetAppendCounts(auto& result, std::int64_t before) {
+        result.queueCount = CurrentQueueCount();
+        result.addedCount = std::max<std::int64_t>(0, result.queueCount - before);
+    }
+
     //==========================================================================
     // queue.get - Get current playback queue contents
     //==========================================================================
@@ -282,7 +264,8 @@ namespace {
         }
 
         const size_t itemCount = plm->playlist_get_item_count(playlistIndex);
-        size_t addedCount = 0;
+        const auto before = CurrentQueueCount();
+        bool hasValidIndex = false;
 
         if (params.tracks.has_value()) {
             // Add by track indices. 本段可能逐项触发多次内核 on_changed（每次
@@ -293,7 +276,7 @@ namespace {
             for (const std::int64_t trackIdx : *params.tracks) {
                 if (trackIdx >= 0 && static_cast<size_t>(trackIdx) < itemCount) {
                     plm->queue_add_item_playlist(playlistIndex, static_cast<size_t>(trackIdx));
-                    addedCount++;
+                    hasValidIndex = true;
                 }
             }
         } else {
@@ -301,18 +284,17 @@ namespace {
             const size_t idx = static_cast<size_t>(*params.track);
             if (idx < itemCount) {
                 plm->queue_add_item_playlist(playlistIndex, idx);
-                addedCount = 1;
+                hasValidIndex = true;
             }
         }
 
-        if (addedCount == 0) {
+        if (!hasValidIndex) {
             return api::Fail("No track index is in range", ApiErrorCode::INVALID_INDEX,
                              {{"addedCount", 0}, {"queueCount", CurrentQueueCount()}});
         }
 
         queue::AddResult result;
-        result.addedCount = static_cast<std::int64_t>(addedCount);
-        result.queueCount = CurrentQueueCount();
+        SetAppendCounts(result, before);
         return result;
     }
 
@@ -332,7 +314,7 @@ namespace {
             return std::move(*failure);
         }
 
-        if (plm->playlist_lock_is_present(playlistIndex)) {
+        if (OperationBlocked(playlistIndex, playlist_lock::filter_add)) {
             return PlaylistLocked(playlistIndex, "queue.addPaths");
         }
 
@@ -375,20 +357,19 @@ namespace {
         // 同 queue.add 的 tracks 循环，用抑制器把逐项广播
         // 合并为析构时的 1 次，origin 透传抑制期内最后一次记录值（均为
         // user_added，语义正确）。
-        size_t addedCount = items.get_count();
+        const auto before = CurrentQueueCount();
         {
             QueueBroadcastSuppressor suppressor;
-            for (size_t i = 0; i < addedCount; i++) {
+            for (size_t i = 0; i < items.get_count(); i++) {
                 plm->queue_add_item_playlist(playlistIndex, insertPos + i);
             }
         }
 
         queue::AddPathsResult result;
-        result.addedCount = static_cast<std::int64_t>(addedCount);
+        SetAppendCounts(result, before);
         result.invalidCount = static_cast<std::int64_t>(invalidCount);
         result.playlist = static_cast<std::int64_t>(playlistIndex);
         result.playlistGuid = api::PlaylistGuidOf(*GetPlaylistService(), playlistIndex);
-        result.queueCount = CurrentQueueCount();
         return result;
     }
 
@@ -546,10 +527,9 @@ namespace {
             return result;
         }
 
-        // 进入写入段：构造抑制器，本函数的所有返回路径（含步骤 5 失败
-        // 分支）都会在此处析构并经 EmitQueueChanged 统一广播一次——即便
-        // 校验失败，也要如实反映当前 queue_get_count()（重建失败时析构仍须
-        // 广播，不得静默吞掉状态变化）。
+        // 进入写入段：构造抑制器。队列有变化时，本函数的所有返回路径（含
+        // 步骤 5 失败分支）都在析构时经 EmitQueueChanged 统一广播一次。
+        // 校验失败时同样广播，让订阅方得知队列已被改写
         QueueBroadcastSuppressor suppressor("unknown");
 
         // 步骤 3：flush
@@ -742,11 +722,12 @@ namespace {
 
     //==========================================================================
     // queue.insertNext - 插播
-    // 两种条目形态各占一个同质数组：paths 产出无坐标项，items 产出坐标项。
-    // paths 由声明的 @security MediaRead 经 kPathParams 校验；items 不含路径，
-    // 形态由生成的解析器保证，坐标范围由本 handler 校验。
+    // paths 与 list 产出不带播放列表坐标的条目，items 产出带坐标的条目。
+    // paths 按声明的 @security MediaRead 经 kPathParams 校验。items 与 list 不含路径，
+    // 形态由生成的解析器保证，坐标与列表序号的范围由本 handler 校验。
     //==========================================================================
-    api::Result<queue::InsertNextResult> QueueInsertNext(const queue::InsertNextParams& params) {
+    api::Result<queue::InsertNextResult> QueueInsertNext(const queue::InsertNextParams& params,
+                                                         const CallerContext& caller) {
         auto plm = playlist_manager::get();
 
         static const std::vector<std::string> kNoPaths;
@@ -754,13 +735,13 @@ namespace {
         const std::vector<std::string>& paths = params.paths.has_value() ? *params.paths : kNoPaths;
         const std::vector<queue::QueueListRef>& items = params.items.has_value() ? *params.items : kNoItems;
 
-        if (paths.empty() && items.empty()) {
-            return api::Fail("No paths or items specified", ApiErrorCode::INVALID_PARAMS);
+        if (paths.empty() && items.empty() && !params.list) {
+            return api::Fail("No paths, items or list specified", ApiErrorCode::INVALID_PARAMS);
         }
 
         const size_t position = static_cast<size_t>(params.position);
 
-        // items 数量上限与 setContents 一致，仅限制输入规模，不保证队列剩余容量。
+        // items 数量上限与 setContents 一致。插入后的队列长度在算出计划后另行检查
         const size_t queueCountBeforeValidation = plm->queue_get_count();
         const size_t itemsSizeLimit = std::max(ApiLimits::MAX_QUEUE_ITEMS, queueCountBeforeValidation);
         if (items.size() > itemsSizeLimit) {
@@ -814,6 +795,30 @@ namespace {
             listItems.push_back(entry);
         }
 
+        // 在解析路径之前取出列表中的曲目：解析路径时运行的消息循环可能处理页面释放该列表的请求
+        metadb_handle_list hostListHandles;
+        if (params.list) {
+            const metadb_handle_list* hostList = library_lists::FindCallerList(caller, params.list->listId);
+            if (!hostList) return library_lists::ListNotFound();
+            const size_t count = params.list->indices ? params.list->indices->size() : hostList->get_count();
+            if (count > itemsSizeLimit) {
+                return api::Fail("list exceeds maximum size", ApiErrorCode::INVALID_PARAMS,
+                                 {{"queueCount", queueCountBeforeValidation}});
+            }
+            if (params.list->indices) {
+                hostListHandles.prealloc(count);
+                for (const std::int64_t index : *params.list->indices) {
+                    if (static_cast<std::uint64_t>(index) >= hostList->get_count()) {
+                        return api::Fail("Index outside the list", ApiErrorCode::INVALID_PARAMS,
+                                         {{"details", {{"param", "indices"}}}});
+                    }
+                    hostListHandles.add_item((*hostList)[static_cast<size_t>(index)]);
+                }
+            } else {
+                hostListHandles = *hostList;
+            }
+        }
+
         // 保序解析：p_filter=false，按原始数组位置交织合并（不沿用
         // ResolveQueuePathsToHandles 的合并方式，见该函数注释）。paths 为
         // 空数组时自然产出 0 项。
@@ -844,9 +849,9 @@ namespace {
 
         const size_t invalidCount = paths.size() > resolvedPaths.size() ? paths.size() - resolvedPaths.size() : 0;
 
-        // 两种输入都未产出条目时，没有身份可用于匹配已有队列项；
+        // 三种输入都未产出条目时，没有身份可用于匹配已有队列项；
         // 直接失败，不读取队列快照或修改队列。
-        if (resolvedPaths.empty() && listItems.empty()) {
+        if (resolvedPaths.empty() && listItems.empty() && hostListHandles.get_count() == 0) {
             return api::Fail("No valid tracks found", ApiErrorCode::NOT_FOUND,
                              {{"invalidCount", paths.size()}});
         }
@@ -868,8 +873,8 @@ namespace {
 
         // 新项表：句柄续接在既有队列句柄之后，handleIndex 指向同一张合并
         // 表——RebuildQueue 与快路径消费的是这同一个 handles 列表。
-        // 目标位置处先放 items 块，再放 paths 块，两块之
-        // 间不交错（纯函数按 newItems 的传入顺序拼接组，所以块序在这里定）。
+        // 目标位置依次放入 items、list 与 paths 三块，块之间不交错。
+        // 纯函数按 newItems 的传入顺序拼接，所以块序由这里决定。
         std::vector<fb2k_queue::InsertNextNewItem> newItems;
         newItems.reserve(listItems.size() + resolvedPaths.size());
         for (const auto& entry : listItems) {
@@ -880,6 +885,13 @@ namespace {
             newItem.playlist = entry.playlist;
             newItem.item = entry.item;
             handles.add_item(entry.handle);
+            newItems.push_back(newItem);
+        }
+        for (size_t i = 0; i < hostListHandles.get_count(); i++) {
+            fb2k_queue::InsertNextNewItem newItem;
+            newItem.identityKey = reinterpret_cast<size_t>(hostListHandles[i].get_ptr());
+            newItem.handleIndex = handles.get_count();
+            handles.add_item(hostListHandles[i]);
             newItems.push_back(newItem);
         }
         for (const auto& resolved : resolvedPaths) {
@@ -903,6 +915,13 @@ namespace {
         if (!plan.ok) {
             return api::Fail("Failed to resolve queue item: " + plan.error, ApiErrorCode::OPERATION_FAILED,
                              {{"queueCount", plm->queue_get_count()}, {"invalidCount", invalidCount}});
+        }
+
+        // 内核队列到 MAX_QUEUE_ITEMS 后不再接收新项。超限必须在写入前拒绝：
+        // 重建分支已先清空队列，超出的条目随之丢失。快路径则会少写新项却报告成功
+        if (plan.resolvedItems.size() > std::max(ApiLimits::MAX_QUEUE_ITEMS, currentQueueCount)) {
+            return api::Fail("Queue would exceed maximum size", ApiErrorCode::INVALID_PARAMS,
+                             {{"queueCount", currentQueueCount}, {"invalidCount", invalidCount}});
         }
 
         queue::InsertNextResult result;

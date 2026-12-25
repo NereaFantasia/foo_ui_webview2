@@ -13,10 +13,14 @@ enum class DragOutStage {
     FilesAttached,
 };
 
+enum class DragStartAction {
+    HandBack,  // WebView2's default handling runs it as an ordinary page drag
+    HostDrag,  // the host runs it with the files attached, see RunDragOut
+    Cancel,    // the drag stays handled, which cancels it
+};
+
 struct DragStartVerdict {
-    // true hands the drag back to WebView2's default handling, which runs it as
-    // an ordinary page drag; false keeps it handled, which cancels it.
-    bool handBack;
+    DragStartAction action;
     // ApiErrorCode reported on dnd:dragEnded, or nullptr when nothing is reported.
     const char* failureCode;
     // Reason reported with failureCode; never contains a path.
@@ -25,6 +29,10 @@ struct DragStartVerdict {
 
 // Decides the outcome once the host has tried to attach the files and to blank
 // the token text.
+//
+// Attached files go out through the host's own drag. WebView2 would run it
+// carrying Chromium's renderer-origin marker, and Chromium drop targets clear
+// the file list of a marked drag.
 //
 // A refusal still hands the drag back, without files, so the page's own drag
 // keeps working: dragging an album onto a playlist in the page needs no files.

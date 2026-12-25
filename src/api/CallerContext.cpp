@@ -4,12 +4,16 @@
 #include "core/WebViewContext.h"
 
 CallerContext CallerContext::FromParams(const json& params) {
-    if (!params.contains("_callerHwnd")) {
-        CallerContext ctx;
+    CallerContext ctx;
+    if (params.contains("_callerHwnd")) {
+        ctx = FromHwnd(reinterpret_cast<HWND>(params["_callerHwnd"].get<intptr_t>()));
+    } else {
         ctx.bridge = &BridgeCore::GetInstance();
-        return ctx;
     }
-    return FromHwnd(reinterpret_cast<HWND>(params["_callerHwnd"].get<intptr_t>()));
+    if (const auto it = params.find("_callerOrigin"); it != params.end() && it->is_string()) {
+        ctx.origin = it->get<std::string>();
+    }
+    return ctx;
 }
 
 HWND CallerContext::FindInstanceUnderRoot(HWND hwnd) {

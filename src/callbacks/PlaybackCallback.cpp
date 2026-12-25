@@ -5,6 +5,8 @@
 #include "core/WebViewContext.h"
 #include "api/MetaAccess.h"
 #include "api/PlaybackApi.h"
+#include "api/PlaylistApi.h"
+#include "api/PlaylistTarget.h"
 #include "api/TrackRow.h"
 #include "api/VolumeScale.h"
 #include "core/JitNativeObservation.h"
@@ -24,6 +26,24 @@
 namespace pb = api::playback;
 
 namespace {
+
+// 返回附带起播位置的曲目行。正在播放位置上的曲目与 track 相同时才填入位置，否则不带位置。
+// 须在换曲回调返回之后调用：回调执行期间，foobar2000 报告的正在播放位置仍是上一首
+api::common::LocatedTrack LocateTrack(const metadb_handle_ptr& track) {
+    api::common::LocatedTrack row;
+    static_cast<api::common::Track&>(row) = BuildTrackRow(track);
+    auto plm = playlist_manager::get();
+    size_t playlist = SIZE_MAX;
+    size_t index = SIZE_MAX;
+    metadb_handle_ptr atLocation;
+    if (plm->get_playing_item_location(&playlist, &index) &&
+        plm->playlist_get_item_handle(atLocation, playlist, index) && atLocation == track) {
+        row.playlist = static_cast<std::int64_t>(playlist);
+        row.playlistGuid = api::PlaylistGuidOf(*GetPlaylistService(), playlist);
+        row.index = static_cast<std::int64_t>(index);
+    }
+    return row;
+}
 struct PendingResume {
     bool armed = false;
     double position = 0;
@@ -75,15 +95,32 @@ public:
             jit_native::hooks::PlaybackNewTrack();
             // Reset time throttle for immediate update on new track
             ResetTimeThrottle();
-            
-            api::emit::Broadcast<pb::events::TrackChanged>(BuildTrackRow(track));
-            
+
+            // trackChanged 需要起播位置（见 LocateTrack），所以这组事件推迟到换曲回调全部返回后发出，
+            // 相互顺序不变
+            fb2k::inMainThread([this, track] { AnnounceNewTrack(track); });
+
+            // Notify JIT Queue Manager
+            g_QueueManager.OnPlaybackNewTrack(track);
+
+            ApplyPendingResume();
+        } catch (...) {}
+    }
+    
+    void AnnounceNewTrack(const metadb_handle_ptr& track) {
+        try {
+            // 推迟期间已经换了曲目或停止播放时，不再报告这首曲目
+            metadb_handle_ptr playing;
+            if (!playback_control::get()->get_now_playing(playing) || playing != track) return;
+
+            api::emit::Broadcast<pb::events::TrackChanged>(LocateTrack(track));
+
             // This also runs when playback starts paused, so the state is read
             // rather than assumed; "playing" here would overwrite the "paused"
             // that on_playback_starting has just sent.
             const bool paused = playback_control::get()->is_paused();
             EmitStateChanged(paused ? "paused" : "playing");
-            
+
             // Drive high-resolution position updates via the independent ~100ms
             // timer, and push one immediate accurate sample so the frontend
             // interpolation does not start ~1s late (on_playback_time is ~1Hz).
@@ -92,14 +129,9 @@ public:
                 StartHighResTimer();
             }
             OnHighResTick();
-            
-            // Notify JIT Queue Manager
-            g_QueueManager.OnPlaybackNewTrack(track);
-
-            ApplyPendingResume();
         } catch (...) {}
     }
-    
+
     // Called when playback stops
     void on_playback_stop(play_control::t_stop_reason reason) override {
         try {

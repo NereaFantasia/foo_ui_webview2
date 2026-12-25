@@ -14,7 +14,7 @@ DWORD ChooseDropEffect(DWORD downstream, DWORD allowedMask, bool hasFiles,
     // why MOVE/LINK are unsafe from anywhere else.
     const DWORD copyIfPermitted = allowedMask & DROPEFFECT_COPY;
     if (downstream != DROPEFFECT_NONE) {
-        return downstream & (source == DragSource::External ? copyIfPermitted : allowedMask);
+        return downstream & (StartedInComponentPage(source) ? allowedMask : copyIfPermitted);
     }
     if (hasFiles && !rendererAnswered) {
         return copyIfPermitted;

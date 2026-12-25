@@ -41,11 +41,6 @@ static constexpr GUID guid_adv_cdp_remote =
 static constexpr GUID guid_adv_cdp_keepalive =
     { 0xa1b2c3de, 0xe5f6, 0x7890, { 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf9 } };
 
-// 深度挂起（TrySuspend）开关的旧 Advanced 键 GUID：叶子已移除，只用于首次迁移时读 configStore 旧值。
-// {A1B2C3DF-E5F6-7890-1234-56789ABCDEFA}
-static constexpr GUID guid_adv_deep_suspend =
-    { 0xa1b2c3df, 0xe5f6, 0x7890, { 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xfa } };
-
 // 高级设置分支: Preferences → Advanced → Tools → WebView2 UI
 // 分支名保持英文：宿主核心分支均为原文，组件分支与之并列。
 advconfig_branch_factory g_adv_branch(
@@ -58,7 +53,7 @@ advconfig_branch_factory g_adv_branch(
 // 剩余叶子条目用 advconfig_i18n 工厂注册：显示名双语；GUID、默认值、排序优先级与原注册一致。
 // 四条都不带 preferences_state::needs_restart：三条在使用处实时读取，HSTS 一条目前没有运行时读取点。
 
-// 从 Advanced 叶子搬进 Preferences 子页的开关（开发者工具、CDP 远程调试、深度挂起；后台模式与开发服务器
+// 从 Advanced 叶子搬进 Preferences 子页的开关（开发者工具、CDP 远程调试；后台模式与开发服务器
 // 两项见下文各自的段落）改存 cfg_int：-1 表示还没从旧的 Advanced 键迁移过，首次读取时用旧 GUID 的
 // configStore 键取旧值写回 0 / 1；旧键保留，降级到旧版本仍能读到。Advanced 里不再出现这些条目，避免同一设置两处编辑。
 
@@ -74,13 +69,13 @@ static constexpr GUID guid_cfg_cdp_remote_v2 =
     { 0x870aac8f, 0x17c9, 0x4e22, { 0x91, 0x03, 0x79, 0x75, 0x7f, 0x16, 0xdb, 0x44 } };
 static cfg_var_modern::cfg_int g_cfg_cdp_remote_v2(guid_cfg_cdp_remote_v2, -1);
 
-// 深度挂起，默认开启。最小化/托盘/锁屏隐藏页面后用 TrySuspend 冻结 renderer（等效 Edge sleeping tab，
-// OS 可回收其内存）；关闭时回退为仅 MemoryUsageTargetLevel=Low 的路径。keep-alive 生效时本开关不参与
-//（页面根本不隐藏）。下一次隐藏/恢复策略计算即消费，不需要重启；编辑入口在 Performance 子页。
-// {81774757-BD73-481C-BFE0-C785331D7D68}
-static constexpr GUID guid_cfg_deep_suspend_v2 =
-    { 0x81774757, 0xbd73, 0x481c, { 0xbf, 0xe0, 0xc7, 0x85, 0x33, 0x1d, 0x7d, 0x68 } };
-static cfg_var_modern::cfg_int g_cfg_deep_suspend_v2(guid_cfg_deep_suspend_v2, -1);
+// 深度挂起，默认关闭。语义见 security_config::IsDeepSuspendEnabled；编辑入口在 Performance 子页。
+// 不读旧键 {81774757-BD73-481C-BFE0-C785331D7D68}：它缺省为开启，首次读取时就把缺省值写回，
+// 存着 1 不代表用户自己选过
+// {339B509D-FA0B-431D-BA33-DD1173F96954}
+static constexpr GUID guid_cfg_deep_suspend_v3 =
+    { 0x339b509d, 0xfa0b, 0x431d, { 0xba, 0x33, 0xdd, 0x11, 0x73, 0xf9, 0x69, 0x54 } };
+static cfg_var_modern::cfg_bool g_cfg_deep_suspend_v3(guid_cfg_deep_suspend_v3, false);
 
 // 迁移开关共用的读取：-1 时从旧键取值并写回。
 static bool ReadMigratedSwitch(cfg_var_modern::cfg_int& var, const GUID& legacyGuid, bool legacyDefault) {
@@ -235,11 +230,11 @@ namespace security_config {
     }
 
     bool IsDeepSuspendEnabled() {
-        return ReadMigratedSwitch(g_cfg_deep_suspend_v2, guid_adv_deep_suspend, true);
+        return g_cfg_deep_suspend_v3.get();
     }
 
     void SetDeepSuspendEnabled(bool enabled) {
-        g_cfg_deep_suspend_v2.set(enabled ? 1 : 0);
+        g_cfg_deep_suspend_v3.set(enabled);
     }
 
     bool IsLocalNetworkAccessAllowed() {

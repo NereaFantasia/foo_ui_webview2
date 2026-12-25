@@ -4,6 +4,7 @@
 #include "api/ErrorEnvelope.h"
 #include "api/SkippedPathFilter.h"
 #include "api/PathValidationBatch.h"
+#include "core/HttpFetchRules.h"
 #include "utils/JsonWriter.h"
 #include "domain/PathSecurity.h"
 #include "utils/PathExpansion.h"
@@ -230,6 +231,11 @@ void BridgeCore::HandleMessage(const std::wstring& message, WebViewHost* respons
 }
 
 void BridgeCore::HandleMessage(const std::wstring& message, WebViewHost* responseTarget, HWND callerHwnd) {
+    HandleMessage(message, responseTarget, callerHwnd, {});
+}
+
+void BridgeCore::HandleMessage(const std::wstring& message, WebViewHost* responseTarget, HWND callerHwnd,
+                               const std::wstring& source) {
     try {
         auto trimAscii = [](const std::string& in) -> std::string {
             size_t start = 0;
@@ -286,6 +292,11 @@ void BridgeCore::HandleMessage(const std::wstring& message, WebViewHost* respons
         // 注入调用者上下文到 params
         if (callerHwnd) {
             params["_callerHwnd"] = reinterpret_cast<intptr_t>(callerHwnd);
+        }
+        // 页面来源决定作用域（CallerContext::origin），页面自带的同名键一律丢弃
+        params.erase("_callerOrigin");
+        if (std::string origin = http_fetch::Origin(WideToUtf8(source)); !origin.empty()) {
+            params["_callerOrigin"] = std::move(origin);
         }
         
         // Find handler —— 同步表优先，未命中再查 deferred 表
@@ -729,11 +740,43 @@ static std::wstring ExpandPathVariables(const std::wstring& path) {
     return PathExpansion::Expand(path);
 }
 
-// 对单条路径按 SecurityLevel 调用对应 PathSecurity 方法
-static bool ValidateSinglePath(const std::wstring& rawPath, SecurityLevel level, std::wstring& errorMsg) {
-    std::wstring expanded = ExpandPathVariables(rawPath);
+// 发出调用的页面: 宿主注入的 _callerHwnd 与 _callerOrigin, 用于查对话框授权
+struct PathCaller {
+    HWND host = nullptr;
+    std::string origin;
+};
+
+static PathCaller PathCallerOf(const json& params) {
+    PathCaller caller;
+    if (const auto it = params.find("_callerHwnd"); it != params.end() && it->is_number_integer()) {
+        caller.host = reinterpret_cast<HWND>(it->get<intptr_t>());
+    }
+    if (const auto it = params.find("_callerOrigin"); it != params.end() && it->is_string()) {
+        caller.origin = it->get<std::string>();
+    }
+    return caller;
+}
+
+// 对话框授权能补上哪种需要; 严格写白名单 (Write) 不接受授权
+static std::optional<PathSecurity::GrantNeed> GrantNeedOf(SecurityLevel level) {
+    switch (level) {
+        case SecurityLevel::Read:
+        case SecurityLevel::MediaRead:
+            return PathSecurity::GrantNeed::Read;
+        case SecurityLevel::MediaWrite:
+        case SecurityLevel::FileWrite:
+            return PathSecurity::GrantNeed::Write;
+        case SecurityLevel::FileRemove:
+            return PathSecurity::GrantNeed::Remove;
+        case SecurityLevel::None:
+        case SecurityLevel::Write:
+            return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+static bool ValidateByLevel(const std::wstring& expanded, SecurityLevel level, std::wstring& errorMsg) {
     auto& ps = PathSecurity::Instance();
-    
     switch (level) {
         case SecurityLevel::None:
             return true;
@@ -747,14 +790,30 @@ static bool ValidateSinglePath(const std::wstring& rawPath, SecurityLevel level,
             return ps.ValidateMediaWriteAccess(expanded, errorMsg);
         case SecurityLevel::FileWrite:
             return ps.ValidateFileWriteAccess(expanded, errorMsg);
+        case SecurityLevel::FileRemove:
+            return ps.ValidateFileRemoveAccess(expanded, errorMsg);
     }
     errorMsg = L"Unknown security level";
+    return false;
+}
+
+// 对单条路径按 SecurityLevel 校验; 未通过时再看调用页面有没有这条路径的对话框授权
+static bool ValidateSinglePath(const std::wstring& rawPath, SecurityLevel level, const PathCaller& caller,
+                               std::wstring& errorMsg) {
+    const std::wstring expanded = ExpandPathVariables(rawPath);
+    if (ValidateByLevel(expanded, level, errorMsg)) return true;
+    const auto need = GrantNeedOf(level);
+    if (need && PathSecurity::Instance().IsGranted(caller.host, caller.origin, expanded, *need)) {
+        errorMsg.clear();
+        return true;
+    }
     return false;
 }
 
 // 校验嵌套数组参数: items[].path 模式
 static ValidationResult ValidateNestedArrayParam(const json& val,
                                                   const PathSecuritySpec& spec,
+                                                  const PathCaller& caller,
                                                   const std::string& methodName) {
     ValidationResult result;
     if (!val.is_array()) {
@@ -766,7 +825,7 @@ static ValidationResult ValidateNestedArrayParam(const json& val,
     for (size_t i = 0; i < val.size(); ++i) {
         if (spec.stringElements && val[i].is_string()) {
             std::wstring errorMsg;
-            if (!ValidateSinglePath(Utf8ToWide(val[i].get<std::string>()), spec.level, errorMsg)) {
+            if (!ValidateSinglePath(Utf8ToWide(val[i].get<std::string>()), spec.level, caller, errorMsg)) {
                 result.success = false;
                 result.errorMsg = methodName + ": path security denied for " + spec.paramKey + "[" + std::to_string(i) + "]: " + WideToUtf8(errorMsg);
                 return result;
@@ -794,7 +853,7 @@ static ValidationResult ValidateNestedArrayParam(const json& val,
         }
         std::wstring wpath = Utf8ToWide(val[i][spec.nestedKey].get<std::string>());
         std::wstring errorMsg;
-        if (!ValidateSinglePath(wpath, spec.level, errorMsg)) {
+        if (!ValidateSinglePath(wpath, spec.level, caller, errorMsg)) {
             result.success = false;
             result.errorMsg = methodName + ": path security denied for " + spec.paramKey + "[" + std::to_string(i) + "]." + spec.nestedKey + ": " + WideToUtf8(errorMsg);
             return result;
@@ -807,6 +866,7 @@ static ValidationResult ValidateNestedArrayParam(const json& val,
 // skipInvalid=true 时跳过无效路径（记下下标，由调用方从参数里去掉），而非 fail-fast
 static ValidationResult ValidateArrayParam(const json& val,
                                             const PathSecuritySpec& spec,
+                                            const PathCaller& caller,
                                             const std::string& methodName) {
     ValidationResult result;
     if (!val.is_array()) {
@@ -826,7 +886,7 @@ static ValidationResult ValidateArrayParam(const json& val,
         std::string pathUtf8 = val[i].get<std::string>();
         std::wstring wpath = Utf8ToWide(pathUtf8);
         std::wstring errorMsg;
-        if (!ValidateSinglePath(wpath, spec.level, errorMsg)) {
+        if (!ValidateSinglePath(wpath, spec.level, caller, errorMsg)) {
             if (spec.skipInvalid) { result.skippedIndices.push_back(i); continue; }
             // 只回显参数位置与拒因，不含路径本体（路径不得写入错误 payload）
             result.success = false;
@@ -841,6 +901,7 @@ static ValidationResult ValidateArrayParam(const json& val,
 // 校验单值参数: path: "xxx"
 static ValidationResult ValidateScalarParam(const json& val,
                                              const PathSecuritySpec& spec,
+                                             const PathCaller& caller,
                                              const std::string& methodName) {
     ValidationResult result;
     if (!val.is_string()) {
@@ -854,7 +915,7 @@ static ValidationResult ValidateScalarParam(const json& val,
     }
     std::wstring wpath = Utf8ToWide(val.get<std::string>());
     std::wstring errorMsg;
-    if (!ValidateSinglePath(wpath, spec.level, errorMsg)) {
+    if (!ValidateSinglePath(wpath, spec.level, caller, errorMsg)) {
         result.success = false;
         result.errorMsg = methodName + ": path security denied for '" + spec.paramKey + "': " + WideToUtf8(errorMsg);
         return result;
@@ -871,12 +932,13 @@ ValidationResult ValidatePathParam(const json& params,
     }
     
     const auto& val = params[spec.paramKey];
+    const PathCaller caller = PathCallerOf(params);
     
     if (!spec.nestedKey.empty()) {
-        return ValidateNestedArrayParam(val, spec, methodName);
+        return ValidateNestedArrayParam(val, spec, caller, methodName);
     }
     if (spec.isArray) {
-        return ValidateArrayParam(val, spec, methodName);
+        return ValidateArrayParam(val, spec, caller, methodName);
     }
-    return ValidateScalarParam(val, spec, methodName);
+    return ValidateScalarParam(val, spec, caller, methodName);
 }

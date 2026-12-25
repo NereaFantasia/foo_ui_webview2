@@ -80,7 +80,7 @@ PlaybackCallback (src/callbacks) ──> api::emit::Broadcast<…> (src/api/Even
 
 ### 4. Six Path-Security Levels
 
-`SecurityLevel` (`None / Read / Write / MediaRead / MediaWrite / FileWrite`) maps to different validation functions in `domain/PathSecurity.h`, checked uniformly as declared before bridge dispatch.
+`SecurityLevel` (`None / Read / Write / MediaRead / MediaWrite / FileWrite / FileRemove`) maps to different validation functions in `domain/PathSecurity.h`, checked uniformly as declared before bridge dispatch.
 
 ### 5. Plugin Extension
 

@@ -229,7 +229,7 @@ struct InsertNextPlanResult {
 //      folded new item, in original relative order.
 //   4. effective position = min(position, remaining.size()).
 //   5. Splice the moved-or-inserted groups into `remaining` at the effective
-//      position, in folded input order: the items block, then the paths block.
+//      position, in folded input order, which the caller sets by block.
 //   6. The combined targetOrder is resolved via the same shared
 //      ResolveTargetSequence step ComputeMoveToTopPlan /
 //      ComputeSetContentsPlan use (coordinate-priority, handle-fallback,

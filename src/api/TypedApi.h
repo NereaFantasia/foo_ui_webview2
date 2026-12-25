@@ -40,6 +40,7 @@ static_assert(static_cast<int>(params::PathAccess::Write) == static_cast<int>(Se
 static_assert(static_cast<int>(params::PathAccess::MediaRead) == static_cast<int>(SecurityLevel::MediaRead));
 static_assert(static_cast<int>(params::PathAccess::MediaWrite) == static_cast<int>(SecurityLevel::MediaWrite));
 static_assert(static_cast<int>(params::PathAccess::FileWrite) == static_cast<int>(SecurityLevel::FileWrite));
+static_assert(static_cast<int>(params::PathAccess::FileRemove) == static_cast<int>(SecurityLevel::FileRemove));
 
 template <class P>
 std::vector<PathSecuritySpec> PathSecuritySpecsOf() {
@@ -105,6 +106,20 @@ void RegisterApi(std::type_identity_t<MethodName<P>> method, Result<R> (*handler
         PathSecuritySpecsOf<P>());
 }
 
+// 序列化在调用线程完成，主线程只剩拼信封、转 UTF-16 与投递；可以从任何线程调用。
+// 结果含非法 UTF-8 等无法序列化的内容时回 INTERNAL_ERROR
+template <class R>
+void Send(const DeferredResponder& responder, const Result<R>& result) {
+    std::string body;
+    try {
+        body = result.ToJson().dump();
+    } catch (const std::exception& e) {
+        responder.SendError(e.what(), ApiErrorCode::INTERNAL_ERROR);
+        return;
+    }
+    responder.SendRaw(std::move(body));
+}
+
 // deferred：handler 自己决定何时回包，用 Send 把 Result<R> 交给 responder。responder 按引用
 // 交给 handler，要跨线程或延后回包就按值拷走（与 BridgeCore 的 deferred handler 同一约定）；不要
 // move 走它：它内部是共享状态的指针，移走后留下的空对象再回包会在主线程解空指针。
@@ -142,15 +157,18 @@ void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method,
 }
 
 // handler 写法与同步方法相同，但路径校验、参数解析与 handler 都在 runOn 的后台队列上执行，
-// 主线程只负责投递。路径参数只能是 Read 级：它的校验只碰文件系统，其余级别有的要在主线程
-// 查媒体库与播放列表。
+// 主线程只负责投递。路径参数只能是 Read 或 MediaRead 级：Read 只碰文件系统，MediaRead 查媒体库
+// 的那一步由 PathSecurity 转到主线程执行；写入级别的媒体上下文查询没有这样的转发。
 template <class P, class R>
 void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method, Result<R> (*handler)(const P&),
                          BackgroundRunner runOn) {
     static_assert(std::is_same_v<R, typename P::Result>, "handler returns the result type of another method");
     static_assert(std::ranges::all_of(P::kPathParams,
-                                      [](const params::PathParam& p) { return p.access == params::PathAccess::Read; }),
-                  "only Read-level path checks can run off the main thread");
+                                      [](const params::PathParam& p) {
+                                          return p.access == params::PathAccess::Read ||
+                                                 p.access == params::PathAccess::MediaRead;
+                                      }),
+                  "only Read and MediaRead path checks can run off the main thread");
     detail::Registrar::RegisterDeferred(
         method.value,
         [handler](const json& raw, DeferredResponder responder) {
@@ -160,15 +178,9 @@ void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method, Result<R> (
                 responder.SendJson(ApiEnvelope::MakeError(error, ApiErrorCode::INVALID_PARAMS));
                 return;
             }
-            responder.SendJson(handler(parsed).ToJson());
+            Send(responder, handler(parsed));
         },
         PathSecuritySpecsOf<P>(), runOn);
-}
-
-// ToJson 在调用线程完成，json 按值交给 responder，可以从任何线程调用。
-template <class R>
-void Send(const DeferredResponder& responder, const Result<R>& result) {
-    responder.SendJson(result.ToJson());
 }
 
 }  // namespace api

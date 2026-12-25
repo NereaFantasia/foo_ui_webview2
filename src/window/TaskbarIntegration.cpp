@@ -1,4 +1,4 @@
-// TaskbarIntegration.cpp - ITaskbarList3 integration
+﻿// TaskbarIntegration.cpp - ITaskbarList3 integration
 #include "pch.h"
 #include "window/TaskbarIntegration.h"
 #include "window/TaskbarProgressPolicy.h"
@@ -54,7 +54,7 @@ bool TaskbarIntegration::Initialize(HWND hwnd) {
     m_initialized = true;
 
     if (!m_buttons.empty()) {
-        AddButtons();
+        ApplyButtons();
     } else if (webview_prefs::GetTaskbarButtonsEnabled()) {
         // 默认的播放按钮只在偏好开着时装；ThumbBarAddButtons 每个窗口只能调一次，
         // 所以这个开关在下次任务栏按钮创建（重启）时才生效。主题自定义的按钮不受影响。
@@ -160,27 +160,22 @@ HIMAGELIST TaskbarIntegration::BuildImageList() {
     return hList;
 }
 
-bool TaskbarIntegration::AddButtons() {
-    if (!m_initialized || m_buttons.empty() || m_buttons.size() > 7) return false;
+bool TaskbarIntegration::ApplyButtons() {
+    if (!m_initialized || m_buttons.empty() ||
+        m_buttons.size() > taskbar_tray_contracts::ThumbnailToolbarSlotCount()) return false;
 
     if (!RefreshImageList()) return false;
 
-    std::vector<THUMBBUTTON> tb(m_buttons.size());
-    for (size_t i = 0; i < m_buttons.size(); ++i) {
-        tb[i] = {};
-        tb[i].dwMask = THB_BITMAP | THB_TOOLTIP | THB_FLAGS;
-        tb[i].iId = static_cast<UINT>(i);
-        tb[i].iBitmap = static_cast<UINT>(i);
-        tb[i].dwFlags = THBF_ENABLED;
-        wcsncpy_s(tb[i].szTip, m_buttons[i].tooltip.c_str(), _TRUNCATE);
-        if (!m_buttons[i].enabled) tb[i].dwFlags |= THBF_DISABLED;
-        if (!m_buttons[i].visible) tb[i].dwFlags |= THBF_HIDDEN;
-        if (m_buttons[i].dismissOnClick) tb[i].dwFlags |= THBF_DISMISSONCLICK;
+    const auto count = static_cast<UINT>(m_buttons.size());
+    std::vector<THUMBBUTTON> buttons(count);
+    for (UINT slot = 0; slot < count; ++slot) {
+        buttons[slot] = m_buttons[slot].ToNative(slot);
     }
 
-    HRESULT hr = m_pTaskbarList->ThumbBarAddButtons(
-        m_hwnd, static_cast<UINT>(m_buttons.size()), tb.data());
-    m_buttonsAdded = SUCCEEDED(hr);
+    if (m_buttonsAdded) {
+        return SUCCEEDED(m_pTaskbarList->ThumbBarUpdateButtons(m_hwnd, count, buttons.data()));
+    }
+    m_buttonsAdded = SUCCEEDED(m_pTaskbarList->ThumbBarAddButtons(m_hwnd, count, buttons.data()));
     return m_buttonsAdded;
 }
 
@@ -199,43 +194,7 @@ bool TaskbarIntegration::SetThumbnailButtons(const std::vector<ThumbnailButton>&
         m_buttons.push_back(std::move(placeholder));
     }
 
-    if (m_buttonsAdded) {
-        if (!RefreshImageList()) return false;
-
-        std::vector<THUMBBUTTON> tb(m_buttons.size());
-        for (size_t i = 0; i < m_buttons.size(); ++i) {
-            tb[i] = {};
-            tb[i].dwMask = THB_BITMAP | THB_TOOLTIP | THB_FLAGS;
-            tb[i].iId = static_cast<UINT>(i);
-            tb[i].iBitmap = static_cast<UINT>(i);
-            tb[i].dwFlags = THBF_ENABLED;
-            wcsncpy_s(tb[i].szTip, m_buttons[i].tooltip.c_str(), _TRUNCATE);
-            if (!m_buttons[i].enabled) tb[i].dwFlags |= THBF_DISABLED;
-            if (!m_buttons[i].visible) tb[i].dwFlags |= THBF_HIDDEN;
-            if (m_buttons[i].dismissOnClick) tb[i].dwFlags |= THBF_DISMISSONCLICK;
-        }
-        return SUCCEEDED(m_pTaskbarList->ThumbBarUpdateButtons(
-            m_hwnd, static_cast<UINT>(m_buttons.size()), tb.data()));
-    }
-
-    if (!m_buttonsAdded) return AddButtons();
-
-    if (!RefreshImageList()) return false;
-
-    std::vector<THUMBBUTTON> tb(m_buttons.size());
-    for (size_t i = 0; i < m_buttons.size(); ++i) {
-        tb[i] = {};
-        tb[i].dwMask = THB_BITMAP | THB_TOOLTIP | THB_FLAGS;
-        tb[i].iId = static_cast<UINT>(i);
-        tb[i].iBitmap = static_cast<UINT>(i);
-        tb[i].dwFlags = THBF_ENABLED;
-        wcsncpy_s(tb[i].szTip, m_buttons[i].tooltip.c_str(), _TRUNCATE);
-        if (!m_buttons[i].enabled) tb[i].dwFlags |= THBF_DISABLED;
-        if (!m_buttons[i].visible) tb[i].dwFlags |= THBF_HIDDEN;
-        if (m_buttons[i].dismissOnClick) tb[i].dwFlags |= THBF_DISMISSONCLICK;
-    }
-    return SUCCEEDED(m_pTaskbarList->ThumbBarUpdateButtons(
-        m_hwnd, static_cast<UINT>(m_buttons.size()), tb.data()));
+    return ApplyButtons();
 }
 
 bool TaskbarIntegration::UpdateButton(const std::string& id,
@@ -253,15 +212,7 @@ bool TaskbarIntegration::UpdateButton(const std::string& id,
 
         if (!icon.empty() && !RefreshImageList()) return false;
 
-        THUMBBUTTON tb = {};
-        tb.dwMask = THB_BITMAP | THB_TOOLTIP | THB_FLAGS;
-        tb.iId = static_cast<UINT>(i);
-        tb.iBitmap = static_cast<UINT>(i);
-        tb.dwFlags = THBF_ENABLED;
-        wcsncpy_s(tb.szTip, m_buttons[i].tooltip.c_str(), _TRUNCATE);
-        if (!m_buttons[i].enabled) tb.dwFlags |= THBF_DISABLED;
-        if (!m_buttons[i].visible) tb.dwFlags |= THBF_HIDDEN;
-
+        auto tb = m_buttons[i].ToNative(static_cast<UINT>(i));
         return SUCCEEDED(m_pTaskbarList->ThumbBarUpdateButtons(m_hwnd, 1, &tb));
     }
     return false;
@@ -331,7 +282,7 @@ void TaskbarIntegration::SetDefaultButtons() {
         placeholder.visible = false;
         m_buttons.push_back(std::move(placeholder));
     }
-    AddButtons();
+    ApplyButtons();
 }
 
 void TaskbarIntegration::OnPlaybackStateChanged(const char* state) {

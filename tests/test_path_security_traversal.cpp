@@ -215,3 +215,12 @@ TEST(PathSecurityTraversal, PlainFilenameRejectsRelativeComponentsAndSeparators)
     EXPECT_FALSE(IsPlainFilename("sub/cover.jpg"));
     EXPECT_FALSE(IsPlainFilename("C:\\Windows\\x.log"));
 }
+
+// `X:name` joined to a directory resolves against drive X's current directory, and
+// `name:stream` names an alternate data stream; neither stays a file in the directory.
+TEST(PathSecurityTraversal, PlainFilenameRejectsColon) {
+    EXPECT_FALSE(IsPlainFilename("C:evil.dll"));
+    EXPECT_FALSE(IsPlainFilename("c:evil.dll"));
+    EXPECT_FALSE(IsPlainFilename("notes.txt:hidden"));
+    EXPECT_FALSE(IsPlainFilename(":"));
+}

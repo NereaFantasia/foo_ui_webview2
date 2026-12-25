@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <cwctype>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <unordered_map>
 #include <ShlObj.h>
@@ -71,6 +72,9 @@ public:
     // 「拼写集任一命中 且 读侧落点门」检查：受信读取的对象不得是黑名单里的
     // 本机系统目录，除非对象自身拼写受信
     // (播放列表中的 C:\Windows\Media\*.wav 这类已受信对象仍可读)。
+    //
+    // 可在任意线程调用。媒体库与播放列表只能在主线程查询：从后台线程调用时，
+    // 这一步投递到主线程执行，最多等 5 秒；超时或 foobar2000 正在退出时拒绝
     bool ValidateMediaAccess(const std::wstring& rawPath, std::wstring& errorMsg);
 
     // 验证媒体写入: 只允许写进用户已显式纳入媒体上下文的位置。
@@ -89,27 +93,44 @@ public:
     bool ValidateMediaWriteAccess(const std::wstring& rawPath, std::wstring& errorMsg,
                                   const std::wstring& contextMediaPath = L"");
     
-    // 验证通用文件写入 (file.* 端点)。
+    // 验证通用文件写入 (file.* 写端点与 http.download 的 saveTo)。
     //
-    // 与 ValidateMediaWriteAccess 的差别: 本函数多"非系统卷直通" (本地非系统盘
-    // 与真远程共享同一谓词)、少同目录伴生文件信任, 且监视目录步排在直通之前。
-    // file.mkdir 建的新目录、file.write 建的新文件都不可能预先存在于媒体库或
-    // 播放列表中, 只靠这两个信任源会使整族端点失效。
+    // 黑名单之后依次放行: 严格写白名单 (profile/temp)、读白名单里的用户目录
+    // (宿主 exe 所在目录除外)、媒体库监视目录、非系统卷 (本地非系统盘与真远程
+    // 共享同一谓词)、媒体库或播放列表中的文件。主题与已安装组件同级受信
+    // (shell.exec 不设命令白名单), 这条链防的是误写系统与其他程序的位置
     //
-    // 该直通是过渡策略, 不是本函数的目标态: 目标态是把
-    // file.write / delete / mkdir / copy.destination / move / rename 归入
-    // 严格写白名单 (profile/temp)。改归之后, 非系统盘任意路径的写入与删除
-    // 将被拒绝 —— 那是公开 SDK 文档当前明确承诺的行为, 属破坏性变更, 须随
-    // 版本策略单独决策。此处先把它从媒体写入语义中摘出, 使其成为显式登记的
-    // 独立策略, 而非搭媒体写入的便车。
+    // 与 ValidateMediaWriteAccess 的差别: 多用户目录与非系统卷两步, 少同目录伴生
+    // 文件信任。file.mkdir 建的新目录、file.write 建的新文件都不可能预先存在于
+    // 媒体库或播放列表中, 只靠这两个信任源会使整族端点失效
     //
-    // 监视目录信任源排在该直通**之前**是为了决定步稳定, 不是为了功能存续:
-    // 本链除黑名单外每步都只在命中时 return true, 没有一步在未命中时中断,
-    // 故位置不改变放行集合 —— 系统盘监视目录内的路径排在直通之后同样会命中
-    // (IsOnNonSystemVolume 对系统盘为 false, 遮不住它)。排在之前的收益是删
-    // 直通后由监视目录接管决定步, 判定归因与顺序用例断言都不变。
+    // 除黑名单外每步都只在命中时 return true, 步序不改变放行集合, 只决定判定
+    // 归因; tests/test_path_security_write_tiers.cpp 按步断言
     bool ValidateFileWriteAccess(const std::wstring& rawPath, std::wstring& errorMsg);
-    
+
+    // 验证删除或移走 (file.delete、file.deleteAsync、file.rename 的 path, file.move 与
+    // file.moveAsync 的源)。放行集合是 FileWrite 的放行集合去掉用户文件夹本身与包含
+    // 用户文件夹的目录, 文件夹里面的内容照常放行。用户文件夹指读白名单里的音乐、视频、
+    // 图片、桌面、文档、下载、OneDrive 与五个公共文件夹, 按 canonical 之后的落点比较:
+    // 经 junction 搬到其他盘的用户文件夹同样受保护
+    bool ValidateFileRemoveAccess(const std::wstring& rawPath, std::wstring& errorMsg);
+
+    // ========================================
+    // 对话框选中路径的授权
+    // ========================================
+    // 用户在宿主对话框里为页面选中的路径, 可以绕过所在级别的位置规则。页面按宿主
+    // 窗口 (_callerHwnd) 与来源 (_callerOrigin) 识别, 同一窗口里其他来源的框架用不了;
+    // 窗口导航、重新加载或关闭时由 WebViewPanel 撤销。保护目录与虚拟协议路径不授权,
+    // 按 canonical 之后的落点记录与比较。可在任意线程调用
+    enum class GrantAccess { Read, Write };  // Write 包含读
+    enum class GrantExtent { File, Tree };   // Tree: 文件夹本身及其中的全部内容
+    void GrantPicked(HWND host, const std::string& origin, const std::wstring& rawPath,
+                     GrantAccess access, GrantExtent extent);
+    void RevokeGrants(HWND host);
+    // Remove 需要写授权, 且用户文件夹本身与包含用户文件夹的文件夹不放行
+    enum class GrantNeed { Read, Write, Remove };
+    bool IsGranted(HWND host, const std::string& origin, const std::wstring& rawPath, GrantNeed need);
+
     // 简化接口
     bool IsPathSafe(const std::wstring& path);
     
@@ -125,7 +146,24 @@ private:
     std::vector<std::wstring> blacklist_;
     std::vector<std::wstring> blacklistExempt_;
     std::vector<std::wstring> writeAllowedDirs_;
-    
+    std::vector<std::wstring> userFolders_;  // 读白名单里的用户文件夹, 是 whitelist_ 的子集
+    std::wstring foobarDir_;  // 宿主 exe 所在目录, canonical 形态; 取不到时为空
+
+    struct PathGrant {
+        HWND host;
+        std::string origin;
+        std::wstring path;  // canonical 落点, 去掉了尾随分隔符
+        GrantAccess access;
+        GrantExtent extent;
+    };
+    std::mutex grantsMutex_;
+    std::vector<PathGrant> grants_;
+
+    // 可授权路径的 canonical 落点 (去掉尾随分隔符); 基础检查失败、虚拟协议与保护目录返回空
+    std::optional<std::wstring> GrantablePath(const std::wstring& rawPath);
+    // 去掉尾随分隔符, 盘符根 "X:\" 保留
+    static std::wstring TrimTrailingSeparators(std::wstring path);
+
     // ========================================
     // 初始化
     // ========================================
@@ -234,7 +272,17 @@ private:
     // (实测反例: profile 目录 junction 到非系统盘后, temp 条目仍是 C:\ 形态
     // 而 realPath 已是 E:\ 形态, temp 写白名单整体静默失效)。
     bool IsInWriteWhitelist(const std::wstring& realPath);
-    
+
+    // 读白名单里的用户目录, 只供 FileWrite 使用。宿主 exe 所在目录不算在内:
+    // 便携版放在桌面等用户目录下时, 只有其中的 profile 经写白名单可写
+    bool IsInUserFolder(const std::wstring& realPath);
+
+    // realPath 是某个用户文件夹本身, 或者包含某个用户文件夹 (删除或移走它会连带用户文件夹)
+    bool ContainsUserFolder(const std::wstring& realPath) const;
+
+    // FileWrite 在基础检查之后的判定, ValidateFileWriteAccess 与 ValidateFileRemoveAccess 共用
+    bool AdmitFileWrite(const ResolvedTarget& t, const std::wstring& rawPath, std::wstring& errorMsg);
+
     // ========================================
     // 信任拼写集与落点门
     // ========================================
@@ -288,6 +336,13 @@ private:
     
     // Read 规则: 真远程放行; 本地按盘符 -> 黑名单 -> 白名单。三条链共用。
     bool ApplyReadRules(const ResolvedTarget& t, std::wstring& errorMsg);
+
+    // MediaRead 在 Read 规则之后的媒体上下文回退。只在主线程调用; 未放行时
+    // errorMsg 保留调用方传入的 Read 拒因
+    bool AdmitByMediaContext(const ResolvedTarget& t, const std::wstring& rawPath, std::wstring& errorMsg);
+    // 后台线程用: 把 AdmitByMediaContext 投递到主线程并等待结果
+    bool AdmitByMediaContextOnMainThread(const ResolvedTarget& t, const std::wstring& rawPath,
+                                         std::wstring& errorMsg);
     
     // 路径是否落在用户配置的媒体库监视目录覆盖范围内。
     //

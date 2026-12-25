@@ -9,6 +9,9 @@
 #include <vector>
 #include <functional>
 #include "prefs/PreferencesPageBase.h"
+#include "prefs/ThemeInstallPrompt.h"
+#include "core/CredentialVault.h"
+#include "settings/LocalAccessConfig.h"
 
 // Forward declarations
 class preferences_page_callback;
@@ -167,6 +170,8 @@ private:
     // 模板操作
     void OnManageTemplates(HWND hwnd);
     void OnCreateTemplate(HWND hwnd);
+    // 安装完成后把新模板选入草稿
+    ThemeInstalled SelectWhenInstalled();
     void OnRenameTemplate(HWND hwnd);
     void OnDeleteTemplate(HWND hwnd);
     void OnOpenTemplateFolder(HWND hwnd) const;
@@ -174,6 +179,18 @@ private:
     // 工具
     void OnOpenAdvancedPreferences();
     void OnShowApiList(HWND hwnd);
+
+    // 本机服务：列出本机端点授权，撤销立即写入，不经草稿与 Apply
+    void RefreshLocalAccessList(HWND hwnd);
+    void OnRevokeLocalAccess(HWND hwnd);
+    // 与下拉框的项一一对应
+    std::vector<local_access::Grant> localAccessGrants_;
+
+    // 凭据：列出名字与更新时间，不显示字段值；删除立即写入，不经草稿与 Apply
+    void RefreshCredentialList(HWND hwnd);
+    void OnDeleteCredential(HWND hwnd);
+    // 与下拉框的项一一对应
+    std::vector<credential_vault::ScopedEntry> credentials_;
 
     // 本进程启动时的语言意图：语言覆盖只由本页写入，首个实例创建时读到的值即启动值
     int startupLanguage_ = 0;

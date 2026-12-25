@@ -250,7 +250,11 @@ void WebViewEnvironment::CreateEnvironmentInternal() {
     // （官方口径 only consulted in site-per-process mode），显式禁用以挡住任意
     // Runtime 版本/导航时机下的创建。
     std::wstring disableFeatures = L"CalculateNativeWinOcclusion,SpareRendererForSitePerProcess";
-    std::wstring extraArgs;
+
+    // 隐藏页面的 renderer 保持正常优先级。Chromium 缺省把它降到 IDLE_PRIORITY_CLASS，
+    // 能效核被其他程序占满时得不到执行，宿主事件要等数秒才处理，主题的后台功能随之卡住。
+    // 后台定时器节流是另一套机制，不受此参数影响
+    std::wstring extraArgs = L" --disable-renderer-backgrounding";
 
     // 浏览器进程的 DPI 感知要与宿主一致。窗口托管时 WebView2 自己传这个参数；第一个控制器是
     // 组合托管时它不传，浏览器按逐显示器感知运行，会把 Windows 文本大小再乘进设备缩放比，
@@ -267,12 +271,11 @@ void WebViewEnvironment::CreateEnvironmentInternal() {
         // 端口来自 Developer 子页（默认 9222）；读出时已钳到 1024–65535。环境只创建一次，
         // 运行中改端口不影响本进程已开的端口。
         const int cdpPort = webview_prefs::GetCdpPort();
-        // CDP 模式追加后台节流禁用，消除 hidden ≥5min 后定时器分钟级对齐的长尾
+        // CDP 模式另外禁用后台定时器节流，隐藏页面的定时器才不会降到每分钟触发一次
         // （IntensiveWakeUpThrottling 是 blink feature、没有独立 switch，只能并入
         // --disable-features）。
         extraArgs += L" --remote-debugging-port=" + std::to_wstring(cdpPort) +
-                     L" --disable-background-timer-throttling"
-                     L" --disable-renderer-backgrounding";
+                     L" --disable-background-timer-throttling";
         disableFeatures += L",IntensiveWakeUpThrottling";
         // keep-alive 判定绑定"本进程真实开了端口"的快照，而非配置实时值
         // （运行中勾/取消 CDP 不影响已创建环境的端口状态）。

@@ -48,6 +48,8 @@ struct SetMaxSizeResult;
 struct SetMaxSizeParams;
 struct GetMaxSizeResult;
 struct GetMaxSizeParams;
+struct SetAspectRatioResult;
+struct SetAspectRatioParams;
 struct SetResizableResult;
 struct SetResizableParams;
 struct IsResizableResult;
@@ -202,6 +204,8 @@ inline json ToJson(const SetMaxSizeResult& v);
 inline bool FromJson(const json& j, SetMaxSizeParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const GetMaxSizeResult& v);
 inline bool FromJson(const json& j, GetMaxSizeParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const SetAspectRatioResult& v);
+inline bool FromJson(const json& j, SetAspectRatioParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const SetResizableResult& v);
 inline bool FromJson(const json& j, SetResizableParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const IsResizableResult& v);
@@ -641,12 +645,15 @@ struct GetBoundsParams {
     static constexpr const char* kMethod = "window.getBounds";
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
     using Result = GetBoundsResult;
+
+    std::optional<std::string> windowId{};
 };
 
-inline bool FromJson(const json& j, GetBoundsParams&, std::string& error, const std::string& where) {
+inline bool FromJson(const json& j, GetBoundsParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({});
+        && r.OnlyKeys({"windowId"})
+        && r.Optional("windowId", out.windowId);
 }
 
 struct SetBoundsParams {
@@ -654,6 +661,7 @@ struct SetBoundsParams {
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
     using Result = void;
 
+    std::optional<std::string> windowId{};
     std::optional<double> x{};
     std::optional<double> y{};
     std::optional<double> width{};
@@ -663,7 +671,8 @@ struct SetBoundsParams {
 inline bool FromJson(const json& j, SetBoundsParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"x", "y", "width", "height"})
+        && r.OnlyKeys({"windowId", "x", "y", "width", "height"})
+        && r.Optional("windowId", out.windowId)
         && r.Optional("x", out.x)
         && r.Optional("y", out.y)
         && r.Optional("width", out.width)
@@ -804,6 +813,35 @@ inline bool FromJson(const json& j, GetMaxSizeParams& out, std::string& error, c
     return r.IsObject()
         && r.OnlyKeys({"windowId"})
         && r.Optional("windowId", out.windowId);
+}
+
+struct SetAspectRatioResult {
+    static constexpr std::array<std::string_view, 1> kFields{{"windowId"}};
+
+    std::string windowId{};
+};
+
+inline json ToJson(const SetAspectRatioResult& v) {
+    json j = json::object();
+    api::results::Put(j, "windowId", v.windowId);
+    return j;
+}
+
+struct SetAspectRatioParams {
+    static constexpr const char* kMethod = "window.setAspectRatio";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = SetAspectRatioResult;
+
+    std::optional<std::string> windowId{};
+    double ratio{};
+};
+
+inline bool FromJson(const json& j, SetAspectRatioParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"windowId", "ratio"})
+        && r.Optional("windowId", out.windowId)
+        && r.Required("ratio", out.ratio);
 }
 
 struct SetResizableResult {

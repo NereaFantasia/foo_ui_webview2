@@ -108,5 +108,5 @@ void MainWindow::ReloadFrontendForTemplateChange() {
     }
 
     console::printf("[WebView2 UI] Reloading frontend due to template change...");
-    NavigateToLocalFrontend();
+    webView_->ClearBrowserCacheThen([this] { NavigateToLocalFrontend(); });
 }

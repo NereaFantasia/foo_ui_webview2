@@ -27,10 +27,9 @@ namespace security_config {
     // keep-alive 判定必须绑定真实端口状态而非配置实时值。
     void NoteCdpPortOpenedThisProcess();
 
-    // 深度挂起（TrySuspend）开关：隐藏路径（最小化/托盘/锁屏）把内存回收手段
-    // 从 MemoryUsageTargetLevel=Low 升级为真正冻结 renderer 的 TrySuspend。
-    // 关闭时整条 deepSuspend 投影退化为现状 Low 路径（回退开关，实时读取）。
-    // Performance 子页 Apply 时写入；首次读取时从旧 Advanced 键迁移。
+    // 主窗口隐藏（最小化/托盘/锁屏）时是否用 TrySuspend 冻结 renderer，默认关闭。
+    // 开启时页面脚本停到窗口恢复；关闭时页面隐藏但继续运行，只把
+    // MemoryUsageTargetLevel 设为 Low。每次隐藏或恢复时读取，Performance 子页 Apply 时写入
     bool IsDeepSuspendEnabled();
     void SetDeepSuspendEnabled(bool enabled);
     

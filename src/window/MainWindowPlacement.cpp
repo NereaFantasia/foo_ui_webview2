@@ -89,7 +89,7 @@ void MainWindow::SeedDefaultConstraintsFromInitialDpi() {
         " (physical baseline ", kDefaultMinWidthPhysical, "x", kDefaultMinHeightPhysical, ")");
 }
 
-void MainWindow::RestoreWindowPosition(int& x, int& y, int& width, int& height, int& showCmd) {
+void MainWindow::RestoreWindowPosition(int& x, int& y, int& width, int& height, int& showCmd) const {
     // 默认值
     width = 1280;
     height = 720;

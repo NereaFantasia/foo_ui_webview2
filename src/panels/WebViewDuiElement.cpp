@@ -222,6 +222,16 @@ LRESULT WebViewDuiElementInstance::HandleMessage(HWND hwnd, UINT msg, WPARAM wPa
             return 0;
         }
 
+        // 编辑模式下不转发，由系统合成鼠标消息
+        case WM_POINTERENTER:
+        case WM_POINTERDOWN:
+        case WM_POINTERUPDATE:
+        case WM_POINTERUP:
+        case WM_POINTERLEAVE:
+        case WM_POINTERCAPTURECHANGED:
+            if (!m_editMode && GetWebView() && GetWebView()->HandleTouchMessage(msg, wParam, nullptr)) return 0;
+            break;
+
         // 编辑模式下双击直接打开配置；其余情况与下面的鼠标消息一起转发
         case WM_LBUTTONDBLCLK:
             if (m_editMode) {
@@ -309,9 +319,8 @@ void WebViewDuiElementInstance::notify(const GUID& p_what, t_size p_param1,
             // 与 PaintEditModePlaceholder 同一判法：回调无效时按浅色处理，不解引用空指针。
             theme.darkMode = m_callback.is_valid() && m_callback->is_dark_mode();
             api::emit::Emit<api::system::events::ThemeChanged>(*GetBridge(), theme);
-            // Also emit ui:coloursChanged for SMP compatibility
-            api::emit::Emit<api::ui::events::ColoursChanged>(*GetBridge(), {});
         }
+        EmitHostColoursChanged();
     }
     else if (p_what == ui_element_notify_font_changed) {
         // 占位符用 DUI 的字体，编辑模式下要重画
@@ -596,6 +605,17 @@ COLORREF WebViewDuiElementInstance::QueryHostBackground() {
         return m_callback->query_std_color(ui_color_background);
     }
     return GetSysColor(COLOR_WINDOW);
+}
+
+bool WebViewDuiElementInstance::QueryHostColours(api::common::HostColourScheme& out) {
+    if (!m_callback.is_valid()) return false;
+    out.host = "dui";
+    out.darkMode = m_callback->is_dark_mode();
+    out.colours.text = FormatHostColour(m_callback->query_std_color(ui_color_text));
+    out.colours.background = FormatHostColour(m_callback->query_std_color(ui_color_background));
+    out.colours.selectionBackground = FormatHostColour(m_callback->query_std_color(ui_color_selection));
+    out.colours.highlight = FormatHostColour(m_callback->query_std_color(ui_color_highlight));
+    return true;
 }
 
 ui_element_min_max_info WebViewDuiElementInstance::get_min_max_info() {

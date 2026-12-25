@@ -35,6 +35,8 @@ struct MetadataWriteBatchError;
 struct WriteBatchResult;
 struct MetadataWriteBatchItem;
 struct WriteBatchParams;
+struct BrowseInfoEntry;
+struct SetBrowseInfoParams;
 struct EmbedArtworkResult;
 struct EmbedArtworkParams;
 struct RemoveEmbeddedArtResult;
@@ -67,6 +69,8 @@ inline json ToJson(const MetadataWriteBatchError& v);
 inline json ToJson(const WriteBatchResult& v);
 inline bool FromJson(const json& j, MetadataWriteBatchItem& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, WriteBatchParams& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, BrowseInfoEntry& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, SetBrowseInfoParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const EmbedArtworkResult& v);
 inline bool FromJson(const json& j, EmbedArtworkParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const RemoveEmbeddedArtResult& v);
@@ -418,6 +422,39 @@ inline bool FromJson(const json& j, WriteBatchParams& out, std::string& error, c
     return r.IsObject()
         && r.OnlyKeys({"items"})
         && r.Required("items", out.items);
+}
+
+struct BrowseInfoEntry {
+    std::string path{};
+    std::map<std::string, std::string> fields{};
+    std::optional<double> duration{};
+};
+
+inline bool FromJson(const json& j, BrowseInfoEntry& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"path", "fields", "duration"})
+        && r.Required("path", out.path)
+        && r.MinLength("path", out.path, 1)
+        && r.Required("fields", out.fields)
+        && r.Optional("duration", out.duration)
+        && r.Range("duration", out.duration, std::optional<double>(0.0), std::nullopt);
+}
+
+struct SetBrowseInfoParams {
+    static constexpr const char* kMethod = "metadata.setBrowseInfo";
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"tracks", api::params::PathAccess::MediaRead, true, false, "path"}}};
+    using Result = void;
+
+    std::vector<BrowseInfoEntry> tracks{};
+};
+
+inline bool FromJson(const json& j, SetBrowseInfoParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"tracks"})
+        && r.Required("tracks", out.tracks)
+        && r.MinItems("tracks", out.tracks, 1);
 }
 
 struct EmbedArtworkResult {

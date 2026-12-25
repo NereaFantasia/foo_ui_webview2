@@ -4,6 +4,7 @@
 // GDI 在客户区画不出东西；自绘菜单与托盘图标也都依赖 WebView。
 #include "pch.h"
 #include "window/MainWindow.h"
+#include "ui/MessageDialog.h"
 #include "webview/WebViewEnvironment.h"
 #include "webview/WebViewHost.h"
 #include "utils/I18n.h"
@@ -112,7 +113,7 @@ void MainWindow::ShowInitFailureDialog() {
 
     if (FAILED(hr)) {
         const std::wstring text = std::wstring(HintFor(failure)) + L"\n\n" + details;
-        MessageBoxW(hwnd_, text.c_str(), L"foobar2000", MB_OK | MB_ICONERROR);
+        message_dialog::Notify(hwnd_, text, message_dialog::Icon::Error, L"foobar2000");
         return;
     }
     if (clicked == kOpenPreferencesButton) {

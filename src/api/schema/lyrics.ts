@@ -152,8 +152,9 @@ interface SaveParams {
    */
   path: string;
   /**
-   * Lyrics text to save.
-   * @zh 待保存的完整歌词文本内容
+   * Lyrics text to save. An empty string fails with `INVALID_PARAMS`; to delete embedded lyrics,
+   * use `metadata.removeTag`.
+   * @zh 待保存的完整歌词文本内容。空字符串以 `INVALID_PARAMS` 失败；删除内嵌歌词用 `metadata.removeTag`
    * @minLength 1
    */
   lyrics: string;

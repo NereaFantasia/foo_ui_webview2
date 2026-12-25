@@ -15,16 +15,8 @@ inline bool ShouldUseDedicatedTrayMessageWindow() {
 inline bool CanInstallUserThumbnailButtons(bool usingDefaultButtons,
                                            bool buttonsAdded,
                                            std::size_t buttonCount) {
-    // The only hard limit is Windows' 7-slot thumbnail toolbar cap. Within that
-    // limit a user setThumbnailButtons call is always serviceable:
-    //   - usingDefaultButtons : replace the implicit default toolbar (first call)
-    //   - buttonsAdded        : update the existing toolbar via ThumbBarUpdateButtons
-    //   - neither             : fresh ThumbBarAddButtons
-    // The previous `return !buttonsAdded` wrongly rejected every *repeat* call
-    // once a custom toolbar had been installed (buttonsAdded && !usingDefault),
-    // so the frontend could only set thumbnail buttons once. SetThumbnailButtons
-    // already branches on m_buttonsAdded to pick Add vs Update, so this gate just
-    // needs to enforce the slot cap.
+    // Both default and custom toolbars reserve all seven slots. Later calls
+    // replace their contents without adding the toolbar to the window again.
     (void)usingDefaultButtons;
     (void)buttonsAdded;
     return buttonCount <= 7;

@@ -231,8 +231,10 @@ export interface Events {
   outputDeviceChanged: void;
 
   /**
-   * foobar2000's playback DSP chain changed, for example a DSP was added or a preset was loaded.
-   * @zh foobar2000 的播放 DSP 链变了，比如加了一个 DSP 或载入了预设。
+   * foobar2000's playback DSP chain or the settings of one of its entries changed, for example a
+   * DSP was added, a preset was loaded or the equalizer's gains were edited. Changes made through
+   * `dsp` methods send it too.
+   * @zh foobar2000 的播放 DSP 链或其中某一项的设置发生了变化，例如增加了 DSP、载入了预设或修改了均衡器的增益。经 `dsp` 方法所做的改动同样发出该事件。
    * @delivery broadcast
    */
   dspPresetChanged: void;

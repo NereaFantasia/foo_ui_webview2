@@ -34,7 +34,6 @@ bool IsFoobar2000DarkMode();
 void S_EmitEvidenceLine(const std::string& line);
 
 // -- Backdrop helpers --
-bool        S_IsPluginManagedBackdropEffect(const std::string& effect);
 std::string S_GetUserBackdropEffectString();
 
 // -- Diagnostics formatting --

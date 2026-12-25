@@ -4,9 +4,12 @@
 #include "pch.h"
 #include "api/DialogApi.h"
 #include "api/BridgeCore.h"
+#include "api/CallerContext.h"
 #include "api/ErrorEnvelope.h"
 #include "api/TypedApi.h"
 #include "api/generated/DialogSchema.h"
+#include "domain/PathSecurity.h"
+#include "ui/MessageDialog.h"
 #include "utils/I18n.h"
 #include <ShObjIdl.h>
 #include <ShlObj.h>
@@ -98,7 +101,8 @@ namespace {
     //==========================================================================
     // dialog.openFile - Open file selection dialog
     //==========================================================================
-    api::Result<api::dialog::OpenFileResult> DialogOpenFile(const api::dialog::OpenFileParams& p) {
+    api::Result<api::dialog::OpenFileResult> DialogOpenFile(const api::dialog::OpenFileParams& p,
+                                                             const CallerContext& caller) {
         std::string title = p.title.value_or(TRU("Open File", "打开文件"));
         bool multiple = p.multiple;
         const std::string& defaultPath = p.defaultPath;
@@ -180,13 +184,18 @@ namespace {
         }
         
         pFileOpen->Release();
+        for (const std::string& path : result.filePaths) {
+            PathSecurity::Instance().GrantPicked(caller.callerHwnd, caller.origin, Utf8ToWide(path),
+                                                 PathSecurity::GrantAccess::Read, PathSecurity::GrantExtent::File);
+        }
         return result;
     }
     
     //==========================================================================
     // dialog.saveFile - Save file dialog
     //==========================================================================
-    api::Result<api::dialog::SaveFileResult> DialogSaveFile(const api::dialog::SaveFileParams& p) {
+    api::Result<api::dialog::SaveFileResult> DialogSaveFile(const api::dialog::SaveFileParams& p,
+                                                             const CallerContext& caller) {
         std::string title = p.title.value_or(TRU("Save File", "保存文件"));
         const std::string& defaultName = p.defaultName;
 
@@ -237,6 +246,8 @@ namespace {
             hr = pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszFilePath);
             if (SUCCEEDED(hr)) {
                 result.filePath = WideToUtf8(pszFilePath);
+                PathSecurity::Instance().GrantPicked(caller.callerHwnd, caller.origin, pszFilePath,
+                                                     PathSecurity::GrantAccess::Write, PathSecurity::GrantExtent::File);
                 CoTaskMemFree(pszFilePath);
             }
             pItem->Release();
@@ -249,7 +260,8 @@ namespace {
     //==========================================================================
     // dialog.openFolder - Folder selection dialog
     //==========================================================================
-    api::Result<api::dialog::OpenFolderResult> DialogOpenFolder(const api::dialog::OpenFolderParams& p) {
+    api::Result<api::dialog::OpenFolderResult> DialogOpenFolder(const api::dialog::OpenFolderParams& p,
+                                                                 const CallerContext& caller) {
         std::string title = p.title.value_or(TRU("Select Folder", "选择文件夹"));
         const std::string& defaultPath = p.defaultPath;
         
@@ -293,6 +305,8 @@ namespace {
             hr = pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszFolderPath);
             if (SUCCEEDED(hr)) {
                 result.folderPath = WideToUtf8(pszFolderPath);
+                PathSecurity::Instance().GrantPicked(caller.callerHwnd, caller.origin, pszFolderPath,
+                                                     PathSecurity::GrantAccess::Write, PathSecurity::GrantExtent::Tree);
                 CoTaskMemFree(pszFolderPath);
             }
             pItem->Release();
@@ -309,98 +323,35 @@ namespace {
         std::string title = p.title.value_or(TRU("Confirm", "确认"));
         const std::string& message = p.message;
         const std::string& type = p.type;
-        int defaultButton = static_cast<int>(p.defaultButton);
-        
-        // Get button labels
-        std::vector<std::wstring> buttons;
-        if (p.buttons) {
-            for (const std::string& btn : *p.buttons) {
-                buttons.push_back(Utf8ToWide(btn));
-            }
-        }
-        
-        if (buttons.empty()) {
-            buttons.emplace_back(TR("OK", "确定"));
-            buttons.emplace_back(TR("Cancel", "取消"));
-        }
-        
-        // Store wide strings to ensure lifetime
-        std::wstring wideTitle = Utf8ToWide(title);
-        std::wstring wideMessage = Utf8ToWide(message);
-        
-        // Use TaskDialog for modern look
-        TASKDIALOGCONFIG config = {};
-        config.cbSize = sizeof(config);
-        config.hwndParent = GetMainWindowHandle();
-        config.dwFlags = TDF_USE_COMMAND_LINKS_NO_ICON;
-        config.pszWindowTitle = wideTitle.c_str();
-        config.pszContent = wideMessage.c_str();
-        
-        // Set icon based on type
+        // 按钮 id 从 kFirstButton 起按顺序编号，返回值减去它就是按钮下标
+        constexpr int kFirstButton = 100;
+        message_dialog::Options dialog;
+        dialog.owner = GetMainWindowHandle();
+        dialog.title = Utf8ToWide(title);
+        dialog.content = Utf8ToWide(message);
+        dialog.cancellable = false;
         if (type == "warning") {
-            config.pszMainIcon = TD_WARNING_ICON;
+            dialog.icon = message_dialog::Icon::Warning;
         } else if (type == "error") {
-            config.pszMainIcon = TD_ERROR_ICON;
-        // "info" and unknown both fall back to the info icon
+            dialog.icon = message_dialog::Icon::Error;
         } else {
-            config.pszMainIcon = TD_INFORMATION_ICON;
+            dialog.icon = message_dialog::Icon::Information;  // 包括 question
         }
-        
-        // Build button array
-        std::vector<TASKDIALOG_BUTTON> tdButtons;
-        for (size_t i = 0; i < buttons.size(); i++) {
-            TASKDIALOG_BUTTON btn;
-            btn.nButtonID = static_cast<int>(100 + i);
-            btn.pszButtonText = buttons[i].c_str();
-            tdButtons.push_back(btn);
+        if (p.buttons) {
+            for (const std::string& label : *p.buttons) {
+                dialog.buttons.push_back({kFirstButton + static_cast<int>(dialog.buttons.size()), Utf8ToWide(label)});
+            }
         }
-        
-        config.pButtons = tdButtons.data();
-        config.cButtons = static_cast<UINT>(tdButtons.size());
-        config.nDefaultButton = 100 + defaultButton;
-        
-        int nClickedButton = 0;
-        HRESULT hr = TaskDialogIndirect(&config, &nClickedButton, nullptr, nullptr);
-        
+        if (dialog.buttons.empty()) {
+            dialog.buttons = {{kFirstButton, TR("OK", "确定")}, {kFirstButton + 1, TR("Cancel", "取消")}};
+        }
+        if (p.defaultButton >= 0 && p.defaultButton < static_cast<std::int64_t>(dialog.buttons.size())) {
+            dialog.defaultButton = kFirstButton + static_cast<int>(p.defaultButton);
+        }
+
+        const int clicked = message_dialog::Show(dialog);
         api::dialog::ConfirmResult result;
-        if (SUCCEEDED(hr)) {
-            result.response = nClickedButton - 100;
-        } else {
-            // Fallback to MessageBox
-            UINT mbType = MB_OKCANCEL;
-            if (buttons.size() == 1) {
-                mbType = MB_OK;
-            } else if (buttons.size() == 3) {
-                mbType = MB_YESNOCANCEL;
-            }
-            
-            if (type == "warning") mbType |= MB_ICONWARNING;
-            else if (type == "error") mbType |= MB_ICONERROR;
-            else if (type == "question") mbType |= MB_ICONQUESTION;
-            else mbType |= MB_ICONINFORMATION;
-            
-            int mbResult = MessageBoxW(GetMainWindowHandle(), 
-                Utf8ToWide(message).c_str(), 
-                Utf8ToWide(title).c_str(), 
-                mbType);
-            
-            // Map MessageBox result to button index
-            switch (mbResult) {
-                case IDOK:
-                case IDYES:
-                    result.response = 0;
-                    break;
-                case IDNO:
-                    result.response = 1;
-                    break;
-                case IDCANCEL:
-                    result.response = static_cast<std::int64_t>(buttons.size()) - 1;
-                    break;
-                default:
-                    result.response = -1;
-            }
-        }
-        
+        result.response = clicked < 0 ? -1 : clicked - kFirstButton;
         return result;
     }
     

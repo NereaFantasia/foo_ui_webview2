@@ -16,6 +16,7 @@
 #include "utils/GuidUtils.h"
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <vector>
@@ -116,6 +117,21 @@ inline std::optional<Failure> StaleContent(const std::optional<std::string>& exp
     if (!expected || *expected == current) return std::nullopt;
     return Fail("Content version changed", ApiErrorCode::STALE_TARGET,
                 {{"details", nlohmann::json{{"current", current}}}});
+}
+
+// 按 clearSelection、selectInserted、focusInserted 调整插入后的选区与焦点，语义与 dnd 提交方法的同名参数相同。
+// 插入成功后调用。first 是第一条新行的位置，count 是实际插入的行数
+template <class Params>
+void ApplyInsertedRowOptions(IPlaylistService& svc, size_t playlist, size_t first, size_t count,
+                             const Params& p) {
+    if (p.selectInserted && count > 0) {
+        std::vector<size_t> rows(count);
+        std::iota(rows.begin(), rows.end(), first);
+        svc.set_selection(playlist, rows, p.clearSelection);
+    } else if (p.clearSelection) {
+        svc.deselect_all(playlist);
+    }
+    if (p.focusInserted && count > 0) svc.set_focus_item(playlist, first);
 }
 
 // 按路径加曲目时，解析前得到的序号到写入时可能已指向另一张列表：process_locations 开着

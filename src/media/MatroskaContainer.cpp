@@ -3,8 +3,10 @@
 #include "compat/fb2k_types.h"
 #endif
 #include "media/MediaCodecs.h"
+#include "utils/Base64.h"
 
 #include <algorithm>
+#include <charconv>
 #include <map>
 #include <set>
 
@@ -226,17 +228,23 @@ std::string MatroskaMimeType(std::string_view docType, bool video) {
     return video ? "video/x-matroska" : "audio/x-matroska";
 }
 
+// EBML 头里的 DocType，同时核对 ID 与长度的最大宽度
+std::string DocType(Reader& reader, const Element& header) {
+    std::string docType;
+    Children(reader, header, 1, [&reader, &docType](const Element& element) {
+        if (element.id == 0x4282) docType = Text(reader, element);
+        else if (element.id == 0x42f2) Require(UInt(reader, element, 4) >= 1 && UInt(reader, element, 4) <= 4, "Unsupported EBML ID width");
+        else if (element.id == 0x42f3) Require(UInt(reader, element, 8) >= 1 && UInt(reader, element, 8) <= 8, "Unsupported EBML size width");
+    });
+    return docType;
+}
+
 class MatroskaParser {
 public:
     explicit MatroskaParser(Reader& reader) : reader_(reader) {}
     api::media::GetContainerInfoResult Parse() {
         const auto header = NextElement(reader_, 0, reader_.Size(), 0);
-        std::string docType;
-        Children(reader_, header, 1, [this, &docType](const Element& element) {
-            if (element.id == 0x4282) docType = Text(reader_, element);
-            else if (element.id == 0x42f2) Require(UInt(reader_, element, 4) >= 1 && UInt(reader_, element, 4) <= 4, "Unsupported EBML ID width");
-            else if (element.id == 0x42f3) Require(UInt(reader_, element, 8) >= 1 && UInt(reader_, element, 8) <= 8, "Unsupported EBML size width");
-        });
+        const auto docType = DocType(reader_, header);
         if (docType != "matroska" && docType != "webm") return {};
         result_.recognized = true;
         result_.container = docType;
@@ -415,8 +423,530 @@ private:
     api::media::GetContainerInfoResult result_;
 };
 
+std::optional<std::string> TextFormat(std::string_view codec) {
+    if (codec == "S_TEXT/UTF8") return "srt";
+    // S_ASS、S_SSA 是早期 mkvmerge 写的编码名，块格式与 S_TEXT/ASS 相同
+    if (codec == "S_TEXT/ASS" || codec == "S_TEXT/SSA" || codec == "S_ASS" || codec == "S_SSA") return "ass";
+    if (codec == "S_TEXT/WEBVTT" || codec.starts_with("D_WEBVTT/")) return "vtt";
+    return std::nullopt;
+}
+
+// 块内容要补回的头部。只支持作用于块内容的单个头部剥离；zlib、其他压缩与加密返回 nullopt
+std::optional<Bytes> StrippedHeader(Reader& reader, const Element& entry) {
+    std::optional<Bytes> prefix = Bytes{};
+    Children(reader, entry, 3, [&reader, &prefix](const Element& element) {
+        if (element.id != 0x6d80) return;
+        unsigned count = 0;
+        Children(reader, element, 4, [&reader, &prefix, &count](const Element& encoding) {
+            if (encoding.id != 0x6240) return;
+            ++count;
+            std::uint64_t scope = 1, type = 0;
+            std::optional<std::uint64_t> algorithm;
+            Bytes settings;
+            Children(reader, encoding, 5, [&reader, &scope, &type, &algorithm, &settings](const Element& field) {
+                if (field.id == 0x5032) scope = UInt(reader, field, 1);
+                else if (field.id == 0x5033) type = UInt(reader, field);
+                else if (field.id == 0x5034) {
+                    algorithm = 0;
+                    Children(reader, field, 6, [&reader, &algorithm, &settings](const Element& compression) {
+                        if (compression.id == 0x4254) algorithm = UInt(reader, compression);
+                        else if (compression.id == 0x4255) settings = reader.Metadata(compression.payload, compression.Size());
+                    });
+                }
+            });
+            if (count > 1 || type != 0 || scope != 1 || algorithm != 3) prefix.reset();
+            else if (prefix) prefix = std::move(settings);
+        });
+    });
+    return prefix;
+}
+
+std::string TrimmedEnd(std::string text) {
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) text.pop_back();
+    return text;
+}
+
+// CodecPrivate 里的文件头去掉开头的 UTF-8 BOM，CRLF 换成 LF，与事件行的换行一致
+std::string Header(std::string text) {
+    if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
+        out.push_back(text[i]);
+    }
+    return TrimmedEnd(std::move(out));
+}
+
+// 块内容为 ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text。
+// 补上起止时间写回 Dialogue 行，按 ReadOrder 恢复原文件的事件顺序。
+// 与 ffmpeg 的导出一致：层号按整数写（早期 mkvmerge 留空的写 0），文件头没有 [V4+ Styles] 的 SSA 写成 Marked=N
+std::string AssText(std::string header, std::vector<SubtitleCue> cues) {
+    SortCues(cues);
+    header = Header(std::move(header));
+    const std::string marked = header.find("\n[V4+ Styles]") == std::string::npos ? "Marked=" : "";
+    if (header.find("[Events]") == std::string::npos) header += "\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text";
+    std::vector<std::pair<std::int64_t, std::string>> lines;
+    for (const auto& cue : cues) {
+        const auto first = cue.text.find(',');
+        const auto second = first == std::string::npos ? std::string::npos : cue.text.find(',', first + 1);
+        if (second == std::string::npos) continue;
+        std::int64_t order = 0;
+        if (std::from_chars(cue.text.data(), cue.text.data() + first, order).ec != std::errc()) order = 0;
+        std::int64_t layer = 0;
+        if (std::from_chars(cue.text.data() + first + 1, cue.text.data() + second, layer).ec != std::errc()) layer = 0;
+        lines.emplace_back(order, "Dialogue: " + marked + std::to_string(layer) + "," + SubtitleTime(cue.start, 2, '.', 1)
+            + "," + SubtitleTime(*cue.end, 2, '.', 1) + "," + TrimmedEnd(cue.text.substr(second + 1)) + "\n");
+    }
+    std::ranges::stable_sort(lines, {}, &std::pair<std::int64_t, std::string>::first);
+    std::string out;
+    AppendSubtitle(out, header);
+    AppendSubtitle(out, "\n");
+    for (const auto& line : lines) AppendSubtitle(out, line.second);
+    return out;
+}
+
+// 字幕块与音视频块交错存放，这里逐个读 Cluster 的元素头，只取文本字幕轨的块。
+// Cues 未必列出每个字幕块，不据此跳读
+class MatroskaSubtitles {
+public:
+    explicit MatroskaSubtitles(Reader& reader) : reader_(reader) {}
+
+    SubtitleTracks Read(std::string_view trackId) {
+        const auto header = NextElement(reader_, 0, reader_.Size(), 0);
+        const auto docType = DocType(reader_, header);
+        if (docType != "matroska" && docType != "webm") throw TrackUnavailable("Subtitle track not found", "NOT_FOUND");
+        auto offset = header.end;
+        while (offset < reader_.Size()) {
+            const auto element = NextElement(reader_, offset, reader_.Size(), 0);
+            if (element.id == 0x18538067) { Segment(element); break; }
+            Require(element.id == 0xec || element.id == 0xbf, "Expected Matroska Segment");
+            offset = element.end;
+        }
+        Select(trackId);
+        for (const auto& [payload, end] : clusters_) Cluster(payload, end);
+        SubtitleTracks result;
+        for (auto& [number, text] : texts_) {
+            try {
+                Require(!text.failure, text.failure ? text.failure : "");
+                result.emplace(std::to_string(number), Write(text));
+            } catch (const ContainerError&) {
+                if (std::to_string(number) == trackId) throw;
+            }
+        }
+        return result;
+    }
+
+private:
+    struct TextTrack {
+        std::string format;
+        std::string header;
+        Bytes prefix;
+        std::vector<SubtitleCue> cues;
+        std::size_t bytes = 0;
+        const char* failure = nullptr;
+    };
+
+    void Segment(const Element& segment) {
+        bool tracksRead = false;
+        auto offset = segment.payload;
+        while (offset < segment.end) {
+            const auto element = NextElement(reader_, offset, segment.end, 1);
+            if (element.unknown) Require(element.id == 0x1f43b675, "Unexpected nested unknown-size Segment");
+            auto next = element.end;
+            if (element.id == 0x1549a966) {
+                Children(reader_, element, 2, [this](const Element& child) { if (child.id == 0x2ad7b1) scale_ = UInt(reader_, child, 1000000); });
+                Require(scale_ != 0, "Matroska timestamp scale is zero");
+            } else if (element.id == 0x1654ae6b && !tracksRead) {
+                tracksRead = true;
+                Children(reader_, element, 2, [this](const Element& entry) {
+                    if (entry.id != 0xae) return;
+                    Require(entries_.size() < Reader::kEntryLimit, "Too many Matroska tracks");
+                    auto metadata = Track(reader_, entry, 3);
+                    entries_.push_back({std::move(metadata.track), std::move(metadata.privateData), StrippedHeader(reader_, entry)});
+                });
+            } else if (element.id == 0x1f43b675) {
+                if (element.unknown) next = SkipUnknownCluster(reader_, element);
+                clusters_.emplace_back(element.payload, next);
+            }
+            offset = next;
+        }
+    }
+
+    // 请求的轨道不可提取时在扫描前失败；同一文件的其他文本轨一并收集
+    void Select(std::string_view trackId) {
+        const auto requested = std::ranges::find_if(entries_, [trackId](const Entry& entry) { return entry.track.id == trackId; });
+        if (requested == entries_.end() || requested->track.type != "subtitle") throw TrackUnavailable("Subtitle track not found", "NOT_FOUND");
+        if (!TextFormat(requested->track.codec)) throw TrackUnavailable("Subtitle codec is not supported", "NOT_SUPPORTED");
+        if (!requested->prefix) throw TrackUnavailable("Compressed or encrypted subtitle tracks are not supported", "NOT_SUPPORTED");
+        for (const auto& entry : entries_) {
+            const auto format = TextFormat(entry.track.codec);
+            if (entry.track.type != "subtitle" || !format || !entry.prefix) continue;
+            texts_[std::stoull(entry.track.id)] = TextTrack{*format, std::string(entry.privateData.begin(), entry.privateData.end()), *entry.prefix};
+        }
+    }
+
+    void Cluster(std::uint64_t payload, std::uint64_t end) {
+        std::optional<std::uint64_t> time;
+        auto offset = payload;
+        while (offset < end) {
+            const auto element = NextElement(reader_, offset, end, 2);
+            Require(!element.unknown, "Unexpected unknown-size cluster child");
+            if (element.id == 0xe7) time = UInt(reader_, element);
+            else if (element.id == 0xa3) Block(element, time, std::nullopt);
+            else if (element.id == 0xa0) {
+                std::optional<Element> block;
+                std::optional<std::uint64_t> duration;
+                Children(reader_, element, 3, [this, &block, &duration](const Element& child) {
+                    if (child.id == 0xa1) block = child;
+                    else if (child.id == 0x9b) duration = UInt(reader_, child);
+                });
+                if (block) Block(*block, time, duration);
+            }
+            offset = element.end;
+        }
+    }
+
+    // 块头依次是轨道号（EBML 变长整数）、相对 Cluster 时间的 16 位有符号数与标志字节；时间单位为 TimestampScale 纳秒
+    void Block(const Element& block, std::optional<std::uint64_t> clusterTime, std::optional<std::uint64_t> duration) {
+        const auto number = ReadVint(reader_, block.payload, block.end, false);
+        const auto found = texts_.find(number.value);
+        if (found == texts_.end()) return;
+        auto& text = found->second;
+        if (text.failure) return;
+        const auto body = block.payload + number.length + 3;
+        Require(body <= block.end, "Truncated Matroska block header");
+        Require(clusterTime.has_value(), "Matroska cluster timestamp is missing");
+        const auto fields = reader_.Read(block.payload + number.length, 3);
+        if (fields[2] & 0x06) { text.failure = "Laced Matroska subtitle blocks are unsupported"; return; }
+        const auto relative = static_cast<std::int16_t>(static_cast<std::uint16_t>((fields[0] << 8) | fields[1]));
+        const auto data = reader_.Metadata(body, block.end - body);
+        std::string content(text.prefix.begin(), text.prefix.end());
+        content.append(data.begin(), data.end());
+        if (!IsUtf8(content)) return;
+        text.bytes += content.size();
+        if (text.bytes > kSubtitleTextLimit || text.cues.size() >= kSubtitleEntryLimit) { text.failure = "Subtitle text exceeds 16 MiB"; return; }
+        const auto seconds = static_cast<double>(scale_) / 1000000000;
+        const auto start = (static_cast<double>(*clusterTime) + relative) * seconds;
+        std::optional<double> end;
+        if (duration) end = start + static_cast<double>(*duration) * seconds;
+        text.cues.push_back({start, end, std::move(content)});
+    }
+
+    api::media::ReadSubtitleTrackResult Write(TextTrack& text) {
+        if (text.format == "ass") {
+            Require(IsUtf8(text.header), "ASS header is not valid UTF-8");
+            return {text.format, AssText(std::move(text.header), std::move(text.cues))};
+        }
+        if (text.format == "vtt") {
+            auto header = Header(std::move(text.header));
+            if (!header.starts_with("WEBVTT") || !IsUtf8(header)) header = "WEBVTT";
+            return {text.format, WriteCues(std::move(text.cues), true, header)};
+        }
+        return {text.format, WriteCues(std::move(text.cues), false, {})};
+    }
+
+    struct Entry {
+        api::media::ContainerTrack track;
+        Bytes privateData;
+        std::optional<Bytes> prefix;
+    };
+
+    Reader& reader_;
+    std::uint64_t scale_ = 1000000;
+    std::vector<Entry> entries_;
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> clusters_;
+    std::map<std::uint64_t, TextTrack> texts_;
+};
+
+// 视频轨的关键帧。SeekHead 指明 Cues 的位置时读到第一个 Cluster 就停，按 Cues 定位各个块；
+// 没有可用的 Cues 时逐个读 Cluster 的元素头，取带关键帧标志的 SimpleBlock 与没有 ReferenceBlock 的 BlockGroup
+class MatroskaKeyframes {
+public:
+    explicit MatroskaKeyframes(Reader& reader) : reader_(reader) {}
+
+    api::media::GetKeyframesResult Read(std::string_view trackId) {
+        const auto header = NextElement(reader_, 0, reader_.Size(), 0);
+        const auto docType = DocType(reader_, header);
+        if (docType != "matroska" && docType != "webm") throw TrackUnavailable("Container is not supported", "NOT_SUPPORTED");
+        auto offset = header.end;
+        std::optional<Element> segment;
+        while (offset < reader_.Size()) {
+            const auto element = NextElement(reader_, offset, reader_.Size(), 0);
+            if (element.id == 0x18538067) { segment = element; break; }
+            Require(element.id == 0xec || element.id == 0xbf, "Expected Matroska Segment");
+            offset = element.end;
+        }
+        if (!segment) throw ContainerError("Matroska Segment is missing");
+        segment_ = *segment;
+        Segment(true);
+        const auto& entry = Select(trackId);
+        std::vector<api::media::VideoKeyframe> keyframes;
+        if (cues_) keyframes = CueFrames();
+        if (keyframes.empty()) {
+            if (cues_ || clusters_.empty()) { cues_.reset(); clusters_.clear(); Segment(false); }
+            for (const auto& [payload, end] : clusters_) {
+                Blocks(payload, end, [this, &keyframes](const Element& block, std::optional<std::uint64_t> time, std::optional<bool> key) {
+                    if (auto frame = Frame(block, time, key)) keyframes.push_back(*frame);
+                    return true;
+                });
+            }
+        }
+        std::ranges::sort(keyframes, {}, &api::media::VideoKeyframe::offset);
+        const auto duplicates = std::ranges::unique(keyframes, {}, &api::media::VideoKeyframe::offset);
+        keyframes.erase(duplicates.begin(), duplicates.end());
+        api::media::GetKeyframesResult result;
+        result.trackId = entry.track.id;
+        const auto& codec = entry.track.codec;
+        if (entry.track.codecs) result.codec = *entry.track.codecs;
+        else if (codec == "V_VP8") result.codec = "vp8";
+        else if (keyframes.empty()) throw TrackUnavailable("Video codec configuration is not supported", "NOT_SUPPORTED");
+        else result.codec = Vp9Codec(keyframes.front());
+        if (!entry.privateData.empty() && (codec == "V_MPEG4/ISO/AVC" || codec == "V_MPEGH/ISO/HEVC" || codec == "V_AV1")) {
+            result.description = utils::Base64Encode(entry.privateData.data(), entry.privateData.size());
+        }
+        result.keyframes = std::move(keyframes);
+        FinishKeyframes(result.keyframes);
+        return result;
+    }
+
+private:
+    struct Entry {
+        api::media::ContainerTrack track;
+        Bytes privateData;
+        std::optional<Bytes> prefix;
+    };
+
+    // useCues 为真且 SeekHead 指明了 Cues 时，在第一个 Cluster 处读出 Cues 并停止；否则走完整个 Segment，记下全部 Cluster
+    void Segment(bool useCues) {
+        // 重走时保留已读的轨道，Select 返回的引用不能失效
+        bool tracksRead = !entries_.empty();
+        bool infoRead = false;
+        std::optional<std::uint64_t> cuesAt;
+        auto offset = segment_.payload;
+        while (offset < segment_.end) {
+            const auto element = NextElement(reader_, offset, segment_.end, 1);
+            if (element.unknown) Require(element.id == 0x1f43b675, "Unexpected nested unknown-size Segment");
+            auto next = element.end;
+            if (element.id == 0x1549a966) {
+                infoRead = true;
+                Children(reader_, element, 2, [this](const Element& child) { if (child.id == 0x2ad7b1) scale_ = UInt(reader_, child, 1000000); });
+                Require(scale_ != 0, "Matroska timestamp scale is zero");
+            } else if (element.id == 0x1654ae6b && !tracksRead) {
+                tracksRead = true;
+                Children(reader_, element, 2, [this](const Element& entry) {
+                    if (entry.id != 0xae) return;
+                    Require(entries_.size() < Reader::kEntryLimit, "Too many Matroska tracks");
+                    auto metadata = Track(reader_, entry, 3);
+                    entries_.push_back({std::move(metadata.track), std::move(metadata.privateData), StrippedHeader(reader_, entry)});
+                });
+            } else if (element.id == 0x114d9b74 && !cuesAt) {
+                cuesAt = SeekCues(element);
+            } else if (element.id == 0x1c53bb6b && !cues_ && !element.unknown) {
+                cues_ = element;
+            } else if (element.id == 0x1f43b675) {
+                if (useCues && tracksRead && infoRead) {
+                    if (!cues_ && cuesAt) cues_ = CuesAt(*cuesAt);
+                    if (cues_) return;
+                }
+                if (element.unknown) next = SkipUnknownCluster(reader_, element);
+                clusters_.emplace_back(element.payload, next);
+            }
+            offset = next;
+        }
+    }
+
+    // SeekHead 里 Cues 的位置，按 Segment 正文起点换算成文件偏移
+    std::optional<std::uint64_t> SeekCues(const Element& seekHead) {
+        std::optional<std::uint64_t> found;
+        Children(reader_, seekHead, 2, [this, &found](const Element& seek) {
+            if (seek.id != 0x4dbb) return;
+            std::optional<std::uint64_t> id;
+            std::optional<std::uint64_t> position;
+            Children(reader_, seek, 3, [this, &id, &position](const Element& field) {
+                if (field.id == 0x53ab) id = UInt(reader_, field);
+                else if (field.id == 0x53ac) position = UInt(reader_, field);
+            });
+            if (id == 0x1c53bb6b && position && *position < segment_.end - segment_.payload) found = segment_.payload + *position;
+        });
+        return found;
+    }
+
+    // SeekHead 指向的位置不是完好的 Cues 时按没有 Cues 处理
+    std::optional<Element> CuesAt(std::uint64_t at) {
+        try {
+            const auto element = NextElement(reader_, at, segment_.end, 1);
+            if (element.id == 0x1c53bb6b && !element.unknown) return element;
+        } catch (const ContainerError&) {
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    const Entry& Select(std::string_view trackId) {
+        const auto found = std::ranges::find_if(entries_, [trackId](const Entry& entry) {
+            return trackId.empty() ? entry.track.type == "video" : entry.track.id == trackId;
+        });
+        if (found == entries_.end() || found->track.type != "video") throw TrackUnavailable("Video track not found", "NOT_FOUND");
+        if (!found->prefix || !found->prefix->empty()) throw TrackUnavailable("Video tracks with content encoding are not supported", "NOT_SUPPORTED");
+        const auto& codec = found->track.codec;
+        if (!found->track.codecs && codec != "V_VP8" && codec != "V_VP9") throw TrackUnavailable("Video codec configuration is not supported", "NOT_SUPPORTED");
+        track_ = std::stoull(found->track.id);
+        return *found;
+    }
+
+    std::vector<api::media::VideoKeyframe> CueFrames() {
+        std::vector<api::media::VideoKeyframe> keyframes;
+        Children(reader_, *cues_, 2, [this, &keyframes](const Element& point) {
+            if (point.id != 0xbb) return;
+            std::optional<std::uint64_t> time;
+            std::vector<std::pair<std::uint64_t, std::optional<std::uint64_t>>> positions;
+            Children(reader_, point, 3, [this, &time, &positions](const Element& child) {
+                if (child.id == 0xb3) time = UInt(reader_, child);
+                else if (child.id == 0xb7) CuePosition(child, positions);
+            });
+            Require(time.has_value(), "Matroska cue time is missing");
+            for (const auto& [cluster, relative] : positions) {
+                if (auto frame = CueFrame(*time, cluster, relative)) keyframes.push_back(*frame);
+            }
+        });
+        return keyframes;
+    }
+
+    void CuePosition(const Element& parent, std::vector<std::pair<std::uint64_t, std::optional<std::uint64_t>>>& positions) {
+        std::uint64_t number = 0;
+        std::optional<std::uint64_t> cluster;
+        std::optional<std::uint64_t> relative;
+        Children(reader_, parent, 4, [this, &number, &cluster, &relative](const Element& field) {
+            if (field.id == 0xf7) number = UInt(reader_, field);
+            else if (field.id == 0xf1) cluster = UInt(reader_, field);
+            else if (field.id == 0xf0) relative = UInt(reader_, field);
+        });
+        if (number == track_ && cluster) positions.emplace_back(*cluster, relative);
+    }
+
+    // CueRelativePosition 从 Cluster 正文起点算起；它指向的不是本轨的关键帧时，在 Cluster 里找时间与 CueTime 相同的关键帧
+    std::optional<api::media::VideoKeyframe> CueFrame(std::uint64_t time, std::uint64_t position, std::optional<std::uint64_t> relative) {
+        Require(position < segment_.end - segment_.payload, "Matroska cue points outside the Segment");
+        const auto cluster = NextElement(reader_, segment_.payload + position, segment_.end, 1);
+        Require(cluster.id == 0x1f43b675, "Matroska cue does not point to a Cluster");
+        const auto clusterTime = ClusterTime(cluster);
+        if (relative && *relative < cluster.end - cluster.payload) {
+            const auto element = NextElement(reader_, cluster.payload + *relative, cluster.end, 2);
+            std::optional<api::media::VideoKeyframe> frame;
+            if (element.id == 0xa3) frame = Frame(element, clusterTime, std::nullopt);
+            else if (element.id == 0xa0) BlockGroup(element, [this, &frame, clusterTime](const Element& block, bool key) { frame = Frame(block, clusterTime, key); });
+            if (frame) return frame;
+        }
+        std::optional<api::media::VideoKeyframe> match;
+        const auto target = static_cast<double>(time) * static_cast<double>(scale_) / 1000000000;
+        Blocks(cluster.payload, cluster.end, [this, &match, target](const Element& block, std::optional<std::uint64_t> blockTime, std::optional<bool> key) {
+            const auto frame = Frame(block, blockTime, key);
+            if (!frame || frame->time != target) return true;
+            match = frame;
+            return false;
+        });
+        return match;
+    }
+
+    // Timestamp 应在 Cluster 的块之前
+    std::uint64_t ClusterTime(const Element& cluster) {
+        auto offset = cluster.payload;
+        while (offset < cluster.end) {
+            const auto element = NextElement(reader_, offset, cluster.end, 2);
+            Require(!element.unknown && !SegmentChild(element.id), "Matroska cluster timestamp is missing");
+            if (element.id == 0xe7) return UInt(reader_, element);
+            Require(element.id != 0xa3 && element.id != 0xa0, "Matroska cluster timestamp is missing");
+            offset = element.end;
+        }
+        throw ContainerError("Matroska cluster timestamp is missing");
+    }
+
+    template<class Visit>
+    void BlockGroup(const Element& group, Visit visit) {
+        std::optional<Element> block;
+        bool referenced = false;
+        Children(reader_, group, 3, [&block, &referenced](const Element& child) {
+            if (child.id == 0xa1) block = child;
+            else if (child.id == 0xfb) referenced = true;
+        });
+        if (block) visit(*block, !referenced);
+    }
+
+    // 对每个块回调 visit(block, clusterTime, keyframe)，SimpleBlock 的 keyframe 为空，由标志字节决定；visit 返回 false 时停止。
+    // 未知长度的 Cluster 在下一个 Segment 层元素前结束
+    template<class Visit>
+    void Blocks(std::uint64_t payload, std::uint64_t end, Visit visit) {
+        std::optional<std::uint64_t> time;
+        auto offset = payload;
+        while (offset < end) {
+            const auto element = NextElement(reader_, offset, end, 2);
+            if (SegmentChild(element.id)) return;
+            Require(!element.unknown, "Unexpected unknown-size cluster child");
+            bool keepGoing = true;
+            if (element.id == 0xe7) time = UInt(reader_, element);
+            else if (element.id == 0xa3) keepGoing = visit(element, time, std::nullopt);
+            else if (element.id == 0xa0) BlockGroup(element, [&visit, &keepGoing, time](const Element& block, bool key) { keepGoing = visit(block, time, key); });
+            if (!keepGoing) return;
+            offset = element.end;
+        }
+    }
+
+    // Matroska 的 VP9 轨通常没有 CodecPrivate，档次与位深取自关键帧的未压缩帧头。
+    // 级别写 1.0：解码器不按级别限制尺寸，codecs 字符串只需格式有效
+    std::string Vp9Codec(const api::media::VideoKeyframe& frame) {
+        const auto data = reader_.Read(static_cast<std::uint64_t>(frame.offset), static_cast<std::size_t>(std::min<std::int64_t>(frame.size, 8)));
+        std::size_t position = 0;
+        const auto bit = [&data, &position]() -> unsigned {
+            Require(position / 8 < data.size(), "Truncated VP9 frame header");
+            const auto value = (data[position / 8] >> (7 - position % 8)) & 1u;
+            ++position;
+            return value;
+        };
+        Require(bit() == 1 && bit() == 0, "Invalid VP9 frame marker");
+        const auto low = bit();
+        const auto profile = (bit() << 1) | low;
+        if (profile == 3) bit();
+        Require(bit() == 0 && bit() == 0, "VP9 keyframe expected");
+        bit(); bit();
+        for (const unsigned sync : {0x49u, 0x83u, 0x42u}) {
+            unsigned value = 0;
+            for (int i = 0; i < 8; ++i) value = (value << 1) | bit();
+            Require(value == sync, "Invalid VP9 sync code");
+        }
+        const unsigned depth = profile >= 2 ? (bit() ? 12 : 10) : 8;
+        char codec[24];
+        std::snprintf(codec, sizeof codec, "vp09.%02u.10.%02u", profile, depth);
+        return codec;
+    }
+
+    // 本轨的关键帧块，范围不含块头；时间单位为 TimestampScale 纳秒
+    std::optional<api::media::VideoKeyframe> Frame(const Element& block, std::optional<std::uint64_t> clusterTime, std::optional<bool> keyframe) {
+        const auto number = ReadVint(reader_, block.payload, block.end, false);
+        if (number.value != track_) return std::nullopt;
+        const auto body = block.payload + number.length + 3;
+        Require(body <= block.end, "Truncated Matroska block header");
+        Require(clusterTime.has_value(), "Matroska cluster timestamp is missing");
+        const auto fields = reader_.Read(block.payload + number.length, 3);
+        if (!keyframe.value_or((fields[2] & 0x80) != 0)) return std::nullopt;
+        if (fields[2] & 0x06) throw TrackUnavailable("Laced Matroska video blocks are not supported", "NOT_SUPPORTED");
+        const auto relative = static_cast<std::int16_t>(static_cast<std::uint16_t>((fields[0] << 8) | fields[1]));
+        const auto ticks = static_cast<double>(*clusterTime) + relative;
+        return api::media::VideoKeyframe{ticks * static_cast<double>(scale_) / 1000000000, SignedSize(body), SignedSize(block.end - body)};
+    }
+
+    Reader& reader_;
+    Element segment_{};
+    std::uint64_t scale_ = 1000000;
+    std::uint64_t track_ = 0;
+    std::vector<Entry> entries_;
+    std::optional<Element> cues_;
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> clusters_;
+};
+
 } // namespace
 
 api::media::GetContainerInfoResult ReadMatroska(Reader& reader) { return MatroskaParser(reader).Parse(); }
+SubtitleTracks ReadMatroskaSubtitles(Reader& reader, std::string_view trackId) { return MatroskaSubtitles(reader).Read(trackId); }
+api::media::GetKeyframesResult ReadMatroskaKeyframes(Reader& reader, std::string_view trackId) { return MatroskaKeyframes(reader).Read(trackId); }
 
 } // namespace media::detail

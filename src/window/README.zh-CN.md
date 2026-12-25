@@ -25,7 +25,7 @@ WebViewPanel (core/)
 | 文件 | 职责 |
 |------|------|
 | `MainWindow.h/.cpp` | 主窗口：创建与销毁、消息处理（`WndProc`/`HandleMessage`）、尺寸变化、WebView 回调、启动 reveal 状态机 |
-| `MainWindowCaption.cpp` | 客户区扩展标题栏（`WM_NCCALCSIZE`/`WM_NCHITTEST`）、拖拽区与非拖拽区、标题栏按钮几何、系统菜单、DPI 变化、最小/最大尺寸 |
+| `MainWindowCaption.cpp` | 客户区扩展标题栏（`WM_NCCALCSIZE`/`WM_NCHITTEST`）、拖拽区与非拖拽区、标题栏按钮几何、DPI 变化、最小/最大尺寸 |
 | `MainWindowActivation.cpp` | `WM_ACTIVATE`/`WM_ACTIVATEAPP` 处理、overlay 误激活防御、期望置顶守护 |
 | `MainWindowBackground.cpp` | 后台挂起省内存：遮挡检测、WebView 挂起与恢复、恢复后的页面健康探测、渲染进程死亡后重建 |
 | `MainWindowPlacement.cpp` | 窗口位置的保存与恢复、按初始 DPI 设定默认尺寸约束 |
@@ -37,7 +37,7 @@ WebViewPanel (core/)
 | `MainWindowInternal.h/.cpp` | `MainWindow*.cpp` 共用的非成员辅助函数：DWM 调用包装、暗色模式、取证日志、格式化 |
 | `PopupWindow.h/.cpp` | 弹窗：`CreateParams` 创建参数、profile（standard/miniPlayer/desktopLyrics）、`beforeClose` 异步关闭、鼠标穿透 + 交互热区、overlay 自定义拖拽与激活链根除 |
 | `WindowManager.h/.cpp` | 单例：弹窗创建/销毁/查询、跨窗口定向/广播消息、激活承接 sink、面板模式引用计数、`MAX_POPUPS=8` 限制 |
-| `WindowShellBase.h/.cpp` | 统一窗口壳抽象：能力描述 `WindowShellCapabilities`、观测快照 `WindowShellSnapshot`、Chrome 命令与全屏生命周期接口 |
+| `WindowShellBase.h/.cpp` | 统一窗口壳抽象：能力描述 `WindowShellCapabilities`、观测快照 `WindowShellSnapshot`、Chrome 命令与全屏生命周期接口；系统菜单 |
 | `WindowTargetPolicy.h/.cpp` | `WindowTargetResolver` 的输入分类，纯逻辑，可单测 |
 | `WindowGeometryMath.h/.cpp` / `WindowDpiProbe.h/.cpp` | DPI 换算与尺寸约束的纯逻辑；在 `CreateWindowExW` 之前探测目标显示器的 DPI |
 | `BackgroundSuspendPolicy.h` | 后台挂起的判定：锁屏、被遮挡、最小化等条件的组合 |

@@ -4,14 +4,6 @@
 #include <Windows.h>
 #include "window/BackgroundSuspendPolicy.h"
 
-TEST(BackgroundSuspendPolicyTest, CoveredWindowKeepsSurfaceForTaskbarPreview) {
-    constexpr auto projection = background_suspend_policy::Project(
-        background_suspend_policy::kCovered);
-
-    EXPECT_FALSE(projection.hideSurface);
-    EXPECT_TRUE(projection.useLowMemory);
-}
-
 TEST(BackgroundSuspendPolicyTest, SessionLockHidesSurface) {
     constexpr auto projection = background_suspend_policy::Project(
         background_suspend_policy::kLocked);
@@ -19,17 +11,6 @@ TEST(BackgroundSuspendPolicyTest, SessionLockHidesSurface) {
     EXPECT_TRUE(projection.hideSurface);
     EXPECT_FALSE(projection.useLowMemory);
     EXPECT_TRUE(projection.deepSuspend);
-}
-
-TEST(BackgroundSuspendPolicyTest, UnlockWhileCoveredRestoresSurfaceButStaysLow) {
-    constexpr auto combined = background_suspend_policy::Project(
-        background_suspend_policy::kLocked | background_suspend_policy::kCovered);
-    constexpr auto coveredOnly = background_suspend_policy::Project(
-        background_suspend_policy::kCovered);
-
-    EXPECT_TRUE(combined.hideSurface);
-    EXPECT_FALSE(coveredOnly.hideSurface);
-    EXPECT_TRUE(coveredOnly.useLowMemory);
 }
 
 TEST(BackgroundSuspendPolicyTest, ClearingLastReasonRestoresNormalProjection) {
@@ -67,18 +48,6 @@ TEST(BackgroundSuspendPolicyTest, MayHidePageTruthTable) {
     EXPECT_FALSE(background_suspend_policy::MayHidePage(true));
 }
 
-TEST(BackgroundSuspendPolicyTest, CoveredNeverHidesRegardlessOfKeepAlive) {
-    constexpr auto keepAliveOn = background_suspend_policy::Project(
-        background_suspend_policy::kCovered, /*automationKeepAlive=*/true);
-    constexpr auto keepAliveOff = background_suspend_policy::Project(
-        background_suspend_policy::kCovered, /*automationKeepAlive=*/false);
-
-    EXPECT_FALSE(keepAliveOn.hideSurface);
-    EXPECT_FALSE(keepAliveOff.hideSurface);
-    EXPECT_TRUE(keepAliveOn.useLowMemory);
-    EXPECT_TRUE(keepAliveOff.useLowMemory);
-}
-
 // ── P2b deep-suspend projection truth table (DESIGN §6.3) ───────────────────
 // New reasons kMinimized/kTrayHidden route the former direct-call paths through
 // the projection; deepSuspend gates the TrySuspend upgrade and must stay equal
@@ -110,47 +79,13 @@ TEST(BackgroundSuspendPolicyTest, SessionLockUpgradesToDeepSuspend) {
     EXPECT_TRUE(projection.deepSuspend);
 }
 
-// Covered-only projection is explicitly unchanged by P2b: the surface stays
-// (DWM taskbar preview) and the memory tool remains the manual Low target.
-TEST(BackgroundSuspendPolicyTest, CoveredOnlyNeverDeepSuspends) {
-    constexpr auto projection = background_suspend_policy::Project(
-        background_suspend_policy::kCovered);
-
-    EXPECT_FALSE(projection.hideSurface);
-    EXPECT_TRUE(projection.useLowMemory);
-    EXPECT_FALSE(projection.deepSuspend);
-}
-
-TEST(BackgroundSuspendPolicyTest, MinimizedWhileCoveredStillDeepSuspends) {
-    constexpr auto projection = background_suspend_policy::Project(
-        background_suspend_policy::kMinimized | background_suspend_policy::kCovered);
-
-    EXPECT_TRUE(projection.hideSurface);
-    EXPECT_TRUE(projection.deepSuspend);
-}
-
-// "covered(Low) → minimized(suspend) → restore while still covered": after the
-// minimized reason clears, the covered-only projection must ask for Low again
-// (Resume auto-restored Normal; the unified restore path re-projects).
-TEST(BackgroundSuspendPolicyTest, RestoreWhileStillCoveredReprojectsLowNotDeep) {
-    constexpr auto whileMinimized = background_suspend_policy::Project(
-        background_suspend_policy::kMinimized | background_suspend_policy::kCovered);
-    constexpr auto afterRestore = background_suspend_policy::Project(
-        background_suspend_policy::kCovered);
-
-    EXPECT_TRUE(whileMinimized.deepSuspend);
-    EXPECT_FALSE(whileMinimized.useLowMemory);
-    EXPECT_FALSE(afterRestore.deepSuspend);
-    EXPECT_FALSE(afterRestore.hideSurface);
-    EXPECT_TRUE(afterRestore.useLowMemory);
-}
-
 TEST(BackgroundSuspendPolicyTest, KeepAliveVetoesDeepSuspendForEveryReasonCombo) {
     constexpr unsigned kAllReasons =
-        background_suspend_policy::kLocked | background_suspend_policy::kCovered |
-        background_suspend_policy::kMinimized | background_suspend_policy::kTrayHidden;
+        background_suspend_policy::kLocked | background_suspend_policy::kMinimized |
+        background_suspend_policy::kTrayHidden;
 
     for (unsigned reasons = 0; reasons <= kAllReasons; ++reasons) {
+        if (reasons & ~kAllReasons) continue;
         const auto projection = background_suspend_policy::Project(
             reasons, /*automationKeepAlive=*/true);
         EXPECT_FALSE(projection.hideSurface) << "reasons=" << reasons;
@@ -164,15 +99,32 @@ TEST(BackgroundSuspendPolicyTest, KeepAliveVetoesDeepSuspendForEveryReasonCombo)
 // folded into hideSurface, so the two must never diverge.
 TEST(BackgroundSuspendPolicyTest, DeepSuspendAlwaysEqualsHideSurface) {
     constexpr unsigned kAllReasons =
-        background_suspend_policy::kLocked | background_suspend_policy::kCovered |
-        background_suspend_policy::kMinimized | background_suspend_policy::kTrayHidden;
+        background_suspend_policy::kLocked | background_suspend_policy::kMinimized |
+        background_suspend_policy::kTrayHidden;
 
     for (unsigned reasons = 0; reasons <= kAllReasons; ++reasons) {
+        if (reasons & ~kAllReasons) continue;
         for (const bool keepAlive : {false, true}) {
             const auto projection = background_suspend_policy::Project(reasons, keepAlive);
             EXPECT_EQ(projection.deepSuspend, projection.hideSurface)
                 << "reasons=" << reasons << " keepAlive=" << keepAlive;
         }
+    }
+}
+
+// Without keep-alive every reason hides the page, so the manual Low target is
+// never projected onto a visible page.
+TEST(BackgroundSuspendPolicyTest, NoManualLowWithoutKeepAlive) {
+    constexpr unsigned kAllReasons =
+        background_suspend_policy::kLocked | background_suspend_policy::kMinimized |
+        background_suspend_policy::kTrayHidden;
+
+    for (unsigned reasons = 0; reasons <= kAllReasons; ++reasons) {
+        if (reasons & ~kAllReasons) continue;
+        const auto projection = background_suspend_policy::Project(
+            reasons, /*automationKeepAlive=*/false);
+        EXPECT_FALSE(projection.useLowMemory) << "reasons=" << reasons;
+        EXPECT_EQ(projection.hideSurface, reasons != 0) << "reasons=" << reasons;
     }
 }
 

@@ -1,7 +1,8 @@
-// test_taskbar_tray_contracts.cpp - Taskbar buttons, tray item kinds, zone composition,
+﻿// test_taskbar_tray_contracts.cpp - Taskbar buttons, tray item kinds, zone composition,
 // origin routing, opaque menu tokens and overlay submenu gates
 #include "pch.h"
 #include <Windows.h>
+#include "window/TaskbarIntegration.h"
 #include "window/TaskbarTrayContracts.h"
 #include "window/TrayIcon.h"
 #include "window/MenuTokenTable.h"
@@ -40,6 +41,46 @@ TEST(TaskbarTrayContractsTest, DefaultButtonsReserveAllThumbnailSlots) {
 TEST(TaskbarTrayContractsTest, UserButtonsRespectWindowsSevenButtonLimit) {
     EXPECT_FALSE(taskbar_tray_contracts::CanInstallUserThumbnailButtons(
         false, false, 8));
+}
+
+TEST(TaskbarTrayContractsTest, ThumbnailUpdatesKeepTheSlotAndDismissOnClick) {
+    ThumbnailButton button;
+    button.id = "last";
+    button.dismissOnClick = true;
+    button.tooltip = L"Play";
+    EXPECT_EQ(button.ToNative(6).dwFlags, THBF_DISMISSONCLICK);
+
+    button.tooltip = L"Pause";
+    button.enabled = false;
+    button.visible = false;
+    const auto native = button.ToNative(6);
+    EXPECT_EQ(native.dwMask, THB_BITMAP | THB_TOOLTIP | THB_FLAGS);
+    EXPECT_EQ(native.iId, 6u);
+    EXPECT_EQ(native.iBitmap, 6u);
+    EXPECT_STREQ(native.szTip, L"Pause");
+    EXPECT_EQ(native.dwFlags, THBF_DISABLED | THBF_HIDDEN | THBF_DISMISSONCLICK);
+
+    button.enabled = true;
+    button.visible = true;
+    EXPECT_EQ(button.ToNative(6).dwFlags, THBF_DISMISSONCLICK);
+}
+
+TEST(TaskbarTrayContractsTest, ThumbnailFlagsAreIndependentWhenDismissIsOff) {
+    ThumbnailButton button;
+    EXPECT_EQ(button.ToNative(0).dwFlags, THBF_ENABLED);
+    button.enabled = false;
+    EXPECT_EQ(button.ToNative(0).dwFlags, THBF_DISABLED);
+    button.enabled = true;
+    button.visible = false;
+    EXPECT_EQ(button.ToNative(0).dwFlags, THBF_HIDDEN);
+}
+
+TEST(TaskbarTrayContractsTest, ThumbnailTooltipIsTruncatedAndTerminated) {
+    ThumbnailButton button;
+    button.tooltip.assign(300, L'x');
+    const auto native = button.ToNative(2);
+    ASSERT_EQ(native.szTip[std::size(native.szTip) - 1], L'\0');
+    EXPECT_EQ(std::wstring(native.szTip), button.tooltip.substr(0, std::size(native.szTip) - 1));
 }
 
 TEST(TaskbarTrayContractsTest, TrayShellHostUsesDedicatedMessageWindow) {

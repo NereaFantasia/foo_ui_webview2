@@ -31,7 +31,8 @@ enum class SecurityLevel {
     Write,      // ValidateWritePath (严格写白名单: profile/temp)
     MediaRead,  // ValidateMediaAccess (读 + 媒体库/播放列表上下文信任)
     MediaWrite, // ValidateMediaWriteAccess (写受信媒体上下文; 无非系统盘放行)
-    FileWrite   // ValidateFileWriteAccess (通用文件写; 保留非系统盘放行, 待决)
+    FileWrite,  // ValidateFileWriteAccess (通用文件写: 写白名单、用户目录、监视目录、非系统盘)
+    FileRemove  // ValidateFileRemoveAccess (删除或移走: FileWrite, 用户文件夹本身及包含它的文件夹除外)
 };
 
 // 路径参数校验规格
@@ -169,9 +170,13 @@ public:
     // @param message JSON message from WebView
     // @param responseTarget (optional) WebView to send response to; if nullptr, uses webView_
     // @param callerHwnd (optional) HWND of the calling window, injected as _callerHwnd into params
+    // @param source (optional) URL of the document that sent the message; its origin is injected as
+    //        _callerOrigin, replacing any value the page put there
     void HandleMessage(const std::wstring& message);
     void HandleMessage(const std::wstring& message, WebViewHost* responseTarget);
     void HandleMessage(const std::wstring& message, WebViewHost* responseTarget, HWND callerHwnd);
+    void HandleMessage(const std::wstring& message, WebViewHost* responseTarget, HWND callerHwnd,
+                       const std::wstring& source);
     
     // Send event to JavaScript
     void EmitEvent(const std::string& event, const json& data);

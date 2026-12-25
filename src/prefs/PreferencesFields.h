@@ -123,7 +123,7 @@ inline prefs_draft::FieldTable Table() {
     // 环境在 initquit::on_init 里预热，改动后下次启动才生效。
     fields[Preheat] = FieldSpec{"preheat", Kind::Bool, Value::Bool(true), 0, true, nullptr};
     // 主窗口每次算可见性策略时实时读取，不重启。
-    fields[DeepSuspend] = FieldSpec{"deepSuspend", Kind::Bool, Value::Bool(true), 0, false, nullptr};
+    fields[DeepSuspend] = FieldSpec{"deepSuspend", Kind::Bool, Value::Bool(false), 0, false, nullptr};
     // 只接受下拉框里的取值；enumCount 留 0，范围校验在这里做。
     fields[ZoomPercent] = FieldSpec{"zoomPercent", Kind::Int, Value::Int(prefs_zoom::kDefaultPercent), 0, false,
         [](const Value& v) {

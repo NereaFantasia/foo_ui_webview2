@@ -108,7 +108,7 @@ TEST(PreferencesPerformanceFields, DefaultsAndRestartFlagsMatchDesign) {
     const prefs_draft::Snapshot d = prefs_draft::Defaults(fields);
     ASSERT_EQ(d.size(), static_cast<size_t>(performance::Count));
     EXPECT_TRUE(d.GetBool(performance::Preheat));
-    EXPECT_TRUE(d.GetBool(performance::DeepSuspend));
+    EXPECT_FALSE(d.GetBool(performance::DeepSuspend));
     EXPECT_EQ(d.GetInt(performance::ZoomPercent), kDefaultPercent);
     EXPECT_TRUE(prefs_draft::Validate(fields, d).ok());
     // 预热在启动期读取；深度挂起与缩放都在运行期消费。
@@ -137,7 +137,7 @@ TEST(PreferencesPerformanceFields, RestartOnlyWhenPreheatLeavesStartupValue) {
     const prefs_draft::Snapshot startup = prefs_draft::Defaults(fields);
     prefs_draft::Snapshot draft = startup;
 
-    draft.SetBool(performance::DeepSuspend, false);
+    draft.SetBool(performance::DeepSuspend, true);
     draft.SetInt(performance::ZoomPercent, 125);
     EXPECT_FALSE(prefs_draft::NeedsRestart(fields, startup, draft));
 

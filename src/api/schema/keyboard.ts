@@ -84,10 +84,11 @@ interface HotkeyPayload {
 /**
  * A key combination: modifiers `Ctrl` / `Control`, `Alt`, `Shift`, `Win` joined with `+` to a
  * key name (a letter, a digit, `F1` to `F12`, `Space`, `Enter`, `Tab`, `Escape`, `Backspace`,
- * `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, the arrow keys, the media keys
+ * `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, the arrow keys `Up` / `Down` /
+ * `Left` / `Right` (`ArrowUp` and the like are accepted too), the media keys
  * `PlayPause` / `MediaStop` / `NextTrack` / `PrevTrack` / `VolumeUp` / `VolumeDown` /
  * `VolumeMute`, or one of the punctuation keys). Case does not matter.
- * @zh 按键组合定义：支持修饰键（`Ctrl` / `Control`、`Alt`、`Shift`、`Win`）以 `+` 连接键名（单字母、数字、`F1` 到 `F12`、`Space`、`Enter`、`Tab`、`Escape`、`Backspace`、`Delete`、`Insert`、`Home`、`End`、`PageUp`、`PageDown`、方向键、媒体控制键 `PlayPause` / `MediaStop` / `NextTrack` / `PrevTrack` / `VolumeUp` / `VolumeDown` / `VolumeMute`，或标点符号键；大小写不敏感）
+ * @zh 按键组合定义：支持修饰键（`Ctrl` / `Control`、`Alt`、`Shift`、`Win`）以 `+` 连接键名（单字母、数字、`F1` 到 `F12`、`Space`、`Enter`、`Tab`、`Escape`、`Backspace`、`Delete`、`Insert`、`Home`、`End`、`PageUp`、`PageDown`、方向键 `Up` / `Down` / `Left` / `Right`（也接受 `ArrowUp` 等写法）、媒体控制键 `PlayPause` / `MediaStop` / `NextTrack` / `PrevTrack` / `VolumeUp` / `VolumeDown` / `VolumeMute`，或标点符号键；大小写不敏感）
  */
 type KeyCombination = string;
 

@@ -98,7 +98,8 @@ handler 失败时返回 `api::Fail(message, code[, extra])`（`ApiResult.h`）�
 | `Write` | `ValidateWritePath` | 严格写白名单（仅 profile / temp 目录） |
 | `MediaRead` | `ValidateMediaAccess` | 读 + 媒体库/播放列表上下文信任 |
 | `MediaWrite` | `ValidateMediaWriteAccess` | 写 + 媒体上下文信任，但系统盘任意路径不放行 |
-| `FileWrite` | `ValidateFileWriteAccess` | 写白名单 → 监视目录 → 非系统盘直通 → 库/列表信任（按此顺序）；承载 `file.*` 通用写端点 |
+| `FileWrite` | `ValidateFileWriteAccess` | 写白名单 → 系统盘用户目录（`foobar2000.exe` 所在文件夹除外）→ 监视目录 → 非系统盘直通 → 库/列表信任（按此顺序）；承载 `file.*` 通用写端点与 `http.download` |
+| `FileRemove` | `ValidateFileRemoveAccess` | 先拒绝用户文件夹本身与包含用户文件夹的文件夹（按 canonical 之后的落点比较），再走 `FileWrite` 链；承载 `file.delete`、`file.deleteAsync`、`file.rename` 与 `file.move` / `file.moveAsync` 的源 |
 
 声明示例（来自 `schema/file.ts`，多参数各自指定层级）：
 

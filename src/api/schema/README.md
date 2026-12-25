@@ -47,7 +47,8 @@ interface EvalParams {
 
 ### 约束标签
 
-- 可用的约束标签：`@minLength`、`@minimum`、`@maximum`、`@minItems`、`@default`（值为 JSON，字符串须带双引号）、`@security Read | Write | MediaRead | MediaWrite | FileWrite`。其余标签均报错。
+- 可用的约束标签：`@minLength`、`@minimum`、`@maximum`、`@minItems`、`@maxItems`、`@default`（值为 JSON，字符串须带双引号）、`@security Read | Write | MediaRead | MediaWrite | FileWrite | FileRemove`。其余标签均报错。
+- `@maxItems` 记录 handler 已检查的数组参数长度上限。值须为非负整数，且不能小于 `@minItems`。上限显示在中英文参数表和 SDK 字段注释中。C++ 解析器和 MCP 不提前拦截超长数组，以保留各方法原有的校验顺序、错误码和详情。动态上限、超长后截断的数组仍在正文说明。
 - 带 `@security` 的路径数组可另加 `@skipInvalid`（不带值）：未通过安全检查的路径被丢弃，而不是拒绝整次调用；桥接层在成功响应中补充 `skippedPaths`（丢弃的条数，未丢弃任何路径时不含该键），生成的 TS 类型与文档表格也包含该字段。
 - 对象数组（如 `items: { path: string }[]`）须检查路径时，除 `@security` 外还须以 `@pathKey path` 指明持有路径的必填字符串成员，桥接层在进入 handler 前逐个元素检查该成员。对象数组不支持 `@skipInvalid`。
 - 同一对象数组中的多个成员各有不同的安全级别时，写作 `@pathKey source=Read destination=FileWrite`（成员=级别，以空格分隔），桥接层按书写顺序逐个检查，此时数组上不再写 `@security`。

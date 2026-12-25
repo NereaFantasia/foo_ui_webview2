@@ -207,8 +207,8 @@ interface PostMessageParams {
 
 interface PostMessageResult {
   /**
-   * How many of the other ports' windows took the event.
-   * @zh 成功接收并收下该消息事件的对等端口所属窗口总数
+   * Number of other ports that received the message. Each port counts separately, even in the same window.
+   * @zh 成功投递消息的目标端口数。同一窗口中的多个端口分别计数
    */
   recipients: Int;
 }

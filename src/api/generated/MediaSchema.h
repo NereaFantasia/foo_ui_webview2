@@ -22,6 +22,11 @@ struct ContainerAttachment;
 struct ContainerChapter;
 struct GetContainerInfoResult;
 struct GetContainerInfoParams;
+struct ReadSubtitleTrackResult;
+struct ReadSubtitleTrackParams;
+struct VideoKeyframe;
+struct GetKeyframesResult;
+struct GetKeyframesParams;
 inline json ToJson(const GetStreamUrlResult& v);
 inline bool FromJson(const json& j, GetStreamUrlParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const ContainerTrack& v);
@@ -29,6 +34,11 @@ inline json ToJson(const ContainerAttachment& v);
 inline json ToJson(const ContainerChapter& v);
 inline json ToJson(const GetContainerInfoResult& v);
 inline bool FromJson(const json& j, GetContainerInfoParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const ReadSubtitleTrackResult& v);
+inline bool FromJson(const json& j, ReadSubtitleTrackParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const VideoKeyframe& v);
+inline json ToJson(const GetKeyframesResult& v);
+inline bool FromJson(const json& j, GetKeyframesParams& out, std::string& error, const std::string& where = {});
 
 struct GetStreamUrlResult {
     static constexpr std::array<std::string_view, 3> kFields{{"url", "size", "mimeType"}};
@@ -198,6 +208,92 @@ inline bool FromJson(const json& j, GetContainerInfoParams& out, std::string& er
         && r.OnlyKeys({"path"})
         && r.Required("path", out.path)
         && r.MinLength("path", out.path, 1);
+}
+
+struct ReadSubtitleTrackResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"format", "text"}};
+
+    std::string format{};
+    std::string text{};
+};
+
+inline json ToJson(const ReadSubtitleTrackResult& v) {
+    json j = json::object();
+    api::results::Put(j, "format", v.format);
+    api::results::Put(j, "text", v.text);
+    return j;
+}
+
+struct ReadSubtitleTrackParams {
+    static constexpr const char* kMethod = "media.readSubtitleTrack";
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaRead, false, false, nullptr}}};
+    using Result = ReadSubtitleTrackResult;
+
+    std::string path{};
+    std::string trackId{};
+};
+
+inline bool FromJson(const json& j, ReadSubtitleTrackParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"path", "trackId"})
+        && r.Required("path", out.path)
+        && r.MinLength("path", out.path, 1)
+        && r.Required("trackId", out.trackId)
+        && r.MinLength("trackId", out.trackId, 1);
+}
+
+struct VideoKeyframe {
+    static constexpr std::array<std::string_view, 3> kFields{{"time", "offset", "size"}};
+
+    double time{};
+    std::int64_t offset{};
+    std::int64_t size{};
+};
+
+inline json ToJson(const VideoKeyframe& v) {
+    json j = json::object();
+    api::results::Put(j, "time", v.time);
+    api::results::Put(j, "offset", v.offset);
+    api::results::Put(j, "size", v.size);
+    return j;
+}
+
+struct GetKeyframesResult {
+    static constexpr std::array<std::string_view, 4> kFields{{"trackId", "codec", "description", "keyframes"}};
+
+    std::string trackId{};
+    std::string codec{};
+    std::optional<std::string> description{};
+    std::vector<VideoKeyframe> keyframes{};
+};
+
+inline json ToJson(const GetKeyframesResult& v) {
+    json j = json::object();
+    api::results::Put(j, "trackId", v.trackId);
+    api::results::Put(j, "codec", v.codec);
+    api::results::Put(j, "description", v.description);
+    api::results::Put(j, "keyframes", v.keyframes);
+    return j;
+}
+
+struct GetKeyframesParams {
+    static constexpr const char* kMethod = "media.getKeyframes";
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaRead, false, false, nullptr}}};
+    using Result = GetKeyframesResult;
+
+    std::string path{};
+    std::optional<std::string> trackId{};
+};
+
+inline bool FromJson(const json& j, GetKeyframesParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"path", "trackId"})
+        && r.Required("path", out.path)
+        && r.MinLength("path", out.path, 1)
+        && r.Optional("trackId", out.trackId)
+        && r.MinLength("trackId", out.trackId, 1);
 }
 
 }  // namespace api::media

@@ -270,6 +270,32 @@ TEST(HdropRead, NullDataObjectYieldsEmptyAndNoHdrop) {
     EXPECT_FALSE(hadHdrop);
 }
 
+TEST(HdropRead, SummaryLimitsKeepKnownCountAndReleaseTheMediumWithoutPartialPaths) {
+    GlobalBlob blob(MakeWideBlob({L"C:\\a.wav", L"C:\\bb.wav"}));
+    ASSERT_NE(blob.get(), nullptr);
+    ReleaseCounter counter;
+    StubDataObject data;
+    data.answer.tymed = TYMED_HGLOBAL;
+    data.answer.hGlobal = blob.get();
+    data.answer.pUnkForRelease = &counter;
+    bool hadHdrop = false;
+    fb2k_dnd::HdropReadInfo info;
+    EXPECT_TRUE(ReadHdropPaths(&data, &hadHdrop, {1, 4096, 65536}, &info).empty());
+    EXPECT_TRUE(hadHdrop);
+    EXPECT_TRUE(info.countKnown);
+    EXPECT_EQ(info.count, 2u);
+    EXPECT_TRUE(info.limitExceeded);
+    EXPECT_EQ(counter.releases, 1u);
+    EXPECT_TRUE(ReadHdropPaths(&data, &hadHdrop, {2, 7, 65536}, &info).empty());
+    EXPECT_TRUE(info.limitExceeded);
+    EXPECT_TRUE(ReadHdropPaths(&data, &hadHdrop, {2, 4096, 8}, &info).empty());
+    EXPECT_TRUE(info.limitExceeded);
+    EXPECT_EQ(counter.releases, 3u);
+    EXPECT_EQ(ReadHdropPaths(&data, &hadHdrop, {2, 4096, 65536}, &info).size(), 2u);
+    EXPECT_FALSE(info.limitExceeded);
+    EXPECT_FALSE(info.failed);
+}
+
 TEST(HdropRead, GetDataFailureMeansNoFileList) {
     StubDataObject data;
     data.result = DV_E_FORMATETC;  // what a drag with no file list answers

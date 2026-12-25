@@ -189,11 +189,12 @@ void WebViewPrefsPerformanceInstance::CreateControls(HWND hwnd) {
         TR("Deep-suspend the WebView while the main window is hidden",
            "主窗口隐藏时深度挂起 WebView"));
     createNote(IDC_STATIC_DEEP_SUSPEND_NOTE,
-        TR("Applies to the main window only, when it is minimized, in the tray or behind the lock screen. "
-           "Off: the renderer is only asked to lower its memory use. Not applied while CDP keep-alive is active. "
-           "Takes effect on the next hide.",
-           "只对主窗口生效：最小化、进入托盘或锁屏时。关闭：只要求渲染进程降低内存用量。CDP 保活生效期间不挂起。"
-           "下一次隐藏时生效。"));
+        TR("Main window only. When on, the page stops running while the window is minimized, in the tray or behind "
+           "the lock screen, so theme features that work in the background, such as desktop lyrics, stop until the "
+           "window is shown again. When off, the page keeps running and only lowers its memory use. Not applied "
+           "while CDP keep-alive is active. Takes effect on the next hide.",
+           "只对主窗口生效。开启后，窗口最小化、进入托盘或锁屏时页面停止运行，主题的桌面歌词等后台功能也随之停止，"
+           "恢复显示后继续。关闭时页面继续运行，只降低内存用量。CDP 保活生效期间不挂起。下一次隐藏时生效。"));
 
     // ---- Content zoom ----
     createNote(IDC_STATIC_ZOOM, TR("Default zoom", "默认缩放"));

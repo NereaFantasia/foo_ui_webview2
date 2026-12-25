@@ -6,6 +6,9 @@
 #include "webview/ArtworkWorkerQueue.h"
 #include <dcomp.h>
 #include <atomic>
+#include <functional>
+#include <map>
+#include <optional>
 
 struct MediaRouteState;
 
@@ -17,7 +20,8 @@ struct MediaRouteState;
 class WebViewHost {
 public:
     using InitCallback = std::function<void(bool success)>;
-    using MessageHandler = std::function<void(const std::wstring& json)>;
+    // source 是发出消息的文档地址，已通过来源检查
+    using MessageHandler = std::function<void(const std::wstring& json, const std::wstring& source)>;
     using ScriptCallback = std::function<void(const std::wstring& result)>;
     using PageHealthCallback = std::function<void(bool healthy)>;
 
@@ -87,6 +91,11 @@ public:
     bool IsPageHidden() const {
         return suspendState_->pageHidden.load(std::memory_order_acquire);
     }
+
+    // 深度挂起已生效时为 true，恢复时清除。任何线程都能读，比宿主活得久
+    std::shared_ptr<const std::atomic<bool>> SuspendedFlag() const {
+        return {suspendState_, &suspendState_->suspended};
+    }
     
     // 设置消息处理器
     void SetMessageHandler(MessageHandler handler);
@@ -123,6 +132,21 @@ public:
     using ProcessFailedCallback =
         std::function<void(COREWEBVIEW2_PROCESS_FAILED_KIND failedKind, bool recovered)>;
     void SetProcessFailedCallback(ProcessFailedCallback callback);
+
+    // 页面请求新窗口时交给它，由它设 Handled 或 NewWindow；两者都不设时走 WebView2 的默认处理。
+    // file: 地址在它之前就拦下了
+    using NewWindowRequestedHandler = std::function<void(ICoreWebView2NewWindowRequestedEventArgs* args)>;
+    void SetNewWindowRequestedHandler(NewWindowRequestedHandler handler) { newWindowRequestedHandler_ = std::move(handler); }
+
+    // 页面调用 window.close() 时调用。只有脚本打开的窗口会收到这个请求
+    using WindowCloseRequestedCallback = std::function<void()>;
+    void SetWindowCloseRequestedCallback(WindowCloseRequestedCallback callback) {
+        windowCloseRequestedCallback_ = std::move(callback);
+    }
+
+    // 子窗口的 WebView 只显示打开者写入的内容：不注入桥与 SDK 脚本，F5 不重载（会清空内容），
+    // 按键不转交 foobar2000 快捷键。必须在 Initialize 之前设置
+    void SetContentOnly(bool contentOnly) { contentOnly_ = contentOnly; }
 
     // ============================================
     // 窗口控制
@@ -172,8 +196,13 @@ public:
     // 开发者工具
     void OpenDevTools();
     
-    // 重新加载
+    // 清空浏览器缓存后重新加载，磁盘上改过的脚本、样式与图片因此生效。返回时尚未开始加载
     void Reload();
+
+    // 清空浏览器缓存，结束后在主线程调用 done；清空失败时照常调用，宿主已析构时不调用。
+    // 所有模板共用一个虚拟主机地址，应答又没有 Cache-Control，换目录或文件更新后直接导航，
+    // 同路径的脚本、样式与图片会取自缓存。缓存由使用同一用户数据目录的所有 WebView 共用
+    void ClearBrowserCacheThen(const std::function<void()>& done);
 
     // 异步确认当前 document 和脚本运行时仍可执行。
     // Controller 存在且 IsVisible=true 并不代表 renderer/page 仍然健康。
@@ -232,6 +261,7 @@ public:
     
     // 设置 WebView 背景透明度（用于 DWM 效果穿透）
     HRESULT SetBackgroundTransparent(bool transparent);
+    bool IsBackgroundTransparent() const { return isBackgroundTransparent_; }
 
     // 不透明背景所用的颜色的缺省值（#1e1e1e）。
     static constexpr COLORREF kDefaultOpaqueBackground = RGB(30, 30, 30);
@@ -289,6 +319,25 @@ public:
     bool IsCapturingMouse() const { return isCapturingMouse_; }
 
     // ============================================
+    // Visual Hosting 模式 - 触摸输入转发
+    // ============================================
+
+    // 处理手指的 WM_POINTER* 消息，让页面收到触摸而不是鼠标输入。返回 true 表示已处理，
+    // 此时不能再交给 DefWindowProc，否则系统会另外合成鼠标消息。鼠标与笔返回 false。
+    // 一次触摸从落下到抬起只走一条路径。落点在窗口边缘，或 hostOwns 对落点（客户区坐标）返回 true 时，
+    // 整次触摸都由系统合成鼠标消息，窗口拖动等宿主逻辑照常处理
+    bool HandleTouchMessage(UINT message, WPARAM wParam, const std::function<bool(POINT)>& hostOwns);
+
+    // 页面最近一次收到的按下是否来自触摸。手指按下时没有鼠标键可供系统的拖动循环跟随，
+    // 移动窗口与调整大小要改用 BeginTouchDrag
+    bool LastPressWasTouch() const { return lastTouchPress_.has_value(); }
+
+    // 让最近按下的手指拖动宿主顶级窗口，hit 为 HTCAPTION 时移动，为 HTLEFT 到 HTBOTTOMRIGHT 时调整大小。
+    // 手指移动超过阈值后才开始，页面随即收到触摸取消；在此之前抬起，仍是页面上的一次点击。
+    // 手指已经抬起时不起作用
+    void BeginTouchDrag(int hit);
+
+    // ============================================
     // Cursor 控制 (CompositionController 模式)
     //
     // 用法 (在 MainWindow / PopupWindow 的 WM_SETCURSOR 处理中):
@@ -344,6 +393,9 @@ private:
 
     HWND parentHwnd_ = nullptr;
     bool useVisualHosting_ = true;           // Visual Hosting 模式标记
+    bool contentOnly_ = false;
+    NewWindowRequestedHandler newWindowRequestedHandler_;
+    WindowCloseRequestedCallback windowCloseRequestedCallback_;
     bool isBackgroundTransparent_ = false;   // 跟踪透明状态
     COLORREF opaqueBackground_ = kDefaultOpaqueBackground;  // 不透明状态下的背景色
     bool zoomOverriddenByTheme_ = false;     // 主题调过缩放 API，默认缩放偏好不再覆盖
@@ -378,6 +430,26 @@ private:
     bool isCapturingMouse_ = false;
     bool isTrackingMouse_ = false;
 
+    // 窗口边缘留给宿主调整大小，不转发给页面
+    bool IsOnWindowEdge(POINT clientPt) const;
+
+    // 触摸状态
+    struct TouchDrag {
+        UINT32 pointerId = 0;
+        int hit = 0;
+        POINT startPointer = {};  // 屏幕坐标
+        RECT startBounds = {};    // 开始拖动时的窗口矩形
+        bool active = false;      // 已超过阈值，手指归宿主
+    };
+    bool SendTouch(UINT message, const POINTER_TOUCH_INFO& touch);
+    // 替手指结束触摸：result 为 POINTER_FLAG_CANCELED 时页面收到取消，为 POINTER_FLAG_UP 时收到抬起
+    void EndTouch(POINTER_TOUCH_INFO touch, POINTER_FLAGS result);
+    void StartTouchDrag(const POINTER_TOUCH_INFO& touch);
+    void MoveWindowByTouch(POINT pointer) const;
+    std::map<UINT32, POINTER_TOUCH_INFO> touches_;  // 由页面处理的触摸，值为最近一次的输入
+    std::optional<UINT32> lastTouchPress_;
+    std::optional<TouchDrag> touchDrag_;
+
     // ============================================
     // Cursor 状态 (Visual Hosting 模式 - 客户区光标 source of truth)
     //
@@ -395,6 +467,7 @@ private:
         std::atomic<uint64_t> generation{0};
         std::atomic<bool> alive{true};
         std::atomic<bool> keepRunning{false};
+        std::atomic<bool> suspended{false};
     };
 
     // pageHidden 由 SetVisible 维护，供生产侧可见性判定（IsPageHidden）使用。

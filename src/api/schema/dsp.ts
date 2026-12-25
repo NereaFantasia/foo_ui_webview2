@@ -55,6 +55,43 @@ export interface Api {
    * @zh 全量替换当前生效的 DSP 效果器链（各项均按处理器默认配置构建，传入空列表代表清空链）；若任一条目无法解析为已安装的处理器，整次调用以失败返回且保持原活动链不变
    */
   setChain(params: SetChainParams): SetChainResult;
+
+  /**
+   * Read the built-in equalizer: whether it is usable, whether the active chain holds it, and its
+   * 18 band gains. With several equalizer entries in the chain, the first one is read. Read again
+   * on `audio:dspPresetChanged`, which also follows this page's own writes.
+   * @zh 读取内置均衡器：是否可用、当前活动链中是否有均衡器，以及 18 段增益。链中有多个均衡器时读取第一个。收到 `audio:dspPresetChanged` 时重新读取；本页面自己的写入同样触发该事件。
+   */
+  getEqualizer(): EqualizerState;
+
+  /**
+   * Write the built-in equalizer's gains, or turn it on or off, and return its state afterwards.
+   * Turning it on inserts it at the head of the active chain, with `gains` or with every band at
+   * 0 dB. Turning it off removes every equalizer entry and its gains are lost, so pass `gains`
+   * again when turning it back on. `gains` alone writes the first equalizer entry and fails with
+   * `NOT_FOUND` when the chain has none. Giving neither key, `gains` together with
+   * `enabled: false`, or a `gains` array without exactly 18 values fails with `INVALID_PARAMS`; an
+   * equalizer that is not `available` fails with `NOT_SUPPORTED`. The host does not merge calls:
+   * each call that changes the state writes the chain once. While gain writes keep arriving, foobar2000 2.25 and later apply them with reduced latency,
+   * until 5 seconds pass without one. The reduction takes effect shortly after the first write,
+   * so writing the unchanged gains when a drag starts makes its first change audible sooner.
+   * @zh 写入内置均衡器的增益，或启用、停用它，返回写入后的状态。启用时把均衡器插到当前活动链的链首，增益取 `gains`，不传则各段为 0 dB。停用时移除链中全部均衡器，增益随之丢失，重新启用时须再传 `gains`。只传 `gains` 时写入第一个均衡器，链中没有均衡器时以 `NOT_FOUND` 失败。两个键都不传、`gains` 与 `enabled: false` 同时传入，或 `gains` 不是恰好 18 项，均以 `INVALID_PARAMS` 失败；均衡器不可用（`available` 为 `false`）时以 `NOT_SUPPORTED` 失败。宿主不合并调用，每次改变状态的调用写一次 DSP 链。增益写入持续到达期间，foobar2000 2.25 及以上版本以较低延迟应用改动，直到 5 秒内没有新的写入。较低延迟在第一次写入之后不久才生效，因此在拖动开始时写入一次未改动的增益，可以让第一次改动更早生效。
+   */
+  setEqualizer(params: SetEqualizerParams): EqualizerState;
+
+  /**
+   * Open the native settings dialog of one entry in the active chain, and answer once the dialog
+   * closes; the call does not time out while the dialog is open. Each change made in the dialog
+   * is written to that entry at once. Whether cancelling restores the earlier settings depends on
+   * the processor; the built-in equalizer restores them. The dialog is owned by the calling page's
+   * top-level window, which for a panel is the foobar2000 main window, and that window stays
+   * disabled until the dialog closes. An index past the last
+   * entry fails with `INVALID_INDEX`, a `guid` other than the entry's with `STALE_TARGET`, a
+   * processor without a settings dialog with `NOT_SUPPORTED`, and a call while another dialog
+   * opened by this method is still open with `BUSY`.
+   * @zh 打开当前活动链中某一项的原生设置对话框，对话框关闭后才应答；对话框打开期间调用不会超时。对话框里的每次改动立即写入该项。取消能否恢复原设置取决于该处理器，内置均衡器会恢复。对话框的所有者是发起调用的页面所在的顶层窗口，面板页面为 foobar2000 主窗口；对话框关闭前，所有者窗口处于禁用状态。索引超出最后一项以 `INVALID_INDEX` 失败，`guid` 与该项不符以 `STALE_TARGET` 失败，处理器没有设置对话框以 `NOT_SUPPORTED` 失败，经本方法打开的另一个对话框尚未关闭时以 `BUSY` 失败。
+   */
+  showConfig(params: ShowConfigParams): ShowConfigResult;
 }
 
 /** One entry of the active chain. */
@@ -303,4 +340,76 @@ interface SetChainResult {
    * @zh 链重置后包含的效果器条目总数
    */
   count: Int;
+}
+
+/** State of the built-in equalizer. */
+interface EqualizerState {
+  /**
+   * Whether the built-in equalizer is installed and stores its settings in the 18-band format
+   * this API reads and writes.
+   * @zh 内置均衡器是否已安装，且以本接口读写的 18 段格式保存设置
+   */
+  available: boolean;
+  /**
+   * Whether the active chain holds an equalizer entry.
+   * @zh 当前活动链中是否有均衡器
+   */
+  enabled: boolean;
+  /**
+   * Gain of each band in dB, in the order of `frequencies`; `null` when the equalizer is not
+   * enabled or not available. Reported as the equalizer applies its stored settings, which other
+   * writers can place outside −20 to 20.
+   * @zh 各段增益，单位 dB，顺序与 `frequencies` 一致；均衡器未启用或不可用时为 `null`。按均衡器实际生效的值报告，其他写入者可能写入 −20 到 20 以外的值
+   */
+  gains: Int[] | null;
+  /**
+   * Center frequency of each band in Hz, from 55 to 20000.
+   * @zh 各段的中心频率，单位 Hz，从 55 到 20000
+   */
+  frequencies: Int[];
+}
+
+interface SetEqualizerParams {
+  /**
+   * Gain of each of the 18 bands in dB, in the order of `frequencies` from `dsp.getEqualizer`.
+   * @zh 18 段各自的增益，单位 dB，顺序与 `dsp.getEqualizer` 返回的 `frequencies` 一致
+   * @minimum -20
+   * @maximum 20
+   */
+  gains?: Int[];
+  /**
+   * `true` turns the equalizer on, `false` turns it off.
+   * @zh `true` 启用均衡器，`false` 停用
+   */
+  enabled?: boolean;
+}
+
+interface ShowConfigParams {
+  /**
+   * Position of the entry in `dsp.getChain`.
+   * @zh 该项在 `dsp.getChain` 中的位置
+   * @minimum 0
+   */
+  index: Int;
+  /**
+   * Processor GUID expected at `index`, as reported by `dsp.getChain`. A different GUID fails
+   * with `STALE_TARGET`. Two instances of the same processor share a GUID.
+   * @zh 指定位置应有的处理器 GUID，取自 `dsp.getChain`。GUID 不符时调用以 `STALE_TARGET` 失败。同一处理器的多个实例共用一个 GUID
+   * @minLength 1
+   */
+  guid?: string;
+}
+
+interface ShowConfigResult {
+  /**
+   * Whether the last preset accepted by the dialog session differs from the initial preset.
+   * @zh 对话框最后接受的预设是否与打开时的预设不同
+   */
+  changed: boolean;
+  /**
+   * Whether an attempt to apply settings found that the index was out of range or held a
+   * different processor GUID. The host discards that change and subsequent changes.
+   * @zh 写回设置时是否发现索引越界或该位置的处理器 GUID 已变。发现后，宿主会丢弃本次及后续改动
+   */
+  targetGone: boolean;
 }

@@ -88,6 +88,15 @@ struct ResizeEdges {
 ResizeRect ResizeFromEdges(const ResizeRect& start, int dx, int dy, const ResizeEdges& edges,
                           int minW, int minH, int maxW, int maxH);
 
+// 把拖边得到的窗口矩形改成客户区宽高比为 ratio（宽 / 高）的矩形，被拖的边对面那条边不动。
+// 拖左右边或角时宽决定高，只拖上下边时高决定宽。frameW、frameH 是窗口与客户区的尺寸差；
+// min、max 约束的是整个窗口，规则同 ClampSize，区间为空时上限胜出。ratio 不大于 0 时原样返回。
+ResizeRect FitToAspectRatio(const ResizeRect& proposed, const ResizeEdges& edges, double ratio,
+                            int frameW, int frameH, int minW, int minH, int maxW, int maxH);
+
+// 把矩形平移进 area，尺寸不变；比 area 大的那一维对齐 area 的左边或上边。
+ResizeRect MoveIntoArea(const ResizeRect& rect, const ResizeRect& area);
+
 // ============================================
 // 达成度比较
 // ============================================

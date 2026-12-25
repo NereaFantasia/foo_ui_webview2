@@ -8,15 +8,17 @@
 //
 // FileWrite keeps that allowance on purpose. file.mkdir and file.write create
 // paths that by definition are in no library and no playlist, so those two
-// trust sources alone would reject every call.
+// trust sources alone would reject every call. For the same reason FileWrite
+// also admits the user folders that the read policy allows on the system drive
+// (Music, Downloads, Documents, the public folders and so on), except the
+// folder holding the foobar2000 executable.
 //
 // Watch folders are the exception, and the reason FileWrite consults them:
 // is_path_addable answers a configuration question — do the user's current
 // media library settings allow this path in — which a path that does not exist
-// yet can still satisfy. It is checked ahead of the non-system-drive allowance
-// so that the deciding step stays stable once that allowance is removed. The
-// position does not change which paths are admitted: no step in either chain
-// rejects on a miss, so a later step is still reached.
+// yet can still satisfy. The order of the steps decides only which step is
+// credited with an admission: no step in either chain rejects on a miss, so a
+// later step is still reached.
 //
 // Trust by spelling and the landing gate. The library / playlist and watch
 // folder steps consult a trust set of spellings rather than one string: the
@@ -41,11 +43,13 @@
 // injectable predicates so both the outcome and the deciding step are pinned.
 //
 // Mirrored production code (src/domain/PathSecurity.cpp): ValidateMediaWriteAccess,
-// ValidateFileWriteAccess, ValidateMediaAccess, LandingSafeForWrite,
-// LandingSafeForRead and IsOnNonSystemVolume. Whenever the step order of any
+// ValidateFileWriteAccess, ValidateFileRemoveAccess, ContainsUserFolder,
+// IsGranted, ValidateMediaAccess, LandingSafeForWrite, LandingSafeForRead and
+// IsOnNonSystemVolume. Whenever the step order of any
 // of these changes, this file must be updated in the same change.
 #include "pch.h"
 #include <string>
+#include <vector>
 #include <cwctype>
 
 namespace {
@@ -57,6 +61,7 @@ namespace {
 enum class Admission {
     BlacklistRejected,
     WriteWhitelist,
+    UserFolder,
     NonSystemVolume,
     LibraryOrPlaylist,
     TrustedMediaRoots,
@@ -77,6 +82,7 @@ enum class Admission {
 struct Facts {
     bool blacklisted = false;
     bool inWriteWhitelist = false;
+    bool inUserFolder = false;  // read-whitelisted user folder, outside the executable's folder
     bool onNonSystemVolume = false;
     bool inLibraryOrPlaylist = false;
     bool inTrustedMediaRoots = false;
@@ -99,12 +105,13 @@ Admission RunMediaWriteChain(const Facts& f) {
 }
 
 // Reimpl of ValidateFileWriteAccess, in source order. Differs from the media
-// chain by the non-system-volume step, by consulting watch folders ahead of
-// that step instead of after library membership, and by not offering sidecar
-// trust.
+// chain by the user-folder and non-system-volume steps, by consulting watch
+// folders ahead of the latter instead of after library membership, and by not
+// offering sidecar trust.
 Admission RunFileWriteChain(const Facts& f) {
     if (f.blacklisted) return Admission::BlacklistRejected;
     if (f.inWriteWhitelist) return Admission::WriteWhitelist;
+    if (f.inUserFolder) return Admission::UserFolder;
     if (f.inTrustedMediaRoots && f.landingSafe()) return Admission::TrustedMediaRoots;
     if (f.onNonSystemVolume) return Admission::NonSystemVolume;
     if (f.inLibraryOrPlaylist && f.landingSafe()) return Admission::LibraryOrPlaylist;
@@ -113,6 +120,69 @@ Admission RunFileWriteChain(const Facts& f) {
 
 bool Admitted(Admission a) {
     return a != Admission::Denied && a != Admission::BlacklistRejected;
+}
+
+// Reimpl of ValidateFileRemoveAccess: a user folder itself, or a folder that
+// contains one, is refused before the FileWrite chain runs, so no FileWrite
+// step (a non-system volume included) can admit it.
+enum class RemoveAdmission { UserFolderRejected, FileWriteChain };
+
+struct RemoveOutcome {
+    RemoveAdmission step;
+    Admission fileWrite;
+};
+
+RemoveOutcome RunFileRemoveChain(bool containsUserFolder, const Facts& f) {
+    if (containsUserFolder) return {RemoveAdmission::UserFolderRejected, Admission::Denied};
+    return {RemoveAdmission::FileWriteChain, RunFileWriteChain(f)};
+}
+
+// Reimpl of PathSecurity::IsPathPrefixOf and ContainsUserFolder.
+bool IsPathPrefixOf(const std::wstring& prefix, const std::wstring& path) {
+    if (path.size() < prefix.size()) return false;
+    if (_wcsnicmp(path.c_str(), prefix.c_str(), prefix.size()) != 0) return false;
+    if (path.size() == prefix.size()) return true;
+    const wchar_t last = prefix.back();
+    if (last == L'\\' || last == L'/') return true;
+    const wchar_t next = path[prefix.size()];
+    return next == L'\\' || next == L'/';
+}
+
+bool ContainsUserFolder(const std::wstring& realPath, const std::vector<std::wstring>& userFolders) {
+    std::wstring path = realPath;
+    while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/')) path.pop_back();
+    for (const auto& folder : userFolders) {
+        if (IsPathPrefixOf(path, folder)) return true;
+    }
+    return false;
+}
+
+// Reimpl of PathSecurity::IsGranted once the path is resolved and is neither
+// a virtual-protocol path nor blacklisted: a grant belongs to one host window
+// and origin, a write grant also serves reads, a file grant matches its own
+// path only, a tree grant the folder and everything below it, and removal is
+// refused for a user folder or a folder that contains one whatever the grant.
+enum class GrantNeed { Read, Write, Remove };
+
+struct GrantMirror {
+    int host;
+    std::string origin;
+    std::wstring path;
+    bool write;
+    bool tree;
+};
+
+bool IsGranted(const std::vector<GrantMirror>& grants, int host, const std::string& origin,
+               const std::wstring& path, GrantNeed need, const std::vector<std::wstring>& userFolders) {
+    if (need == GrantNeed::Remove && ContainsUserFolder(path, userFolders)) return false;
+    for (const auto& grant : grants) {
+        if (grant.host != host || grant.origin != origin) continue;
+        if (need != GrantNeed::Read && !grant.write) continue;
+        if (grant.tree ? IsPathPrefixOf(grant.path, path) : _wcsicmp(grant.path.c_str(), path.c_str()) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // MediaRead: basic checks -> read rules -> two fallbacks gated by the read-side
@@ -317,13 +387,50 @@ TEST(PathSecurityWriteTiers, WatchFolderOutranksNonSystemDriveOnFileWrite) {
     f.inTrustedMediaRoots = true;
     f.onNonSystemVolume = true;
 
-    // Watch-folder trust decides before the non-system-drive allowance, so the
-    // same step keeps deciding these paths once that allowance is removed
-    // (GAP_606). Behind the allowance the path would still be admitted — no
-    // step rejects on a miss — but the verdict would be attributed to a step
-    // that is about to disappear. That is why the deciding step rather than the
-    // verdict is what this case pins.
+    // Watch-folder trust decides before the non-system-drive allowance. Behind
+    // the allowance the path would still be admitted, since no step rejects on
+    // a miss, so the deciding step rather than the verdict is what this case
+    // pins.
     EXPECT_EQ(RunFileWriteChain(f), Admission::TrustedMediaRoots);
+}
+
+// ============================================
+// User folders on the system drive
+// ============================================
+
+TEST(PathSecurityWriteTiers, FileWriteAdmitsSystemDriveUserFolder) {
+    Facts f;
+    f.inUserFolder = true;
+
+    // C:\Users\<user>\Downloads or C:\Users\Public\Music: on the system drive,
+    // outside profile/temp, in no watch folder and no library.
+    EXPECT_EQ(RunFileWriteChain(f), Admission::UserFolder);
+}
+
+TEST(PathSecurityWriteTiers, MediaWriteIgnoresUserFolder) {
+    Facts f;
+    f.inUserFolder = true;
+
+    // Tag writes still need media context; a user folder is not one.
+    EXPECT_EQ(RunMediaWriteChain(f), Admission::Denied);
+}
+
+TEST(PathSecurityWriteTiers, WriteWhitelistOutranksUserFolder) {
+    // A portable profile inside the executable's folder: the user-folder step
+    // excludes that folder, so the profile must be admitted before it.
+    Facts f;
+    f.inWriteWhitelist = true;
+    f.inUserFolder = true;
+    EXPECT_EQ(RunFileWriteChain(f), Admission::WriteWhitelist);
+}
+
+TEST(PathSecurityWriteTiers, BlacklistBeatsUserFolder) {
+    // A junction inside Documents that resolves into C:\Windows is judged by
+    // the resolved path.
+    Facts f;
+    f.blacklisted = true;
+    f.inUserFolder = true;
+    EXPECT_EQ(RunFileWriteChain(f), Admission::BlacklistRejected);
 }
 
 TEST(PathSecurityWriteTiers, FileWriteDeniesSystemDrivePathOutsideWatchFolders) {
@@ -454,4 +561,93 @@ TEST(PathSecurityMediaRead, MediaReadWatchFolderOutranksLibraryMembership) {
     f.inTrustedMediaRoots = true;
     f.inLibraryOrPlaylist = true;
     EXPECT_EQ(RunMediaReadChain(f), ReadAdmission::TrustedMediaRoots);
+}
+
+// ============================================
+// FileRemove: FileWrite without the user folders themselves
+// ============================================
+
+TEST(PathSecurityFileRemove, UserFolderItselfIsRefusedEvenWhereFileWriteAdmits) {
+    // Documents moved to E: by a junction: FileWrite admits it as a non-system
+    // volume, but deleting or moving the folder itself is refused first.
+    Facts f;
+    f.onNonSystemVolume = true;
+    const auto outcome = RunFileRemoveChain(true, f);
+    EXPECT_EQ(outcome.step, RemoveAdmission::UserFolderRejected);
+    EXPECT_EQ(RunFileWriteChain(f), Admission::NonSystemVolume);
+}
+
+TEST(PathSecurityFileRemove, ContentsOfAUserFolderFollowFileWrite) {
+    Facts f;
+    f.inUserFolder = true;
+    const auto outcome = RunFileRemoveChain(false, f);
+    EXPECT_EQ(outcome.step, RemoveAdmission::FileWriteChain);
+    EXPECT_EQ(outcome.fileWrite, Admission::UserFolder);
+}
+
+TEST(PathSecurityFileRemove, FileWriteRefusalStillRefuses) {
+    const auto outcome = RunFileRemoveChain(false, Facts{});
+    EXPECT_EQ(outcome.step, RemoveAdmission::FileWriteChain);
+    EXPECT_FALSE(Admitted(outcome.fileWrite));
+}
+
+TEST(PathSecurityFileRemove, ContainsUserFolderMatchesTheFolderAndEveryFolderAboveIt) {
+    const std::vector<std::wstring> folders{L"E:\\Users\\x\\Documents", L"C:\\Users\\Public\\Music"};
+    EXPECT_TRUE(ContainsUserFolder(L"E:\\Users\\x\\Documents", folders));
+    EXPECT_TRUE(ContainsUserFolder(L"e:\\users\\X\\documents", folders));
+    EXPECT_TRUE(ContainsUserFolder(L"E:\\Users\\x\\Documents\\", folders));
+    EXPECT_TRUE(ContainsUserFolder(L"E:\\Users\\x", folders));
+    EXPECT_TRUE(ContainsUserFolder(L"E:\\", folders));
+    EXPECT_TRUE(ContainsUserFolder(L"C:\\Users\\Public", folders));
+}
+
+TEST(PathSecurityFileRemove, ContainsUserFolderIgnoresContentsAndLookalikeSiblings) {
+    const std::vector<std::wstring> folders{L"E:\\Users\\x\\Documents"};
+    EXPECT_FALSE(ContainsUserFolder(L"E:\\Users\\x\\Documents\\notes.txt", folders));
+    EXPECT_FALSE(ContainsUserFolder(L"E:\\Users\\x\\Documents\\Sub", folders));
+    EXPECT_FALSE(ContainsUserFolder(L"E:\\Users\\x\\Documents2", folders));
+    EXPECT_FALSE(ContainsUserFolder(L"E:\\Users\\x\\Doc", folders));
+    EXPECT_FALSE(ContainsUserFolder(L"D:\\", folders));
+}
+
+// ============================================
+// Dialog grants
+// ============================================
+
+TEST(PathSecurityDialogGrant, FileGrantCoversOnlyThatFile) {
+    const std::vector<GrantMirror> grants{{1, "https://theme", L"C:\\Exports\\list.m3u8", true, false}};
+    EXPECT_TRUE(IsGranted(grants, 1, "https://theme", L"c:\\exports\\LIST.m3u8", GrantNeed::Write, {}));
+    EXPECT_FALSE(IsGranted(grants, 1, "https://theme", L"C:\\Exports\\other.m3u8", GrantNeed::Write, {}));
+    EXPECT_FALSE(IsGranted(grants, 1, "https://theme", L"C:\\Exports", GrantNeed::Read, {}));
+}
+
+TEST(PathSecurityDialogGrant, TreeGrantCoversTheFolderAndItsContents) {
+    const std::vector<GrantMirror> grants{{1, "https://theme", L"C:\\Exports", true, true}};
+    EXPECT_TRUE(IsGranted(grants, 1, "https://theme", L"C:\\Exports", GrantNeed::Remove, {}));
+    EXPECT_TRUE(IsGranted(grants, 1, "https://theme", L"C:\\Exports\\a\\b.txt", GrantNeed::Write, {}));
+    EXPECT_FALSE(IsGranted(grants, 1, "https://theme", L"C:\\Exports2\\b.txt", GrantNeed::Read, {}));
+    EXPECT_FALSE(IsGranted(grants, 1, "https://theme", L"C:\\", GrantNeed::Read, {}));
+}
+
+TEST(PathSecurityDialogGrant, ReadGrantDoesNotServeWritesOrRemoval) {
+    const std::vector<GrantMirror> grants{{1, "https://theme", L"C:\\In\\a.flac", false, false}};
+    EXPECT_TRUE(IsGranted(grants, 1, "https://theme", L"C:\\In\\a.flac", GrantNeed::Read, {}));
+    EXPECT_FALSE(IsGranted(grants, 1, "https://theme", L"C:\\In\\a.flac", GrantNeed::Write, {}));
+    EXPECT_FALSE(IsGranted(grants, 1, "https://theme", L"C:\\In\\a.flac", GrantNeed::Remove, {}));
+}
+
+TEST(PathSecurityDialogGrant, GrantBelongsToOneWindowAndOrigin) {
+    const std::vector<GrantMirror> grants{{1, "https://theme", L"C:\\Exports", true, true}};
+    EXPECT_FALSE(IsGranted(grants, 2, "https://theme", L"C:\\Exports\\a.txt", GrantNeed::Read, {}));
+    EXPECT_FALSE(IsGranted(grants, 1, "https://ads.example", L"C:\\Exports\\a.txt", GrantNeed::Read, {}));
+}
+
+TEST(PathSecurityDialogGrant, RemovalOfAUserFolderIsRefusedEvenWhenGranted) {
+    // The user picked their Documents folder in dialog.openFolder.
+    const std::vector<std::wstring> userFolders{L"C:\\Users\\x\\Documents"};
+    const std::vector<GrantMirror> grants{{1, "https://theme", L"C:\\Users\\x\\Documents", true, true}};
+    EXPECT_FALSE(IsGranted(grants, 1, "https://theme", L"C:\\Users\\x\\Documents", GrantNeed::Remove, userFolders));
+    EXPECT_TRUE(IsGranted(grants, 1, "https://theme", L"C:\\Users\\x\\Documents", GrantNeed::Write, userFolders));
+    EXPECT_TRUE(IsGranted(grants, 1, "https://theme", L"C:\\Users\\x\\Documents\\old.txt", GrantNeed::Remove,
+                          userFolders));
 }

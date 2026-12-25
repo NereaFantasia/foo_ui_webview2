@@ -1,5 +1,5 @@
 ﻿/**
- * SubsongPath.h - 子曲目路径 "<路径>|subsong:N" 的拆分与拼接（SDK-free）
+ * SubsongPath.h - 子曲目路径 "<路径>|subsong:N" 的拆分与拼接，以及媒体路径转本地路径（SDK-free）
  *
  * CUE 与多子曲目文件里的一首曲目，在 API 上写成 "<路径>|subsong:N"。宿主里
  * 拆这个后缀、拼这个后缀都经本头的函数，规则只有一份。读不出序号时记控制台、
@@ -95,6 +95,41 @@ namespace fb2k_paths {
             if (value > kMaxIndex) return {std::string(in), 0};
         }
         return {std::string(in.substr(0, hashPos)), static_cast<uint32_t>(value)};
+    }
+
+    // 把媒体路径转成 std::filesystem 与 Win32 文件 API 接受的本地形式。fb2k 里本地文件的
+    // 逻辑路径是 "file://D:\dir\x.flac"（两个斜杠、本地反斜杠、不转义），原样交给文件 API
+    // 时路径里带有 ':'，这是 Win32 文件名的保留字符。
+    //
+    // 输入不是本地文件系统路径时返回 false，调用方应放弃文件读写，不能拼接后照样尝试。
+    // 返回 false 的形式包括其他协议（archive://、unpack://、file-relative://、http://）、
+    // 标准三斜杠 file URI（"file:///D:/x.flac"，有意不支持）和相对路径。
+    //
+    // "|subsong:N" 后缀原样保留，MakeSidecarPath 按它为每首曲目命名。形态检查只看后缀之前的路径
+    inline bool TryMakeNativeMediaPath(const std::string& in, std::string& out) {
+        out.clear();
+        if (in.empty()) return false;
+
+        std::string body = in;
+        if (in.rfind("file://", 0) == 0) {
+            // 与 SDK 的 extract_native_path 规则逐字节相同：去掉前 7 个字符
+            body = in.substr(7);
+        } else if (in.find("://") != std::string::npos) {
+            return false;
+        }
+
+        const std::string base = SplitSubsongPath(body).path;
+
+        const bool driveRooted =
+            base.size() >= 3 &&
+            ((base[0] >= 'A' && base[0] <= 'Z') || (base[0] >= 'a' && base[0] <= 'z')) &&
+            base[1] == ':' && (base[2] == '\\' || base[2] == '/');
+        const bool unc = base.size() >= 2 && base[0] == '\\' && base[1] == '\\';
+
+        if (!driveRooted && !unc) return false;
+
+        out = body;
+        return true;
     }
 
 } // namespace fb2k_paths

@@ -1063,7 +1063,7 @@ struct QueueChanged {
 struct TrackChanged {
     static constexpr const char* kName = "playback:trackChanged";
     static constexpr bool kCustomName = false;
-    using Payload = api::common::Track;
+    using Payload = api::common::LocatedTrack;
 };
 
 struct Edited {

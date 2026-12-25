@@ -11,9 +11,9 @@ namespace {
 class IoQueue {
 public:
     struct Task { std::function<void()> run; std::function<void()> cancelled; };
-    IoQueue() {
+    explicit IoQueue(unsigned threads) {
         try {
-            for (unsigned i = 0; i < 2; ++i) threads_.emplace_back([this] { Run(); });
+            for (unsigned i = 0; i < threads; ++i) threads_.emplace_back([this] { Run(); });
         } catch (...) {
             Stop();
             throw;
@@ -80,6 +80,12 @@ private:
 };
 
 std::unique_ptr<IoQueue>& Queue() { static std::unique_ptr<IoQueue> queue; return queue; }
+std::unique_ptr<IoQueue>& ScanQueue() { static std::unique_ptr<IoQueue> queue; return queue; }
+bool Enqueue(std::unique_ptr<IoQueue>& queue, unsigned threads, std::function<void()> task, std::function<void()> cancelled) {
+    if (detail::ioStopping.load(std::memory_order_acquire)) return false;
+    if (!queue) queue = std::make_unique<IoQueue>(threads);
+    return queue->Enqueue({std::move(task), std::move(cancelled)});
+}
 class Shutdown : public initquit {
 public:
     void on_init() override {
@@ -92,14 +98,15 @@ static initquit_factory_t<Shutdown> shutdown;
 }  // namespace
 
 bool QueueMediaIo(std::function<void()> task, std::function<void()> cancelled) {
-    if (detail::ioStopping.load(std::memory_order_acquire)) return false;
-    auto& queue = Queue();
-    if (!queue) queue = std::make_unique<IoQueue>();
-    return queue->Enqueue({std::move(task), std::move(cancelled)});
+    return Enqueue(Queue(), 2, std::move(task), std::move(cancelled));
+}
+bool QueueMediaScan(std::function<void()> task, std::function<void()> cancelled) {
+    return Enqueue(ScanQueue(), 1, std::move(task), std::move(cancelled));
 }
 void StopMediaIo() {
     detail::ioStopping.store(true, std::memory_order_release);
     if (Queue()) Queue()->Stop();
+    if (ScanQueue()) ScanQueue()->Stop();
 }
 
 }  // namespace media

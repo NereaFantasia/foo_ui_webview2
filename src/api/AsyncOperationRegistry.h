@@ -1,28 +1,9 @@
-// AsyncOperationRegistry.h - cancellation bookkeeping and batch-emit pacing
-// for handlers that dispatch work to a worker thread and report back by event.
-//
-// This is the second such registry in the codebase, not the first. HttpApi.cpp
-// already carries the same shape: RegisterCancelToken / UnregisterCancelToken /
-// CancelRequest at :211-231 over a `cancelMutex_` plus a
-// `std::unordered_map<std::string, std::shared_ptr<std::atomic<bool>>>` at
-// :277-278. Anyone about to write a third one should reuse this file instead.
-//
-// The two are not merged because the token types are not interchangeable, and
-// the difference is forced by the SDK rather than chosen:
-//
-//   - HttpApi owns its wait loop, so a `shared_ptr<std::atomic<bool>>` that the
-//     request thread polls is sufficient.
-//   - Metadata probing hands the token to the SDK, which takes an
-//     `abort_callback&` (`metadb_handle::get_full_info_ref`), so the token must
-//     BE an `abort_callback_impl`. An atomic<bool> cannot be passed there, and
-//     `abort_callback_impl` is non-copyable, which is why ownership is shared.
-//
-// Retrofitting HttpApi onto this template would therefore mean either giving it
-// an SDK dependency it does not need or adding a second token concept here; the
-// registry is parameterised on the token type so a future third caller can pick
-// whichever one its callee demands.
+// File operations and metadata probes share cancellation tokens with their workers.
+// A probe can discard an interrupted result. File operations count each side effect
+// that has already occurred, even when cancellation arrives during the operation.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -32,6 +13,53 @@
 #include <vector>
 
 namespace fb2k_api {
+
+// For read-only batches that omit interrupted items. Only the worker owns the
+// counts. Cancellation competes with the final result, before any progress
+// callback can observe that result.
+class BatchProgress {
+public:
+    explicit BatchProgress(size_t total) noexcept
+        : state_(total == 0 ? State::Closed : State::Running), total_(total) {}
+
+    // Called before releasing the registry lock. The SDK token may take longer
+    // to receive the signal, but the worker can already see the request.
+    bool RequestCancel() noexcept {
+        auto expected = State::Running;
+        return state_.compare_exchange_strong(expected, State::CancelRequested) ||
+               expected == State::CancelRequested;
+    }
+
+    bool Commit(bool success) noexcept {
+        if (Done() + 1 == total_) {
+            auto expected = State::Running;
+            if (!state_.compare_exchange_strong(expected, State::Closed)) return false;
+        } else if (state_.load() != State::Running) {
+            return false;
+        }
+        if (success) ++successCount_;
+        else ++failureCount_;
+        return true;
+    }
+
+    // Called once before flushing the last partial batch, including on an
+    // exceptional exit. A short count alone can also mean a worker failure.
+    bool Finish(bool interrupted = false) noexcept {
+        const auto previous = state_.exchange(State::Closed);
+        return Done() < total_ && (interrupted || previous == State::CancelRequested);
+    }
+
+    size_t SuccessCount() const noexcept { return successCount_; }
+    size_t FailureCount() const noexcept { return failureCount_; }
+    size_t Done() const noexcept { return successCount_ + failureCount_; }
+
+private:
+    enum class State { Running, CancelRequested, Closed };
+    std::atomic<State> state_;
+    const size_t total_;
+    size_t successCount_ = 0;
+    size_t failureCount_ = 0;
+};
 
 // Registry of in-flight async operations, keyed by the operationId handed back
 // to the page, holding the abort token the worker polls.
@@ -56,7 +84,7 @@ namespace fb2k_api {
 // than an HWND because that is what both ends already hold: callers resolve it
 // through CallerContext, and the teardown path has PopupWindow::GetWindowId().
 //
-// Cancel() reports whether the id was live *at the time of the call*. An
+// Cancel() reports whether the operation still accepts cancellation. An
 // unknown id yields false, which is also what a completed-and-removed operation
 // yields - the two are deliberately indistinguishable to the caller, since a
 // page that cancels a probe cannot tell whether it lost the race by a
@@ -105,16 +133,16 @@ public:
     //     rule above guards the next host, it is not describing current
     //     behaviour.
     bool Register(const std::string& id, TokenPtr token,
-                  const std::string& windowId = std::string()) {
+                  const std::string& windowId = std::string(),
+                  std::shared_ptr<BatchProgress> progress = {}) {
         if (id.empty() || !token) {
             return false;
         }
         std::lock_guard lock(mutex_);
-        return operations_.emplace(id, Entry{std::move(token), windowId}).second;
+        return operations_.emplace(id, Entry{std::move(token), windowId, std::move(progress)}).second;
     }
 
-    // Signals the token registered under id. Returns false when id is not
-    // currently registered.
+    // A worker can close cancellation before removing its entry.
     //
     // The token is signalled after the lock is released: abort() belongs to the
     // caller-supplied type, so calling it under our mutex would put foreign
@@ -125,7 +153,7 @@ public:
         {
             std::lock_guard lock(mutex_);
             auto it = operations_.find(id);
-            if (it == operations_.end()) {
+            if (it == operations_.end() || !it->second.RequestCancel()) {
                 return false;
             }
             token = it->second.token;
@@ -134,10 +162,8 @@ public:
         return true;
     }
 
-    // Signals every token registered at the time of the call, and returns how
-    // many were signalled. Exists for component shutdown: a worker only notices
-    // cancellation between items, so a queue nobody aborts is walked to its end
-    // while the process waits on it.
+    // Request cancellation during component shutdown and return the number of
+    // operations signalled. A probe can interrupt an active disk read.
     //
     // Entries are deliberately NOT erased here. Removal is the worker's job per
     // the Lifetime note above, and it still runs on every exit path; erasing
@@ -157,7 +183,7 @@ public:
             std::lock_guard lock(mutex_);
             tokens.reserve(operations_.size());
             for (const auto& entry : operations_) {
-                tokens.push_back(entry.second.token);
+                if (entry.second.RequestCancel()) tokens.push_back(entry.second.token);
             }
         }
         for (const auto& token : tokens) {
@@ -166,7 +192,7 @@ public:
         return tokens.size();
     }
 
-    // Signals every token registered under windowId at the time of the call,
+    // Signals every cancellable operation registered under windowId,
     // and returns how many were signalled. Exists for window teardown: a popup
     // closed mid-operation leaves a worker that keeps touching the disk and
     // reporting to a window that is already gone.
@@ -184,8 +210,9 @@ public:
         std::vector<TokenPtr> tokens;
         {
             std::lock_guard lock(mutex_);
+            tokens.reserve(operations_.size());
             for (const auto& entry : operations_) {
-                if (entry.second.windowId == windowId) {
+                if (entry.second.windowId == windowId && entry.second.RequestCancel()) {
                     tokens.push_back(entry.second.token);
                 }
             }
@@ -219,6 +246,11 @@ private:
     struct Entry {
         TokenPtr token;
         std::string windowId;
+        std::shared_ptr<BatchProgress> progress;
+
+        bool RequestCancel() const noexcept {
+            return !progress || progress->RequestCancel();
+        }
     };
 
     mutable std::mutex mutex_;

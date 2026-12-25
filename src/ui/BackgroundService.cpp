@@ -174,7 +174,8 @@ void ShowWindow() {
         const bool wasHidden = !IsWindowVisible(g_backgroundHwnd);
         auto intent = WindowManager::GetInstance().BeginExplicitActivation(g_backgroundHwnd, "background.show");
         if (!intent) return;
-        ::ShowWindow(g_backgroundHwnd, SW_SHOW);
+        // HideWindow 可能把窗口留在"最小化+隐藏"状态，SW_SHOW 只会显示成最小化
+        ::ShowWindow(g_backgroundHwnd, IsIconic(g_backgroundHwnd) ? SW_RESTORE : SW_SHOW);
         if (wasHidden && g_backgroundWindow) {
             g_backgroundWindow->RestoreSurfaceAfterHidden("background-service-show");
         }
@@ -186,8 +187,9 @@ void ShowWindow() {
 }
 
 void HideWindow() {
-    if (g_backgroundHwnd && IsWindow(g_backgroundHwnd)) {
-        ::ShowWindow(g_backgroundHwnd, SW_HIDE);
+    if (g_backgroundHwnd && IsWindow(g_backgroundHwnd) && g_backgroundWindow) {
+        // 与托盘隐藏同一动作：单独 SW_HIDE 会把 WebView2 渲染窗留在桌面上吞鼠标
+        g_backgroundWindow->HideWindowNatively("background-hide");
         // 持久化状态：下次启动时保持“隐藏”
         window_config::SetBackgroundWindowVisible(false);
         console::print("[WebView2 UI] Background window hidden");

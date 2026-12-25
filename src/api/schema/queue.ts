@@ -33,13 +33,14 @@ export interface Api {
   /**
    * Queue tracks by path. Queueing needs playlist membership, so the paths are appended to a
    * playlist first: by default a dedicated `[WebView Queue]` playlist, created when missing. A
-   * locked target playlist fails with `LOCKED`, and nothing is added or queued. The target is
+   * target playlist that blocks adding tracks, as `playlist.getLockInfo` reports, or whose lock
+   * refuses them fails with `LOCKED`, and nothing is added or queued. The target is
    * looked up again after the paths are resolved, as in `playlist.addPaths`: moved meanwhile, it
    * still gets the tracks and `playlist` in the result is its new index; removed meanwhile, the
    * call fails with `OPERATION_FAILED` and nothing is queued. A path the media-root check refuses
    * fails the whole call with `PERMISSION_DENIED`. Paths that resolve to nothing are dropped;
    * when none resolves the call fails with `NOT_FOUND`, the failure carrying `invalidCount`.
-   * @zh 按文件路径或 URL 将曲目加入待播队列；宿主会先将曲目追加至播放列表（默认专用 `[WebView Queue]` 列表，不存在则自动创建）后再入队；目标列表已锁定时以 `LOCKED` 失败且不执行追加与入队；路径解析后重新定位目标列表，若期间被删除则以 `OPERATION_FAILED` 失败；未通过媒体根目录安全检查时整次调用以 `PERMISSION_DENIED` 失败；解析失败的无效路径自动丢弃，无任一有效曲目时以 `NOT_FOUND` 失败并在 `invalidCount` 中注明
+   * @zh 按文件路径或 URL 将曲目加入待播队列；宿主会先将曲目追加至播放列表（默认专用 `[WebView Queue]` 列表，不存在则自动创建）后再入队；目标列表拦下添加曲目（见 `playlist.getLockInfo`）或其锁拒绝加入时以 `LOCKED` 失败，不执行追加与入队；路径解析后重新定位目标列表，若期间被删除则以 `OPERATION_FAILED` 失败；未通过媒体根目录安全检查时整次调用以 `PERMISSION_DENIED` 失败；解析失败的无效路径自动丢弃，无任一有效曲目时以 `NOT_FOUND` 失败并在 `invalidCount` 中注明
    * @effect write
    */
   addPaths(params: AddPathsParams): AddPathsResult;
@@ -94,18 +95,20 @@ export interface Api {
 
   /**
    * Insert tracks so they play next, ahead of everything already queued. A track that is already
-   * queued is moved instead of queued twice. `items` land before `paths`; each block keeps its own
-   * order. A call with neither `paths` nor `items` fails with `INVALID_PARAMS`. Every entry of
-   * `items` is checked before any path is resolved, and one bad entry fails the whole call with
-   * nothing written: an entry naming its playlist by neither or both of `playlist` and
+   * queued is moved instead of queued twice. `items` land first, then `list`, then `paths`; each
+   * block keeps its own order. A call with none of `paths`, `items` and `list` fails with
+   * `INVALID_PARAMS`. Every entry of `items` and `list` is checked before any path is resolved, and
+   * one bad entry fails the whole call with nothing written: an entry naming its playlist by neither or both of `playlist` and
    * `playlistGuid`, or by a malformed GUID, fails with `INVALID_PARAMS`, a GUID no playlist has
    * with `NOT_FOUND`, a playlist index or row out of range with `INVALID_INDEX`. A path the
    * media-root check refuses fails the whole call with `PERMISSION_DENIED`; a path that resolves
    * to nothing is dropped and counted in `invalidCount`, and when nothing at all is left to
-   * insert the call fails with `NOT_FOUND`. A playlist row that changed while the paths were
+   * insert the call fails with `NOT_FOUND`. A call that would make the queue longer than
+   * `max(256, current queue length)` fails with `INVALID_PARAMS` before anything is written.
+   * A playlist row that changed while the paths were
    * resolved fails the call with `OPERATION_FAILED`, and so does a queue that cannot be rebuilt.
    * `expectedVersion` is compared when the queue is written, after the paths are resolved.
-   * @zh 将指定曲目插入待播队列前端以便下一首播放；已存在于队列中的曲目直接前移而不重复入队；`items` 列表排在 `paths` 列表之前，各自保持输入顺序；未提供 `paths` 与 `items` 时以 `INVALID_PARAMS` 失败；在解析路径前预检所有 `items` 引用，任一项非法立即失败且不写入变更；路径未通过媒体根目录安全检查以 `PERMISSION_DENIED` 失败；无效路径自动丢弃并计入 `invalidCount`，无任一有效曲目插入时以 `NOT_FOUND` 失败；路径解析期间播放列表发生变动或队列重建失败以 `OPERATION_FAILED` 失败；在路径解析完成后写入队列前校验 `expectedVersion`
+   * @zh 将指定曲目插入待播队列前端以便下一首播放；已存在于队列中的曲目直接前移而不重复入队；依次放入 `items`、`list` 与 `paths`，各自保持输入顺序；`paths`、`items` 与 `list` 都未提供时以 `INVALID_PARAMS` 失败；在解析路径前预检所有 `items` 引用与 `list`，任一项非法立即失败且不写入变更；路径未通过媒体根目录安全检查以 `PERMISSION_DENIED` 失败；无效路径自动丢弃并计入 `invalidCount`，无任一有效曲目插入时以 `NOT_FOUND` 失败；插入后队列长度将超过 `max(256, 当前队列长度)` 时以 `INVALID_PARAMS` 失败，队列不变；路径解析期间播放列表发生变动或队列重建失败以 `OPERATION_FAILED` 失败；在路径解析完成后写入队列前校验 `expectedVersion`
    * @effect write
    */
   insertNext(params: InsertNextParams): InsertNextResult;
@@ -221,6 +224,23 @@ interface QueueListRef {
   expectedPlaylistVersion?: ExpectedPlaylistVersion;
 }
 
+interface QueueHostList {
+  /**
+   * `listId` from `library.createList`. A list the calling document does not hold fails with
+   * `NOT_FOUND` and `details.param` `listId`.
+   * @zh `library.createList` 返回的 `listId`。调用方文档不持有该列表时以 `NOT_FOUND` 失败，`details.param` 为 `listId`
+   */
+  listId: string;
+  /**
+   * Positions in the list, in the order to queue; omitted, the whole list. A position outside the
+   * list fails with `INVALID_PARAMS` and `details.param` `indices`. More than
+   * `max(256, current queue length)` tracks fail with `INVALID_PARAMS`.
+   * @zh 要入队的曲目在列表中的序号，按入队顺序排列；省略时为整个列表。有序号超出列表范围时以 `INVALID_PARAMS` 失败，`details.param` 为 `indices`。曲目超过 `max(256, 当前队列长度)` 首时以 `INVALID_PARAMS` 失败
+   * @minimum 0
+   */
+  indices?: Int[];
+}
+
 interface GetResult {
   /**
    * The entries, in play order.
@@ -280,8 +300,8 @@ interface AddParams {
 
 interface AddResult {
   /**
-   * How many rows were queued.
-   * @zh 成功加入待播队列的曲目行数
+   * Number of rows the queue accepted. A full queue accepts no rows and returns `0`.
+   * @zh 实际入队的曲目行数。队列已满时为 0
    */
   addedCount: Int;
   /**
@@ -294,8 +314,10 @@ interface AddResult {
 interface AddPathsParams {
   /**
    * File paths or URLs, each optionally with a `|subsong:N` suffix. Entries longer than 2048
-   * characters are dropped and counted in `invalidCount`.
-   * @zh 待追加的文件路径或 URL 列表，单项可附加 `|subsong:N` 后缀；超过 2048 字符的条目将被丢弃并计入 `invalidCount`
+   * characters are dropped and counted in `invalidCount`. A path with the suffix is added as that
+   * track without being opened; foobar2000 opens a path without it to resolve it, which for a URL
+   * sends a request to its server.
+   * @zh 待追加的文件路径或 URL 列表，单项可附加 `|subsong:N` 后缀；超过 2048 字符的条目将被丢弃并计入 `invalidCount`。带后缀的路径直接作为该曲目加入，不打开；不带后缀的路径由 foobar2000 打开解析，URL 会因此向服务器发出请求
    * @minItems 1
    * @security MediaRead
    */
@@ -325,8 +347,8 @@ interface AddPathsParams {
 
 interface AddPathsResult {
   /**
-   * How many tracks were appended and queued.
-   * @zh 成功追加并加入待播队列的曲目总数
+   * Number of tracks the queue accepted. Tracks that did not fit remain in the playlist.
+   * @zh 实际入队的曲目数。因队列已满而未入队的曲目仍保留在播放列表中
    */
   addedCount: Int;
   /**
@@ -458,8 +480,9 @@ interface SetContentsResult {
 interface InsertNextParams {
   /**
    * File paths or URLs, each optionally with a `|subsong:N` suffix. The entries they produce carry
-   * no playlist position.
-   * @zh 待插入的文件路径或 URL 列表，可附加 `|subsong:N` 后缀；由此入队的条目不携带播放列表位置信息
+   * no playlist position. A path with the suffix is queued as that track without being opened;
+   * foobar2000 opens a path without it to resolve it, which for a URL sends a request to its server.
+   * @zh 待插入的文件路径或 URL 列表，可附加 `|subsong:N` 后缀；由此入队的条目不携带播放列表位置信息。带后缀的路径直接作为该曲目入队，不打开；不带后缀的路径由 foobar2000 打开解析，URL 会因此向服务器发出请求
    * @security MediaRead
    */
   paths?: string[];
@@ -469,6 +492,12 @@ interface InsertNextParams {
    * @zh 待插入的播放列表行引用列表；由此入队的条目附带列表位置且播放游标会跟随；最多支持 `max(256, 当前队列长度)` 项
    */
   items?: QueueListRef[];
+  /**
+   * Tracks of a list from `library.createList`. The entries they produce carry no playlist position.
+   * The tracks are not checked against the library again.
+   * @zh `library.createList` 创建的列表中的曲目。由此入队的条目不携带播放列表位置。加入时不再核对曲目是否仍在媒体库中
+   */
+  list?: QueueHostList;
   /**
    * Where to insert, counted after any moved entries are taken out; `0` is the front.
    * @zh 插入的目标队列位置（按移出既有移动条目后的队列计算）；`0` 表示队首

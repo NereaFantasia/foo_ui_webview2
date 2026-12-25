@@ -52,6 +52,11 @@ public:
     void SetStartupVisibility(bool visible) { startupVisibilityHint_ = visible; }
     bool GetStartupVisibility() const { return startupVisibilityHint_; }
     void HideToTrayNatively() { HideWindowToTray(); }
+    // 隐藏窗口并按隐藏投影收起页面（暂停 WebView 省内存 + SW_HIDE）。
+    // 页面因 CDP keep-alive 保持可见时会先 SW_MINIMIZE 再 SW_HIDE，把 Visual Hosting
+    // 渲染窗停泊出屏，否则它留在原矩形吞鼠标；副作用是隐藏期间 IsIconic 为真、会广播
+    // 一次 window:stateChanged(minimized=true)，重新显示须按 IsIconic 用 SW_RESTORE
+    void HideWindowNatively(const char* why);
     bool IsHiddenToTray() const { return (bgSuspendReasons_ & kBgSuspendTrayHidden) != 0; }
 
     // Re-present WebView/DWM surfaces after a runtime SW_HIDE -> SW_SHOW restore.
@@ -239,13 +244,10 @@ private:
     bool lastBroadcastIsActive_ = true;
     bool lastBroadcastIsFullscreen_ = false;
 
-    // ===== 后台降级（最小化 / 托盘隐藏 / 锁屏 / 被完全覆盖） =====
-    // 最小化/托盘/锁屏三条隐藏路径统一由 SetBgSuspend 投影驱动。完全覆盖仍只
-    // 降低内存目标，必须保留供 DWM 任务栏预览消费的 DirectComposition surface。
-    // 位掩码用于正确投影组合状态。
+    // ===== 后台降级（最小化 / 托盘隐藏 / 锁屏） =====
+    // 三条隐藏路径统一由 SetBgSuspend 投影驱动，位掩码用于正确投影组合状态
     enum BgSuspendReason : unsigned {
         kBgSuspendLocked     = background_suspend_policy::kLocked,
-        kBgSuspendCovered    = background_suspend_policy::kCovered,
         kBgSuspendMinimized  = background_suspend_policy::kMinimized,
         kBgSuspendTrayHidden = background_suspend_policy::kTrayHidden,
     };
@@ -279,18 +281,9 @@ private:
     void SetBgSuspend(unsigned reason, bool active, const char* why);
 
     // 隐藏窗口到托盘：SC_MINIMIZE(minimizeToTray) / SC_CLOSE(closeToTray) /
-    // WM_CLOSE(closeToTray) 三条路径共用的"隐藏到托盘"动作
-    //（暂停 WebView 省内存 + 清覆盖记账 + SW_HIDE）。页面因 CDP keep-alive
-    // 保持可见时会先 SW_MINIMIZE 再 SW_HIDE，把 Visual Hosting 渲染窗停泊出屏，
-    // 否则它留在原矩形吞鼠标；副作用是托盘期间 IsIconic 为真、会广播一次
-    // window:stateChanged(minimized=true)。
+    // WM_CLOSE(closeToTray) 三条路径共用。没有托盘图标时改为最小化，否则经
+    // HideWindowNatively 隐藏
     void HideWindowToTray();
-
-    // 被完全覆盖（梯度 C）：保守判定 + 轮询恢复
-    bool IsMainWindowFullyCovered() const;  // 前台窗口同屏且几何完全包含本窗口（不透明/非 cloaked）
-    void ScheduleCoverReevaluation();       // 防抖：激活/位置变化后稍后评估一次
-    void EvaluateCoverState();              // 评估覆盖并置/清 kBgSuspendCovered + 管理轮询
-    void ClearCoverSuspend();               // 清覆盖记账并停轮询（不改可见性；交回最小化/托盘）
 
     // overlay 误激活防御（见 OnActivate）：一次性撤销主窗口被 overlay 交互激活的状态，
     // 后续同一窗口期内的激活消息被抑制，避免 SetForegroundWindow → WM_ACTIVATEAPP 震荡。
@@ -345,11 +338,6 @@ private:
     // 最小化→恢复后强制一次 DComp surface 重呈现，兜底 occlusion 节流恢复失败（空窗口）
     static constexpr UINT_PTR RESTORE_SURFACE_CONVERGE_TIMER_ID = 122;
     static constexpr DWORD RESTORE_SURFACE_CONVERGE_DELAY_MS = 120;
-    // 被完全覆盖检测（梯度 C + 轮询恢复）
-    static constexpr UINT_PTR COVER_REEVAL_TIMER_ID = 123;     // 激活/位置变化后的防抖评估
-    static constexpr DWORD    COVER_REEVAL_DELAY_MS = 600;
-    static constexpr UINT_PTR COVER_POLL_TIMER_ID = 124;       // 覆盖态周期重检（检测重新露出）
-    static constexpr DWORD    COVER_POLL_INTERVAL_MS = 1000;
     static constexpr UINT_PTR BG_RESUME_RETRY_TIMER_ID = 125;  // hidden→visible 失败后的有限重试
     static constexpr DWORD BG_RESUME_RETRY_DELAY_MS = 100;
     static constexpr unsigned BG_RESUME_RETRY_LIMIT = 50;
@@ -518,7 +506,6 @@ private:
     // result 即本消息的返回值；必须在 DwmDefWindowProc 路由之前调用。
     bool HandleMaximizeButtonMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT& result);
     RECT GetCaptionButtonsRect() const;
-    void ShowSystemMenu(int screenX, int screenY);
     // WebView 不可用时的原生兜底（MainWindowInitFailure.cpp）
     bool HasWebViewInitFailed() const;
     void ShowInitFailureDialog();
@@ -526,7 +513,7 @@ private:
 
     // 窗口位置记忆
     void SaveWindowPosition();
-    void RestoreWindowPosition(int& x, int& y, int& width, int& height, int& showCmd);
+    void RestoreWindowPosition(int& x, int& y, int& width, int& height, int& showCmd) const;
     
     // 推导「保存的窗口矩形」所在显示器的 DPI。
     // RestoreWindowPosition 在 CreateWindowExW 之前运行，无 hwnd_ 可用，

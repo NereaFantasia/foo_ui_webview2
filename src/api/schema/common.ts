@@ -190,6 +190,102 @@ export interface Track {
 export type TrackPartial = Partial<Track>;
 
 /**
+ * A track row with the location of the playlist row the track started playing from.
+ * @zh 曲目行，并附带曲目起播行在播放列表中的位置。
+ */
+export interface LocatedTrack extends Track {
+  /**
+   * Playlist index of the row the track started from, as `playback.getCurrentTrackIndex` reports
+   * it. Absent when the track has no playlist location, in the cases that
+   * `playback.getCurrentTrackIndex` describes.
+   * @zh 曲目起播行所在播放列表的序号，与 `playback.getCurrentTrackIndex` 返回的一致。曲目没有播放列表位置时载荷里没有此字段，这些情形见 `playback.getCurrentTrackIndex`。
+   */
+  playlist?: Int;
+  /**
+   * GUID of that playlist, in the format that `playlistGuid` parameters accept. Absent when
+   * `playlist` is.
+   * @zh 该播放列表的 GUID，格式与 `playlistGuid` 参数接受的相同。没有 `playlist` 时载荷里也没有此字段。
+   */
+  playlistGuid?: ReportedPlaylistGuid;
+  /**
+   * Row in that playlist. Absent when `playlist` is.
+   * @zh 在该播放列表中的行号。没有 `playlist` 时载荷里也没有此字段。
+   */
+  index?: Int;
+}
+
+/**
+ * Colour scheme of the host that holds a panel: foobar2000's Default UI or Columns UI.
+ * @zh 面板所在宿主（foobar2000 Default UI 或 Columns UI）的配色
+ */
+export interface HostColourScheme {
+  /**
+   * `dui` for a Default UI element, `cui` for a Columns UI panel.
+   * @zh 宿主类型（dui 表示 Default UI 元素，cui 表示 Columns UI 面板）
+   */
+  host: 'dui' | 'cui';
+  /**
+   * Whether the host's dark mode is on. Always `false` on Columns UI before 2.0.
+   * @zh 宿主是否处于深色模式。Columns UI 2.0 之前的版本恒为 false
+   */
+  darkMode: boolean;
+  /**
+   * The colours, each as `#RRGGBB`. Columns UI panels report the global colours.
+   * @zh 各项颜色，格式均为 #RRGGBB。Columns UI 面板报告的是全局颜色
+   */
+  colours: HostColours;
+}
+
+/**
+ * Colours of a panel host, each as `#RRGGBB`. Keys that only one host defines are absent on the
+ * other.
+ * @zh 面板宿主的各项颜色，格式均为 #RRGGBB。只有一种宿主定义的键，在另一种宿主上不出现
+ */
+export interface HostColours {
+  /**
+   * Text.
+   * @zh 文字
+   */
+  text: string;
+  /**
+   * Background.
+   * @zh 背景
+   */
+  background: string;
+  /**
+   * Background of selected items: Default UI's selection colour, or Columns UI's selection
+   * background.
+   * @zh 选中项的背景：Default UI 的 selection 颜色，或 Columns UI 的 selection background
+   */
+  selectionBackground: string;
+  /**
+   * Default UI's highlight colour. Default UI only.
+   * @zh Default UI 的 highlight 颜色。仅 Default UI
+   */
+  highlight?: string;
+  /**
+   * Text of selected items. Columns UI only.
+   * @zh 选中项的文字。仅 Columns UI
+   */
+  selectionText?: string;
+  /**
+   * Text of selected items in a window without keyboard focus. Columns UI only.
+   * @zh 窗口没有键盘焦点时选中项的文字。仅 Columns UI
+   */
+  inactiveSelectionText?: string;
+  /**
+   * Background of selected items in a window without keyboard focus. Columns UI only.
+   * @zh 窗口没有键盘焦点时选中项的背景。仅 Columns UI
+   */
+  inactiveSelectionBackground?: string;
+  /**
+   * Frame around the focused item. Columns UI only.
+   * @zh 焦点项的边框。仅 Columns UI
+   */
+  activeItemFrame?: string;
+}
+
+/**
  * One registered method.
  * @zh 一个已注册的方法。
  */

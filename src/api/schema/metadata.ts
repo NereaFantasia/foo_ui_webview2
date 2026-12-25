@@ -39,20 +39,21 @@ export interface Api {
   readBatch(params: ReadBatchParams): ReadBatchResult;
 
   /**
-   * Start a cancellable batch probe on a worker thread and return a receipt at once. The results
-   * arrive in batches on `metadata:probeProgress`, every 64 results or 100 ms, followed by one
-   * `metadata:probeComplete`. Each result says whether its info came from the cache or the disk,
-   * and a failure is classified as `not-found`, `unsupported-format` or `read-error`. Values
-   * and field names use the same UTF-8 handling as `metadata.read`.
-   * @zh 在后台工作线程启动可取消的异步批量元数据探测任务并立即返回任务回执；探测结果分批通过 `metadata:probeProgress` 事件推送（每累积 64 条或每隔 100 毫秒推送一批），并在任务结束时投递 `metadata:probeComplete` 事件；单项结果标明数据源来自缓存还是磁盘，失败项分类标记为 `not-found`、`unsupported-format` 或 `read-error`；UTF-8 处理规则同 `metadata.read`
+   * Start a cancellable probe on a worker thread and return a receipt immediately. Results arrive
+   * in batches on `metadata:probeProgress`, followed by one `metadata:probeComplete`. Each result
+   * identifies the cache or disk as its source. Failures are classified as `not-found`,
+   * `unsupported-format` or `read-error`. Values and field names use the same UTF-8 handling
+   * as `metadata.read`.
+   * @zh 在后台线程启动可取消的批量元数据探测，立即返回回执。`metadata:probeProgress` 分批报告结果，任务结束时发送一次 `metadata:probeComplete`。每项结果注明数据来自缓存还是磁盘。失败原因分为 `not-found`、`unsupported-format` 和 `read-error`。字段名与值的 UTF-8 处理规则同 `metadata.read`
    */
   probeBatchAsync(params: ProbeBatchAsyncParams): ProbeBatchAsyncResult;
 
   /**
-   * Stop a probe started by `metadata.probeBatchAsync`. The read in progress is interrupted, the
-   * paths not yet reached are never reported, and the run still ends with
-   * `metadata:probeComplete` carrying `cancelled: true`.
-   * @zh 停止由 `metadata.probeBatchAsync` 启动的正在运行的异步探测任务；立即中断当前正在执行的文件读取，未到达的后续路径不再上报，收尾依然触发标记为 `cancelled: true` 的 `metadata:probeComplete` 事件
+   * Stop a probe started by `metadata.probeBatchAsync`. An accepted cancellation interrupts
+   * the current read. The host reports the results already counted, then sends
+   * `metadata:probeComplete` with `cancelled: true`. Once the final path has been counted,
+   * cancellation returns `cancelled: false` even if the completion event has not arrived yet.
+   * @zh 停止由 `metadata.probeBatchAsync` 启动的探测。取消生效时，宿主中断当前读取，发完已计入的结果，再发送带 `cancelled: true` 的 `metadata:probeComplete`。最后一项计入结果后，即使页面尚未收到完成事件，取消也会返回 `cancelled: false`
    */
   cancelProbe(params: CancelProbeParams): CancelProbeResult;
 
@@ -70,16 +71,29 @@ export interface Api {
   write(params: WriteParams): WriteResult;
 
   /**
-   * Queue one `metadata.write` per entry and report how many went through. A dispatched write
-   * reports its own outcome later as `metadata:writeComplete`, so a file that does not exist
-   * still counts here. When any entry fails, the call fails with `OPERATION_FAILED` and the
-   * failure carries the same `successCount`, `failCount` and `errors`; the other entries were
-   * queued all the same.
-   * @zh 批量排入多个曲目的标签写入请求，并报告成功入队的数量；已派发的单项写入在完成后独立广播 `metadata:writeComplete` 事件（不存在的文件在此阶段亦计入入队成功）；若有条目参数非法则整次调用以 `OPERATION_FAILED` 失败（错误详情附带 `successCount`、`failCount` 与 `errors` 列表，其他合法项照常入队）
+   * Submit each entry to `metadata.write`. The count includes entries with nothing to write.
+   * Only dispatched writes produce a `metadata:writeComplete` event. A missing file can still
+   * count as dispatched. If any entry fails, the call fails with `OPERATION_FAILED` and includes
+   * `successCount`, `failCount` and `errors`. Other entries are processed independently.
+   * @zh 逐项提交标签写入请求。无需写入的条目也计入成功数，只有实际派发的写入才会产生 `metadata:writeComplete` 事件。文件不存在时，请求仍可能成功派发。任一条目失败时，整次调用以 `OPERATION_FAILED` 失败并返回 `successCount`、`failCount` 和 `errors`。其他条目照常处理
    * @effect destructive
    * @idempotent
    */
   writeBatch(params: WriteBatchParams): WriteBatchResult;
+
+  /**
+   * Set fields of tracks that do not come from their files, such as the title and artist of a
+   * stream that a web service lists. foobar2000 keeps them as browse info, apart from the files'
+   * own tags: title formatting, foobar2000's views and other components use them for fields the
+   * tags leave empty, and tags read when a file is opened do not replace them. Setting a track
+   * again replaces all of its fields. Track rows the host returns, such as those of `queue.get`,
+   * carry only the files' own information; read these fields through title formatting. Each call
+   * refreshes every view that shows the tracks, so pass all tracks in one call.
+   * @zh 为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开：标题格式化、foobar2000 的视图与其他组件在标签缺少某个字段时使用它，打开文件时读到的标签不会替换它。再次设置同一曲目时替换它的全部字段。宿主返回的曲目行（如 `queue.get` 的结果）只含文件自身的信息，这些字段要经标题格式化读取。每次调用都会刷新显示这些曲目的视图，所以全部曲目放在一次调用里传入。
+   * @effect write
+   * @idempotent
+   */
+  setBrowseInfo(params: SetBrowseInfoParams): void;
 
   /**
    * Write a picture into a track's tags, into an image file next to it, or both. With one
@@ -119,12 +133,12 @@ export interface Api {
 
 export interface Events {
   /**
-   * Results of a `metadata.probeBatchAsync` run, in batches: a batch goes out once 64 results are
-   * pending or 100 ms have passed since the previous one, and the last partial batch arrives
-   * before `metadata:probeComplete`. A path the run was cancelled on or never reached is not
-   * reported. Sent to the page that started the probe; when that window is gone by then, to the
-   * main window's page.
-   * @zh `metadata.probeBatchAsync` 异步探测任务的进度批次事件；每累积 64 条结果或距上一批超过 100 毫秒即分批推送，最终未满批次在 `metadata:probeComplete` 前推送完毕；被取消或未处理的路径不予上报；定向投递给发起探测的页面窗口（窗口已销毁时退至主窗口页面）
+   * Batched results of `metadata.probeBatchAsync`. After each result the host sends the batch
+   * if it contains 64 results or at least 100 ms have elapsed since the previous batch.
+   * It sends remaining results before `metadata:probeComplete` and omits cancelled or unprocessed
+   * paths. The event goes to the calling window, or to the main window if the calling window
+   * has closed.
+   * @zh 分批报告 `metadata.probeBatchAsync` 的结果。每完成一项，宿主检查本批是否已满 64 条，或距上次发送是否已满 100 毫秒。满足任一条件就发送本批结果。剩余结果在 `metadata:probeComplete` 前发送，不含取消或未处理的路径。事件发往调用窗口，若该窗口已关闭则转发至主窗口
    * @delivery caller
    */
   probeProgress: ProbeProgressPayload;
@@ -140,9 +154,9 @@ export interface Events {
   probeComplete: ProbeCompletePayload;
 
   /**
-   * A tag write queued by `metadata.write`, `metadata.writeBatch`, `metadata.removeTag` or
-   * `metadata.removeField` finished. Every window receives it.
-   * @zh 由 `metadata.write`、`metadata.writeBatch`、`metadata.removeTag` 或 `metadata.removeField` 排入的后台标签写入完成事件；广播通告所有打开的窗口
+   * A background tag write finished. All windows receive this event, including for embedded
+   * lyrics saved by `lyrics.save` and ratings written to file tags by `rating.set`.
+   * @zh 后台标签写入结束时向所有窗口广播。`lyrics.save` 写入内嵌歌词和 `rating.set` 回退到文件标签写入评分时也会触发此事件
    * @delivery broadcast
    */
   writeComplete: WriteCompletePayload;
@@ -241,14 +255,15 @@ interface ProbeCompletePayload {
 
 interface WriteCompletePayload {
   /**
-   * `write` for `metadata.write` and `metadata.writeBatch`, `removeTag` for `metadata.removeTag`
-   * and `metadata.removeField`.
-   * @zh 完成的写入操作类型：`write` 或 `removeTag`
+   * `removeTag` for `metadata.removeTag` and `metadata.removeField`. `write` for `metadata.write`,
+   * `metadata.writeBatch`, embedded lyrics and rating tag writes.
+   * @zh `metadata.removeTag` 和 `metadata.removeField` 对应 `removeTag`。`metadata.write`、`metadata.writeBatch`、内嵌歌词和评分标签写入对应 `write`
    */
   operation: 'write' | 'removeTag';
   /**
-   * The path as the call gave it, suffix included.
-   * @zh 请求传入的原样文件路径（包含后缀）
+   * Path supplied to the write, including any subsong suffix. For a rating written to a file tag,
+   * this is the resolved track path, even when the receipt says `(current)`.
+   * @zh 提交写入时的路径，保留子曲目后缀。评分写入文件标签时，即使回执显示 `(current)`，事件也会给出实际曲目路径
    */
   path: string;
   /**
@@ -708,10 +723,10 @@ interface MetadataWriteBatchError {
 
 interface EmbedArtworkParams {
   /**
-   * Track path. The `embedded` target writes into this file, which needs a format the album art
-   * editor supports; the `file` target writes into its directory with a `|subsong:N` suffix
-   * dropped, so every track of a CUE sheet shares one image.
-   * @zh 目标曲目路径；`embedded` 目标写入该文件（须格式支持），`file` 目标写入所在目录并剥离 `|subsong:N` 后缀（同 CUE 曲目共享单张图）
+   * Track path; a `|subsong:N` suffix is dropped, so every track of a CUE sheet or a
+   * multi-track file shares one image. The `embedded` target writes into the file, which needs
+   * a format the album art editor supports; the `file` target writes into its directory.
+   * @zh 目标曲目路径；剥离 `|subsong:N` 后缀，同一 CUE 或多曲目文件的各曲目共享一张图。`embedded` 目标写入该文件（须为专辑封面编辑器支持的格式），`file` 目标写入所在目录
    * @minLength 1
    * @security MediaWrite
    */
@@ -741,8 +756,8 @@ interface EmbedArtworkParams {
   target?: string[];
   /**
    * File name for the `file` target, used as it is instead of the derived one (no extension is
-   * added); must be a plain name without separators or traversal.
-   * @zh `file` 目标指定的自定义文件名（原样使用不补扩展名）；必须为不含路径分隔符或穿越序列的纯文件名
+   * added); must be a plain name without separators, `:` or traversal.
+   * @zh `file` 目标指定的自定义文件名（原样使用不补扩展名）；必须为不含路径分隔符、`:` 或穿越序列的纯文件名
    */
   filename?: string;
 }
@@ -780,8 +795,9 @@ interface EmbedArtworkResult {
 
 interface RemoveEmbeddedArtParams {
   /**
-   * Track path; the file needs a format the album art editor supports.
-   * @zh 目标曲目路径（音频格式须受专辑封面编辑器支持）
+   * Track path; a `|subsong:N` suffix is dropped. The file needs a format the album art editor
+   * supports.
+   * @zh 目标曲目路径；剥离 `|subsong:N` 后缀。音频格式须受专辑封面编辑器支持
    * @minLength 1
    * @security MediaWrite
    */
@@ -869,4 +885,37 @@ interface RemoveTagResult {
    * @zh 状态提示说明（提示最终删除结果由 `metadata:writeComplete` 广播）
    */
   note?: string;
+}
+
+interface SetBrowseInfoParams {
+  /**
+   * Tracks and their fields.
+   * @zh 曲目及其字段
+   * @minItems 1
+   * @security MediaRead
+   * @pathKey path
+   */
+  tracks: BrowseInfoEntry[];
+}
+
+interface BrowseInfoEntry {
+  /**
+   * Path or URL of the track; a `|subsong:N` suffix selects a subsong.
+   * @zh 曲目的路径或 URL；`|subsong:N` 后缀指定子曲目
+   * @minLength 1
+   */
+  path: string;
+  /**
+   * Field values keyed by name, such as `title`, `artist` and `album`. Names are case-insensitive;
+   * empty values are left out. A name that foobar2000 does not accept as a field name fails the
+   * call with `INVALID_PARAMS` before any track changes.
+   * @zh 按字段名给出的值，如 `title`、`artist`、`album`。字段名不区分大小写；空值不设置。foobar2000 不接受的字段名使整次调用以 `INVALID_PARAMS` 失败，任何曲目都不改动
+   */
+  fields: Record<string, string>;
+  /**
+   * Length in seconds, used until foobar2000 reads the file's own length.
+   * @zh 时长，单位秒；foobar2000 读到文件自身的时长之前使用它
+   * @minimum 0
+   */
+  duration?: number;
 }

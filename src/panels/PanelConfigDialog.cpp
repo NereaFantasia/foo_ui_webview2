@@ -12,6 +12,7 @@
 #include "core/FrontendDirectoryResolver.h"
 #include "prefs/PreferencesPage.h"
 #include "prefs/TemplateNamePrompt.h"
+#include "ui/MessageDialog.h"
 #include "utils/I18n.h"
 #include "webview/OriginPolicy.h"
 #include <foobar2000/SDK/coreDarkMode.h>
@@ -449,7 +450,7 @@ static LRESULT CALLBACK PanelConfigDlgProc(HWND hwnd, UINT msg, WPARAM wParam, L
                 PopulateTemplateCombo(hwnd, state->config);   // 失败时按磁盘现状刷新
                 RefreshPageState(hwnd, *state);
                 if (!created) {
-                    MessageBoxW(hwnd, failure.c_str(), L"WebView2 UI", MB_OK | MB_ICONERROR);
+                    message_dialog::Notify(hwnd, failure, message_dialog::Icon::Error);
                 }
             }
             break;

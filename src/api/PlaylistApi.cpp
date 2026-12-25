@@ -16,6 +16,7 @@
 #include "api/TrackWireSnapshot.h"
 #include "api/TypedApi.h"
 #include "api/generated/PlaylistSchema.h"
+#include "core/QueueManager.h"
 #include "core/WebViewContext.h"
 #include "webview/WebViewHost.h"
 #include "api/adapters/Fb2kPlaylistService.h"
@@ -30,32 +31,6 @@
 // ============================================
 // Helper Functions
 // ============================================
-
-struct ParsedPlayablePath {
-    std::string path;
-    t_uint32 subsong = 0;
-    bool hasSubsong = false;
-};
-
-// 解析 path|subsong:N，返回基础路径与 subsong 信息
-static ParsedPlayablePath ParsePlayablePath(const std::string& input) {
-    ParsedPlayablePath result;
-    result.path = input;
-
-    size_t pos = input.find("|subsong:");
-    if (pos == std::string::npos) {
-        return result;
-    }
-
-    result.hasSubsong = true;
-    result.path = input.substr(0, pos);
-    try {
-        result.subsong = static_cast<t_uint32>(std::stoul(input.substr(pos + 9)));
-    } catch (...) {
-        result.subsong = 0;
-    }
-    return result;
-}
 
 // 将前端 paths 解析为 metadb_handle，优先处理 path|subsong:N，普通路径批量走 process_locations
 // 修复：批量调用 process_locations 避免逐条调用导致弹窗风暴
@@ -83,7 +58,7 @@ static void ResolvePathsToHandles(const json& paths, metadb_handle_list& outItem
             continue;
         }
 
-        ParsedPlayablePath parsed = ParsePlayablePath(pathValue.get<std::string>());
+        fb2k_paths::SubsongPath parsed = SubsongUtils::SplitSubsongPath(pathValue.get<std::string>());
         if (parsed.path.empty()) {
             invalidCount++;
             continue;
@@ -97,7 +72,7 @@ static void ResolvePathsToHandles(const json& paths, metadb_handle_list& outItem
         }
 
         // subsong 指定时直接建 handle（经规范化），避免 process_locations 把后缀当成路径文本
-        if (parsed.hasSubsong) {
+        if (parsed.hasSuffix) {
             metadb_handle_ptr handle = SubsongUtils::CreateCanonicalHandle(parsed.path, parsed.subsong);
             if (handle.is_valid()) {
                 order.push_back({0, subsongHandles.get_count()});
@@ -177,14 +152,14 @@ static void ResolvePathsInOrder(const json& paths, metadb_handle_list& outItems,
             invalidCount++;
             continue;
         }
-        ParsedPlayablePath parsed = ParsePlayablePath(path.get<std::string>());
+        fb2k_paths::SubsongPath parsed = SubsongUtils::SplitSubsongPath(path.get<std::string>());
         // 超长 URL 的拒收理由同 ResolvePathsToHandles
         if (parsed.path.empty() || parsed.path.length() > ApiLimits::MAX_STREAM_URL_LENGTH) {
             invalidCount++;
             continue;
         }
 
-        if (parsed.hasSubsong) {
+        if (parsed.hasSuffix) {
             flushRun();
             metadb_handle_ptr handle = SubsongUtils::CreateCanonicalHandle(parsed.path, parsed.subsong);
             if (handle.is_valid()) {
@@ -209,7 +184,7 @@ static void ParseJsonHandlesToList(const json& handles, metadb_handle_list& outI
             path = h.value("path", "");
             subsong = h.value("subsong", 0);
         } else if (h.is_string()) {
-            ParsedPlayablePath parsed = ParsePlayablePath(h.get<std::string>());
+            fb2k_paths::SubsongPath parsed = SubsongUtils::SplitSubsongPath(h.get<std::string>());
             path = parsed.path;
             subsong = parsed.subsong;
         } else {
@@ -234,33 +209,6 @@ static void ParseJsonHandlesToList(const json& handles, metadb_handle_list& outI
             invalidCount++;
         }
     }
-}
-
-// Autoplaylist 检测结果
-struct AutoplaylistDetection {
-    bool isAutoplaylist = false;
-    bool isDuiAutoplaylist = false;
-    std::string lockName;
-};
-
-// 检测指定播放列表是否为 autoplaylist（支持 SDK 与 DUI fallback）
-static AutoplaylistDetection DetectAutoplaylist(size_t playlistIndex) {
-    AutoplaylistDetection result;
-    auto apm = autoplaylist_manager::get();
-    auto plm = playlist_manager::get();
-    result.isAutoplaylist = apm->is_client_present(playlistIndex);
-
-    if (!result.isAutoplaylist && plm->playlist_lock_is_present(playlistIndex)) {
-        pfc::string8 lockNameBuf;
-        if (plm->playlist_lock_query_name(playlistIndex, lockNameBuf)) {
-            result.lockName = lockNameBuf.c_str();
-            if (result.lockName == "Autoplaylist" || result.lockName.find("Auto") != std::string::npos) {
-                result.isAutoplaylist = true;
-                result.isDuiAutoplaylist = true;
-            }
-        }
-    }
-    return result;
 }
 
 // 生成唯一操作 ID
@@ -316,6 +264,13 @@ json GetPlaylistInfo(size_t index, bool includeDuration) {
     return result;
 }
 
+std::uint32_t BlockedOperations(size_t playlist) {
+    constexpr std::uint32_t kTrackOperations = playlist_lock::filter_add | playlist_lock::filter_remove |
+                                               playlist_lock::filter_reorder | playlist_lock::filter_replace;
+    const std::uint32_t mask = playlist_manager::get()->playlist_lock_get_filter_mask(playlist);
+    return QueueManager::GetInstance().OwnsPlaylist(playlist) ? mask | kTrackOperations : mask;
+}
+
 // ============================================
 // Fb2kPlaylistService — out-of-line definitions
 // (These methods depend on static helpers defined above)
@@ -336,7 +291,9 @@ IPlaylistService::InsertTracksResult Fb2kPlaylistService::insert_tracks(
     }
 
     plm->playlist_undo_backup(playlist);
-    plm->playlist_insert_items(playlist, position, items, bit_array_false());
+    if (plm->playlist_insert_items(playlist, position, items, bit_array_false()) == SIZE_MAX) {
+        return { true, "", 0, invalidCount, countBefore, countBefore, true };
+    }
     size_t countAfter = plm->playlist_get_item_count(playlist);
 
     return { true, "", items.get_count(), invalidCount, countBefore, countAfter };
@@ -658,7 +615,9 @@ IPlaylistService::AddPathsResult Fb2kPlaylistService::add_handles(
 
     plm->playlist_undo_backup(playlist);
     size_t insertPos = plm->playlist_get_item_count(playlist);
-    plm->playlist_insert_items(playlist, insertPos, items, bit_array_false());
+    if (plm->playlist_insert_items(playlist, insertPos, items, bit_array_false()) == SIZE_MAX) {
+        return { 0, invalidCount, countBefore, countBefore, PathInsertOutcome::Refused, playlist };
+    }
     size_t countAfter = plm->playlist_get_item_count(playlist);
 
     return { items.get_count(), invalidCount, countBefore, countAfter, PathInsertOutcome::Ok, playlist };
@@ -722,12 +681,12 @@ private:
 IPlaylistService::AsyncAddPathsInfo Fb2kPlaylistService::start_add_paths_async(
     size_t playlist, const json& paths, const std::string& operationId,
     std::function<void(const AsyncAddOutcome&)> onComplete) {
-    std::vector<ParsedPlayablePath> parsedPaths;
+    std::vector<fb2k_paths::SubsongPath> parsedPaths;
     size_t invalidCount = 0;
 
     for (const auto& p : paths) {
         if (p.is_string()) {
-            ParsedPlayablePath parsed = ParsePlayablePath(p.get<std::string>());
+            fb2k_paths::SubsongPath parsed = SubsongUtils::SplitSubsongPath(p.get<std::string>());
             if (parsed.path.empty()) { invalidCount++; continue; }
             if (parsed.path.length() > ApiLimits::MAX_STREAM_URL_LENGTH) {
                 invalidCount++;
@@ -742,15 +701,14 @@ IPlaylistService::AsyncAddPathsInfo Fb2kPlaylistService::start_add_paths_async(
 
     size_t totalCount = parsedPaths.size();
 
-    // 分流:本地路径 / 流媒体直链经规范化后同步建 handle,零弹窗;
-    // 仅 .pls / .m3u / .cue 等 wrapper 走 process_locations_async 展开。
-    // `|subsong:N` 已由 ParsePlayablePath 拆出,快路径必须把它交给 handle
-    // (此前恒传 0,cue 子曲目会被当成整轨)。
+    // 本地路径与流媒体直链同步建 handle，不弹进度框。.pls、.m3u、.cue 等容器交给
+    // process_locations_async 展开。写明 `|subsong:N` 的路径一律直接建 handle：
+    // 外挂 CUE 的子曲目进入展开路径时，整张 CUE 的曲目都会加入
     metadb_handle_list fastHandles;
     pfc::list_t<pfc::string8> slowStrings;
     pfc::list_t<const char*> slowList;
     for (const auto& parsed : parsedPaths) {
-        if (PlaylistFormatUtils::LooksLikePlaylistWrapper(parsed.path.c_str())) {
+        if (!parsed.hasSuffix && PlaylistFormatUtils::LooksLikePlaylistWrapper(parsed.path)) {
             slowStrings.add_item(pfc::string8(parsed.path.c_str()));
         } else {
             metadb_handle_ptr handle = SubsongUtils::CreateCanonicalHandle(parsed.path, parsed.subsong);
@@ -831,6 +789,10 @@ IPlaylistService::ReplaceAllResult Fb2kPlaylistService::replace_all(
     plm->playlist_undo_backup(playlist);
     r.clearedCount = plm->playlist_get_item_count(playlist);
     plm->playlist_clear(playlist);
+    if (plm->playlist_get_item_count(playlist) != 0) {
+        r.outcome = PathInsertOutcome::Refused;
+        return r;
+    }
 
     // 保序解析：playIndex 按 paths 的顺序指认曲目（见 ResolvePathsInOrder）
     metadb_handle_list items;
@@ -903,6 +865,12 @@ std::optional<api::Failure> ResolvePlaylist(IPlaylistService* svc, const P& p, s
                                       api::PlaylistOmitted::UseActive, invalidMessage);
 }
 
+// 核心拒绝了整批写入：列表带锁时归给锁
+api::Failure WriteRefused(const IPlaylistService* svc, size_t playlist) {
+    if (svc->playlist_lock_is_present(playlist)) return PlaylistLocked(playlist);
+    return api::Fail("Failed to add tracks to the playlist", ApiErrorCode::OPERATION_FAILED);
+}
+
 // 按路径加曲目时，路径解析期间目标被删掉或被加锁造成的失败；Ok 时返回 std::nullopt。
 // 被删掉时不报序号，原序号现在可能是另一张列表。
 std::optional<api::Failure> PathInsertFailure(const IPlaylistService* svc,
@@ -916,8 +884,7 @@ std::optional<api::Failure> PathInsertFailure(const IPlaylistService* svc,
         return api::Fail("The playlist was removed while the paths were being resolved",
                          ApiErrorCode::OPERATION_FAILED);
     case Refused:
-        if (svc->playlist_lock_is_present(playlist)) return PlaylistLocked(playlist);
-        return api::Fail("Failed to add tracks to the playlist", ApiErrorCode::OPERATION_FAILED);
+        return WriteRefused(svc, playlist);
     }
     return std::nullopt;
 }
@@ -965,9 +932,21 @@ std::vector<size_t> ReversedOrder(size_t count) {
     return order;
 }
 
-// SDK：undo / redo 返回 false，是列表上锁或没有还原点。
-api::Failure UndoFailure(IPlaylistService* svc, size_t index, const char* nothingMessage) {
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+// 重排类方法在存撤销点、改选中之前查，被拦下就不动列表
+bool ReorderBlocked(size_t index) {
+    return OperationBlocked(index, playlist_lock::filter_reorder);
+}
+
+// 掩码放行后，锁仍可拒绝具体的一次重排或删除，核心这时返回 false。SDK 只写明锁这一种拒绝原因，
+// 所以没有锁时的 false 不当作失败
+bool RefusedByLock(IPlaylistService* svc, size_t index, bool applied) {
+    return !applied && svc->playlist_lock_is_present(index);
+}
+
+// SDK：undo / redo 返回 false，是列表上锁或没有还原点。没有还原点时答 NOT_FOUND，列表带锁也一样
+api::Failure UndoFailure(IPlaylistService* svc, size_t index, bool restorePointAvailable,
+                         const char* nothingMessage) {
+    if (restorePointAvailable && svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
     return api::Fail(nothingMessage, ApiErrorCode::NOT_FOUND);
 }
 
@@ -1024,6 +1003,7 @@ R DescribePlaylist(size_t index) {
     result.isActive = d.isActive;
     result.isPlaying = d.isPlaying;
     result.isLocked = d.isLocked;
+    result.canReorder = d.canReorder;
     result.duration = d.duration;
     return result;
 }
@@ -1069,6 +1049,7 @@ api::Result<pl::GetAllResult> PlaylistGetAll(const pl::GetAllParams&) {
         item.isActive = info.isActive;
         item.isPlaying = info.isPlaying;
         item.isLocked = info.isLocked;
+        item.canReorder = info.canReorder;
         item.isAutoplaylist = info.isAutoplaylist;
         result.playlists.push_back(std::move(item));
     }
@@ -1149,7 +1130,7 @@ api::Result<pl::ClearResult> PlaylistClear(const pl::ClearParams& p) {
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (OperationBlocked(index, playlist_lock::filter_remove)) return PlaylistLocked(index);
 
     pl::ClearResult result;
     result.playlist = static_cast<std::int64_t>(index);
@@ -1158,7 +1139,10 @@ api::Result<pl::ClearResult> PlaylistClear(const pl::ClearParams& p) {
     svc->playlist_undo_backup(index);
     svc->playlist_clear(index);
     result.remainingCount = static_cast<std::int64_t>(svc->playlist_get_item_count(index));
-    if (result.remainingCount != 0) return FailWithFields("Playlist was not cleared", result);
+    if (result.remainingCount != 0) {
+        if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+        return FailWithFields("Playlist was not cleared", result);
+    }
     return result;
 }
 
@@ -1184,7 +1168,7 @@ api::Result<pl::InsertTracksResult> PlaylistInsertTracks(const pl::InsertTracksP
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (OperationBlocked(index, playlist_lock::filter_add)) return PlaylistLocked(index);
     if (auto stale = api::StaleContent(p.expectedVersion, api::PlaylistContentVersion(*svc, index))) {
         return std::move(*stale);
     }
@@ -1195,6 +1179,10 @@ api::Result<pl::InsertTracksResult> PlaylistInsertTracks(const pl::InsertTracksP
         return api::Fail(r.error, ApiErrorCode::NOT_FOUND,
                          {{"playlist", index}, {"requestedCount", p.handles.size()}, {"invalidCount", r.invalidCount}});
     }
+    if (r.refused) return WriteRefused(svc, index);
+    // insert_tracks 把超出末尾的位置截到末尾
+    api::ApplyInsertedRowOptions(*svc, index, std::min(static_cast<size_t>(p.position), r.countBefore),
+                                 r.totalCount - r.countBefore, p);
 
     // insertIndex 回显请求的位置，不是截到列表末尾之后的位置
     pl::InsertTracksResult result;
@@ -1556,12 +1544,12 @@ api::Result<pl::RemoveTracksResult> PlaylistRemoveTracks(const pl::RemoveTracksP
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (OperationBlocked(index, playlist_lock::filter_remove)) return PlaylistLocked(index);
     if (auto stale = api::StaleContent(p.expectedVersion, api::PlaylistContentVersion(*svc, index))) {
         return std::move(*stale);
     }
 
-    svc->remove_tracks(index, RowsOf(p.items));
+    if (RefusedByLock(svc, index, svc->remove_tracks(index, RowsOf(p.items)))) return PlaylistLocked(index);
     pl::RemoveTracksResult result;
     result.contentVersion = api::PlaylistContentVersion(*svc, index);
     return result;
@@ -1572,9 +1560,9 @@ api::Result<void> PlaylistRemoveSelectedTracks(const pl::RemoveSelectedTracksPar
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (OperationBlocked(index, playlist_lock::filter_remove)) return PlaylistLocked(index);
 
-    svc->remove_selection(index);
+    if (RefusedByLock(svc, index, svc->remove_selection(index))) return PlaylistLocked(index);
     return api::Ok();
 }
 
@@ -1583,7 +1571,7 @@ api::Result<pl::MoveTracksResult> PlaylistMoveTracks(const pl::MoveTracksParams&
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (ReorderBlocked(index)) return PlaylistLocked(index);
     if (auto stale = api::StaleContent(p.expectedVersion, api::PlaylistContentVersion(*svc, index))) {
         return std::move(*stale);
     }
@@ -1596,7 +1584,9 @@ api::Result<pl::MoveTracksResult> PlaylistMoveTracks(const pl::MoveTracksParams&
     }
     const auto delta = std::clamp<std::int64_t>(p.delta, std::numeric_limits<int>::min(),
                                                 std::numeric_limits<int>::max());
-    svc->move_selection(index, static_cast<int>(delta));
+    if (RefusedByLock(svc, index, svc->move_selection(index, static_cast<int>(delta)))) {
+        return PlaylistLocked(index);
+    }
     pl::MoveTracksResult result;
     result.contentVersion = api::PlaylistContentVersion(*svc, index);
     return result;
@@ -1677,16 +1667,21 @@ api::Result<void> PlaylistSort(const pl::SortParams& p) {
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (ReorderBlocked(index)) return PlaylistLocked(index);
 
     svc->playlist_undo_backup(index);
-    svc->sort_by_format(index, p.pattern.c_str(), p.selectedOnly);
+    if (RefusedByLock(svc, index, svc->sort_by_format(index, p.pattern.c_str(), p.selectedOnly))) {
+        return PlaylistLocked(index);
+    }
 
-    // descending 把整张表倒过来，selectedOnly 时未选中的曲目也在内
+    // descending 把整张表倒过来，selectedOnly 时未选中的曲目也在内。
+    // 这一步被锁拒绝时，列表停在升序
     if (p.descending) {
         const size_t count = svc->playlist_get_item_count(index);
         const auto order = ReversedOrder(count);
-        svc->reorder_items(index, order.data(), count);
+        if (RefusedByLock(svc, index, svc->reorder_items(index, order.data(), count))) {
+            return PlaylistLocked(index);
+        }
     }
     return api::Ok();
 }
@@ -1696,7 +1691,7 @@ api::Result<void> PlaylistShuffle(const pl::ShuffleParams& p) {
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (ReorderBlocked(index)) return PlaylistLocked(index);
 
     const size_t count = svc->playlist_get_item_count(index);
     if (count <= 1) return api::Ok();
@@ -1715,7 +1710,7 @@ api::Result<void> PlaylistShuffle(const pl::ShuffleParams& p) {
     }
 
     svc->playlist_undo_backup(index);
-    svc->reorder_items(index, order.data(), count);
+    if (RefusedByLock(svc, index, svc->reorder_items(index, order.data(), count))) return PlaylistLocked(index);
     return api::Ok();
 }
 
@@ -1725,7 +1720,9 @@ api::Result<void> PlaylistUndo(const pl::UndoParams& p) {
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
 
-    if (!svc->undo_restore(index)) return UndoFailure(svc, index, "Nothing to undo");
+    if (!svc->undo_restore(index)) {
+        return UndoFailure(svc, index, svc->is_undo_available(index), "Nothing to undo");
+    }
     return api::Ok();
 }
 
@@ -1735,8 +1732,24 @@ api::Result<void> PlaylistRedo(const pl::RedoParams& p) {
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
 
-    if (!svc->redo_restore(index)) return UndoFailure(svc, index, "Nothing to redo");
+    if (!svc->redo_restore(index)) {
+        return UndoFailure(svc, index, svc->is_redo_available(index), "Nothing to redo");
+    }
     return api::Ok();
+}
+
+
+api::Result<pl::GetUndoStateResult> PlaylistGetUndoState(const pl::GetUndoStateParams& p) {
+    auto* svc = s_playlistService;
+    size_t index = 0;
+    if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
+
+    pl::GetUndoStateResult result;
+    result.playlist = static_cast<std::int64_t>(index);
+    result.playlistGuid = api::PlaylistGuidOf(*svc, index);
+    result.canUndo = svc->is_undo_available(index);
+    result.canRedo = svc->is_redo_available(index);
+    return result;
 }
 
 
@@ -2057,7 +2070,7 @@ api::Result<pl::AddPathsResult> PlaylistAddPaths(const pl::AddPathsParams& p) {
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (OperationBlocked(index, playlist_lock::filter_add)) return PlaylistLocked(index);
 
     const auto r = svc->add_paths(index, json(p.paths));
     if (auto failure = PathInsertFailure(svc, r.outcome, r.playlist)) return std::move(*failure);
@@ -2087,13 +2100,15 @@ api::Result<pl::AddHandlesResult> PlaylistAddHandles(const pl::AddHandlesParams&
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (OperationBlocked(index, playlist_lock::filter_add)) return PlaylistLocked(index);
 
     const auto r = svc->add_handles(index, json(p.handles));
+    if (auto failure = PathInsertFailure(svc, r.outcome, index)) return std::move(*failure);
     if (r.addedCount == 0) {
         return api::Fail("No valid handles created", ApiErrorCode::NOT_FOUND,
                          {{"playlist", index}, {"requestedCount", p.handles.size()}, {"invalidCount", r.invalidCount}});
     }
+    api::ApplyInsertedRowOptions(*svc, index, r.countBefore, r.totalCount - r.countBefore, p);
 
     pl::AddHandlesResult result;
     result.playlist = static_cast<std::int64_t>(index);
@@ -2107,6 +2122,17 @@ api::Result<pl::AddHandlesResult> PlaylistAddHandles(const pl::AddHandlesParams&
 }
 
 
+// getLockInfo 的 blockedOperations 与 playlist.lock 的 operations 共用的名称
+static constexpr std::pair<uint32_t, const char*> kLockOperations[] = {
+    {playlist_lock::filter_add, "add"},
+    {playlist_lock::filter_remove, "remove"},
+    {playlist_lock::filter_reorder, "reorder"},
+    {playlist_lock::filter_replace, "replace"},
+    {playlist_lock::filter_rename, "rename"},
+    {playlist_lock::filter_remove_playlist, "removePlaylist"},
+    {playlist_lock::filter_default_action, "defaultAction"},
+};
+
 // Get playlist lock info
 api::Result<pl::GetLockInfoResult> PlaylistGetLockInfo(const pl::GetLockInfoParams& p) {
     auto* svc = s_playlistService;
@@ -2117,7 +2143,64 @@ api::Result<pl::GetLockInfoResult> PlaylistGetLockInfo(const pl::GetLockInfoPara
     result.playlist = static_cast<std::int64_t>(index);
     result.playlistGuid = api::PlaylistGuidOf(*svc, index);
     result.isLocked = svc->playlist_lock_is_present(index);
+    const uint32_t mask = BlockedOperations(index);
+    result.canReorder = (mask & playlist_lock::filter_reorder) == 0;
+    for (const auto& [bit, name] : kLockOperations) {
+        if (mask & bit) result.blockedOperations.emplace_back(name);
+    }
+    result.pageLock = page_lock::Owns(index);
     return result;
+}
+
+
+api::Result<void> PlaylistLock(const pl::LockParams& p) {
+    auto* svc = s_playlistService;
+    size_t index = 0;
+    if (auto failure = api::ResolvePlaylistTarget(*svc, p.playlist, p.playlistGuid, index,
+                                                  api::PlaylistOmitted::Refuse)) {
+        return std::move(*failure);
+    }
+
+    // 不接受 defaultAction：锁的 execute_default_action 返回 false 时核心照常执行默认动作，这一位不起拦截作用
+    constexpr uint32_t kAll = playlist_lock::filter_add | playlist_lock::filter_remove |
+                              playlist_lock::filter_reorder | playlist_lock::filter_replace |
+                              playlist_lock::filter_rename | playlist_lock::filter_remove_playlist;
+    uint32_t operations = p.operations ? 0 : kAll;
+    for (const auto& name : p.operations.value_or(std::vector<std::string>{})) {
+        uint32_t bit = 0;
+        for (const auto& [candidate, candidateName] : kLockOperations) {
+            if (name == candidateName) bit = candidate & kAll;
+        }
+        if (bit == 0) {
+            return api::Fail("Unknown lock operation: " + name, ApiErrorCode::INVALID_PARAMS,
+                             {{"details", json{{"param", "operations"}}}});
+        }
+        operations |= bit;
+    }
+
+    switch (page_lock::Lock(index, operations)) {
+    case page_lock::Outcome::Done: return api::Ok();
+    case page_lock::Outcome::ForeignLock: return PlaylistLocked(index, "playlist.lock");
+    case page_lock::Outcome::Failed: break;
+    }
+    return api::Fail("Failed to lock playlist", ApiErrorCode::OPERATION_FAILED);
+}
+
+
+api::Result<void> PlaylistUnlock(const pl::UnlockParams& p) {
+    auto* svc = s_playlistService;
+    size_t index = 0;
+    if (auto failure = api::ResolvePlaylistTarget(*svc, p.playlist, p.playlistGuid, index,
+                                                  api::PlaylistOmitted::Refuse)) {
+        return std::move(*failure);
+    }
+
+    switch (page_lock::Unlock(index)) {
+    case page_lock::Outcome::Done: return api::Ok();
+    case page_lock::Outcome::ForeignLock: return PlaylistLocked(index, "playlist.unlock");
+    case page_lock::Outcome::Failed: break;
+    }
+    return api::Fail("Failed to unlock playlist", ApiErrorCode::OPERATION_FAILED);
 }
 
 
@@ -2202,14 +2285,14 @@ api::Result<void> PlaylistReverse(const pl::ReverseParams& p) {
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (ReorderBlocked(index)) return PlaylistLocked(index);
 
     const size_t count = svc->playlist_get_item_count(index);
     if (count < 2) return api::Ok();
 
     const auto order = ReversedOrder(count);
     svc->playlist_undo_backup(index);
-    svc->reorder_items(index, order.data(), count);
+    if (RefusedByLock(svc, index, svc->reorder_items(index, order.data(), count))) return PlaylistLocked(index);
     return api::Ok();
 }
 
@@ -2219,7 +2302,7 @@ api::Result<pl::ReorderResult> PlaylistReorder(const pl::ReorderParams& p) {
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (ReorderBlocked(index)) return PlaylistLocked(index);
     if (auto stale = api::StaleContent(p.expectedVersion, api::PlaylistContentVersion(*svc, index))) {
         return std::move(*stale);
     }
@@ -2229,7 +2312,7 @@ api::Result<pl::ReorderResult> PlaylistReorder(const pl::ReorderParams& p) {
     if (auto failure = ToOrder(p.newOrder, count, order)) return std::move(*failure);
 
     svc->playlist_undo_backup(index);
-    svc->reorder_items(index, order.data(), count);
+    if (RefusedByLock(svc, index, svc->reorder_items(index, order.data(), count))) return PlaylistLocked(index);
 
     pl::ReorderResult result;
     result.playlist = static_cast<std::int64_t>(index);
@@ -2245,7 +2328,7 @@ api::Result<pl::AddPathsSequentialResult> PlaylistAddPathsSequential(const pl::A
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (OperationBlocked(index, playlist_lock::filter_add)) return PlaylistLocked(index);
 
     const auto r = svc->add_paths_sequential(index, json(p.paths));
     if (auto failure = PathInsertFailure(svc, r.outcome, r.playlist)) return std::move(*failure);
@@ -2266,7 +2349,7 @@ api::Result<pl::AddPathsAsyncResult> PlaylistAddPathsAsync(const pl::AddPathsAsy
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(index)) return PlaylistLocked(index);
+    if (OperationBlocked(index, playlist_lock::filter_add)) return PlaylistLocked(index);
 
     std::string operationId = GenerateOperationId();
     // 在解析出目标的这一刻取 GUID：完成事件可能在列表挪动或删掉之后才发，那时序号已不可信。
@@ -2304,13 +2387,15 @@ api::Result<pl::AddPathsAsyncResult> PlaylistAddPathsAsync(const pl::AddPathsAsy
 }
 
 
-// ========== playlist.replaceAllAndPlay - atomic clear+add+play ==========
+// ========== playlist.replaceAllAndPlay ==========
 api::Result<pl::ReplaceAllAndPlayResult> PlaylistReplaceAllAndPlay(const pl::ReplaceAllAndPlayParams& p) {
     auto* svc = s_playlistService;
     auto* pbSvc = s_playbackServiceLocal;
     size_t playlistIndex = 0;
     if (auto failure = ResolvePlaylist(svc, p, playlistIndex)) return std::move(*failure);
-    if (svc->playlist_lock_is_present(playlistIndex)) return PlaylistLocked(playlistIndex);
+    if (OperationBlocked(playlistIndex, playlist_lock::filter_remove | playlist_lock::filter_add)) {
+        return PlaylistLocked(playlistIndex);
+    }
 
     // Step 1: stop playback
     if (p.stopFirst && pbSvc->is_playing()) {
@@ -2435,6 +2520,7 @@ void RegisterPlaylistApi() {
     api::RegisterApi("playlist.shuffle", PlaylistShuffle);
     api::RegisterApi("playlist.undo", PlaylistUndo);
     api::RegisterApi("playlist.redo", PlaylistRedo);
+    api::RegisterApi("playlist.getUndoState", PlaylistGetUndoState);
     api::RegisterApi("playlist.isAutoplaylist", PlaylistIsAutoplaylist);
     api::RegisterApi("playlist.createAutoplaylist", PlaylistCreateAutoplaylist);
     api::RegisterApi("playlist.convertToAutoplaylist", PlaylistConvertToAutoplaylist);
@@ -2447,6 +2533,8 @@ void RegisterPlaylistApi() {
     api::RegisterApi("playlist.addHandles", PlaylistAddHandles);
     api::RegisterApi("playlist.getLockInfo", PlaylistGetLockInfo);
     api::RegisterApi("playlist.isLocked", PlaylistIsLocked);
+    api::RegisterApi("playlist.lock", PlaylistLock);
+    api::RegisterApi("playlist.unlock", PlaylistUnlock);
     api::RegisterApi("playlist.getSelection", PlaylistGetSelection);
     api::RegisterApi("playlist.selectAll", PlaylistSelectAll);
     api::RegisterApi("playlist.deselectAll", PlaylistDeselectAll);

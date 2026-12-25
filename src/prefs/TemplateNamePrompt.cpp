@@ -6,6 +6,7 @@
 #include "prefs/TemplateNamePrompt.h"
 #include "prefs/PreferencesPage.h"
 #include "prefs/PreferencesTemplateName.h"
+#include "ui/MessageDialog.h"
 #include "utils/I18n.h"
 #include <foobar2000/SDK/coreDarkMode.h>
 #include <filesystem>
@@ -229,8 +230,8 @@ void OpenFolderPath(HWND owner, const std::wstring& path) {
     // 只打开存在的目录，不替用户建；按钮在目录缺失时已禁用，这里是兜底(fallback)。
     std::error_code ec;
     if (!fs::is_directory(path, ec)) {
-        MessageBoxW(owner, TR("The template folder does not exist.", "模板文件夹不存在。"),
-            L"WebView2 UI", MB_OK | MB_ICONINFORMATION);
+        message_dialog::Notify(owner, TR("The template folder does not exist.", "模板文件夹不存在。"),
+                               message_dialog::Icon::Information);
         return;
     }
     ShellExecuteW(nullptr, L"explore", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);

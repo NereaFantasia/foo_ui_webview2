@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "pch.h"
+#include "window/ChildWindowRequest.h"
 #include "window/PopupWindow.h"
 #include "window/WindowActivationPolicy.h"
 
@@ -33,6 +34,24 @@ public:
     
     // 从管理器中移除弹出窗口（由 PopupWindow::OnDestroy 调用）
     void RemovePopup(const std::string& windowId);
+
+    // ========== 子窗口（window/ChildWindowRequest.h） ==========
+
+    struct ChildWindowOpen {
+        HWND opener = nullptr;              // 打开者页面的 HWND；它导航或销毁时子窗口随之关闭
+        std::string url;                    // 完整的请求地址
+        child_window::Request request;
+        std::wstring virtualHostDirectory;  // 打开者的模板目录；空串不建映射
+    };
+
+    // 新建子窗口并取 deferral，WebView 就绪后由子窗口交给 window.open。任何一步失败都拦下请求，
+    // 已取的 deferral 随之完成
+    void OpenChildWindow(const ChildWindowOpen& open, ICoreWebView2NewWindowRequestedEventArgs* args);
+
+    // 模态子窗口显示后与销毁前成对调用。同一归属窗口按计数，最后一个释放时才恢复。
+    // 只在 UI 线程调用，不持 mutex_：EnableWindow 会同步进入归属窗口的窗口过程
+    void AcquireModalOwner(HWND owner);
+    void ReleaseModalOwner(HWND owner);
     
     // ========== 自定义跨窗口消息 ==========
     
@@ -116,6 +135,7 @@ private:
     bool initialized_ = false;     // 是否已初始化
     int activePanelCount_ = 0;     // 活跃面板引用计数
     int nextPanelId_ = 0;          // 面板 ID 计数器
+    std::map<HWND, int> modalOwnerCounts_;  // 只在 UI 线程读写
 
     unsigned long long overlayInteractionTick_ = 0;  // GetTickCount64() at last overlay click
     HWND overlayInteractionForeground_ = nullptr;    // foreground window captured before that click

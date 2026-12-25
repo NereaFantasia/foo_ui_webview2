@@ -10,6 +10,7 @@
 #include <string>
 
 using fb2k_dnd::DecideDragStart;
+using fb2k_dnd::DragStartAction;
 using fb2k_dnd::DragOutStage;
 
 namespace {
@@ -29,9 +30,11 @@ TEST(DragStartPolicy, CodesAreTheSharedErrorCodes) {
               ApiErrorCode::OPERATION_FAILED);
 }
 
-TEST(DragStartPolicy, AttachedFilesGoOutWithoutAnEvent) {
+TEST(DragStartPolicy, AttachedFilesGoOutThroughTheHost) {
+    // WebView2's own drag carries Chromium's renderer-origin marker, and
+    // Chromium drop targets clear the file list of a marked drag.
     const auto verdict = DecideDragStart(DragOutStage::FilesAttached, true);
-    EXPECT_TRUE(verdict.handBack);
+    EXPECT_EQ(verdict.action, DragStartAction::HostDrag);
     EXPECT_EQ(verdict.failureCode, nullptr);
 }
 
@@ -39,13 +42,13 @@ TEST(DragStartPolicy, AttachedFilesGoOutEvenWhenTheSpentTokenStays) {
     // The token was consumed, so text left behind by a failed blanking cannot
     // be redeemed; cancelling would cost the user the files for nothing.
     const auto verdict = DecideDragStart(DragOutStage::FilesAttached, false);
-    EXPECT_TRUE(verdict.handBack);
+    EXPECT_EQ(verdict.action, DragStartAction::HostDrag);
     EXPECT_EQ(verdict.failureCode, nullptr);
 }
 
 TEST(DragStartPolicy, RejectedTokenFallsBackToAPageDrag) {
     const auto verdict = DecideDragStart(DragOutStage::TokenRejected, true);
-    EXPECT_TRUE(verdict.handBack);
+    EXPECT_EQ(verdict.action, DragStartAction::HandBack);
     EXPECT_EQ(CodeOf(verdict), "PERMISSION_DENIED");
 }
 
@@ -53,13 +56,13 @@ TEST(DragStartPolicy, WrongEffectsFallBackToAPageDrag) {
     // No CF_HDROP is attached on this path, so a move offered by the page has
     // no user file to relocate.
     const auto verdict = DecideDragStart(DragOutStage::EffectsNotCopy, true);
-    EXPECT_TRUE(verdict.handBack);
+    EXPECT_EQ(verdict.action, DragStartAction::HandBack);
     EXPECT_EQ(CodeOf(verdict), "INVALID_PARAMS");
 }
 
 TEST(DragStartPolicy, UnattachableFilesFallBackToAPageDrag) {
     const auto verdict = DecideDragStart(DragOutStage::FilesNotAttached, true);
-    EXPECT_TRUE(verdict.handBack);
+    EXPECT_EQ(verdict.action, DragStartAction::HandBack);
     EXPECT_EQ(CodeOf(verdict), "OPERATION_FAILED");
 }
 
@@ -67,7 +70,7 @@ TEST(DragStartPolicy, RefusalWithTokenTextLeftIsCancelled) {
     for (const auto stage : {DragOutStage::TokenRejected, DragOutStage::EffectsNotCopy,
                              DragOutStage::FilesNotAttached}) {
         const auto verdict = DecideDragStart(stage, false);
-        EXPECT_FALSE(verdict.handBack);
+        EXPECT_EQ(verdict.action, DragStartAction::Cancel);
         EXPECT_NE(verdict.failureCode, nullptr);
     }
 }

@@ -2,6 +2,7 @@
 #pragma once
 #include "api/ApiParams.h"
 #include "api/ApiResult.h"
+#include "api/generated/CommonSchema.h"
 
 #include <array>
 #include <cstdint>
@@ -20,6 +21,8 @@ struct GetConfigResult;
 struct GetConfigParams;
 struct SetConfigResult;
 struct SetConfigParams;
+struct GetColoursResult;
+struct GetColoursParams;
 struct FocusPayload;
 struct BlurPayload;
 struct InitializedPayload;
@@ -30,6 +33,8 @@ inline json ToJson(const GetConfigResult& v);
 inline bool FromJson(const json& j, GetConfigParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const SetConfigResult& v);
 inline bool FromJson(const json& j, SetConfigParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const GetColoursResult& v);
+inline bool FromJson(const json& j, GetColoursParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const FocusPayload& v);
 inline json ToJson(const BlurPayload& v);
 inline json ToJson(const InitializedPayload& v);
@@ -117,6 +122,34 @@ inline bool FromJson(const json& j, SetConfigParams& out, std::string& error, co
         && r.Optional("transparentBackground", out.transparentBackground)
         && r.Optional("grabFocus", out.grabFocus)
         && r.Optional("enableDragDrop", out.enableDragDrop);
+}
+
+struct GetColoursResult {
+    static constexpr std::array<std::string_view, 3> kFields{{"host", "darkMode", "colours"}};
+
+    std::string host{};
+    bool darkMode{};
+    api::common::HostColours colours{};
+};
+
+inline json ToJson(const GetColoursResult& v) {
+    json j = json::object();
+    api::results::Put(j, "host", v.host);
+    api::results::Put(j, "darkMode", v.darkMode);
+    api::results::Put(j, "colours", v.colours);
+    return j;
+}
+
+struct GetColoursParams {
+    static constexpr const char* kMethod = "panel.getColours";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetColoursResult;
+};
+
+inline bool FromJson(const json& j, GetColoursParams&, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({});
 }
 
 struct FocusPayload {

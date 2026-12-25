@@ -147,6 +147,10 @@ private:
     // WebView2 event callback.
     HRESULT OnDragStarting(ICoreWebView2DragStartingEventArgs* args) noexcept;
 
+    // Runs a drag-out whose files are attached to data, and reports its outcome
+    // on dnd:dragCompleted.
+    void StartHostDrag(ICoreWebView2DragStartingEventArgs* args, wil::com_ptr<IDataObject> data);
+
     // Tells the page the host attached no files to a drag out of this window.
     void EmitDragFailed(const char* code, const char* error) const;
 

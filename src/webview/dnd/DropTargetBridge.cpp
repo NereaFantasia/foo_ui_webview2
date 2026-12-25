@@ -5,6 +5,9 @@
 #include "api/BridgeCore.h"
 #include "api/generated/DndSchema.h"
 #include "webview/dnd/DndTrace.h"
+#include "webview/dnd/DndReceiveSession.h"
+#include "webview/dnd/DndHoverSummary.h"
+#include "webview/dnd/DndResolveNative.h"
 #include "webview/dnd/DragSourceMarker.h"
 #include "webview/dnd/DropEffectPolicy.h"
 #include "webview/dnd/HdropReader.h"
@@ -104,13 +107,17 @@ constexpr int64_t kSlowOverMs = 100;
 
 DropTargetBridge::DropTargetBridge(HWND target,
                                    std::unique_ptr<IDropTargetDelegate> delegate,
-                                   EventSink sink)
-    : target_(target), delegate_(std::move(delegate)), sink_(std::move(sink)) {}
+                                   EventSink sink, HWND ownerWindow)
+    : target_(target), ownerWindow_(ownerWindow ? ownerWindow : target),
+      delegate_(std::move(delegate)), sink_(std::move(sink)),
+      receiver_(std::make_shared<DndReceiveSession>(target)) {}
 
 void DropTargetBridge::BeginShutdown() {
     shuttingDown_ = true;
     nativeFileSink_.reset();
     nativeFileOwned_ = false;
+    if (hover_) hover_->Cancel();
+    receiver_->Shutdown();
     if (enterForwarded_ && delegate_ && delegate_->IsValid()) {
         delegate_->Leave();
     }
@@ -119,6 +126,10 @@ void DropTargetBridge::BeginShutdown() {
     // Shutdown is terminal, and nothing reopens the gate afterwards, so it is
     // closed with the store rather than left holding a trusted origin's verdict.
     pathsAllowed_ = false;
+}
+
+std::shared_ptr<DndHoverSummary> DropTargetBridge::HoverSummary() const {
+    return nativeReceiveOwned_ ? receiver_->HoverSummary() : hover_;
 }
 
 void DropTargetBridge::RestoreDisplacedTarget() {
@@ -187,6 +198,13 @@ void DropTargetBridge::EmitDragEnded(const api::dnd::DragEndedPayload& payload) 
         return;
     }
     Emit<api::dnd::events::DragEnded>(payload);
+}
+
+void DropTargetBridge::EmitDragCompleted(const api::dnd::DragCompletedPayload& payload) const {
+    if (shuttingDown_) {
+        return;
+    }
+    Emit<api::dnd::events::DragCompleted>(payload);
 }
 
 bool DropTargetBridge::ClaimForNativeFileSink(IDataObject* data, DWORD allowedMask) const {
@@ -280,19 +298,36 @@ HRESULT STDMETHODCALLTYPE DropTargetBridge::DragEnter(IDataObject* data, DWORD k
     }
 
     try {
+        if (hover_) hover_->Cancel();
+        hover_.reset();
         nativeFileOwned_ = ClaimForNativeFileSink(data, allowedMask);
         if (nativeFileOwned_) {
+            nativeReceiveOwned_ = false;
             *effect = DROPEFFECT_COPY;
             return S_OK;
         }
+        const auto hoverOwner = CaptureResolveOwner(ownerWindow_);
         overTrace_ = OverTrace{};
         overForward_ = DragOverForwardState{};
         sawRendererEffect_ = false;
+        const auto receiver = receiver_;
+        // The page keeps its own drags and anything foobar2000 cannot import;
+        // DndReceiveSession::Enter decides. Compared against target_ as below.
+        nativeReceiveOwned_ = receiver->Enabled() &&
+            receiver->Enter(data, allowedMask,
+                            ClassifyDragSource(ReadDragSourceMarker(data), ::GetCurrentProcessId(),
+                                               static_cast<uint64_t>(reinterpret_cast<uintptr_t>(target_))));
+        if (nativeReceiveOwned_) {
+            *effect = DROPEFFECT_NONE;
+            hover_ = receiver->HoverSummary();
+            return S_OK;
+        }
         const int64_t readStartMs = DndTraceNowMs();
         // A source may re-enter without a matching leave, and BeginSession
         // supersedes the previous session so no stale one survives into this drag.
         bool hadHdrop = false;
-        std::vector<std::wstring> paths = ReadHdropPaths(data, &hadHdrop);
+        HdropReadInfo hoverInputInfo;
+        std::vector<std::wstring> paths = ReadHdropPaths(data, &hadHdrop, {}, &hoverInputInfo);
         const bool hasFiles = hadHdrop && !paths.empty();
         const int64_t readMs = DndTraceNowMs() - readStartMs;
         // Derived from the list ReadHdropPaths actually returned, so its
@@ -322,6 +357,8 @@ HRESULT STDMETHODCALLTYPE DropTargetBridge::DragEnter(IDataObject* data, DWORD k
         const int64_t markerMs = DndTraceNowMs() - markerStartMs;
         const int64_t now = NowMs();
         activeSessionId_ = sessions_.BeginSession(paths, hasFiles, now, resolved, source);
+        try { hover_ = DndHoverSummary::FromPaths(hoverOwner, activeSessionId_, paths, hadHdrop, &hoverInputInfo); }
+        catch (...) { hover_.reset(); }
 
         if (shuttingDown_) {
             *effect = DROPEFFECT_NONE;
@@ -396,6 +433,11 @@ HRESULT STDMETHODCALLTYPE DropTargetBridge::DragOver(DWORD keyState, POINTL pt,
     const DWORD allowedMask = *effect;
     if (nativeFileOwned_) {
         *effect = allowedMask & DROPEFFECT_COPY;
+        return S_OK;
+    }
+    if (nativeReceiveOwned_) {
+        const auto receiver = receiver_;
+        *effect = receiver->Over(pt, allowedMask);
         return S_OK;
     }
 
@@ -481,12 +523,19 @@ HRESULT STDMETHODCALLTYPE DropTargetBridge::DragOver(DWORD keyState, POINTL pt,
 }
 
 HRESULT STDMETHODCALLTYPE DropTargetBridge::DragLeave() noexcept {
+    if (hover_) hover_->End(NowMs());
     if (nativeFileOwned_) {
         nativeFileOwned_ = false;
         try {
             if (const auto sink = nativeFileSink_.lock()) sink->OnLeave();
         } catch (...) {
         }
+        return S_OK;
+    }
+    if (nativeReceiveOwned_) {
+        nativeReceiveOwned_ = false;
+        const auto receiver = receiver_;
+        receiver->Leave();
         return S_OK;
     }
     // Whether the matching Enter reached the delegate, read before the state is
@@ -536,6 +585,7 @@ HRESULT STDMETHODCALLTYPE DropTargetBridge::DragLeave() noexcept {
 
 HRESULT STDMETHODCALLTYPE DropTargetBridge::Drop(IDataObject* data, DWORD keyState,
                                                  POINTL pt, DWORD* effect) noexcept {
+    if (hover_) hover_->End(NowMs());
     if (!effect || !data) {
         if (effect) {
             *effect = DROPEFFECT_NONE;
@@ -546,6 +596,12 @@ HRESULT STDMETHODCALLTYPE DropTargetBridge::Drop(IDataObject* data, DWORD keySta
     if (nativeFileOwned_) {
         nativeFileOwned_ = false;
         *effect = DropOnNativeFileSink(data, allowedMask);
+        return S_OK;
+    }
+    if (nativeReceiveOwned_) {
+        nativeReceiveOwned_ = false;
+        const auto receiver = receiver_;
+        *effect = receiver->Drop(data, pt, allowedMask);
         return S_OK;
     }
     // Read and cleared before anything can throw, for the same reason as in

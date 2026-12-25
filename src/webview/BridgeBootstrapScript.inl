@@ -122,6 +122,7 @@ constexpr const wchar_t* kBridgeBootstrapScript = LR"(
                 if (event === 'dnd:enter' || event === 'dnd:drop' || event === 'dnd:leave') {
                     try { this._updateDndSnapshot(event, data); } catch(e) { console.error(e); }
                 }
+                if (event === 'dnd:dragCompleted') this._dragOutOutcome = data && data.result;
 
                 // 1. Call registered callbacks
                 const listeners = this._eventListeners.get(event);
@@ -139,6 +140,9 @@ constexpr const wchar_t* kBridgeBootstrapScript = LR"(
                     }));
                 } catch(e) { console.error('CustomEvent dispatch error:', e); }
             },
+
+            // How the last drag-out the host ran ended, until dragend reports it.
+            _dragOutOutcome: undefined,
 
             // Retains the snapshot briefly after a session ends so a drop
             // handler that awaits something before reading paths still sees
@@ -282,6 +286,27 @@ constexpr const wchar_t* kBridgeBootstrapScript = LR"(
             e.preventDefault();
             if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
         };
+        // 手指长按也会开始拖放，但系统的拖放循环等的是鼠标键抬起：它不会结束，窗口之后收不到任何输入。
+        // 所以由手指开始的拖放一律取消，页面自己的 dragstart 处理也不运行，不会等一个不来的 dragend
+        let fbLastPointerType = '';
+        window.addEventListener('pointerdown', (e) => { fbLastPointerType = e.pointerType; }, true);
+        window.addEventListener('dragstart', (e) => {
+            if (fbLastPointerType !== 'touch') return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }, true);
+
+        // The host runs an accepted drag-out itself, and Chromium then ends the
+        // page's drag with dropEffect none whatever happened. dragend reports the
+        // outcome from dnd:dragCompleted instead. The capture phase on window runs
+        // before the page's own listeners. dragstart clears an outcome whose
+        // dragend never reached window, as when the element was removed mid-drag.
+        window.addEventListener('dragstart', () => { window.fb2k._dragOutOutcome = undefined; }, true);
+        window.addEventListener('dragend', (e) => {
+            const outcome = window.fb2k._dragOutOutcome;
+            window.fb2k._dragOutOutcome = undefined;
+            if (outcome && e.dataTransfer) e.dataTransfer.dropEffect = outcome;
+        }, true);
         window.addEventListener('dragenter', fbDndRefuse);
         window.addEventListener('dragover', fbDndRefuse);
         window.addEventListener('drop', (e) => {
@@ -346,8 +371,13 @@ constexpr const wchar_t* kBridgeBootstrapScript = LR"(
         // otherwise the host reloads without asking the page. A listener that
         // cancels the key press keeps F5 for the page. Inside a frame the top
         // document is reloaded, which fails when it has another origin.
+        // The host clears the browser cache first; location.reload() would take
+        // scripts, styles and images changed on disk from the cache.
         const fbReloadUnlessCancelled = (e) => {
             if (e.defaultPrevented || e.repeat) return;
+            try {
+                if (window.top.chrome.webview.hostObjects.sync.fb2kShortcutRelay.relay(116, 0) === true) return;
+            } catch (err) { /* cross-origin top document or no host object */ }
             try { window.top.location.reload(); } catch (err) { /* cross-origin top document */ }
         };
         // Both keydown decisions need e.defaultPrevented as the page leaves it.

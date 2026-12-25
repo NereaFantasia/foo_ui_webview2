@@ -331,17 +331,25 @@ struct AddToPlaylistParams {
     std::vector<std::string> paths{};
     std::optional<std::int64_t> playlist{};
     std::optional<std::string> playlistGuid{};
+    bool clearSelection = false;
+    bool selectInserted = false;
+    bool focusInserted = false;
+    bool replace = false;
 };
 
 inline bool FromJson(const json& j, AddToPlaylistParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"paths", "playlist", "playlistGuid"})
+        && r.OnlyKeys({"paths", "playlist", "playlistGuid", "clearSelection", "selectInserted", "focusInserted", "replace"})
         && r.Required("paths", out.paths)
         && r.MinItems("paths", out.paths, 1)
         && r.Optional("playlist", out.playlist)
         && r.Range("playlist", out.playlist, std::optional<std::int64_t>(0), std::nullopt)
-        && r.Optional("playlistGuid", out.playlistGuid);
+        && r.Optional("playlistGuid", out.playlistGuid)
+        && r.Optional("clearSelection", out.clearSelection)
+        && r.Optional("selectInserted", out.selectInserted)
+        && r.Optional("focusInserted", out.focusInserted)
+        && r.Optional("replace", out.replace);
 }
 
 struct AlbumTrackRef {
@@ -1506,19 +1514,27 @@ struct AddListToPlaylistParams {
     std::optional<std::vector<std::int64_t>> indices{};
     std::optional<std::int64_t> playlist{};
     std::optional<std::string> playlistGuid{};
+    bool clearSelection = false;
+    bool selectInserted = false;
+    bool focusInserted = false;
+    bool replace = false;
 };
 
 inline bool FromJson(const json& j, AddListToPlaylistParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"listId", "indices", "playlist", "playlistGuid"})
+        && r.OnlyKeys({"listId", "indices", "playlist", "playlistGuid", "clearSelection", "selectInserted", "focusInserted", "replace"})
         && r.Required("listId", out.listId)
         && r.Optional("indices", out.indices)
         && r.ItemsRange("indices", out.indices, std::optional<std::int64_t>(0), std::nullopt)
         && r.MinItems("indices", out.indices, 1)
         && r.Optional("playlist", out.playlist)
         && r.Range("playlist", out.playlist, std::optional<std::int64_t>(0), std::nullopt)
-        && r.Optional("playlistGuid", out.playlistGuid);
+        && r.Optional("playlistGuid", out.playlistGuid)
+        && r.Optional("clearSelection", out.clearSelection)
+        && r.Optional("selectInserted", out.selectInserted)
+        && r.Optional("focusInserted", out.focusInserted)
+        && r.Optional("replace", out.replace);
 }
 
 struct ReleaseListParams {

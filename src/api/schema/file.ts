@@ -10,8 +10,9 @@ export interface Api {
 
   /**
    * Write text, or bytes decoded from Base64, to a file. Missing parent directories are created
-   * first.
-   * @zh 将文本或 Base64 解码后的字节写入文件；父目录不存在时会自动创建
+   * first. A write that cannot be completed, for example because the disk is full, fails with
+   * `OPERATION_FAILED` and may leave the file truncated; `atomic` keeps the old content.
+   * @zh 将文本或 Base64 解码后的字节写入文件；父目录不存在时会自动创建。写入未能完成时（例如磁盘已满）以 `OPERATION_FAILED` 失败，文件可能已被截断；设置 `atomic` 时保留原内容
    */
   write(params: WriteParams): WriteResult;
 
@@ -58,9 +59,11 @@ export interface Api {
   move(params: MoveParams): MoveResult;
 
   /**
-   * Rename a file or directory within its parent directory. A path that does not exist fails
-   * with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`.
-   * @zh 在所在目录内重命名文件或目录；原路径不存在时以 `NOT_FOUND` 失败，新名称已被占用时以 `OPERATION_FAILED` 失败
+   * Rename a file or directory within its parent directory. The new path must also pass the
+   * `FileWrite` check; when it does not, the call fails with `PERMISSION_DENIED`. A path that
+   * does not exist fails with `NOT_FOUND`, and a name that is already taken with
+   * `OPERATION_FAILED`.
+   * @zh 在所在目录内重命名文件或目录；新路径同样须通过 `FileWrite` 校验，未通过时以 `PERMISSION_DENIED` 失败；原路径不存在时以 `NOT_FOUND` 失败，新名称已被占用时以 `OPERATION_FAILED` 失败
    */
   rename(params: RenameParams): RenameResult;
 
@@ -107,11 +110,11 @@ export interface Api {
 
 export interface Events {
   /**
-   * Results of a `file.copyAsync`, `file.moveAsync` or `file.deleteAsync` run, in batches: a batch
-   * goes out once 64 results are pending or 100 ms have passed since the previous one, and the
-   * last partial batch arrives before `file:opComplete`. Sent to the page that started the run;
-   * when that window is gone by then, to the main window's page.
-   * @zh 分批推送 `file.copyAsync`、`file.moveAsync` 或 `file.deleteAsync` 的批量操作结果；待推送结果达到 64 条或距上次推送已满 100 ms 时发送一批，最后一批残余结果在 `file:opComplete` 之前送达；事件发送给发起操作的页面，若该窗口已销毁则转投主窗口页面
+   * Batched results of `file.copyAsync`, `file.moveAsync` or `file.deleteAsync`. After each result
+   * the host sends the batch if it contains 64 results or at least 100 ms have elapsed since the
+   * previous batch. It sends remaining results before `file:opComplete`. The event goes to the
+   * calling window, or to the main window if the calling window has closed.
+   * @zh 分批报告 `file.copyAsync`、`file.moveAsync` 或 `file.deleteAsync` 的结果。每完成一项，宿主检查本批是否已满 64 条，或距上次发送是否已满 100 毫秒。满足任一条件就发送本批结果。剩余结果在 `file:opComplete` 前发送。事件发往调用窗口，若该窗口已关闭则转发至主窗口
    * @delivery caller
    */
   opProgress: OpProgressPayload;
@@ -238,7 +241,7 @@ interface ReadParams {
    * File to read.
    * @zh 要读取的文件路径
    * @minLength 1
-   * @security Read
+   * @security MediaRead
    */
   path: string;
   /**
@@ -326,7 +329,7 @@ interface ExistsParams {
    * Path to check.
    * @zh 要检查的路径
    * @minLength 1
-   * @security Read
+   * @security MediaRead
    */
   path: string;
 }
@@ -354,7 +357,7 @@ interface ListParams {
    * Directory to list.
    * @zh 要列出的目录路径
    * @minLength 1
-   * @security Read
+   * @security MediaRead
    */
   path: string;
   /**
@@ -399,7 +402,7 @@ interface DeleteParams {
    * File or directory to delete.
    * @zh 要删除的文件或目录路径
    * @minLength 1
-   * @security FileWrite
+   * @security FileRemove
    */
   path: string;
   /**
@@ -439,7 +442,7 @@ interface CopyParams {
    * File or directory to copy; a directory is copied with everything below it.
    * @zh 要复制的源文件或目录；若为目录则连同其下全部内容递归复制
    * @minLength 1
-   * @security Read
+   * @security MediaRead
    */
   source: string;
   /**
@@ -476,7 +479,7 @@ interface MoveParams {
    * File or directory to move.
    * @zh 要移动的文件或目录路径
    * @minLength 1
-   * @security FileWrite
+   * @security FileRemove
    */
   source: string;
   /**
@@ -507,13 +510,13 @@ interface RenameParams {
    * File or directory to rename.
    * @zh 要重命名的文件或目录路径
    * @minLength 1
-   * @security FileWrite
+   * @security FileRemove
    */
   path: string;
   /**
-   * New name, kept in the same directory. A name containing `/` or `\` fails with
-   * `INVALID_PARAMS`.
-   * @zh 新名称，仍位于同一目录；包含 `/` 或 `\` 时以 `INVALID_PARAMS` 失败
+   * New name, kept in the same directory. A name containing `/`, `\` or `:`, or made up of
+   * periods and spaces only (such as `..`), fails with `INVALID_PARAMS`.
+   * @zh 新名称，仍位于同一目录；包含 `/`、`\` 或 `:`，或者只由句点与空格组成（如 `..`）时以 `INVALID_PARAMS` 失败
    * @minLength 1
    */
   newName: string;
@@ -537,7 +540,7 @@ interface GetInfoParams {
    * File or directory to describe.
    * @zh 要查询信息的文件或目录路径
    * @minLength 1
-   * @security Read
+   * @security MediaRead
    */
   path: string;
 }
@@ -619,7 +622,7 @@ interface CopyAsyncParams {
    * with `PERMISSION_DENIED` and no `operationId`.
    * @zh 要复制的条目列表，按此顺序每条上报一个结果；若条目不是仅包含字符串成员 `source` 与 `destination` 的对象，调用以 `INVALID_PARAMS` 失败；开始前逐条校验路径权限（`source` 按读取、`destination` 按写入），任一路径被拒绝（含空字符串）都会导致整次调用以 `PERMISSION_DENIED` 失败且不产生 `operationId`
    * @minItems 1
-   * @pathKey source=Read destination=FileWrite
+   * @pathKey source=MediaRead destination=FileWrite
    */
   items: FileOpEntry[];
   /**
@@ -656,7 +659,7 @@ interface MoveAsyncParams {
    * whole call with `PERMISSION_DENIED` and no `operationId`.
    * @zh 要移动的条目列表，按此顺序每条上报一个结果；若条目不是仅包含字符串成员 `source` 与 `destination` 的对象，调用以 `INVALID_PARAMS` 失败；开始前逐条按写入权限校验全部路径（包括 `source`，因为移动会删除源文件），任一路径被拒绝（含空字符串）都会导致整次调用以 `PERMISSION_DENIED` 失败且不产生 `operationId`
    * @minItems 1
-   * @pathKey source=FileWrite destination=FileWrite
+   * @pathKey source=FileRemove destination=FileWrite
    */
   items: FileOpEntry[];
   /**
@@ -692,7 +695,7 @@ interface DeleteAsyncParams {
    * `PERMISSION_DENIED` and no `operationId`.
    * @zh 要删除的路径列表，按此顺序每条上报一个结果；数组中存在非字符串元素时调用以 `INVALID_PARAMS` 失败；开始前逐条按写入权限校验全部路径，任一路径被拒绝（含空字符串）都会导致整次调用以 `PERMISSION_DENIED` 失败且不产生 `operationId`
    * @minItems 1
-   * @security FileWrite
+   * @security FileRemove
    */
   paths: string[];
   /**

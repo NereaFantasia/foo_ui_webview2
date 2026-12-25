@@ -168,7 +168,8 @@ interface EvalFieldsParams {
   path: string;
   /**
    * Map from output key to title formatting pattern, such as `{ "year": "$year(%date%)" }`.
-   * @zh 输出字段名到 Titleformat 表达式的键值映射字典（例如 { "year": "$year(%date%)" }）
+   * An empty pattern produces an empty string for its key.
+   * @zh 各输出字段对应的 Titleformat 表达式，例如 `{ "year": "$year(%date%)" }`。空表达式对应的字段值为空字符串
    */
   fields: Record<string, string>;
 }
@@ -207,8 +208,8 @@ interface EvalFieldsBatchParams {
    */
   paths: string[];
   /**
-   * Map from output key to title formatting pattern.
-   * @zh 输出字段名到 Titleformat 表达式的键值映射字典
+   * Map from output key to title formatting pattern. An empty pattern produces an empty string for its key.
+   * @zh 各输出字段对应的 Titleformat 表达式。空表达式对应的字段值为空字符串
    */
   fields: Record<string, string>;
 }

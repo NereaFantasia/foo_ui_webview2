@@ -15,6 +15,47 @@ namespace api::dnd {
 
 using json = nlohmann::json;
 
+struct DndHoverCounts;
+struct GetHoverSummaryResult;
+struct GetHoverSummaryParams;
+struct SetReceiveEnabledResult;
+struct SetReceiveEnabledParams;
+struct GetReceiveStateResult;
+struct GetReceiveStateParams;
+struct SetReceiveRegionResult;
+struct DndReceiveRect;
+struct DndReceiveViewport;
+struct SetReceiveRegionParams;
+struct RevokeReceiveRegionResult;
+struct RevokeReceiveRegionParams;
+struct DndPlaylistItem;
+struct GetPlaylistSnapshotResult;
+struct GetPlaylistSnapshotParams;
+struct PrepareCopyResult;
+struct PrepareCopyParams;
+struct PrepareNewPlaylistCopyResult;
+struct PrepareNewPlaylistCopyParams;
+struct CommitCopyResult;
+struct CommitCopyParams;
+struct GetCopyStateResult;
+struct GetCopyStateParams;
+struct CancelCopyResult;
+struct CancelCopyParams;
+struct ReleaseCopyParams;
+struct ResolveAsyncResult;
+struct ResolveHandle;
+struct DndRowSource;
+struct ResolveAsyncParams;
+struct GetResolveStateResult;
+struct GetResolveStateParams;
+struct ResolvedItem;
+struct GetResolvedItemsResult;
+struct GetResolvedItemsParams;
+struct CancelResolveResult;
+struct CancelResolveParams;
+struct ReleaseResolvedParams;
+struct SuggestPlaylistNameResult;
+struct SuggestPlaylistNameParams;
 struct GetPathsAsyncResult;
 struct GetPathsAsyncParams;
 struct GetCapabilitiesResult;
@@ -22,11 +63,56 @@ struct GetCapabilitiesParams;
 struct PrepareDragResult;
 struct PrepareDragParams;
 struct StartDragParams;
+struct ReceiveChangedPayload;
+struct CopyCompletedPayload;
+struct ResolveCompletedPayload;
 struct EnterPayload;
 struct LeavePayload;
 struct DropPayload;
 struct CapabilitiesChangedPayload;
 struct DragEndedPayload;
+struct DragCompletedPayload;
+inline json ToJson(const DndHoverCounts& v);
+inline json ToJson(const GetHoverSummaryResult& v);
+inline bool FromJson(const json& j, GetHoverSummaryParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const SetReceiveEnabledResult& v);
+inline bool FromJson(const json& j, SetReceiveEnabledParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const GetReceiveStateResult& v);
+inline bool FromJson(const json& j, GetReceiveStateParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const SetReceiveRegionResult& v);
+inline bool FromJson(const json& j, DndReceiveRect& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, DndReceiveViewport& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, SetReceiveRegionParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const RevokeReceiveRegionResult& v);
+inline bool FromJson(const json& j, RevokeReceiveRegionParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const DndPlaylistItem& v);
+inline json ToJson(const GetPlaylistSnapshotResult& v);
+inline bool FromJson(const json& j, GetPlaylistSnapshotParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const PrepareCopyResult& v);
+inline bool FromJson(const json& j, PrepareCopyParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const PrepareNewPlaylistCopyResult& v);
+inline bool FromJson(const json& j, PrepareNewPlaylistCopyParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const CommitCopyResult& v);
+inline bool FromJson(const json& j, CommitCopyParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const GetCopyStateResult& v);
+inline bool FromJson(const json& j, GetCopyStateParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const CancelCopyResult& v);
+inline bool FromJson(const json& j, CancelCopyParams& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, ReleaseCopyParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const ResolveAsyncResult& v);
+inline bool FromJson(const json& j, ResolveHandle& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, DndRowSource& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, ResolveAsyncParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const GetResolveStateResult& v);
+inline bool FromJson(const json& j, GetResolveStateParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const ResolvedItem& v);
+inline json ToJson(const GetResolvedItemsResult& v);
+inline bool FromJson(const json& j, GetResolvedItemsParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const CancelResolveResult& v);
+inline bool FromJson(const json& j, CancelResolveParams& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, ReleaseResolvedParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const SuggestPlaylistNameResult& v);
+inline bool FromJson(const json& j, SuggestPlaylistNameParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const GetPathsAsyncResult& v);
 inline bool FromJson(const json& j, GetPathsAsyncParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const GetCapabilitiesResult& v);
@@ -34,11 +120,872 @@ inline bool FromJson(const json& j, GetCapabilitiesParams& out, std::string& err
 inline json ToJson(const PrepareDragResult& v);
 inline bool FromJson(const json& j, PrepareDragParams& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, StartDragParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const ReceiveChangedPayload& v);
+inline json ToJson(const CopyCompletedPayload& v);
+inline json ToJson(const ResolveCompletedPayload& v);
 inline json ToJson(const EnterPayload& v);
 inline json ToJson(const LeavePayload& v);
 inline json ToJson(const DropPayload& v);
 inline json ToJson(const CapabilitiesChangedPayload& v);
 inline json ToJson(const DragEndedPayload& v);
+inline json ToJson(const DragCompletedPayload& v);
+
+struct DndHoverCounts {
+    static constexpr std::array<std::string_view, 6> kFields{{"mediaCandidates", "playlists", "archives", "imageCandidates", "directories", "unknown"}};
+
+    std::int64_t mediaCandidates{};
+    std::int64_t playlists{};
+    std::int64_t archives{};
+    std::int64_t imageCandidates{};
+    std::int64_t directories{};
+    std::int64_t unknown{};
+};
+
+inline json ToJson(const DndHoverCounts& v) {
+    json j = json::object();
+    api::results::Put(j, "mediaCandidates", v.mediaCandidates);
+    api::results::Put(j, "playlists", v.playlists);
+    api::results::Put(j, "archives", v.archives);
+    api::results::Put(j, "imageCandidates", v.imageCandidates);
+    api::results::Put(j, "directories", v.directories);
+    api::results::Put(j, "unknown", v.unknown);
+    return j;
+}
+
+struct GetHoverSummaryResult {
+    static constexpr std::array<std::string_view, 7> kFields{{"sessionId", "state", "basis", "addability", "total", "counts", "reason"}};
+
+    std::string sessionId{};
+    std::string state{};
+    std::string basis{};
+    std::string addability{};
+    std::optional<std::int64_t> total{};
+    std::optional<DndHoverCounts> counts{};
+    std::optional<std::string> reason{};
+};
+
+inline json ToJson(const GetHoverSummaryResult& v) {
+    json j = json::object();
+    api::results::Put(j, "sessionId", v.sessionId);
+    api::results::Put(j, "state", v.state);
+    api::results::Put(j, "basis", v.basis);
+    api::results::Put(j, "addability", v.addability);
+    api::results::Put(j, "total", v.total);
+    api::results::Put(j, "counts", v.counts);
+    api::results::Put(j, "reason", v.reason);
+    return j;
+}
+
+struct GetHoverSummaryParams {
+    static constexpr const char* kMethod = "dnd.getHoverSummary";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetHoverSummaryResult;
+
+    std::string sessionId{};
+};
+
+inline bool FromJson(const json& j, GetHoverSummaryParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"sessionId"})
+        && r.Required("sessionId", out.sessionId);
+}
+
+struct SetReceiveEnabledResult {
+    static constexpr std::array<std::string_view, 12> kFields{{"enabled", "status", "supported", "nativeSource", "retiredThrough", "sessionId", "requestId", "requestExpiresInMs", "layoutVersion", "targetId", "operationId", "failureCode"}};
+
+    bool enabled{};
+    std::string status{};
+    bool supported{};
+    bool nativeSource{};
+    std::int64_t retiredThrough{};
+    std::optional<std::string> sessionId{};
+    std::optional<std::string> requestId{};
+    std::optional<std::int64_t> requestExpiresInMs{};
+    std::optional<std::int64_t> layoutVersion{};
+    std::optional<std::string> targetId{};
+    std::optional<std::string> operationId{};
+    std::optional<std::string> failureCode{};
+};
+
+inline json ToJson(const SetReceiveEnabledResult& v) {
+    json j = json::object();
+    api::results::Put(j, "enabled", v.enabled);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "supported", v.supported);
+    api::results::Put(j, "nativeSource", v.nativeSource);
+    api::results::Put(j, "retiredThrough", v.retiredThrough);
+    api::results::Put(j, "sessionId", v.sessionId);
+    api::results::Put(j, "requestId", v.requestId);
+    api::results::Put(j, "requestExpiresInMs", v.requestExpiresInMs);
+    api::results::Put(j, "layoutVersion", v.layoutVersion);
+    api::results::Put(j, "targetId", v.targetId);
+    api::results::Put(j, "operationId", v.operationId);
+    api::results::Put(j, "failureCode", v.failureCode);
+    return j;
+}
+
+struct SetReceiveEnabledParams {
+    static constexpr const char* kMethod = "dnd.setReceiveEnabled";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = SetReceiveEnabledResult;
+
+    bool enabled{};
+};
+
+inline bool FromJson(const json& j, SetReceiveEnabledParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"enabled"})
+        && r.Required("enabled", out.enabled);
+}
+
+struct GetReceiveStateResult {
+    static constexpr std::array<std::string_view, 12> kFields{{"enabled", "status", "supported", "nativeSource", "retiredThrough", "sessionId", "requestId", "requestExpiresInMs", "layoutVersion", "targetId", "operationId", "failureCode"}};
+
+    bool enabled{};
+    std::string status{};
+    bool supported{};
+    bool nativeSource{};
+    std::int64_t retiredThrough{};
+    std::optional<std::string> sessionId{};
+    std::optional<std::string> requestId{};
+    std::optional<std::int64_t> requestExpiresInMs{};
+    std::optional<std::int64_t> layoutVersion{};
+    std::optional<std::string> targetId{};
+    std::optional<std::string> operationId{};
+    std::optional<std::string> failureCode{};
+};
+
+inline json ToJson(const GetReceiveStateResult& v) {
+    json j = json::object();
+    api::results::Put(j, "enabled", v.enabled);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "supported", v.supported);
+    api::results::Put(j, "nativeSource", v.nativeSource);
+    api::results::Put(j, "retiredThrough", v.retiredThrough);
+    api::results::Put(j, "sessionId", v.sessionId);
+    api::results::Put(j, "requestId", v.requestId);
+    api::results::Put(j, "requestExpiresInMs", v.requestExpiresInMs);
+    api::results::Put(j, "layoutVersion", v.layoutVersion);
+    api::results::Put(j, "targetId", v.targetId);
+    api::results::Put(j, "operationId", v.operationId);
+    api::results::Put(j, "failureCode", v.failureCode);
+    return j;
+}
+
+struct GetReceiveStateParams {
+    static constexpr const char* kMethod = "dnd.getReceiveState";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetReceiveStateResult;
+};
+
+inline bool FromJson(const json& j, GetReceiveStateParams&, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({});
+}
+
+struct SetReceiveRegionResult {
+    static constexpr std::array<std::string_view, 12> kFields{{"enabled", "status", "supported", "nativeSource", "retiredThrough", "sessionId", "requestId", "requestExpiresInMs", "layoutVersion", "targetId", "operationId", "failureCode"}};
+
+    bool enabled{};
+    std::string status{};
+    bool supported{};
+    bool nativeSource{};
+    std::int64_t retiredThrough{};
+    std::optional<std::string> sessionId{};
+    std::optional<std::string> requestId{};
+    std::optional<std::int64_t> requestExpiresInMs{};
+    std::optional<std::int64_t> layoutVersion{};
+    std::optional<std::string> targetId{};
+    std::optional<std::string> operationId{};
+    std::optional<std::string> failureCode{};
+};
+
+inline json ToJson(const SetReceiveRegionResult& v) {
+    json j = json::object();
+    api::results::Put(j, "enabled", v.enabled);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "supported", v.supported);
+    api::results::Put(j, "nativeSource", v.nativeSource);
+    api::results::Put(j, "retiredThrough", v.retiredThrough);
+    api::results::Put(j, "sessionId", v.sessionId);
+    api::results::Put(j, "requestId", v.requestId);
+    api::results::Put(j, "requestExpiresInMs", v.requestExpiresInMs);
+    api::results::Put(j, "layoutVersion", v.layoutVersion);
+    api::results::Put(j, "targetId", v.targetId);
+    api::results::Put(j, "operationId", v.operationId);
+    api::results::Put(j, "failureCode", v.failureCode);
+    return j;
+}
+
+struct DndReceiveRect {
+    double left{};
+    double top{};
+    double right{};
+    double bottom{};
+};
+
+inline bool FromJson(const json& j, DndReceiveRect& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"left", "top", "right", "bottom"})
+        && r.Required("left", out.left)
+        && r.Required("top", out.top)
+        && r.Required("right", out.right)
+        && r.Required("bottom", out.bottom);
+}
+
+struct DndReceiveViewport {
+    double width{};
+    double height{};
+    double devicePixelRatio{};
+    double scale{};
+    double offsetX{};
+    double offsetY{};
+    double scrollX{};
+    double scrollY{};
+};
+
+inline bool FromJson(const json& j, DndReceiveViewport& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"width", "height", "devicePixelRatio", "scale", "offsetX", "offsetY", "scrollX", "scrollY"})
+        && r.Required("width", out.width)
+        && r.Required("height", out.height)
+        && r.Required("devicePixelRatio", out.devicePixelRatio)
+        && r.Required("scale", out.scale)
+        && r.Required("offsetX", out.offsetX)
+        && r.Required("offsetY", out.offsetY)
+        && r.Required("scrollX", out.scrollX)
+        && r.Required("scrollY", out.scrollY);
+}
+
+struct SetReceiveRegionParams {
+    static constexpr const char* kMethod = "dnd.setReceiveRegion";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = SetReceiveRegionResult;
+
+    std::string sessionId{};
+    std::string requestId{};
+    std::int64_t layoutVersion{};
+    std::string targetId{};
+    DndReceiveRect rect{};
+    DndReceiveViewport viewport{};
+};
+
+inline bool FromJson(const json& j, SetReceiveRegionParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"sessionId", "requestId", "layoutVersion", "targetId", "rect", "viewport"})
+        && r.Required("sessionId", out.sessionId)
+        && r.Required("requestId", out.requestId)
+        && r.Required("layoutVersion", out.layoutVersion)
+        && r.Range("layoutVersion", out.layoutVersion, std::optional<std::int64_t>(1), std::optional<std::int64_t>(9007199254740991))
+        && r.Required("targetId", out.targetId)
+        && r.Required("rect", out.rect)
+        && r.Required("viewport", out.viewport);
+}
+
+struct RevokeReceiveRegionResult {
+    static constexpr std::array<std::string_view, 12> kFields{{"enabled", "status", "supported", "nativeSource", "retiredThrough", "sessionId", "requestId", "requestExpiresInMs", "layoutVersion", "targetId", "operationId", "failureCode"}};
+
+    bool enabled{};
+    std::string status{};
+    bool supported{};
+    bool nativeSource{};
+    std::int64_t retiredThrough{};
+    std::optional<std::string> sessionId{};
+    std::optional<std::string> requestId{};
+    std::optional<std::int64_t> requestExpiresInMs{};
+    std::optional<std::int64_t> layoutVersion{};
+    std::optional<std::string> targetId{};
+    std::optional<std::string> operationId{};
+    std::optional<std::string> failureCode{};
+};
+
+inline json ToJson(const RevokeReceiveRegionResult& v) {
+    json j = json::object();
+    api::results::Put(j, "enabled", v.enabled);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "supported", v.supported);
+    api::results::Put(j, "nativeSource", v.nativeSource);
+    api::results::Put(j, "retiredThrough", v.retiredThrough);
+    api::results::Put(j, "sessionId", v.sessionId);
+    api::results::Put(j, "requestId", v.requestId);
+    api::results::Put(j, "requestExpiresInMs", v.requestExpiresInMs);
+    api::results::Put(j, "layoutVersion", v.layoutVersion);
+    api::results::Put(j, "targetId", v.targetId);
+    api::results::Put(j, "operationId", v.operationId);
+    api::results::Put(j, "failureCode", v.failureCode);
+    return j;
+}
+
+struct RevokeReceiveRegionParams {
+    static constexpr const char* kMethod = "dnd.revokeReceiveRegion";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = RevokeReceiveRegionResult;
+
+    std::string sessionId{};
+    std::int64_t layoutVersion{};
+};
+
+inline bool FromJson(const json& j, RevokeReceiveRegionParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"sessionId", "layoutVersion"})
+        && r.Required("sessionId", out.sessionId)
+        && r.Required("layoutVersion", out.layoutVersion)
+        && r.Range("layoutVersion", out.layoutVersion, std::optional<std::int64_t>(1), std::optional<std::int64_t>(9007199254740991));
+}
+
+struct DndPlaylistItem {
+    static constexpr std::array<std::string_view, 4> kFields{{"index", "handle", "path", "subsong"}};
+
+    std::int64_t index{};
+    std::string handle{};
+    std::string path{};
+    std::int64_t subsong{};
+};
+
+inline json ToJson(const DndPlaylistItem& v) {
+    json j = json::object();
+    api::results::Put(j, "index", v.index);
+    api::results::Put(j, "handle", v.handle);
+    api::results::Put(j, "path", v.path);
+    api::results::Put(j, "subsong", v.subsong);
+    return j;
+}
+
+struct GetPlaylistSnapshotResult {
+    static constexpr std::array<std::string_view, 6> kFields{{"playlistGuid", "contentVersion", "start", "count", "total", "items"}};
+
+    std::string playlistGuid{};
+    std::string contentVersion{};
+    std::int64_t start{};
+    std::int64_t count{};
+    std::int64_t total{};
+    std::vector<DndPlaylistItem> items{};
+};
+
+inline json ToJson(const GetPlaylistSnapshotResult& v) {
+    json j = json::object();
+    api::results::Put(j, "playlistGuid", v.playlistGuid);
+    api::results::Put(j, "contentVersion", v.contentVersion);
+    api::results::Put(j, "start", v.start);
+    api::results::Put(j, "count", v.count);
+    api::results::Put(j, "total", v.total);
+    api::results::Put(j, "items", v.items);
+    return j;
+}
+
+struct GetPlaylistSnapshotParams {
+    static constexpr const char* kMethod = "dnd.getPlaylistSnapshot";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetPlaylistSnapshotResult;
+
+    std::string playlistGuid{};
+    std::int64_t start = 0;
+    std::int64_t count = 100;
+};
+
+inline bool FromJson(const json& j, GetPlaylistSnapshotParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"playlistGuid", "start", "count"})
+        && r.Required("playlistGuid", out.playlistGuid)
+        && r.Optional("start", out.start)
+        && r.Range("start", out.start, std::optional<std::int64_t>(0), std::optional<std::int64_t>(9007199254740991))
+        && r.Optional("count", out.count)
+        && r.Range("count", out.count, std::optional<std::int64_t>(1), std::optional<std::int64_t>(256));
+}
+
+struct PrepareCopyResult {
+    static constexpr std::array<std::string_view, 5> kFields{{"copyId", "status", "count", "playlistGuid", "expiresInMs"}};
+
+    std::string copyId{};
+    std::string status{};
+    std::int64_t count{};
+    std::string playlistGuid{};
+    std::int64_t expiresInMs{};
+};
+
+inline json ToJson(const PrepareCopyResult& v) {
+    json j = json::object();
+    api::results::Put(j, "copyId", v.copyId);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "count", v.count);
+    api::results::Put(j, "playlistGuid", v.playlistGuid);
+    api::results::Put(j, "expiresInMs", v.expiresInMs);
+    return j;
+}
+
+struct PrepareCopyParams {
+    static constexpr const char* kMethod = "dnd.prepareCopy";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = PrepareCopyResult;
+
+    std::string resolveOperationId{};
+    std::string playlistGuid{};
+    std::string placement{};
+    std::optional<std::int64_t> position{};
+    std::optional<std::string> contentVersion{};
+    std::string effect = "copy";
+    bool clearSelection = false;
+    bool selectInserted = false;
+    bool focusInserted = false;
+};
+
+inline bool FromJson(const json& j, PrepareCopyParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"resolveOperationId", "playlistGuid", "placement", "position", "contentVersion", "effect", "clearSelection", "selectInserted", "focusInserted"})
+        && r.Required("resolveOperationId", out.resolveOperationId)
+        && r.Required("playlistGuid", out.playlistGuid)
+        && r.Required("placement", out.placement)
+        && r.OneOf("placement", out.placement, {"append", "insert"})
+        && r.Optional("position", out.position)
+        && r.Range("position", out.position, std::optional<std::int64_t>(0), std::optional<std::int64_t>(9007199254740991))
+        && r.Optional("contentVersion", out.contentVersion)
+        && r.Optional("effect", out.effect)
+        && r.OneOf("effect", out.effect, {"copy", "move"})
+        && r.Optional("clearSelection", out.clearSelection)
+        && r.Optional("selectInserted", out.selectInserted)
+        && r.Optional("focusInserted", out.focusInserted);
+}
+
+struct PrepareNewPlaylistCopyResult {
+    static constexpr std::array<std::string_view, 5> kFields{{"copyId", "status", "count", "name", "expiresInMs"}};
+
+    std::string copyId{};
+    std::string status{};
+    std::int64_t count{};
+    std::string name{};
+    std::int64_t expiresInMs{};
+};
+
+inline json ToJson(const PrepareNewPlaylistCopyResult& v) {
+    json j = json::object();
+    api::results::Put(j, "copyId", v.copyId);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "count", v.count);
+    api::results::Put(j, "name", v.name);
+    api::results::Put(j, "expiresInMs", v.expiresInMs);
+    return j;
+}
+
+struct PrepareNewPlaylistCopyParams {
+    static constexpr const char* kMethod = "dnd.prepareNewPlaylistCopy";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = PrepareNewPlaylistCopyResult;
+
+    std::string resolveOperationId{};
+    std::string name{};
+    bool clearSelection = false;
+    bool selectInserted = false;
+    bool focusInserted = false;
+};
+
+inline bool FromJson(const json& j, PrepareNewPlaylistCopyParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"resolveOperationId", "name", "clearSelection", "selectInserted", "focusInserted"})
+        && r.Required("resolveOperationId", out.resolveOperationId)
+        && r.Required("name", out.name)
+        && r.Optional("clearSelection", out.clearSelection)
+        && r.Optional("selectInserted", out.selectInserted)
+        && r.Optional("focusInserted", out.focusInserted);
+}
+
+struct CommitCopyResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"copyId", "status"}};
+
+    std::string copyId{};
+    std::string status{};
+};
+
+inline json ToJson(const CommitCopyResult& v) {
+    json j = json::object();
+    api::results::Put(j, "copyId", v.copyId);
+    api::results::Put(j, "status", v.status);
+    return j;
+}
+
+struct CommitCopyParams {
+    static constexpr const char* kMethod = "dnd.commitCopy";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = CommitCopyResult;
+
+    std::string copyId{};
+};
+
+inline bool FromJson(const json& j, CommitCopyParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"copyId"})
+        && r.Required("copyId", out.copyId);
+}
+
+struct GetCopyStateResult {
+    static constexpr std::array<std::string_view, 24> kFields{{"copyId", "status", "cancellationRequested", "count", "playlistGuid", "backupAttempted", "backupReturned", "undoHistoryMayHaveChanged", "selectionApplied", "focusApplied", "actualPlaylistGuid", "insertedCount", "position", "failureCode", "newPlaylistName", "creationAttempted", "creationReturned", "playlistCreated", "effect", "movedCount", "sourceRemovalAttempted", "sourceRemovalReturned", "sourceRemovedCount", "sourceFailureCode"}};
+
+    std::string copyId{};
+    std::string status{};
+    bool cancellationRequested{};
+    std::int64_t count{};
+    std::string playlistGuid{};
+    bool backupAttempted{};
+    bool backupReturned{};
+    bool undoHistoryMayHaveChanged{};
+    bool selectionApplied{};
+    bool focusApplied{};
+    std::optional<std::string> actualPlaylistGuid{};
+    std::optional<std::int64_t> insertedCount{};
+    std::optional<std::int64_t> position{};
+    std::optional<std::string> failureCode{};
+    std::optional<std::string> newPlaylistName{};
+    bool creationAttempted{};
+    bool creationReturned{};
+    bool playlistCreated{};
+    std::string effect{};
+    std::optional<std::int64_t> movedCount{};
+    bool sourceRemovalAttempted{};
+    bool sourceRemovalReturned{};
+    std::optional<std::int64_t> sourceRemovedCount{};
+    std::optional<std::string> sourceFailureCode{};
+};
+
+inline json ToJson(const GetCopyStateResult& v) {
+    json j = json::object();
+    api::results::Put(j, "copyId", v.copyId);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "cancellationRequested", v.cancellationRequested);
+    api::results::Put(j, "count", v.count);
+    api::results::Put(j, "playlistGuid", v.playlistGuid);
+    api::results::Put(j, "backupAttempted", v.backupAttempted);
+    api::results::Put(j, "backupReturned", v.backupReturned);
+    api::results::Put(j, "undoHistoryMayHaveChanged", v.undoHistoryMayHaveChanged);
+    api::results::Put(j, "selectionApplied", v.selectionApplied);
+    api::results::Put(j, "focusApplied", v.focusApplied);
+    api::results::Put(j, "actualPlaylistGuid", v.actualPlaylistGuid);
+    api::results::Put(j, "insertedCount", v.insertedCount);
+    api::results::Put(j, "position", v.position);
+    api::results::Put(j, "failureCode", v.failureCode);
+    api::results::Put(j, "newPlaylistName", v.newPlaylistName);
+    api::results::Put(j, "creationAttempted", v.creationAttempted);
+    api::results::Put(j, "creationReturned", v.creationReturned);
+    api::results::Put(j, "playlistCreated", v.playlistCreated);
+    api::results::Put(j, "effect", v.effect);
+    api::results::Put(j, "movedCount", v.movedCount);
+    api::results::Put(j, "sourceRemovalAttempted", v.sourceRemovalAttempted);
+    api::results::Put(j, "sourceRemovalReturned", v.sourceRemovalReturned);
+    api::results::Put(j, "sourceRemovedCount", v.sourceRemovedCount);
+    api::results::Put(j, "sourceFailureCode", v.sourceFailureCode);
+    return j;
+}
+
+struct GetCopyStateParams {
+    static constexpr const char* kMethod = "dnd.getCopyState";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetCopyStateResult;
+
+    std::string copyId{};
+};
+
+inline bool FromJson(const json& j, GetCopyStateParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"copyId"})
+        && r.Required("copyId", out.copyId);
+}
+
+struct CancelCopyResult {
+    static constexpr std::array<std::string_view, 3> kFields{{"cancellationRequested", "tooLate", "status"}};
+
+    bool cancellationRequested{};
+    bool tooLate{};
+    std::string status{};
+};
+
+inline json ToJson(const CancelCopyResult& v) {
+    json j = json::object();
+    api::results::Put(j, "cancellationRequested", v.cancellationRequested);
+    api::results::Put(j, "tooLate", v.tooLate);
+    api::results::Put(j, "status", v.status);
+    return j;
+}
+
+struct CancelCopyParams {
+    static constexpr const char* kMethod = "dnd.cancelCopy";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = CancelCopyResult;
+
+    std::string copyId{};
+};
+
+inline bool FromJson(const json& j, CancelCopyParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"copyId"})
+        && r.Required("copyId", out.copyId);
+}
+
+struct ReleaseCopyParams {
+    static constexpr const char* kMethod = "dnd.releaseCopy";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = void;
+
+    std::string copyId{};
+};
+
+inline bool FromJson(const json& j, ReleaseCopyParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"copyId"})
+        && r.Required("copyId", out.copyId);
+}
+
+struct ResolveAsyncResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"operationId", "status"}};
+
+    std::string operationId{};
+    std::string status{};
+};
+
+inline json ToJson(const ResolveAsyncResult& v) {
+    json j = json::object();
+    api::results::Put(j, "operationId", v.operationId);
+    api::results::Put(j, "status", v.status);
+    return j;
+}
+
+struct ResolveHandle {
+    std::string path{};
+    std::int64_t subsong = 0;
+};
+
+inline bool FromJson(const json& j, ResolveHandle& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"path", "subsong"})
+        && r.Required("path", out.path)
+        && r.MinLength("path", out.path, 1)
+        && r.Optional("subsong", out.subsong)
+        && r.Range("subsong", out.subsong, std::optional<std::int64_t>(0), std::optional<std::int64_t>(4294967295));
+}
+
+struct DndRowSource {
+    std::string playlistGuid{};
+    std::string contentVersion{};
+    std::vector<std::int64_t> indices{};
+};
+
+inline bool FromJson(const json& j, DndRowSource& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"playlistGuid", "contentVersion", "indices"})
+        && r.Required("playlistGuid", out.playlistGuid)
+        && r.Required("contentVersion", out.contentVersion)
+        && r.Required("indices", out.indices)
+        && r.ItemsRange("indices", out.indices, std::optional<std::int64_t>(0), std::nullopt)
+        && r.MinItems("indices", out.indices, 1);
+}
+
+struct ResolveAsyncParams {
+    static constexpr const char* kMethod = "dnd.resolveAsync";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = ResolveAsyncResult;
+
+    std::optional<std::vector<std::string>> paths{};
+    std::optional<std::vector<ResolveHandle>> handles{};
+    std::optional<DndRowSource> rows{};
+    std::optional<bool> noFilter{};
+};
+
+inline bool FromJson(const json& j, ResolveAsyncParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"paths", "handles", "rows", "noFilter"})
+        && r.Optional("paths", out.paths)
+        && r.Optional("handles", out.handles)
+        && r.Optional("rows", out.rows)
+        && r.Optional("noFilter", out.noFilter);
+}
+
+struct GetResolveStateResult {
+    static constexpr std::array<std::string_view, 5> kFields{{"status", "cancellationRequested", "nativePending", "count", "failureCode"}};
+
+    std::string status{};
+    bool cancellationRequested{};
+    bool nativePending{};
+    std::optional<std::int64_t> count{};
+    std::optional<std::string> failureCode{};
+};
+
+inline json ToJson(const GetResolveStateResult& v) {
+    json j = json::object();
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "cancellationRequested", v.cancellationRequested);
+    api::results::Put(j, "nativePending", v.nativePending);
+    api::results::Put(j, "count", v.count);
+    api::results::Put(j, "failureCode", v.failureCode);
+    return j;
+}
+
+struct GetResolveStateParams {
+    static constexpr const char* kMethod = "dnd.getResolveState";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetResolveStateResult;
+
+    std::string operationId{};
+};
+
+inline bool FromJson(const json& j, GetResolveStateParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"operationId"})
+        && r.Required("operationId", out.operationId)
+        && r.MinLength("operationId", out.operationId, 1);
+}
+
+struct ResolvedItem {
+    static constexpr std::array<std::string_view, 5> kFields{{"index", "handle", "path", "subsong", "metadataAvailable"}};
+
+    std::int64_t index{};
+    std::string handle{};
+    std::string path{};
+    std::int64_t subsong{};
+    bool metadataAvailable{};
+};
+
+inline json ToJson(const ResolvedItem& v) {
+    json j = json::object();
+    api::results::Put(j, "index", v.index);
+    api::results::Put(j, "handle", v.handle);
+    api::results::Put(j, "path", v.path);
+    api::results::Put(j, "subsong", v.subsong);
+    api::results::Put(j, "metadataAvailable", v.metadataAvailable);
+    return j;
+}
+
+struct GetResolvedItemsResult {
+    static constexpr std::array<std::string_view, 5> kFields{{"operationId", "start", "count", "total", "items"}};
+
+    std::string operationId{};
+    std::int64_t start{};
+    std::int64_t count{};
+    std::int64_t total{};
+    std::vector<ResolvedItem> items{};
+};
+
+inline json ToJson(const GetResolvedItemsResult& v) {
+    json j = json::object();
+    api::results::Put(j, "operationId", v.operationId);
+    api::results::Put(j, "start", v.start);
+    api::results::Put(j, "count", v.count);
+    api::results::Put(j, "total", v.total);
+    api::results::Put(j, "items", v.items);
+    return j;
+}
+
+struct GetResolvedItemsParams {
+    static constexpr const char* kMethod = "dnd.getResolvedItems";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetResolvedItemsResult;
+
+    std::string operationId{};
+    std::int64_t start = 0;
+    std::int64_t count = 100;
+};
+
+inline bool FromJson(const json& j, GetResolvedItemsParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"operationId", "start", "count"})
+        && r.Required("operationId", out.operationId)
+        && r.MinLength("operationId", out.operationId, 1)
+        && r.Optional("start", out.start)
+        && r.Range("start", out.start, std::optional<std::int64_t>(0), std::optional<std::int64_t>(9007199254740991))
+        && r.Optional("count", out.count)
+        && r.Range("count", out.count, std::optional<std::int64_t>(1), std::optional<std::int64_t>(256));
+}
+
+struct CancelResolveResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"cancellationRequested", "nativePending"}};
+
+    bool cancellationRequested{};
+    bool nativePending{};
+};
+
+inline json ToJson(const CancelResolveResult& v) {
+    json j = json::object();
+    api::results::Put(j, "cancellationRequested", v.cancellationRequested);
+    api::results::Put(j, "nativePending", v.nativePending);
+    return j;
+}
+
+struct CancelResolveParams {
+    static constexpr const char* kMethod = "dnd.cancelResolve";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = CancelResolveResult;
+
+    std::string operationId{};
+};
+
+inline bool FromJson(const json& j, CancelResolveParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"operationId"})
+        && r.Required("operationId", out.operationId)
+        && r.MinLength("operationId", out.operationId, 1);
+}
+
+struct ReleaseResolvedParams {
+    static constexpr const char* kMethod = "dnd.releaseResolved";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = void;
+
+    std::string operationId{};
+};
+
+inline bool FromJson(const json& j, ReleaseResolvedParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"operationId"})
+        && r.Required("operationId", out.operationId)
+        && r.MinLength("operationId", out.operationId, 1);
+}
+
+struct SuggestPlaylistNameResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"available", "name"}};
+
+    bool available{};
+    std::string name{};
+};
+
+inline json ToJson(const SuggestPlaylistNameResult& v) {
+    json j = json::object();
+    api::results::Put(j, "available", v.available);
+    api::results::Put(j, "name", v.name);
+    return j;
+}
+
+struct SuggestPlaylistNameParams {
+    static constexpr const char* kMethod = "dnd.suggestPlaylistName";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = SuggestPlaylistNameResult;
+
+    std::string operationId{};
+};
+
+inline bool FromJson(const json& j, SuggestPlaylistNameParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"operationId"})
+        && r.Required("operationId", out.operationId)
+        && r.MinLength("operationId", out.operationId, 1);
+}
 
 struct GetPathsAsyncResult {
     static constexpr std::array<std::string_view, 4> kFields{{"sessionId", "paths", "resolvedPaths", "source"}};
@@ -147,6 +1094,116 @@ inline bool FromJson(const json& j, StartDragParams&, std::string& error, const 
         && r.OnlyKeys({});
 }
 
+struct ReceiveChangedPayload {
+    static constexpr std::array<std::string_view, 12> kFields{{"enabled", "status", "supported", "nativeSource", "retiredThrough", "sessionId", "requestId", "requestExpiresInMs", "layoutVersion", "targetId", "operationId", "failureCode"}};
+
+    bool enabled{};
+    std::string status{};
+    bool supported{};
+    bool nativeSource{};
+    std::int64_t retiredThrough{};
+    std::optional<std::string> sessionId{};
+    std::optional<std::string> requestId{};
+    std::optional<std::int64_t> requestExpiresInMs{};
+    std::optional<std::int64_t> layoutVersion{};
+    std::optional<std::string> targetId{};
+    std::optional<std::string> operationId{};
+    std::optional<std::string> failureCode{};
+};
+
+inline json ToJson(const ReceiveChangedPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "enabled", v.enabled);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "supported", v.supported);
+    api::results::Put(j, "nativeSource", v.nativeSource);
+    api::results::Put(j, "retiredThrough", v.retiredThrough);
+    api::results::Put(j, "sessionId", v.sessionId);
+    api::results::Put(j, "requestId", v.requestId);
+    api::results::Put(j, "requestExpiresInMs", v.requestExpiresInMs);
+    api::results::Put(j, "layoutVersion", v.layoutVersion);
+    api::results::Put(j, "targetId", v.targetId);
+    api::results::Put(j, "operationId", v.operationId);
+    api::results::Put(j, "failureCode", v.failureCode);
+    return j;
+}
+
+struct CopyCompletedPayload {
+    static constexpr std::array<std::string_view, 24> kFields{{"copyId", "status", "cancellationRequested", "count", "playlistGuid", "backupAttempted", "backupReturned", "undoHistoryMayHaveChanged", "selectionApplied", "focusApplied", "actualPlaylistGuid", "insertedCount", "position", "failureCode", "newPlaylistName", "creationAttempted", "creationReturned", "playlistCreated", "effect", "movedCount", "sourceRemovalAttempted", "sourceRemovalReturned", "sourceRemovedCount", "sourceFailureCode"}};
+
+    std::string copyId{};
+    std::string status{};
+    bool cancellationRequested{};
+    std::int64_t count{};
+    std::string playlistGuid{};
+    bool backupAttempted{};
+    bool backupReturned{};
+    bool undoHistoryMayHaveChanged{};
+    bool selectionApplied{};
+    bool focusApplied{};
+    std::optional<std::string> actualPlaylistGuid{};
+    std::optional<std::int64_t> insertedCount{};
+    std::optional<std::int64_t> position{};
+    std::optional<std::string> failureCode{};
+    std::optional<std::string> newPlaylistName{};
+    bool creationAttempted{};
+    bool creationReturned{};
+    bool playlistCreated{};
+    std::string effect{};
+    std::optional<std::int64_t> movedCount{};
+    bool sourceRemovalAttempted{};
+    bool sourceRemovalReturned{};
+    std::optional<std::int64_t> sourceRemovedCount{};
+    std::optional<std::string> sourceFailureCode{};
+};
+
+inline json ToJson(const CopyCompletedPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "copyId", v.copyId);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "cancellationRequested", v.cancellationRequested);
+    api::results::Put(j, "count", v.count);
+    api::results::Put(j, "playlistGuid", v.playlistGuid);
+    api::results::Put(j, "backupAttempted", v.backupAttempted);
+    api::results::Put(j, "backupReturned", v.backupReturned);
+    api::results::Put(j, "undoHistoryMayHaveChanged", v.undoHistoryMayHaveChanged);
+    api::results::Put(j, "selectionApplied", v.selectionApplied);
+    api::results::Put(j, "focusApplied", v.focusApplied);
+    api::results::Put(j, "actualPlaylistGuid", v.actualPlaylistGuid);
+    api::results::Put(j, "insertedCount", v.insertedCount);
+    api::results::Put(j, "position", v.position);
+    api::results::Put(j, "failureCode", v.failureCode);
+    api::results::Put(j, "newPlaylistName", v.newPlaylistName);
+    api::results::Put(j, "creationAttempted", v.creationAttempted);
+    api::results::Put(j, "creationReturned", v.creationReturned);
+    api::results::Put(j, "playlistCreated", v.playlistCreated);
+    api::results::Put(j, "effect", v.effect);
+    api::results::Put(j, "movedCount", v.movedCount);
+    api::results::Put(j, "sourceRemovalAttempted", v.sourceRemovalAttempted);
+    api::results::Put(j, "sourceRemovalReturned", v.sourceRemovalReturned);
+    api::results::Put(j, "sourceRemovedCount", v.sourceRemovedCount);
+    api::results::Put(j, "sourceFailureCode", v.sourceFailureCode);
+    return j;
+}
+
+struct ResolveCompletedPayload {
+    static constexpr std::array<std::string_view, 4> kFields{{"operationId", "status", "count", "failureCode"}};
+
+    std::string operationId{};
+    std::string status{};
+    std::optional<std::int64_t> count{};
+    std::optional<std::string> failureCode{};
+};
+
+inline json ToJson(const ResolveCompletedPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "operationId", v.operationId);
+    api::results::Put(j, "status", v.status);
+    api::results::Put(j, "count", v.count);
+    api::results::Put(j, "failureCode", v.failureCode);
+    return j;
+}
+
 struct EnterPayload {
     static constexpr std::array<std::string_view, 7> kFields{{"sessionId", "paths", "resolvedPaths", "hasFiles", "source", "x", "y"}};
 
@@ -245,7 +1302,37 @@ inline json ToJson(const DragEndedPayload& v) {
     return j;
 }
 
+struct DragCompletedPayload {
+    static constexpr std::array<std::string_view, 1> kFields{{"result"}};
+
+    std::string result{};
+};
+
+inline json ToJson(const DragCompletedPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "result", v.result);
+    return j;
+}
+
 namespace events {
+
+struct ReceiveChanged {
+    static constexpr const char* kName = "dnd:receiveChanged";
+    static constexpr bool kCustomName = false;
+    using Payload = ReceiveChangedPayload;
+};
+
+struct CopyCompleted {
+    static constexpr const char* kName = "dnd:copyCompleted";
+    static constexpr bool kCustomName = false;
+    using Payload = CopyCompletedPayload;
+};
+
+struct ResolveCompleted {
+    static constexpr const char* kName = "dnd:resolveCompleted";
+    static constexpr bool kCustomName = false;
+    using Payload = ResolveCompletedPayload;
+};
 
 struct Enter {
     static constexpr const char* kName = "dnd:enter";
@@ -275,6 +1362,12 @@ struct DragEnded {
     static constexpr const char* kName = "dnd:dragEnded";
     static constexpr bool kCustomName = false;
     using Payload = DragEndedPayload;
+};
+
+struct DragCompleted {
+    static constexpr const char* kName = "dnd:dragCompleted";
+    static constexpr bool kCustomName = false;
+    using Payload = DragCompletedPayload;
 };
 
 }  // namespace events

@@ -2,24 +2,31 @@
 
 #include "pch.h"
 #include "api/HttpApi.h"
+#include "api/HttpJobs.h"
 #include "api/BridgeCore.h"
 #include "api/CallerContext.h"
 #include "api/ErrorEnvelope.h"
 #include "api/EventEmit.h"
 #include "api/TypedApi.h"
+#include "api/WebviewApi.h"
 #include "api/generated/HttpSchema.h"
 #include "core/HttpFetch.h"
 #include "core/WebViewContext.h"
+#include "settings/LocalAccessConfig.h"
 #include "settings/SecurityConfig.h"
+#include "ui/MessageDialog.h"
+#include "utils/I18n.h"
 #include "utils/Base64.h"
 #include "utils/PathExpansion.h"
-#include <condition_variable>
-#include <deque>
+#include "webview/WebViewHost.h"
+#include <wincrypt.h>
+#include <wil/resource.h>
 #include <filesystem>
-#include <fstream>
 #include <random>
 #include <unordered_map>
 #include <variant>
+
+#pragma comment(lib, "crypt32.lib")
 
 namespace fs = std::filesystem;
 
@@ -140,7 +147,7 @@ namespace {
     template <class E, class P>
     void EmitToCaller(HWND callerHwnd, const std::string& callerWindowId, P payload) {
         auto shared = std::make_shared<const P>(std::move(payload));
-        fb2k::inMainThread([shared = std::move(shared), callerHwnd, callerWindowId]() noexcept {
+        fb2k::inMainThread([shared = std::move(shared), callerHwnd, callerWindowId = callerWindowId]() noexcept {
             DispatchHttpEventSafely<E>(callerHwnd, callerWindowId, *shared);
         });
     }
@@ -165,153 +172,23 @@ namespace {
                            reinterpret_cast<LPCWSTR>(&PinThisModule), &module);
     }
 
-    //==========================================================================
-    // 并发上限与排队：同时最多 10 个，其余排队，排队超过 64 个时拒绝。
-    // 带 requestId 的任务可由 http.abort 与弹出窗口关闭取消，排队中的任务取消后立即执行并以
-    // CANCELLED 结束，不等名额
-    //==========================================================================
-    class HttpJobs {
-    public:
-        static constexpr int kMaxRunning = 10;
-        static constexpr size_t kMaxQueued = 64;
+    using HttpJobs = fb2k_api::HttpJobs<hf::CancelSource>;
+    using fb2k_api::HttpJobFailure;
 
-        static HttpJobs& Get() {
-            static HttpJobs jobs;
-            return jobs;
+    api::Failure JobFailure(HttpJobFailure why, bool download = false) {
+        if (why == HttpJobFailure::Cancelled) {
+            return api::Fail(download ? "Download cancelled" : "Request cancelled", ApiErrorCode::CANCELLED,
+                             {{"cancelled", true}});
         }
-
-        // 排队已满或组件正在退出时返回 false，work 不会执行
-        bool Submit(std::string id, std::string windowId, std::shared_ptr<hf::CancelSource> cancel,
-                    std::function<void()> work) {
-            std::lock_guard lock(mutex_);
-            if (closed_) return false;
-            if (running_ >= kMaxRunning && queued_.size() >= kMaxQueued) return false;
-            if (!id.empty()) live_[id] = Entry{std::move(cancel), std::move(windowId)};
-            Job job{std::move(id), std::move(work)};
-            if (running_ < kMaxRunning) {
-                ++running_;
-                StartLocked(std::move(job), true);
-            } else {
-                queued_.push_back(std::move(job));
-            }
-            return true;
-        }
-
-        // 不占并发名额
-        void RunNow(std::function<void()> work) {
-            std::lock_guard lock(mutex_);
-            if (!closed_) StartLocked(Job{{}, std::move(work)}, false);
-        }
-
-        bool Abort(const std::string& id) {
-            std::lock_guard lock(mutex_);
-            const auto it = live_.find(id);
-            if (it == live_.end()) return false;
-            it->second.cancel->Cancel();
-            StartQueuedNowLocked(id);
-            return true;
-        }
-
-        int AbortWindow(const std::string& windowId) {
-            if (windowId.empty()) return 0;
-            std::lock_guard lock(mutex_);
-            std::vector<std::string> ids;
-            for (const auto& [id, entry] : live_) {
-                if (entry.windowId != windowId) continue;
-                entry.cancel->Cancel();
-                ids.push_back(id);
-            }
-            for (const auto& id : ids) StartQueuedNowLocked(id);
-            return static_cast<int>(ids.size());
-        }
-
-        // 组件退出：拒绝新任务，取消已登记的任务，丢弃排队中的任务
-        void Close() {
-            std::lock_guard lock(mutex_);
-            closed_ = true;
-            for (const auto& [id, entry] : live_) entry.cancel->Cancel();
-            for (const Job& job : queued_) live_.erase(job.id);
-            queued_.clear();
-        }
-
-        bool WaitIdle(std::chrono::milliseconds wait) {
-            std::unique_lock lock(mutex_);
-            return idle_.wait_for(lock, wait, [this] { return threads_ == 0; });
-        }
-
-    private:
-        struct Job {
-            std::string id;
-            std::function<void()> work;
-        };
-        struct Entry {
-            std::shared_ptr<hf::CancelSource> cancel;
-            std::string windowId;
-        };
-
-        void StartQueuedNowLocked(const std::string& id) {
-            const auto it = std::find_if(queued_.begin(), queued_.end(), [&id](const Job& job) { return job.id == id; });
-            if (it == queued_.end()) return;
-            Job job = std::move(*it);
-            queued_.erase(it);
-            StartLocked(std::move(job), false);
-        }
-
-        void StartLocked(Job job, bool counted) {
-            ++threads_;
-            const std::string id = job.id;
-            try {
-                std::thread([this, job = std::move(job), counted]() mutable noexcept { Run(job, counted); }).detach();
-            } catch (...) {
-                --threads_;
-                if (counted) --running_;
-                if (!id.empty()) live_.erase(id);
-                console::printf("[HTTP] Failed to start a request thread");
-            }
-        }
-
-        void Run(Job& job, bool counted) noexcept {
-            try {
-                job.work();
-            } catch (...) {
-            }
-            try {
-                // 先释放 work 捕获的对象，WaitIdle 返回时它们已经析构
-                job.work = nullptr;
-                std::lock_guard lock(mutex_);
-                if (!job.id.empty()) live_.erase(job.id);
-                if (counted) {
-                    --running_;
-                    if (!closed_ && !queued_.empty()) {
-                        Job next = std::move(queued_.front());
-                        queued_.pop_front();
-                        ++running_;
-                        StartLocked(std::move(next), true);
-                    }
-                }
-                if (--threads_ == 0) idle_.notify_all();
-            } catch (...) {
-            }
-        }
-
-        std::mutex mutex_;
-        std::condition_variable idle_;
-        int running_ = 0;
-        int threads_ = 0;
-        bool closed_ = false;
-        std::deque<Job> queued_;
-        std::unordered_map<std::string, Entry> live_;
-    };
-
-    api::Failure TooManyRequests() {
-        return api::Fail("Too many concurrent requests", ApiErrorCode::OPERATION_FAILED);
+        return api::Fail(why == HttpJobFailure::NoCapacity ? "Too many concurrent requests"
+                                                          : "Failed to start HTTP worker",
+                         ApiErrorCode::OPERATION_FAILED);
     }
 
     api::Failure ToFailure(const hf::Outcome& outcome, bool download) {
         switch (outcome.failure) {
         case hf::Failure::Cancelled:
-            return api::Fail(download ? "Download cancelled" : "Request cancelled", ApiErrorCode::CANCELLED,
-                             {{"cancelled", true}});
+            return JobFailure(HttpJobFailure::Cancelled, download);
         case hf::Failure::AddressRejected:
             return api::Fail(outcome.redirected
                                  ? "Redirect target is a local network address"
@@ -374,7 +251,7 @@ namespace {
         }
         request.maxBytes = maxBytes;
         if (!security_config::IsLocalNetworkAccessAllowed()) {
-            request.allowAddress = [](const hf::IpAddress& ip) { return !hf::IsPrivateAddress(ip); };
+            request.allowAddress = [](const hf::IpAddress& ip, std::string_view) { return !hf::IsPrivateAddress(ip); };
         }
         request.cancel = std::make_shared<hf::CancelSource>();
         return request;
@@ -447,19 +324,20 @@ namespace {
         if constexpr (requires(const P& q) { q.responseType; }) {
             base64 = p.responseType != "text";
         }
-        // 任务闭包只捕获移动不抛出的成员，请求本身经 shared_ptr 共享
+        // 用初始化捕获去掉字符串的顶层 const，避免移动闭包时复制字符串
         const auto request = std::make_shared<const hf::Request>(std::move(built));
         auto& jobs = HttpJobs::Get();
 
         if (!p.async) {
-            const bool accepted = jobs.Submit({}, {}, request->cancel, [request, base64, responder]() {
+            jobs.Submit({}, {}, request->cancel, [request, base64, responder]() {
                 try {
                     api::Send(responder, ToRequestResult<R>(Execute(*request, base64)));
                 } catch (const std::exception& e) {
                     api::Send(responder, api::Result<R>(api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED)));
                 }
+            }, [responder](HttpJobFailure why) {
+                api::Send(responder, api::Result<R>(JobFailure(why)));
             });
-            if (!accepted) api::Send(responder, api::Result<R>(TooManyRequests()));
             return;
         }
 
@@ -474,9 +352,9 @@ namespace {
         const bool head = std::string_view(method) == "HEAD";
         const HWND callerHwnd = caller.callerHwnd;
         const std::string callerWindowId = caller.windowId;
-        const bool accepted = jobs.Submit(
+        jobs.Submit(
             requestId, callerWindowId, request->cancel,
-            [request, base64, head, requestId, callerHwnd, callerWindowId]() {
+            [request, base64, head, requestId = requestId, callerHwnd, callerWindowId = callerWindowId]() {
                 try {
                     PreparedResponse result(ResponseEventPayload(requestId, Execute(*request, base64), head));
                     console::printf("[HTTP Async] Request %s completed, emitting event", requestId.c_str());
@@ -490,11 +368,11 @@ namespace {
                         FailurePayload<ht::ResponsePayload>(
                             requestId, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED)));
                 }
+            },
+            [requestId = requestId, callerHwnd, callerWindowId = callerWindowId](HttpJobFailure why) {
+                EmitToCaller<ht::events::Response>(callerHwnd, callerWindowId,
+                                                   FailurePayload<ht::ResponsePayload>(requestId, JobFailure(why)));
             });
-        if (!accepted) {
-            EmitToCaller<ht::events::Response>(callerHwnd, callerWindowId,
-                                               FailurePayload<ht::ResponsePayload>(requestId, TooManyRequests()));
-        }
     }
 
     void HttpGet(const ht::GetParams& p, const CallerContext& caller, const DeferredResponder& responder) {
@@ -525,10 +403,7 @@ namespace {
     // http.download
     //==========================================================================
 
-    // 地址预检与建目录。失败时调用本身失败，与迁移前一致
-    std::optional<api::Failure> PrepareDownload(const hf::Request& request, const std::wstring& path) {
-        const hf::Outcome check = hf::Precheck(request);
-        if (check.failure != hf::Failure::None) return ToFailure(check, true);
+    std::optional<api::Failure> CreateParentDirectory(const std::wstring& path) {
         std::error_code error;
         const fs::path parent = fs::path(path).parent_path();
         if (!parent.empty() && !fs::exists(parent, error)) fs::create_directories(parent, error);
@@ -539,43 +414,79 @@ namespace {
         return std::nullopt;
     }
 
-    // 先写 <path>.part，完成后再替换目标文件：下载失败时原文件保留
+    // 地址预检与建目录。失败时调用本身失败，与迁移前一致
+    std::optional<api::Failure> PrepareDownload(const hf::Request& request, const std::wstring& path) {
+        const hf::Outcome check = hf::Precheck(request);
+        if (check.failure != hf::Failure::None) return ToFailure(check, true);
+        return CreateParentDirectory(path);
+    }
+
+    // 响应体先写进 <path>.part，Commit 时再替换目标文件。没有 Commit 就析构时删除 .part，已有文件保持不变
+    class PartFile {
+    public:
+        explicit PartFile(std::wstring path) : path_(std::move(path)), part_(path_ + L".part") {}
+        ~PartFile() { Discard(); }
+        PartFile(const PartFile&) = delete;
+        PartFile& operator=(const PartFile&) = delete;
+
+        bool Open() {
+            file_.reset(CreateFileW(part_.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                                    nullptr));
+            opened_ = static_cast<bool>(file_);
+            if (opened_) return true;
+            error_ = "Failed to create output file";
+            return false;
+        }
+
+        // 每次最多 64 KiB，一次 WriteFile 写完
+        bool Write(const std::uint8_t* bytes, std::size_t size) {
+            DWORD written = 0;
+            if (WriteFile(file_.get(), bytes, static_cast<DWORD>(size), &written, nullptr) && written == size) return true;
+            error_ = "Failed to write output file";
+            return false;
+        }
+
+        bool Commit() {
+            file_.reset();
+            if (MoveFileExW(part_.c_str(), path_.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                committed_ = true;
+                return true;
+            }
+            error_ = "Failed to replace the output file";
+            Discard();
+            return false;
+        }
+
+        // Open、Write 或 Commit 失败时的英文原因，否则为空
+        const char* Error() const { return error_; }
+
+    private:
+        void Discard() noexcept {
+            file_.reset();
+            if (opened_ && !committed_) DeleteFileW(part_.c_str());
+        }
+
+        const std::wstring path_;
+        const std::wstring part_;
+        wil::unique_hfile file_;
+        const char* error_ = nullptr;
+        bool opened_ = false;
+        bool committed_ = false;
+    };
+
     DownloadOutcome DownloadTo(const hf::Request& request, const std::wstring& path) {
-        const std::wstring partPath = path + L".part";
-        std::ofstream file;
+        PartFile file(path);
         DWORD status = 0;
-        const char* writeError = nullptr;
         hf::Handlers handlers;
         handlers.onHead = [&](const hf::ResponseHead& head) {
             status = static_cast<DWORD>(head.status);
-            file.open(partPath, std::ios::binary | std::ios::trunc);
-            if (file.is_open()) return true;
-            writeError = "Failed to create output file";
-            return false;
+            return file.Open();
         };
-        handlers.onChunk = [&](const std::uint8_t* bytes, std::size_t size) {
-            file.write(reinterpret_cast<const char*>(bytes), static_cast<std::streamsize>(size));
-            if (file) return true;
-            writeError = "Failed to write output file";
-            return false;
-        };
+        handlers.onChunk = [&](const std::uint8_t* bytes, std::size_t size) { return file.Write(bytes, size); };
         const hf::Outcome outcome = hf::Perform(request, handlers);
-        const bool opened = file.is_open();
-        if (opened) file.close();
-
-        std::error_code ignored;
-        if (outcome.failure != hf::Failure::None || file.fail()) {
-            if (opened) fs::remove(partPath, ignored);
-            if (writeError) return api::Fail(writeError, ApiErrorCode::OPERATION_FAILED);
-            if (outcome.failure == hf::Failure::None) {
-                return api::Fail("Failed to write output file", ApiErrorCode::OPERATION_FAILED);
-            }
-            return ToFailure(outcome, true);
-        }
-        if (!MoveFileExW(partPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-            fs::remove(partPath, ignored);
-            return api::Fail("Failed to replace the output file", ApiErrorCode::OPERATION_FAILED);
-        }
+        if (file.Error()) return api::Fail(file.Error(), ApiErrorCode::OPERATION_FAILED);
+        if (outcome.failure != hf::Failure::None) return ToFailure(outcome, true);
+        if (!file.Commit()) return api::Fail(file.Error(), ApiErrorCode::OPERATION_FAILED);
         DownloadData data;
         data.status = status;
         data.bytesWritten = static_cast<size_t>(outcome.bytes);
@@ -606,8 +517,9 @@ namespace {
         const HWND callerHwnd = caller.callerHwnd;
         const std::string callerWindowId = caller.windowId;
 
-        HttpJobs::Get().RunNow([request, path, requestId, callerHwnd, callerWindowId, responder]() {
-            using Result = api::Result<ht::DownloadResult>;
+        using Result = api::Result<ht::DownloadResult>;
+        const bool started = HttpJobs::Get().RunNow([request, path = path, requestId = requestId,
+                                                     callerHwnd, callerWindowId = callerWindowId, responder]() {
             try {
                 if (auto failure = PrepareDownload(*request, path)) {
                     api::Send(responder, Result(std::move(*failure)));
@@ -619,14 +531,15 @@ namespace {
             }
             auto& jobs = HttpJobs::Get();
             if (requestId.empty()) {
-                const bool accepted = jobs.Submit({}, {}, request->cancel, [request, path, responder]() {
+                jobs.Submit({}, {}, request->cancel, [request, path = path, responder]() {
                     try {
                         api::Send(responder, ToDownloadResult(DownloadTo(*request, path)));
                     } catch (const std::exception& e) {
                         api::Send(responder, Result(api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED)));
                     }
+                }, [responder](HttpJobFailure why) {
+                    api::Send(responder, Result(JobFailure(why, true)));
                 });
-                if (!accepted) api::Send(responder, Result(TooManyRequests()));
                 return;
             }
 
@@ -638,8 +551,9 @@ namespace {
             receipt.message = "Download started";
             api::Send(responder, Result(std::move(receipt)));
 
-            const bool accepted = jobs.Submit(
-                requestId, callerWindowId, request->cancel, [request, path, requestId, callerHwnd, callerWindowId]() {
+            jobs.Submit(
+                requestId, callerWindowId, request->cancel,
+                [request, path = path, requestId = requestId, callerHwnd, callerWindowId = callerWindowId]() {
                     ht::DownloadCompletePayload result;
                     try {
                         result = DownloadEventPayload(requestId, DownloadTo(*request, path));
@@ -648,13 +562,472 @@ namespace {
                             requestId, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
                     }
                     EmitToCaller<ht::events::DownloadComplete>(callerHwnd, callerWindowId, std::move(result));
+                },
+                [requestId = requestId, callerHwnd, callerWindowId = callerWindowId](HttpJobFailure why) {
+                    EmitToCaller<ht::events::DownloadComplete>(
+                        callerHwnd, callerWindowId,
+                        FailurePayload<ht::DownloadCompletePayload>(requestId, JobFailure(why, true)));
                 });
-            if (!accepted) {
-                EmitToCaller<ht::events::DownloadComplete>(
-                    callerHwnd, callerWindowId,
-                    FailurePayload<ht::DownloadCompletePayload>(requestId, TooManyRequests()));
-            }
         });
+        if (!started) api::Send(responder, Result(JobFailure(HttpJobFailure::LaunchFailed, true)));
+    }
+
+    //==========================================================================
+    // http.fetch：响应头、分块与结束三种事件只发给发起请求的页面
+    //==========================================================================
+
+    constexpr std::size_t kFetchFlushBytes = 64 * 1024;
+    constexpr DWORD kFetchFlushDelayMs = 30;
+    constexpr std::size_t kFetchMaxInFlight = 1024 * 1024;
+
+    // 一个 http.fetch 请求的投递。工作线程与合并定时器把事件交给主线程，主线程发给页面。
+    // 交给主线程的事件按调用顺序发出，所以头、各分块与结束的顺序不变
+    class FetchStream : public std::enable_shared_from_this<FetchStream> {
+    public:
+        FetchStream(std::string requestId, HWND page, std::shared_ptr<hf::CancelSource> cancel,
+                    std::shared_ptr<const std::atomic<bool>> suspended)
+            : requestId_(std::move(requestId)), page_(page), cancel_(std::move(cancel)),
+              suspended_(std::move(suspended)), timer_(CreateThreadpoolTimer(OnTimer, this, nullptr)) {}
+
+        ~FetchStream() {
+            if (!timer_) return;
+            SetThreadpoolTimer(timer_, nullptr, 0, 0);
+            WaitForThreadpoolTimerCallbacks(timer_, TRUE);
+            CloseThreadpoolTimer(timer_);
+        }
+
+        FetchStream(const FetchStream&) = delete;
+        FetchStream& operator=(const FetchStream&) = delete;
+
+        const std::string& RequestId() const { return requestId_; }
+        HWND Page() const { return page_; }
+
+        // 页面导航或关闭：此后的事件都不再发出。只在主线程调用
+        void Detach() {
+            detached_ = true;
+            cancel_->Cancel();
+        }
+
+        bool Suspended() const { return suspended_ && suspended_->load(); }
+
+        // 页面还没取走的数据过多，或页面已深度挂起时暂停读取
+        bool Paused() const { return inFlight_.load() > kFetchMaxInFlight || Suspended(); }
+
+        void Head(const ht::FetchHeadPayload& payload) {
+            std::lock_guard lock(mutex_);
+            PostLocked<ht::events::FetchHead>(payload, 0);
+        }
+
+        void Progress(const ht::FetchProgressPayload& payload) {
+            std::lock_guard lock(mutex_);
+            PostLocked<ht::events::FetchProgress>(payload, 0);
+        }
+
+        void Append(const std::uint8_t* bytes, std::size_t size) {
+            std::lock_guard lock(mutex_);
+            const bool first = pending_.empty();
+            pending_.append(reinterpret_cast<const char*>(bytes), size);
+            if (pending_.size() >= kFetchFlushBytes || !timer_) {
+                FlushLocked();
+            } else if (first) {
+                // 负值是相对时间，单位 100 纳秒
+                LARGE_INTEGER due;
+                due.QuadPart = -static_cast<LONGLONG>(kFetchFlushDelayMs) * 10000;
+                FILETIME dueTime{static_cast<DWORD>(due.LowPart), static_cast<DWORD>(due.HighPart)};
+                SetThreadpoolTimer(timer_, &dueTime, 0, 0);
+            }
+        }
+
+        // 发出剩下的数据，然后发出结束事件。之后不再调用 Head 与 Append
+        void End(const ht::FetchEndPayload& payload) {
+            if (timer_) {
+                SetThreadpoolTimer(timer_, nullptr, 0, 0);
+                WaitForThreadpoolTimerCallbacks(timer_, TRUE);
+            }
+            std::lock_guard lock(mutex_);
+            FlushLocked();
+            PostLocked<ht::events::FetchEnd>(payload, 0);
+        }
+
+    private:
+        static void CALLBACK OnTimer(PTP_CALLBACK_INSTANCE, PVOID context, PTP_TIMER) {
+            auto* self = static_cast<FetchStream*>(context);
+            try {
+                std::lock_guard lock(self->mutex_);
+                self->FlushLocked();
+            } catch (...) {
+                self->cancel_->Cancel();
+            }
+        }
+
+        void FlushLocked() {
+            if (pending_.empty()) return;
+            ht::FetchChunkPayload chunk;
+            chunk.requestId = requestId_;
+            chunk.seq = seq_++;
+            chunk.data = utils::Base64Encode(reinterpret_cast<const std::uint8_t*>(pending_.data()), pending_.size());
+            const std::size_t size = pending_.size();
+            pending_.clear();
+            PostLocked<ht::events::FetchChunk>(chunk, size);
+        }
+
+        // JSON 在调用线程上生成。页面已不在时取消请求
+        template <class E>
+        void PostLocked(const typename E::Payload& payload, std::size_t bytes) {
+            auto prepared = std::make_shared<const api::emit::Prepared<E>>(payload);
+            inFlight_ += bytes;
+            fb2k::inMainThread([self = shared_from_this(), prepared = std::move(prepared), bytes]() noexcept {
+                try {
+                    if (!self->detached_ && !api::emit::ToPage<E>(self->page_, *prepared)) self->cancel_->Cancel();
+                } catch (...) {
+                    self->cancel_->Cancel();
+                }
+                self->inFlight_ -= bytes;
+            });
+        }
+
+        const std::string requestId_;
+        const HWND page_;
+        const std::shared_ptr<hf::CancelSource> cancel_;
+        const std::shared_ptr<const std::atomic<bool>> suspended_;
+        // 为空时不合并，每次读取都立即发出
+        PTP_TIMER const timer_;
+        std::mutex mutex_;
+        std::string pending_;
+        std::int64_t seq_ = 0;
+        std::atomic<std::size_t> inFlight_{0};
+        // 只在主线程读写
+        bool detached_ = false;
+    };
+
+    // 进行中与排队中的 http.fetch，页面导航或关闭时按页面找出来。只在主线程读写
+    std::unordered_map<std::string, std::shared_ptr<FetchStream>>& FetchStreams() {
+        static std::unordered_map<std::string, std::shared_ptr<FetchStream>> streams;
+        return streams;
+    }
+
+    std::chrono::milliseconds FetchTimeout(std::int64_t ms) {
+        return std::chrono::milliseconds(std::max<std::int64_t>(ms, 0));
+    }
+
+    std::optional<std::string> DecodeBase64(const std::string& text) {
+        DWORD size = 0;
+        if (!CryptStringToBinaryA(text.c_str(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64, nullptr, &size,
+                                  nullptr, nullptr)) {
+            return text.empty() ? std::optional<std::string>(std::string()) : std::nullopt;
+        }
+        std::string bytes(size, '\0');
+        if (!CryptStringToBinaryA(text.c_str(), static_cast<DWORD>(text.size()), CRYPT_STRING_BASE64,
+                                  reinterpret_cast<BYTE*>(bytes.data()), &size, nullptr, nullptr)) {
+            return std::nullopt;
+        }
+        bytes.resize(size);
+        return bytes;
+    }
+
+    ht::FetchEndPayload EndPayload(const std::string& requestId, const api::Failure& failure,
+                                   std::uint64_t received) {
+        const auto failed = FailurePayload<ht::ResponsePayload>(requestId, failure);
+        ht::FetchEndPayload payload;
+        payload.requestId = requestId;
+        payload.bytes = static_cast<std::int64_t>(received);
+        payload.success = false;
+        payload.error = failed.error;
+        payload.code = failed.code;
+        payload.status = failed.status;
+        payload.cancelled = failed.cancelled;
+        return payload;
+    }
+
+    ht::FetchEndPayload EndPayload(const std::string& requestId, const hf::Outcome& outcome,
+                                        std::uint64_t received) {
+        if (outcome.failure == hf::Failure::None) {
+            ht::FetchEndPayload payload;
+            payload.requestId = requestId;
+            payload.bytes = static_cast<std::int64_t>(received);
+            payload.success = true;
+            return payload;
+        }
+        api::Failure failure = ToFailure(outcome, false);
+        if (outcome.failure == hf::Failure::TooLarge) failure.error = "Response exceeds maxBytes";
+        if (outcome.failure == hf::Failure::AddressRejected && !outcome.redirected) {
+            failure.error = "Access to local network is disabled. Call http.requestLocalAccess for a service on this "
+                            "computer, or enable local network access in Advanced Settings.";
+        }
+        return EndPayload(requestId, failure, received);
+    }
+
+    constexpr auto kFetchProgressInterval = std::chrono::milliseconds(100);
+
+    // saveTo 非空时，2xx 的响应体写入该文件，不发给页面
+    void RunFetch(const std::shared_ptr<FetchStream>& stream, hf::Request request, const std::wstring& saveTo,
+                  std::chrono::steady_clock::time_point calledAt) {
+        // 总时限从调用算起，包括排队的时间
+        if (request.totalTimeout.count() > 0) {
+            const auto left = request.totalTimeout - std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                         std::chrono::steady_clock::now() - calledAt);
+            if (left.count() <= 0) {
+                hf::Outcome timedOut;
+                timedOut.failure = hf::Failure::Network;
+                timedOut.message = "Send failed: Connection timed out";
+                stream->End(EndPayload(stream->RequestId(), timedOut, 0));
+                return;
+            }
+            request.totalTimeout = left;
+        }
+        // 每个阶段最多每 100 ms 发一次，阶段结束时另发一次。页面挂起期间不发
+        auto lastProgress = std::chrono::steady_clock::time_point{};
+        const auto progress = [&stream, &lastProgress](const char* phase, std::uint64_t bytes,
+                                                      std::optional<std::uint64_t> total, bool last) {
+            const auto now = std::chrono::steady_clock::now();
+            if (!last && now - lastProgress < kFetchProgressInterval) return;
+            lastProgress = now;
+            if (stream->Suspended()) return;
+            ht::FetchProgressPayload payload;
+            payload.requestId = stream->RequestId();
+            payload.phase = phase;
+            payload.bytes = static_cast<std::int64_t>(bytes);
+            if (total) payload.total = static_cast<std::int64_t>(*total);
+            stream->Progress(payload);
+        };
+
+        std::uint64_t received = 0;
+        std::optional<PartFile> file;
+        std::optional<std::uint64_t> fileTotal;
+        std::optional<api::Failure> writeFailure;
+        hf::Handlers handlers;
+        if (!request.bodyFile.empty()) {
+            handlers.onSent = [&progress](std::uint64_t sent, std::uint64_t total) {
+                progress("send", sent, total, sent == total);
+            };
+        }
+        handlers.onHead = [&](const hf::ResponseHead& head) {
+            if (!saveTo.empty() && head.status >= 200 && head.status < 300) {
+                writeFailure = CreateParentDirectory(saveTo);
+                if (writeFailure) return false;
+                file.emplace(saveTo);
+                if (!file->Open()) {
+                    writeFailure = api::Fail(file->Error(), ApiErrorCode::OPERATION_FAILED);
+                    return false;
+                }
+                if (const hf::Header* length = hf::FindHeader(head.headers, "Content-Length")) {
+                    fileTotal = hf::ParseContentLength(length->value);
+                }
+            }
+            ht::FetchHeadPayload payload;
+            payload.requestId = stream->RequestId();
+            payload.status = head.status;
+            hf::MergedHeaders merged = hf::MergeHeaders(head.headers);
+            payload.headers = std::move(merged.headers);
+            if (!merged.setCookie.empty()) payload.setCookie = std::move(merged.setCookie);
+            payload.url = head.url;
+            payload.redirected = head.redirected;
+            payload.protocol = head.protocol;
+            stream->Head(payload);
+            return true;
+        };
+        handlers.onChunk = [&](const std::uint8_t* bytes, std::size_t size) {
+            received += size;
+            if (!file) {
+                stream->Append(bytes, size);
+                return true;
+            }
+            if (!file->Write(bytes, size)) {
+                writeFailure = api::Fail(file->Error(), ApiErrorCode::OPERATION_FAILED);
+                return false;
+            }
+            progress("receive", received, fileTotal, false);
+            return true;
+        };
+        // 写入文件的响应体不经过页面，不必等页面
+        handlers.paused = [&stream, &file] { return !file && stream->Paused(); };
+        const hf::Outcome outcome = hf::Perform(request, handlers);
+
+        const bool completed = !writeFailure && outcome.failure == hf::Failure::None;
+        if (file && completed && !file->Commit()) {
+            writeFailure = api::Fail(file->Error(), ApiErrorCode::OPERATION_FAILED);
+        }
+        const bool saved = file && !writeFailure && completed;
+        // 失败时在发出 http:fetchEnd 之前删除 .part
+        file.reset();
+        if (writeFailure) {
+            stream->End(EndPayload(stream->RequestId(), *writeFailure, received));
+            return;
+        }
+        ht::FetchEndPayload end = EndPayload(stream->RequestId(), outcome, received);
+        if (saved) {
+            progress("receive", received, fileTotal, true);
+            end.path = WideToUtf8(saveTo);
+        }
+        stream->End(end);
+    }
+
+    void HttpFetch(const ht::FetchParams& p, const CallerContext& caller, const DeferredResponder& responder) {
+        using Result = api::Result<ht::FetchResult>;
+        const std::optional<std::string> method = hf::NormalizeFetchMethod(p.method);
+        if (!method) {
+            api::Send(responder, Result(api::Fail("method must be an HTTP token other than CONNECT, TRACE and TRACK",
+                                                  ApiErrorCode::INVALID_PARAMS)));
+            return;
+        }
+        if ((p.body ? 1 : 0) + (p.bodyBase64 ? 1 : 0) + (p.bodyFile ? 1 : 0) > 1) {
+            api::Send(responder, Result(api::Fail("Give at most one of body, bodyBase64 and bodyFile",
+                                                  ApiErrorCode::INVALID_PARAMS)));
+            return;
+        }
+        if (p.saveTo && *method == "HEAD") {
+            api::Send(responder, Result(api::Fail("saveTo cannot be used with HEAD", ApiErrorCode::INVALID_PARAMS)));
+            return;
+        }
+        if (p.password && !p.username) {
+            api::Send(responder, Result(api::Fail("password requires username", ApiErrorCode::INVALID_PARAMS)));
+            return;
+        }
+        std::string body;
+        if (p.body) body = *p.body;
+        if (p.bodyBase64) {
+            auto decoded = DecodeBase64(*p.bodyBase64);
+            if (!decoded) {
+                api::Send(responder, Result(api::Fail("bodyBase64 is not valid Base64", ApiErrorCode::INVALID_PARAMS)));
+                return;
+            }
+            body = std::move(*decoded);
+        }
+        // 事件只发给发起请求的页面，事先确认它能收到
+        WebViewHost* host = WebViewContext::GetInstance().GetWebViewHost(caller.callerHwnd);
+        if (!host || !WebViewContext::GetInstance().GetBridge(caller.callerHwnd)) {
+            api::Send(responder, Result(api::Fail("The calling page cannot receive http.fetch events",
+                                                  ApiErrorCode::OPERATION_FAILED)));
+            return;
+        }
+
+        hf::Request request = BuildRequest(method->c_str(), p.url, p.headers, 0, p.redirect, p.insecureTls,
+                                           static_cast<std::uint64_t>(p.maxBytes));
+        request.body = std::move(body);
+        if (p.bodyFile) request.bodyFile = PathExpansion::Expand(*p.bodyFile);
+        const std::wstring saveTo = p.saveTo ? PathExpansion::Expand(*p.saveTo) : std::wstring();
+        request.connectTimeout = FetchTimeout(p.connectTimeout);
+        request.idleTimeout = FetchTimeout(p.idleTimeout);
+        request.totalTimeout = FetchTimeout(p.totalTimeout);
+        request.fetchRedirects = true;
+        request.allowHttpsToHttp = false;
+        request.http2 = true;
+        request.autoLogonToIntranet = false;
+        const std::optional<std::string> scope = ResolveCallerScope(caller);
+        if (p.username) {
+            request.username = *p.username;
+            request.password = p.password.value_or("");
+            request.sessionKey = scope.value_or("");
+        }
+        if (request.allowAddress) {
+            // 本机地址只对本页面已获准的来源放行，见 http.requestLocalAccess
+            std::vector<std::string> allowed;
+            if (scope) allowed = local_access::AllowedOrigins(*scope);
+            request.allowAddress = [allowed = std::move(allowed)](const hf::IpAddress& ip, std::string_view url) {
+                if (!hf::IsPrivateAddress(ip) && !hf::IsSharedAddress(ip)) return true;
+                return hf::IsLoopbackAddress(ip) &&
+                       std::find(allowed.begin(), allowed.end(), hf::Origin(url)) != allowed.end();
+            };
+        }
+
+        const std::string requestId = GenerateRequestId();
+        console::printf("[HTTP Fetch] Starting %s for: %s", requestId.c_str(), hf::LogTarget(p.url).c_str());
+        auto stream = std::make_shared<FetchStream>(requestId, caller.callerHwnd, request.cancel, host->SuspendedFlag());
+        FetchStreams()[requestId] = stream;
+        ht::FetchResult receipt;
+        receipt.requestId = requestId;
+        api::Send(responder, Result(std::move(receipt)));
+
+        const auto calledAt = std::chrono::steady_clock::now();
+        const auto finish = [requestId = requestId]() noexcept {
+            try {
+                // 已提交的事件仍需通过流登记响应页面导航，清理排在它们之后
+                fb2k::inMainThread([requestId = requestId]() noexcept { FetchStreams().erase(requestId); });
+            } catch (...) {
+                // 主线程队列不可用时不能从工作线程改动流登记表
+            }
+        };
+        const std::shared_ptr<hf::CancelSource> cancel = request.cancel;
+        HttpJobs::Fetch().Submit(
+            requestId, caller.windowId, cancel,
+            [stream, request = std::make_shared<const hf::Request>(std::move(request)),
+             saveTo = saveTo, calledAt, finish = finish]() {
+                const auto cleanup = wil::scope_exit([&finish] { finish(); });
+                try {
+                    RunFetch(stream, *request, saveTo, calledAt);
+                } catch (const std::exception& e) {
+                    hf::Outcome failed;
+                    failed.failure = hf::Failure::Network;
+                    failed.message = e.what();
+                    stream->End(EndPayload(stream->RequestId(), failed, 0));
+                }
+            },
+            [stream, finish = finish](HttpJobFailure why) {
+                const auto cleanup = wil::scope_exit([&finish] { finish(); });
+                stream->End(EndPayload(stream->RequestId(), JobFailure(why), 0));
+            });
+    }
+
+    //==========================================================================
+    // http.requestLocalAccess：用户允许后，本页面的 http.fetch 可以访问该本机端点
+    //==========================================================================
+
+    constexpr size_t kMaxReasonChars = 200;
+
+    // 用户允许时返回 true。对话框是模态的，会重入消息循环
+    bool AskLocalAccess(HWND owner, const std::string& scope, const std::string& origin, const std::wstring& reason) {
+        const std::wstring endpoint = pfc::stringcvt::string_wide_from_utf8(origin.c_str()).get_ptr();
+        const std::wstring instruction = TR("Allow the ", "允许") + local_access::ScopeDisplayName(scope) +
+                                         TR(" to connect to ", "连接 ") + endpoint + TR("?", "？");
+        // 首选项路径用不换行空格连接，折行时整体移到下一行
+        const std::wstring content =
+            TR("Reason given by the page: ", "页面给出的理由：") + reason +
+            TR("\n\nIf you allow it, the page can send requests to this service and read the responses. "
+               "You can revoke this later in Preferences\u00A0>\u00A0Display\u00A0>\u00A0WebView2\u00A0UI.",
+               "\n\n允许后，页面可以向这个服务发送请求并读取响应。之后可在 首选项\u00A0>\u00A0显示\u00A0>\u00A0WebView2\u00A0UI 中撤销。");
+        message_dialog::Options dialog;
+        dialog.owner = owner;
+        dialog.instruction = instruction;
+        dialog.content = content;
+        dialog.buttons = {{IDYES, TR("Allow", "允许")}, {IDNO, TR("Don't allow", "不允许")}};
+        dialog.defaultButton = IDNO;
+        return message_dialog::Show(dialog) == IDYES;
+    }
+
+    api::Result<ht::RequestLocalAccessResult> HttpRequestLocalAccess(const ht::RequestLocalAccessParams& p,
+                                                                     const CallerContext& caller) {
+        const std::optional<std::string> origin = hf::LoopbackOrigin(p.origin);
+        if (!origin) {
+            return api::Fail("origin must be http or https on localhost, 127.0.0.0/8 or [::1], without a path",
+                             ApiErrorCode::INVALID_PARAMS);
+        }
+        const std::wstring reason = pfc::stringcvt::string_wide_from_utf8(p.reason.c_str()).get_ptr();
+        if (reason.size() > kMaxReasonChars) {
+            return api::Fail("reason is longer than 200 characters", ApiErrorCode::INVALID_PARAMS);
+        }
+        const std::optional<std::string> scope = ResolveCallerScope(caller);
+        if (!scope) {
+            return api::Fail("This page cannot be allowed to reach local services", ApiErrorCode::PERMISSION_DENIED);
+        }
+        ht::RequestLocalAccessResult result;
+        const std::vector<std::string> allowed = local_access::AllowedOrigins(*scope);
+        result.granted = std::find(allowed.begin(), allowed.end(), *origin) != allowed.end();
+        if (result.granted) return result;
+
+        // 对话框打开期间消息循环照常运行，同一页面或其他页面可能再次调用
+        static bool s_asking = false;
+        if (s_asking) {
+            return api::Fail("Another local access request is waiting for the user", ApiErrorCode::OPERATION_FAILED);
+        }
+        struct AskingScope {
+            AskingScope() { s_asking = true; }
+            ~AskingScope() { s_asking = false; }
+        } asking;
+        const HWND owner = caller.callerHwnd && IsWindow(caller.callerHwnd) ? GetAncestor(caller.callerHwnd, GA_ROOT)
+                                                                            : core_api::get_main_window();
+        result.granted = AskLocalAccess(owner, *scope, *origin, reason);
+        if (result.granted) local_access::Allow(*scope, *origin);
+        return result;
     }
 
     //==========================================================================
@@ -663,7 +1036,7 @@ namespace {
     api::Result<ht::AbortResult> HttpAbort(const ht::AbortParams& p) {
         ht::AbortResult result;
         result.requestId = p.requestId;
-        result.cancelled = HttpJobs::Get().Abort(p.requestId);
+        result.cancelled = HttpJobs::Get().Abort(p.requestId) || HttpJobs::Fetch().Abort(p.requestId);
         return result;
     }
 
@@ -676,10 +1049,14 @@ namespace {
             try {
                 const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
                 HttpJobs::Get().Close();
+                HttpJobs::Fetch().Close();
                 hf::Shutdown(std::chrono::seconds(2));
-                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    deadline - std::chrono::steady_clock::now());
-                if (!HttpJobs::Get().WaitIdle(std::max(left, std::chrono::milliseconds(0)))) PinThisModule();
+                const auto left = [&deadline] {
+                    return std::max(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        deadline - std::chrono::steady_clock::now()),
+                                    std::chrono::milliseconds(0));
+                };
+                if (!HttpJobs::Get().WaitIdle(left()) || !HttpJobs::Fetch().WaitIdle(left())) PinThisModule();
             } catch (...) {
             }
         }
@@ -693,10 +1070,21 @@ namespace {
 // Cancel all HTTP requests for a window (called on popup close)
 //==========================================================================
 void CancelAllHttpRequestsForWindow(const std::string& windowId) {
-    const int count = HttpJobs::Get().AbortWindow(windowId);
+    const int count = HttpJobs::Get().AbortWindow(windowId) + HttpJobs::Fetch().AbortWindow(windowId);
     if (count > 0) {
         console::printf("[HTTP] Cancelled %d pending requests for window %s", count, windowId.c_str());
     }
+}
+
+void CancelHttpFetchesForPage(HWND page) {
+    std::vector<std::string> ids;
+    for (const auto& [id, stream] : FetchStreams()) {
+        if (stream->Page() != page) continue;
+        stream->Detach();
+        ids.push_back(id);
+    }
+    // 排队中的请求要经 Abort 才会立即结束，不等名额
+    for (const auto& id : ids) HttpJobs::Fetch().Abort(id);
 }
 
 //==========================================================================
@@ -713,6 +1101,8 @@ void RegisterHttpApi() {
     api::RegisterApiDeferred("http.delete", HttpDelete);
     api::RegisterApiDeferred("http.patch", HttpPatch);
     api::RegisterApi("http.abort", HttpAbort);
+    api::RegisterApiDeferred("http.fetch", HttpFetch);
+    api::RegisterApi("http.requestLocalAccess", HttpRequestLocalAccess);
 
-    LOG("HTTP API registered (8 APIs)");
+    LOG("HTTP API registered (10 APIs)");
 }

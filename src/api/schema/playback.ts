@@ -1,4 +1,4 @@
-import type { ContentVersion, Int, ReportedPlaylistGuid, Track } from './common.js';
+import type { ContentVersion, Int, LocatedTrack, ReportedPlaylistGuid, Track } from './common.js';
 
 export interface Api {
   /**
@@ -178,11 +178,12 @@ export interface Api {
 
   /**
    * Append one file to the active playlist and play it; a playlist is created when there is
-   * none. A `|subsong:N` suffix selects a subsong of the file. When the active playlist is locked
-   * the call fails with `LOCKED`, and nothing is added or played. A path the media-root check
+   * none. A `|subsong:N` suffix selects a subsong of the file. When the active playlist blocks
+   * adding tracks, as `playlist.getLockInfo` reports, or its lock refuses them, the call fails
+   * with `LOCKED`, and nothing is added or played. A path the media-root check
    * refuses fails with `PERMISSION_DENIED`; one foobar2000 resolves to nothing fails with
    * `NOT_FOUND`, the failure carrying `path` and `subsong`.
-   * @zh 追加单个文件至活动播放列表并立即播放；无活动列表时自动创建。支持以 `|subsong:N` 后缀指定子曲目序号。若活动列表已锁定，以 `LOCKED` 失败且不修改列表或起播。路径未通过媒体根安全检查时以 `PERMISSION_DENIED` 失败；若宿主无法解析为有效曲目，以 `NOT_FOUND` 失败（附带 `path` 与 `subsong`）。
+   * @zh 追加单个文件至活动播放列表并立即播放；无活动列表时自动创建。支持以 `|subsong:N` 后缀指定子曲目序号。若活动列表拦下添加曲目（见 `playlist.getLockInfo`）或其锁拒绝加入，以 `LOCKED` 失败且不修改列表或起播。路径未通过媒体根安全检查时以 `PERMISSION_DENIED` 失败；若宿主无法解析为有效曲目，以 `NOT_FOUND` 失败（附带 `path` 与 `subsong`）。
    * @effect write
    */
   playPath(params: PlayPathParams): PlayPathResult;
@@ -193,9 +194,11 @@ export interface Api {
    * successful call reports; when every entry is dropped the call fails with `INVALID_PARAMS`.
    * Each remaining path becomes a track as written: folders and playlist files are not expanded
    * and the file is not opened, so a missing file is added too. When no track can be made the
-   * call fails with `NOT_FOUND`. When the active playlist is locked the call fails with `LOCKED`,
-   * and nothing is cleared, added or played.
-   * @zh 批量添加文件至活动播放列表并起播其中一首。非字符串或未通过媒体根检查的项被跳过并计入 `skippedPaths`（仅成功响应包含此项）；全部项被跳过时以 `INVALID_PARAMS` 失败。其余路径按字面添加为曲目（不展开目录或播放列表文件，亦不校验文件是否存在）。若无法生成任何曲目以 `NOT_FOUND` 失败。活动列表锁定则以 `LOCKED` 失败，不执行任何清空、添加或播放。
+   * call fails with `NOT_FOUND`. When the active playlist blocks the change, as
+   * `playlist.getLockInfo` reports (adding tracks, and with `replace` removing them too), the call
+   * fails with `LOCKED` and nothing is cleared, added or played. A lock that refuses the clear or
+   * the tracks also fails the call with `LOCKED`, and nothing is played.
+   * @zh 批量添加文件至活动播放列表并起播其中一首。非字符串或未通过媒体根检查的项被跳过并计入 `skippedPaths`（仅成功响应包含此项）；全部项被跳过时以 `INVALID_PARAMS` 失败。其余路径按字面添加为曲目（不展开目录或播放列表文件，亦不校验文件是否存在）。若无法生成任何曲目以 `NOT_FOUND` 失败。活动列表拦下这次改动（见 `playlist.getLockInfo`：添加曲目，`replace` 时还有删除曲目）时以 `LOCKED` 失败，不执行任何清空、添加或播放。锁拒绝清空或加入时同样以 `LOCKED` 失败，不起播。
    */
   playPaths(params: PlayPathsParams): PlayPathsResult;
 
@@ -339,12 +342,13 @@ export interface Events {
 
   /**
    * A track started playing: playback began, or moved on to another track. The payload is that
-   * track, the same row `playback.getCurrentTrack` answers with. A stream that announces a new
+   * track, the same row `playback.getCurrentTrack` answers with. When the track started from a
+   * playlist row, the payload also carries that row's location. A stream that announces a new
    * title, as internet radio does, sends `playback:dynamicInfoTrack` instead.
-   * @zh 一首曲目开始播放了：播放开始，或切到了另一首。载荷就是这首曲目，与 `playback.getCurrentTrack` 应答里的曲目行相同。流报出新标题（网络电台就会这样）时发的是 `playback:dynamicInfoTrack`。
+   * @zh 一首曲目开始播放了：播放开始，或切到了另一首。载荷就是这首曲目，与 `playback.getCurrentTrack` 应答里的曲目行相同。曲目从播放列表的某一行起播时，载荷还带上这一行的位置。流报出新标题（网络电台就会这样）时发的是 `playback:dynamicInfoTrack`。
    * @delivery broadcast
    */
-  trackChanged: Track;
+  trackChanged: LocatedTrack;
 
   /**
    * The information of the playing track changed, for example its tags were edited. The payload

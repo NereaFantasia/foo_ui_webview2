@@ -13,6 +13,7 @@
 #include "webview/dnd/CompositionDelegate.h"
 #include "webview/dnd/DndOriginPolicy.h"
 #include "webview/dnd/DndTrace.h"
+#include "webview/dnd/DragOutSource.h"
 #include "webview/dnd/DragOutTokens.h"
 #include "webview/dnd/DragSourceMarker.h"
 #include "webview/dnd/DragStartPolicy.h"
@@ -122,9 +123,10 @@ HRESULT SetGlobalFormat(IDataObject* data, CLIPFORMAT format, const void* bytes,
 }
 
 // Replaces the text formats the page used to carry the token with empty
-// strings. Once the drag goes back to WebView2 the object travels as it is, and
-// a text target would otherwise paste the token. Returns whether both formats
-// were overwritten; DecideDragStart decides what a failure costs.
+// strings. The object leaves the window as it is, whether WebView2 or the host
+// runs the drag, and a text target would otherwise paste the token. Returns
+// whether both formats were overwritten; DecideDragStart decides what a failure
+// costs.
 bool BlankTextCarrier(IDataObject* data) noexcept {
     static constexpr wchar_t kEmptyWide[] = L"";
     static constexpr char kEmptyNarrow[] = "";
@@ -380,7 +382,7 @@ bool DndRegistrar::RegisterChained(HWND hostHwnd, WebViewHost* host, uint64_t ge
     IDropTarget* innerRaw = inner.get();
     auto delegate = std::make_unique<ChainedDelegate>(target, std::move(inner));
     wil::com_ptr<DropTargetBridge> bridge;
-    bridge.attach(new DropTargetBridge(target, std::move(delegate), std::move(sink)));
+    bridge.attach(new DropTargetBridge(target, std::move(delegate), std::move(sink), hostHwnd));
 
     // Step 4: free the window so it can take our target. On failure the window
     // still carries the original registration and the protective reference is
@@ -532,17 +534,13 @@ HRESULT DndRegistrar::OnDragStarting(ICoreWebView2DragStartingEventArgs* args) n
                                         paths)) {
             stage = DragOutStage::TokenRejected;
         } else {
-            // The token was good. WebView2 runs the drag itself: its data object
-            // takes the file list and the event goes back to the default
-            // handling, which draws the drag image and runs the OLE loop on this
-            // thread as it does for every page drag.
+            // The token was good. The file list goes into WebView2's data
+            // object, which already holds the page's drag image and data, and
+            // the host runs the drag over it (StartHostDrag).
             //
-            // The effects on offer come from the page's
-            // dataTransfer.effectAllowed and cannot be narrowed from here, so
-            // they are checked instead. With CF_HDROP on board a MOVE is carried
-            // out by the target, which relocates the user's files; attaching
-            // the list only to an exact COPY is the only place that can be
-            // prevented.
+            // The page's dataTransfer.effectAllowed is still checked, although
+            // the host's drag offers COPY alone: anything wider is refused with
+            // INVALID_PARAMS, as dnd.applyDragToken documents.
             DWORD allowedEffects = 0;
             if (FAILED(args->get_AllowedDropEffects(&allowedEffects)) ||
                 !DragOutMaskIsCopyOnly(allowedEffects)) {
@@ -562,18 +560,65 @@ HRESULT DndRegistrar::OnDragStarting(ICoreWebView2DragStartingEventArgs* args) n
             DndTrace(std::string("[dnd] dragStarting carrier=1 stage=") +
                      std::to_string(static_cast<int>(stage)) +
                      " blanked=" + (carrierBlanked ? "1" : "0") +
-                     " handBack=" + (verdict.handBack ? "1" : "0") +
+                     " action=" + std::to_string(static_cast<int>(verdict.action)) +
                      " code=" + (verdict.failureCode ? verdict.failureCode : "-"));
         }
         if (verdict.failureCode) {
             EmitDragFailed(verdict.failureCode, verdict.error);
         }
-        if (verdict.handBack) {
+        switch (verdict.action) {
+        case DragStartAction::HandBack:
             args->put_Handled(FALSE);
+            break;
+        case DragStartAction::HostDrag:
+            StartHostDrag(args, std::move(data));
+            break;
+        case DragStartAction::Cancel:
+            break;
         }
         return S_OK;
     } catch (...) {
         return S_OK;
+    }
+}
+
+void DndRegistrar::StartHostDrag(ICoreWebView2DragStartingEventArgs* args,
+                                 wil::com_ptr<IDataObject> data) {
+    // The deferral keeps the page's own drag open until the host's drag ends,
+    // so the page sees dragend when the drop happens. Without one the drag goes
+    // back to WebView2, which still delivers the files to shell targets.
+    wil::com_ptr<ICoreWebView2Deferral> deferral;
+    if (FAILED(args->GetDeferral(&deferral)) || !deferral) {
+        args->put_Handled(FALSE);
+        return;
+    }
+
+    // The modal drag loop runs after this handler returns, so WebView2 is not
+    // left inside its event dispatch for the length of the drag. The bridge is
+    // captured rather than this: the registrar may be torn down mid-drag, and a
+    // bridge that has begun shutting down drops the event.
+    try {
+        fb2k::inMainThread([bridge = bridge_, data = std::move(data), deferral] {
+            try {
+                const DWORD effect = RunDragOut(data.get());
+                if (bridge) {
+                    // Sent before the deferral completes. Chromium ends the
+                    // page's drag with dropEffect none whatever the outcome, and
+                    // the bridge script copies this result into dragend when it
+                    // arrives first.
+                    api::dnd::DragCompletedPayload payload;
+                    payload.result = effect == DROPEFFECT_COPY ? "copy" : "none";
+                    bridge->EmitDragCompleted(payload);
+                }
+            } catch (...) {
+                // Allocation failure while reporting: the page's dragend still
+                // ends the drag.
+            }
+            deferral->Complete();
+        });
+    } catch (...) {
+        args->put_Handled(FALSE);
+        deferral->Complete();
     }
 }
 

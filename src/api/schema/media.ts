@@ -35,6 +35,43 @@ export interface Api {
    * @effect read
    */
   getContainerInfo(params: MediaPathParams): GetContainerInfoResult;
+
+  /**
+   * Read one text subtitle track of a local MP4 or Matroska file as a complete subtitle
+   * file in its own format, timed on the container timeline like chapter starts.
+   * Matroska S_TEXT/UTF8 yields srt; S_TEXT/ASS, S_TEXT/SSA and the older S_ASS and S_SSA yield ass; WebVTT tracks
+   * yield vtt with cue text and timing only. MP4 tx3g (mov_text) yields srt.
+   * A Matroska track is read by scanning the whole file, which can take seconds for large
+   * files; the scan keeps every text track of the file for later calls. Entries that are
+   * not valid UTF-8 are skipped. Paths follow getStreamUrl; requires a trusted HTTP(S)
+   * document. A missing track, or one that is not a subtitle, fails with NOT_FOUND.
+   * Bitmap subtitles, other codecs, and zlib-compressed or encrypted Matroska tracks fail
+   * with NOT_SUPPORTED. Malformed containers, text over 16 MiB and IO errors fail with
+   * OPERATION_FAILED.
+   * @zh 把本地 MP4 或 Matroska 文件中的一条文本字幕轨读成该格式的完整字幕文件（时间以容器时间轴为准，与章节起点相同；Matroska 的 S_TEXT/UTF8 得到 srt，S_TEXT/ASS、S_TEXT/SSA 与早期的 S_ASS、S_SSA 得到 ass，WebVTT 轨得到只含正文与时间的 vtt；MP4 的 tx3g（mov_text）得到 srt；Matroska 轨需要扫描整个文件，大文件可能耗时数秒，扫描结果保留该文件的全部文本轨供后续调用；不是合法 UTF-8 的条目略过；路径规则与 getStreamUrl 一致，要求可信 HTTP(S) 文档环境；轨道不存在或不是字幕轨返回 NOT_FOUND；位图字幕、其他编码、zlib 压缩或加密的 Matroska 轨返回 NOT_SUPPORTED；容器损坏、文本超过 16 MiB 或 IO 错误返回 OPERATION_FAILED）
+   * @experimental
+   * @effect read
+   */
+  readSubtitleTrack(params: ReadSubtitleTrackParams): ReadSubtitleTrackResult;
+
+  /**
+   * List the keyframes of a video track in a local MP4 or Matroska file, with what a
+   * WebCodecs VideoDecoder needs to decode each one on its own. Read a keyframe's bytes
+   * through a getStreamUrl URL with a closed Range; a frame over 2 MiB takes several
+   * requests. MP4 times include composition offsets and the edit list's start shift.
+   * A Matroska track is located through Cues; a file without Cues is scanned whole,
+   * which can take seconds for large files. Over 20000 keyframes are thinned to one per
+   * equal share of the duration. The index is cached per file. Paths follow
+   * getStreamUrl; requires a trusted HTTP(S) document. A missing track, or one that is
+   * not video, fails with NOT_FOUND. Unrecognized containers, fragmented MP4, tracks
+   * with several sample descriptions or without a codecs value, and Matroska tracks with
+   * content encoding or laced blocks fail with NOT_SUPPORTED. Malformed containers and
+   * IO errors fail with OPERATION_FAILED.
+   * @zh 列出本地 MP4 或 Matroska 文件中一条视频轨的关键帧，并给出 WebCodecs VideoDecoder 单独解码每一帧所需的配置（关键帧数据经 getStreamUrl 地址按闭区间 Range 读取，超过 2 MiB 的帧要分多次请求；MP4 的时间计入显示时间偏移与编辑列表的起点平移；Matroska 轨按 Cues 定位，没有 Cues 的文件要扫描整个文件，大文件可能耗时数秒；关键帧超过 20000 个时按时长等分抽稀，每份保留一个；索引按文件缓存；路径规则与 getStreamUrl 一致，要求可信 HTTP(S) 文档环境；轨道不存在或不是视频轨返回 NOT_FOUND；不识别的容器、分片 MP4、有多个样本描述或没有 codecs 值的轨道、带内容编码或使用 lacing 的 Matroska 轨返回 NOT_SUPPORTED；容器损坏或 IO 错误返回 OPERATION_FAILED）
+   * @experimental
+   * @effect read
+   */
+  getKeyframes(params: GetKeyframesParams): GetKeyframesResult;
 }
 
 interface MediaPathParams {
@@ -45,6 +82,65 @@ interface MediaPathParams {
    * @security MediaRead
    */
   path: string;
+}
+
+interface ReadSubtitleTrackParams {
+  /**
+   * Local container path; a subsong suffix is stripped before file access.
+   * @zh 本地容器路径（访问文件前去掉子曲目后缀）
+   * @minLength 1
+   * @security MediaRead
+   */
+  path: string;
+  /**
+   * Track id from getContainerInfo.
+   * @zh getContainerInfo 返回的轨道 id
+   * @minLength 1
+   */
+  trackId: string;
+}
+
+interface ReadSubtitleTrackResult {
+  /** Format of text. @zh text 的字幕格式 */
+  format: 'srt' | 'ass' | 'vtt';
+  /** The complete subtitle file. @zh 完整的字幕文件文本 */
+  text: string;
+}
+
+interface GetKeyframesParams {
+  /**
+   * Local container path; a subsong suffix is stripped before file access.
+   * @zh 本地容器路径（访问文件前去掉子曲目后缀）
+   * @minLength 1
+   * @security MediaRead
+   */
+  path: string;
+  /**
+   * Track id from getContainerInfo; the first video track when omitted.
+   * @zh getContainerInfo 返回的轨道 id，省略时取第一条视频轨
+   * @minLength 1
+   */
+  trackId?: string;
+}
+
+interface GetKeyframesResult {
+  /** Track the keyframes belong to. @zh 关键帧所属的轨道 id */
+  trackId: string;
+  /** RFC 6381 codecs value, for VideoDecoderConfig.codec. @zh RFC 6381 codecs 字符串，用作 VideoDecoderConfig.codec */
+  codec: string;
+  /** Base64 of the avcC, hvcC or av1C record, for VideoDecoderConfig.description; absent for other codecs. @zh avcC、hvcC 或 av1C 记录的 Base64，用作 VideoDecoderConfig.description；其他编码没有此字段 */
+  description?: string;
+  /** Keyframes in presentation order. @zh 按显示时间排序的关键帧 */
+  keyframes: VideoKeyframe[];
+}
+
+interface VideoKeyframe {
+  /** Presentation time on the container timeline, in seconds. @zh 容器时间轴上的显示时间（单位秒） */
+  time: number;
+  /** Byte offset of the frame data in the file. @zh 帧数据在文件中的字节偏移 */
+  offset: Int;
+  /** Frame data length in bytes. @zh 帧数据的字节数 */
+  size: Int;
 }
 
 interface GetStreamUrlResult {
@@ -142,17 +238,17 @@ interface ContainerTrack {
   rotation?: number;
   /** Declared or average frame rate, in frames per second; not a VFR maximum. @zh 声明帧率或平均帧率（单位 fps，不表示可变帧率峰值） */
   frameRate?: number;
-  /** Declared average bit rate in bits per second. @zh 声明的平均码率（单位 bit/s） */
+  /** Average bit rate in bits per second; the declared value, or for an MP4 video track without one, total sample size divided by track duration. @zh 平均码率（单位 bit/s）；取容器声明的值，MP4 视频轨未声明时按样本总字节数除以轨道时长算出 */
   bitrate?: Int;
   /** Declared sample precision in bits. @zh 声明的采样精度（单位 bit） */
   bitDepth?: Int;
-  /** Colour primaries identifier from the container or codec configuration. @zh 容器或编码配置中的色彩原色标识 */
+  /** Colour primaries identifier; the container's value, otherwise the codec configuration's, including the VUI of an H.264 or HEVC sequence parameter set. @zh 色彩原色标识；取容器的值，容器未声明时取编码配置的值（含 H.264、HEVC 序列参数集的 VUI） */
   colorPrimaries?: Int;
-  /** Transfer characteristic identifier, including HDR transfer functions. @zh 传递特性标识（含 HDR 传递函数） */
+  /** Transfer characteristic identifier, including HDR transfer functions; sourced like colorPrimaries. @zh 传递特性标识（含 HDR 传递函数），来源规则同 colorPrimaries */
   colorTransfer?: Int;
-  /** Matrix coefficients identifier. @zh 矩阵系数标识 */
+  /** Matrix coefficients identifier; sourced like colorPrimaries. @zh 矩阵系数标识，来源规则同 colorPrimaries */
   colorMatrix?: Int;
-  /** Full-range video flag when explicitly present. @zh 视频全范围标记（显式存在时提供） */
+  /** Full-range video flag when explicitly present; sourced like colorPrimaries. @zh 视频全范围标记（显式存在时提供），来源规则同 colorPrimaries */
   fullRange?: boolean;
   /** Audio sampling frequency in hertz. @zh 音频采样频率（单位 Hz） */
   sampleRate?: number;

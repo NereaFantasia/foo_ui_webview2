@@ -260,9 +260,12 @@ void WebViewPrefsDeveloperInstance::CreateControls(HWND hwnd) {
     // 这里让文字照常进框，Apply 时由 ParsePort 判失败并给范围提示，与 URL 框同一套反馈。
     create(L"EDIT", WS_EX_CLIENTEDGE, L"", WS_TABSTOP | ES_LEFT | ES_AUTOHSCROLL, IDC_EDIT_CDP_PORT);
     createNote(IDC_STATIC_CDP_NOTE,
-        TR("Port 1024 to 65535, default 9222. Changes to the switch or port take effect after a restart. "
+        TR("While it is on, any program on this computer can run script in any page, including reading the "
+           "credentials that page saved. "
+           "Port 1024 to 65535, default 9222. Changes to the switch or port take effect after a restart. "
            "If you change the port, update the MCP server's port setting too "
            "(FB2K_CDP_PORT).",
+           "开启后，本机任何程序都能在任意页面中执行脚本，包括读取该页面保存的凭据。"
            "端口范围为 1024 到 65535，默认 9222。开关或端口的修改均在重启后生效。"
            "修改端口时，也需更新 MCP 服务器的端口设置（FB2K_CDP_PORT）。"));
 

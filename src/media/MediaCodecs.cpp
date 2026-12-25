@@ -4,10 +4,12 @@
 #endif
 #include "media/MediaCodecs.h"
 
+#include <algorithm>
 #include <array>
 #include <iomanip>
 #include <iterator>
 #include <sstream>
+#include <vector>
 
 namespace media::detail {
 namespace {
@@ -202,19 +204,209 @@ void ReadEsds(api::media::ContainerTrack& track, View data) {
     }
 }
 
+// 序列参数集的位读取器。读过末尾后 ok() 为假，调用方丢弃整个参数集，不抛异常
+class SpsBits {
+public:
+    // 去掉防竞争字节 0x000003 后按 RBSP 读取
+    explicit SpsBits(View payload) {
+        unsigned zeros = 0;
+        for (const auto byte : payload) {
+            if (zeros >= 2 && byte == 3) { zeros = 0; continue; }
+            zeros = byte == 0 ? zeros + 1 : 0;
+            data_.push_back(byte);
+        }
+    }
+
+    bool ok() const { return ok_; }
+
+    std::uint32_t Read(unsigned count) {
+        std::uint32_t value = 0;
+        for (unsigned index = 0; index < count; ++index) {
+            if (offset_ >= data_.size() * 8) { ok_ = false; return 0; }
+            value = (value << 1) | ((data_[offset_ / 8] >> (7 - offset_ % 8)) & 1);
+            ++offset_;
+        }
+        return value;
+    }
+
+    void Skip(std::size_t count) {
+        if (count > data_.size() * 8 - offset_) ok_ = false;
+        else offset_ += count;
+    }
+
+    std::uint32_t Ue() {
+        unsigned zeros = 0;
+        while (ok_ && Read(1) == 0) {
+            if (++zeros > 31) { ok_ = false; return 0; }
+        }
+        return zeros ? (1u << zeros) - 1 + Read(zeros) : 0;
+    }
+
+    std::int64_t Se() {
+        const std::int64_t code = Ue();
+        return (code & 1) ? (code + 1) / 2 : -(code / 2);
+    }
+
+private:
+    Bytes data_;
+    std::size_t offset_ = 0;
+    bool ok_ = true;
+};
+
+struct VideoSignal {
+    std::optional<std::int64_t> primaries;
+    std::optional<std::int64_t> transfer;
+    std::optional<std::int64_t> matrix;
+    std::optional<bool> fullRange;
+};
+
+// H.264 附录 E.1.1 与 HEVC 附录 E.2.1 的 VUI 在色彩描述之前语法相同
+std::optional<VideoSignal> ReadVuiSignal(SpsBits& bits) {
+    if (bits.Read(1) && bits.Read(8) == 255) bits.Read(32);
+    if (bits.Read(1)) bits.Read(1);
+    VideoSignal signal;
+    if (bits.Read(1)) {
+        bits.Read(3);
+        signal.fullRange = bits.Read(1) != 0;
+        if (bits.Read(1)) {
+            signal.primaries = bits.Read(8);
+            signal.transfer = bits.Read(8);
+            signal.matrix = bits.Read(8);
+        }
+    }
+    if (!bits.ok()) return std::nullopt;
+    return signal;
+}
+
+std::optional<VideoSignal> ReadAvcSignal(View nal) {
+    if (nal.empty() || (nal[0] & 31) != 7) return std::nullopt;
+    SpsBits bits(nal.subspan(1));
+    const auto profile = bits.Read(8);
+    bits.Read(16);
+    bits.Ue();
+    static constexpr std::array<std::uint32_t, 13> chromaProfiles = {100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135};
+    if (std::ranges::find(chromaProfiles, profile) != chromaProfiles.end()) {
+        const auto chroma = bits.Ue();
+        if (chroma == 3) bits.Read(1);
+        bits.Ue(); bits.Ue(); bits.Read(1);
+        if (bits.Read(1)) {
+            for (unsigned list = 0; list < (chroma != 3 ? 8u : 12u) && bits.ok(); ++list) {
+                if (!bits.Read(1)) continue;
+                // scaling_list() 在 nextScale 为 0 后不再读取 delta_scale
+                std::int64_t last = 8, next = 8;
+                for (unsigned index = 0; index < (list < 6 ? 16u : 64u) && next != 0 && bits.ok(); ++index) {
+                    next = ((last + bits.Se()) % 256 + 256) % 256;
+                    if (next != 0) last = next;
+                }
+            }
+        }
+    }
+    bits.Ue();
+    const auto orderType = bits.Ue();
+    if (orderType == 0) bits.Ue();
+    else if (orderType == 1) {
+        bits.Read(1); bits.Se(); bits.Se();
+        const auto cycle = bits.Ue();
+        for (std::uint32_t index = 0; index < cycle && bits.ok(); ++index) bits.Se();
+    }
+    bits.Ue(); bits.Read(1); bits.Ue(); bits.Ue();
+    if (!bits.Read(1)) bits.Read(1);
+    bits.Read(1);
+    if (bits.Read(1)) { bits.Ue(); bits.Ue(); bits.Ue(); bits.Ue(); }
+    if (!bits.Read(1) || !bits.ok()) return std::nullopt;
+    return ReadVuiSignal(bits);
+}
+
+void SkipHevcScalingLists(SpsBits& bits) {
+    for (unsigned size = 0; size < 4; ++size) {
+        for (unsigned matrix = 0; matrix < 6 && bits.ok(); matrix += size == 3 ? 3 : 1) {
+            if (!bits.Read(1)) { bits.Ue(); continue; }
+            if (size > 1) bits.Se();
+            for (unsigned index = 0; index < std::min(64u, 1u << (4 + (size << 1))) && bits.ok(); ++index) bits.Se();
+        }
+    }
+}
+
+std::optional<VideoSignal> ReadHevcSignal(View nal) {
+    if (nal.size() < 2 || ((nal[0] >> 1) & 63) != 33) return std::nullopt;
+    SpsBits bits(nal.subspan(2));
+    bits.Read(4);
+    const auto subLayers = bits.Read(3);
+    bits.Read(1);
+    // profile_tier_level()：通用部分 96 位，每个子层的档次 88 位、级别 8 位
+    bits.Skip(96);
+    std::array<bool, 8> profiles{}, levels{};
+    for (unsigned layer = 0; layer < subLayers; ++layer) { profiles[layer] = bits.Read(1); levels[layer] = bits.Read(1); }
+    if (subLayers > 0) bits.Skip(2 * (8 - subLayers));
+    for (unsigned layer = 0; layer < subLayers; ++layer) {
+        if (profiles[layer]) bits.Skip(88);
+        if (levels[layer]) bits.Skip(8);
+    }
+    bits.Ue();
+    if (bits.Ue() == 3) bits.Read(1);
+    bits.Ue(); bits.Ue();
+    if (bits.Read(1)) { bits.Ue(); bits.Ue(); bits.Ue(); bits.Ue(); }
+    bits.Ue(); bits.Ue();
+    const auto orderBits = bits.Ue() + 4;
+    if (orderBits > 16) return std::nullopt;
+    for (unsigned layer = bits.Read(1) ? 0 : subLayers; layer <= subLayers; ++layer) { bits.Ue(); bits.Ue(); bits.Ue(); }
+    for (unsigned index = 0; index < 6; ++index) bits.Ue();
+    if (bits.Read(1) && bits.Read(1)) SkipHevcScalingLists(bits);
+    bits.Read(2);
+    if (bits.Read(1)) { bits.Read(8); bits.Ue(); bits.Ue(); bits.Read(1); }
+    const auto sets = bits.Ue();
+    if (sets > 64) return std::nullopt;
+    // st_ref_pic_set() 的帧间预测按上一组的 NumDeltaPocs 读取
+    std::vector<std::uint32_t> deltas;
+    for (std::uint32_t set = 0; set < sets && bits.ok(); ++set) {
+        if (set != 0 && bits.Read(1)) {
+            bits.Read(1); bits.Ue();
+            std::uint32_t count = 0;
+            for (std::uint32_t index = 0; index <= deltas[set - 1]; ++index) {
+                if (bits.Read(1) || bits.Read(1)) ++count;
+            }
+            deltas.push_back(count);
+        } else {
+            const auto negative = bits.Ue(), positive = bits.Ue();
+            if (negative > 16 || positive > 16) return std::nullopt;
+            for (std::uint32_t index = 0; index < negative + positive; ++index) { bits.Ue(); bits.Read(1); }
+            deltas.push_back(negative + positive);
+        }
+    }
+    if (bits.Read(1)) {
+        const auto count = bits.Ue();
+        if (count > 32) return std::nullopt;
+        for (std::uint32_t index = 0; index < count; ++index) { bits.Read(orderBits); bits.Read(1); }
+    }
+    bits.Read(2);
+    if (!bits.Read(1) || !bits.ok()) return std::nullopt;
+    return ReadVuiSignal(bits);
+}
+
+void ApplySignal(api::media::ContainerTrack& track, const std::optional<VideoSignal>& signal) {
+    if (!signal) return;
+    if (!track.colorPrimaries.has_value()) track.colorPrimaries = signal->primaries;
+    if (!track.colorTransfer.has_value()) track.colorTransfer = signal->transfer;
+    if (!track.colorMatrix.has_value()) track.colorMatrix = signal->matrix;
+    if (!track.fullRange.has_value()) track.fullRange = signal->fullRange;
+}
+
 void ReadAvc(api::media::ContainerTrack& track, View data) {
     Require(data.size() >= 7, "Truncated AVC configuration");
     if (data[0] != 1) return;
     std::size_t cursor = 6;
     const auto nals = [data, &cursor](unsigned count) {
+        std::optional<View> first;
         for (unsigned index = 0; index < count; ++index) {
             const auto size = Unsigned(data, cursor, 2);
             cursor += 2;
             Require(size <= data.size() - cursor, "Truncated AVC parameter set");
+            if (!first) first = data.subspan(cursor, static_cast<std::size_t>(size));
             cursor += static_cast<std::size_t>(size);
         }
+        return first;
     };
-    nals(data[5] & 31);
+    const auto sequenceSet = nals(data[5] & 31);
     Require(cursor < data.size(), "Missing AVC picture parameter set count");
     const auto pictureSets = data[cursor];
     ++cursor;
@@ -222,22 +414,27 @@ void ReadAvc(api::media::ContainerTrack& track, View data) {
     if (track.codec == "avc1" || track.codec == "avc2" || track.codec == "avc3" || track.codec == "avc4") {
         track.codecs = track.codec + "." + Hex(Unsigned(data, 1, 3), 6);
     }
+    if (sequenceSet) ApplySignal(track, ReadAvcSignal(*sequenceSet));
 }
 
 void ReadHevc(api::media::ContainerTrack& track, View data) {
     Require(data.size() >= 23, "Truncated HEVC configuration");
     if (data[0] != 1 || (track.codec != "hvc1" && track.codec != "hev1")) return;
     std::size_t cursor = 23;
+    std::optional<View> sequenceSet;
     for (unsigned array = 0; array < data[22]; ++array) {
         const auto count = Unsigned(data, cursor + 1, 2);
+        const bool sequence = (data[cursor] & 63) == 33;
         cursor += 3;
         for (std::uint64_t index = 0; index < count; ++index) {
             const auto size = Unsigned(data, cursor, 2);
             cursor += 2;
             Require(size <= data.size() - cursor, "Truncated HEVC parameter set");
+            if (sequence && !sequenceSet) sequenceSet = data.subspan(cursor, static_cast<std::size_t>(size));
             cursor += static_cast<std::size_t>(size);
         }
     }
+    if (sequenceSet) ApplySignal(track, ReadHevcSignal(*sequenceSet));
     // HEVC 的 codecs 字符串按相反位序表示 compatibility flags，不能直接输出 hvcC 原整数。
     std::uint32_t compatibility = static_cast<std::uint32_t>(Unsigned(data, 2, 4));
     std::uint32_t reversed = 0;
@@ -273,7 +470,8 @@ void ReadVp(api::media::ContainerTrack& track, View data) {
     Require(Unsigned(data, 10, 2) <= data.size() - 12, "Truncated VP initialization data");
     track.codecs = track.codec + "." + Decimal(data[4]) + "." + Decimal(data[5]) + "." + Decimal(depth)
         + "." + Decimal((data[6] >> 1) & 7) + "." + Decimal(data[7]) + "." + Decimal(data[8]) + "." + Decimal(data[9]) + "." + Decimal(data[6] & 1);
-    track.bitDepth = depth; track.colorPrimaries = data[7]; track.colorTransfer = data[8]; track.colorMatrix = data[9]; track.fullRange = (data[6] & 1) != 0;
+    track.bitDepth = depth;
+    ApplySignal(track, VideoSignal{data[7], data[8], data[9], (data[6] & 1) != 0});
 }
 
 } // namespace
@@ -297,6 +495,8 @@ void ReadMatroskaCodec(api::media::ContainerTrack& track, View privateData) {
         ReadCodecConfiguration(configured, kind, privateData);
         track.codecs = configured.codecs;
         if (!track.bitDepth.has_value()) track.bitDepth = configured.bitDepth;
+        track.colorPrimaries = configured.colorPrimaries; track.colorTransfer = configured.colorTransfer;
+        track.colorMatrix = configured.colorMatrix; track.fullRange = configured.fullRange;
     } else if (track.codec == "A_AAC") {
         if (!privateData.empty()) ApplyAudioConfiguration(track, privateData);
     } else if (track.codec == "A_OPUS") track.codecs = "opus";

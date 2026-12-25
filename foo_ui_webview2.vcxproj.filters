@@ -60,6 +60,18 @@
     <ResourceCompile Include="src\foo_ui_webview2.rc">
       <Filter>src</Filter>
     </ResourceCompile>
+    <ClCompile Include="src\settings\LocalAccessConfig.cpp">
+      <Filter>src\settings</Filter>
+    </ClCompile>
+    <ClCompile Include="src\settings\CredentialStore.cpp">
+      <Filter>src\settings</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\CredentialVault.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\CredentialApi.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
     <ClCompile Include="src\settings\WindowStateConfig.cpp">
       <Filter>src\settings</Filter>
     </ClCompile>
@@ -70,6 +82,9 @@
       <Filter>src\prefs</Filter>
     </ClCompile>
     <ClCompile Include="src\prefs\PreferencesTemplateActions.cpp">
+      <Filter>src\prefs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\prefs\ThemeInstallPrompt.cpp">
       <Filter>src\prefs</Filter>
     </ClCompile>
     <ClCompile Include="src\prefs\ApiInventoryWindow.cpp">
@@ -96,6 +111,9 @@
     <ClCompile Include="src\ui\BackgroundService.cpp">
       <Filter>src\ui</Filter>
     </ClCompile>
+    <ClCompile Include="src\ui\MessageDialog.cpp">
+      <Filter>src\ui</Filter>
+    </ClCompile>
     <ClCompile Include="src\ui\UiModuleSwitch.cpp">
       <Filter>src\ui</Filter>
     </ClCompile>
@@ -109,6 +127,9 @@
       <Filter>src\core</Filter>
     </ClCompile>
     <ClCompile Include="src\core\FrontendDirectoryPolicy.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\DefaultThemeSource.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
     <ClCompile Include="src\core\HttpFetch.cpp">
@@ -336,6 +357,9 @@
     <ClCompile Include="src\webview\dnd\DropEffectPolicy.cpp">
       <Filter>src\webview\dnd</Filter>
     </ClCompile>
+    <ClCompile Include="src\webview\dnd\DragOutSource.cpp">
+      <Filter>src\webview\dnd</Filter>
+    </ClCompile>
     <ClCompile Include="src\webview\dnd\DragStartPolicy.cpp">
       <Filter>src\webview\dnd</Filter>
     </ClCompile>
@@ -410,6 +434,9 @@
     <ClInclude Include="src\ui\BackgroundService.h">
       <Filter>src\ui</Filter>
     </ClInclude>
+    <ClInclude Include="src\ui\MessageDialog.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
     <ClInclude Include="src\ui\UiModuleSwitch.h">
       <Filter>src\ui</Filter>
     </ClInclude>
@@ -419,11 +446,26 @@
     <ClInclude Include="src\core\FrontendDirectoryPolicy.h">
       <Filter>src\core</Filter>
     </ClInclude>
+    <ClInclude Include="src\core\DefaultThemeSource.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
     <ClInclude Include="src\core\HttpFetch.h">
       <Filter>src\core</Filter>
     </ClInclude>
     <ClInclude Include="src\core\HttpFetchRules.h">
       <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\settings\CredentialStore.h">
+      <Filter>src\settings</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\CredentialVault.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\CredentialApi.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\generated\CredentialSchema.h">
+      <Filter>src\api</Filter>
     </ClInclude>
     <ClInclude Include="src\core\TemplateInstallPlan.h">
       <Filter>src\core</Filter>
@@ -483,6 +525,9 @@
       <Filter>src\prefs</Filter>
     </ClInclude>
     <ClInclude Include="src\prefs\PreferencesPageInternal.h">
+      <Filter>src\prefs</Filter>
+    </ClInclude>
+    <ClInclude Include="src\prefs\ThemeInstallPrompt.h">
       <Filter>src\prefs</Filter>
     </ClInclude>
     <ClInclude Include="src\prefs\PreferencesPageBase.h">
@@ -617,6 +662,9 @@
     <ClInclude Include="src\api\AsyncOperationRegistry.h">
       <Filter>src\api</Filter>
     </ClInclude>
+    <ClInclude Include="src\api\HttpJobs.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
     <ClInclude Include="src\api\AutoplaylistEditor.h">
       <Filter>src\api</Filter>
     </ClInclude>
@@ -666,6 +714,9 @@
       <Filter>src\api</Filter>
     </ClInclude>
     <ClInclude Include="src\webview\dnd\DropEffectPolicy.h">
+      <Filter>src\webview\dnd</Filter>
+    </ClInclude>
+    <ClInclude Include="src\webview\dnd\DragOutSource.h">
       <Filter>src\webview\dnd</Filter>
     </ClInclude>
     <ClInclude Include="src\webview\dnd\DragStartPolicy.h">
@@ -760,6 +811,9 @@
     <ClInclude Include="src\media\MediaService.h">
       <Filter>src\media</Filter>
     </ClInclude>
+    <ClInclude Include="src\media\HasVideoField.h">
+      <Filter>src\media</Filter>
+    </ClInclude>
     <ClInclude Include="src\media\MediaTokens.h">
       <Filter>src\media</Filter>
     </ClInclude>
@@ -790,6 +844,9 @@
     <ClCompile Include="src\media\MediaService.cpp">
       <Filter>src\media</Filter>
     </ClCompile>
+    <ClCompile Include="src\media\HasVideoField.cpp">
+      <Filter>src\media</Filter>
+    </ClCompile>
     <ClCompile Include="src\media\Mp4Container.cpp">
       <Filter>src\media</Filter>
     </ClCompile>
@@ -807,5 +864,50 @@
     <ClInclude Include="src\api\AudioStreamApi.h">
       <Filter>src\api</Filter>
     </ClInclude>
+    <ClCompile Include="src\api\DndResolveApi.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClInclude Include="src\api\DndResolveApi.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClCompile Include="src\webview\dnd\DndResolveRegistry.cpp">
+      <Filter>src\webview\dnd</Filter>
+    </ClCompile>
+    <ClInclude Include="src\webview\dnd\DndResolveRegistry.h">
+      <Filter>src\webview\dnd</Filter>
+    </ClInclude>
+    <ClCompile Include="src\webview\dnd\DndResolveService.cpp">
+      <Filter>src\webview\dnd</Filter>
+    </ClCompile>
+    <ClInclude Include="src\webview\dnd\DndResolveService.h">
+      <Filter>src\webview\dnd</Filter>
+    </ClInclude>
+    <ClCompile Include="src\webview\dnd\DndResolveNative.cpp">
+      <Filter>src\webview\dnd</Filter>
+    </ClCompile>
+    <ClInclude Include="src\webview\dnd\DndResolveNative.h">
+      <Filter>src\webview\dnd</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\api\DndCopyApi.cpp"><Filter>src\api</Filter></ClCompile>
+    <ClInclude Include="src\api\DndCopyApi.h"><Filter>src\api</Filter></ClInclude>
+    <ClCompile Include="src\webview\dnd\DndPlaylistVersions.cpp"><Filter>src\webview\dnd</Filter></ClCompile>
+    <ClInclude Include="src\webview\dnd\DndPlaylistVersions.h"><Filter>src\webview\dnd</Filter></ClInclude>
+    <ClCompile Include="src\webview\dnd\DndCopyService.cpp"><Filter>src\webview\dnd</Filter></ClCompile>
+    <ClInclude Include="src\webview\dnd\DndCopyService.h"><Filter>src\webview\dnd</Filter></ClInclude>
+    <ClCompile Include="src\webview\dnd\DndCopyNative.cpp"><Filter>src\webview\dnd</Filter></ClCompile>
+    <ClInclude Include="src\webview\dnd\DndCopyNative.h"><Filter>src\webview\dnd</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\api\DndReceiveApi.cpp"><Filter>src\api</Filter></ClCompile>
+    <ClInclude Include="src\api\DndReceiveApi.h"><Filter>src\api</Filter></ClInclude>
+    <ClCompile Include="src\webview\dnd\DndReceiveSession.cpp"><Filter>src\webview\dnd</Filter></ClCompile>
+    <ClCompile Include="src\webview\dnd\DndHoverSummary.cpp"><Filter>src\webview\dnd</Filter></ClCompile>
+    <ClInclude Include="src\webview\dnd\DndHoverSummary.h"><Filter>src\webview\dnd</Filter></ClInclude>
+    <ClInclude Include="src\webview\dnd\DndHoverClassification.h"><Filter>src\webview\dnd</Filter></ClInclude>
+    <ClInclude Include="src\webview\dnd\DndRowMove.h"><Filter>src\webview\dnd</Filter></ClInclude>
+    <ClInclude Include="src\webview\dnd\DndReceiveSession.h"><Filter>src\webview\dnd</Filter></ClInclude>
+    <ClInclude Include="src\webview\dnd\DndReceiveRegion.h"><Filter>src\webview\dnd</Filter></ClInclude>
   </ItemGroup>
 </Project>

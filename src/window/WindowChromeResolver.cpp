@@ -68,7 +68,6 @@ ResolvedWindowChromeState WindowChromeResolver::Resolve(const WindowChromeResolv
     resolved.fullscreen = snapshot.derived.fullscreen;
 
     const bool hasStandardActiveEffect = S_IsExplicitBackdropField(snapshot.standard, "activeEffect");
-    const bool hasStandardInactiveEffect = S_IsExplicitBackdropField(snapshot.standard, "inactiveEffect");
     const bool hasStandardDarkMode = S_IsExplicitBackdropField(snapshot.standard, "darkMode");
 
     if (snapshot.compatibility.legacyBackdropEffect.has_value()) {
@@ -149,10 +148,8 @@ ResolvedWindowChromeState WindowChromeResolver::Resolve(const WindowChromeResolv
         resolved.nativeFrameStrategy = WindowNativeFrameStrategy::Fullscreen;
     } else if (snapshot.derived.windowKind == WindowKind::Main && resolved.frameless) {
         resolved.nativeFrameStrategy = WindowNativeFrameStrategy::CaptionlessOverlapped;
-    } else if (!resolved.frameless) {
-        resolved.nativeFrameStrategy = WindowNativeFrameStrategy::Standard;
     } else {
-        // Popup frameless 走标准边框
+        // 有边框的窗口与无边框的 Popup 都走标准边框
         resolved.nativeFrameStrategy = WindowNativeFrameStrategy::Standard;
     }
 

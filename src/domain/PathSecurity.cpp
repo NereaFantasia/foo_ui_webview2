@@ -7,6 +7,11 @@
 #include "utils/MediaContainerPath.h"
 #include "utils/MediaReadPath.h"
 #include "utils/SubsongUtils.h"
+#include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <optional>
 
 namespace fs = std::filesystem;
 
@@ -79,6 +84,63 @@ bool PathSecurity::ValidateMediaAccess(const std::wstring& rawPath, std::wstring
         errorMsg = L"Path validation error";
         return false;
     }
+    if (core_api::is_main_thread()) return AdmitByMediaContext(t, rawPath, errorMsg);
+    return AdmitByMediaContextOnMainThread(t, rawPath, errorMsg);
+}
+
+bool PathSecurity::AdmitByMediaContextOnMainThread(const ResolvedTarget& t, const std::wstring& rawPath,
+                                                   std::wstring& errorMsg) {
+    struct Outcome {
+        bool admitted = false;
+        std::wstring errorMsg;
+    };
+    // 主线程上的回调只捕获 this 与这个共享对象，超时返回后它仍可安全地写入结果
+    struct Handoff {
+        ResolvedTarget target;
+        std::wstring rawPath;
+        std::wstring readError;
+        std::mutex mutex;
+        std::condition_variable ready;
+        std::optional<Outcome> outcome;
+    };
+    if (core_api::is_shutting_down()) {
+        errorMsg = L"Path validation unavailable: foobar2000 is shutting down";
+        return false;
+    }
+    auto handoff = std::make_shared<Handoff>();
+    handoff->target = t;
+    handoff->rawPath = rawPath;
+    handoff->readError = errorMsg;
+    fb2k::inMainThread([this, handoff]() noexcept {
+        try {
+            Outcome out{false, handoff->readError};
+            out.admitted = AdmitByMediaContext(handoff->target, handoff->rawPath, out.errorMsg);
+            {
+                std::lock_guard lock(handoff->mutex);
+                handoff->outcome = std::move(out);
+            }
+            handoff->ready.notify_one();
+        } catch (...) {
+            // 交不出结果时，后台线程等到超时后拒绝
+        }
+    });
+    // 主线程可能正忙于别的同步操作；等不到就拒绝，退出期间不再等待
+    constexpr auto kSlice = std::chrono::milliseconds(100);
+    constexpr int kSlices = 50;
+    std::unique_lock lock(handoff->mutex);
+    for (int i = 0; i < kSlices; ++i) {
+        handoff->ready.wait_for(lock, kSlice, [&handoff] { return handoff->outcome.has_value(); });
+        if (const std::optional<Outcome>& outcome = handoff->outcome; outcome.has_value()) {
+            errorMsg = outcome->errorMsg;
+            return outcome->admitted;
+        }
+        if (core_api::is_shutting_down()) break;
+    }
+    errorMsg = L"Path validation timed out waiting for the main thread";
+    return false;
+}
+
+bool PathSecurity::AdmitByMediaContext(const ResolvedTarget& t, const std::wstring& rawPath, std::wstring& errorMsg) {
     try {
         TrustQueryMemo memo;
         // 常见的媒体库路径先用原拼写与实际落点核对，只有别名未命中才探测回环共享。
@@ -140,11 +202,84 @@ bool PathSecurity::ValidateMediaWriteAccess(const std::wstring& rawPath, std::ws
 bool PathSecurity::ValidateFileWriteAccess(const std::wstring& rawPath, std::wstring& errorMsg) {
     ResolvedTarget t;
     if (!PassBasicPathSafetyChecks(rawPath, t, errorMsg)) return false;
+    return AdmitFileWrite(t, rawPath, errorMsg);
+}
+
+bool PathSecurity::ValidateFileRemoveAccess(const std::wstring& rawPath, std::wstring& errorMsg) {
+    ResolvedTarget t;
+    if (!PassBasicPathSafetyChecks(rawPath, t, errorMsg)) return false;
+    if (ContainsUserFolder(t.path)) {
+        errorMsg = L"Remove access denied: path is a user folder or contains one";
+        return false;
+    }
+    return AdmitFileWrite(t, rawPath, errorMsg);
+}
+
+std::wstring PathSecurity::TrimTrailingSeparators(std::wstring path) {
+    // 盘符根 "X:\" 的分隔符是路径本身的一部分, 只去掉更深一层的尾随分隔符
+    while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/')) path.pop_back();
+    return path;
+}
+
+bool PathSecurity::ContainsUserFolder(const std::wstring& realPath) const {
+    const std::wstring removed = TrimTrailingSeparators(realPath);
+    // 被删除或移走的路径作前缀: 用户文件夹等于它或位于它之下都算连带
+    return std::ranges::any_of(userFolders_, [&removed](const std::wstring& userFolder) {
+        return IsPathPrefixOf(removed, userFolder);
+    });
+}
+
+std::optional<std::wstring> PathSecurity::GrantablePath(const std::wstring& rawPath) {
+    if (IsVirtualOrNetworkProtocol(rawPath)) return std::nullopt;
+    ResolvedTarget t;
+    std::wstring errorMsg;
+    if (!PassBasicPathSafetyChecks(rawPath, t, errorMsg)) return std::nullopt;
+    if (IsInBlacklist(t.path)) return std::nullopt;
+    return TrimTrailingSeparators(std::move(t.path));
+}
+
+void PathSecurity::GrantPicked(HWND host, const std::string& origin, const std::wstring& rawPath,
+                               GrantAccess access, GrantExtent extent) {
+    if (!host || origin.empty()) return;
+    std::optional<std::wstring> path = GrantablePath(rawPath);
+    if (!path) return;
+    std::lock_guard lock(grantsMutex_);
+    grants_.push_back({host, origin, std::move(*path), access, extent});
+}
+
+void PathSecurity::RevokeGrants(HWND host) {
+    std::lock_guard lock(grantsMutex_);
+    std::erase_if(grants_, [host](const PathGrant& grant) { return grant.host == host; });
+}
+
+bool PathSecurity::IsGranted(HWND host, const std::string& origin, const std::wstring& rawPath, GrantNeed need) {
+    if (!host || origin.empty()) return false;
+    {
+        // 没有授权的窗口不必再解析一次路径: 级别校验被拒的调用绝大多数走这里
+        std::lock_guard lock(grantsMutex_);
+        if (std::ranges::none_of(grants_, [host](const PathGrant& grant) { return grant.host == host; })) {
+            return false;
+        }
+    }
+    const std::optional<std::wstring> path = GrantablePath(rawPath);
+    if (!path) return false;
+    if (need == GrantNeed::Remove && ContainsUserFolder(*path)) return false;
+    std::lock_guard lock(grantsMutex_);
+    return std::ranges::any_of(grants_, [&](const PathGrant& grant) {
+        if (grant.host != host || grant.origin != origin) return false;
+        if (need != GrantNeed::Read && grant.access != GrantAccess::Write) return false;
+        return grant.extent == GrantExtent::Tree ? IsPathPrefixOf(grant.path, *path)
+                                                 : _wcsicmp(grant.path.c_str(), path->c_str()) == 0;
+    });
+}
+
+bool PathSecurity::AdmitFileWrite(const ResolvedTarget& t, const std::wstring& rawPath, std::wstring& errorMsg) {
     if (IsInBlacklist(t.path)) {
         errorMsg = L"Write access denied: protected system path";
         return false;
     }
     if (IsInWriteWhitelist(t.path)) return true;
+    if (IsInUserFolder(t.path)) return true;
     try {
         TrustQueryMemo memo;
         const auto s = TrustSpellings(t, rawPath);
@@ -205,6 +340,11 @@ void PathSecurity::PushNormalized(std::vector<std::wstring>& list, const std::ws
 
 void PathSecurity::InitializeWhitelist() {
     whitelist_.clear();
+    userFolders_.clear();
+    const auto addUserFolder = [this](const std::wstring& raw) {
+        PushNormalized(whitelist_, raw);
+        PushNormalized(userFolders_, raw);
+    };
 
     // FB2K profile 目录
     PushNormalized(whitelist_, GetFoobarProfilePath());
@@ -212,23 +352,23 @@ void PathSecurity::InitializeWhitelist() {
     // 用户音乐目录
     wchar_t path[MAX_PATH];
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_MYMUSIC, nullptr, 0, path))) {
-        PushNormalized(whitelist_, path);
+        addUserFolder(path);
     }
 
     // 用户桌面 (用户常放歌的位置)
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, path))) {
-        PushNormalized(whitelist_, path);
+        addUserFolder(path);
     }
 
     // 用户文档
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, 0, path))) {
-        PushNormalized(whitelist_, path);
+        addUserFolder(path);
     }
 
     // 用户下载目录
     PWSTR downloadPath = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &downloadPath))) {
-        PushNormalized(whitelist_, downloadPath);
+        addUserFolder(downloadPath);
         CoTaskMemFree(downloadPath);
     }
 
@@ -246,19 +386,37 @@ void PathSecurity::InitializeWhitelist() {
 
     // 用户视频目录
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_MYVIDEO, nullptr, 0, path))) {
-        PushNormalized(whitelist_, path);
+        addUserFolder(path);
     }
 
     // 用户图片目录
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_MYPICTURES, nullptr, 0, path))) {
-        PushNormalized(whitelist_, path);
+        addUserFolder(path);
     }
 
     // OneDrive 目录 (很多用户在 OneDrive 同步音乐库)
     PWSTR oneDrivePath = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_SkyDrive, 0, nullptr, &oneDrivePath))) {
-        PushNormalized(whitelist_, oneDrivePath);
+        addUserFolder(oneDrivePath);
         CoTaskMemFree(oneDrivePath);
+    }
+
+    // 公共目录由本机所有账户共用。公共桌面不在内：写进去的文件会出现在每个账户的桌面上，
+    // 且非提升的进程本来就没有写权限
+    for (const KNOWNFOLDERID& id : {FOLDERID_PublicMusic, FOLDERID_PublicVideos, FOLDERID_PublicPictures,
+                                     FOLDERID_PublicDocuments, FOLDERID_PublicDownloads}) {
+        PWSTR publicPath = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &publicPath))) {
+            addUserFolder(publicPath);
+        }
+        CoTaskMemFree(publicPath);
+    }
+
+    std::wstring exePath(MAX_PATH, L'\0');
+    const DWORD exeLen = GetModuleFileNameW(nullptr, exePath.data(), MAX_PATH);
+    if (exeLen > 0 && exeLen < MAX_PATH) {
+        exePath.resize(exeLen);
+        foobarDir_ = path_canonical::ResolveToCanonicalForm(fs::path(exePath).parent_path().wstring(), systemDrive_);
     }
 }
 
@@ -633,6 +791,11 @@ bool PathSecurity::IsInWriteWhitelist(const std::wstring& realPath) {
         }
     }
     return false;
+}
+
+bool PathSecurity::IsInUserFolder(const std::wstring& realPath) {
+    if (!foobarDir_.empty() && IsPathPrefixOf(foobarDir_, realPath)) return false;
+    return IsInWhitelist(realPath);
 }
 
 bool PathSecurity::IsOnNonSystemVolume(const ResolvedTarget& t) const {

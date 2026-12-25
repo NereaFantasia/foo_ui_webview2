@@ -180,13 +180,13 @@ interface GetResult {
    */
   offset: Int;
   /**
-   * Whether entries remain after this page.
-   * @zh 当前页之后是否仍有后续选区条目
+   * Whether any handles remain after this page. Use this field to decide whether to request another page.
+   * @zh 当前页之后是否还有曲目。用此字段判断是否继续翻页
    */
   hasMore: boolean;
   /**
-   * Present, and true, only when `limit` was omitted and the selection exceeds 100.
-   * @zh 是否触发了未指定 limit 时的 100 条自动截断限制（仅在省略 limit 且总选区超过 100 条时存在且固定为 true）
+   * Present and `true` when `limit` is omitted and the selection exceeds 100 tracks, even on the last page.
+   * @zh 省略 `limit` 且选区总数超过 100 时返回 `true`，包括最后一页。其他情况下省略
    */
   truncated?: boolean;
 }

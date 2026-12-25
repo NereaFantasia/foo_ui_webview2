@@ -1,4 +1,4 @@
-import type { Int } from './common.js';
+import type { HostColours, Int } from './common.js';
 
 export interface Api {
   /**
@@ -11,9 +11,18 @@ export interface Api {
   /**
    * Change the calling panel's configuration. Only the keys below can be set from a page;
    * omitted keys keep their value. The other fields change only through the panel's dialog.
-   * @zh 更新当前调用方面板的配置项（仅允许修改声明的特定配置键，省略的键保持原值不变；模板或调试等其余字段仅支持通过面板配置对话框调整）
+   * The change is saved with the panel's configuration, as a change made in the dialog is.
+   * @zh 更新当前调用方面板的配置项（仅允许修改声明的特定配置键，省略的键保持原值不变；模板或调试等其余字段仅支持通过面板配置对话框调整）。改动与面板配置一同保存，与在配置对话框中修改相同。
    */
   setConfig(params: SetConfigParams): SetConfigResult;
+
+  /**
+   * Report the current colours of the host that holds the calling panel. On a standalone window
+   * the call fails with `NOT_FOUND`. `ui:coloursChanged` carries the same data when the colours
+   * change.
+   * @zh 获取调用方面板所在宿主的当前配色。在独立窗口中调用以 NOT_FOUND 失败。配色变更时 ui:coloursChanged 携带同样的数据
+   */
+  getColours(): GetColoursResult;
 }
 
 export interface Events {
@@ -168,4 +177,22 @@ interface SetConfigResult {
    * @zh 传入配置是否导致面板实际状态发生改变
    */
   changed: boolean;
+}
+
+interface GetColoursResult {
+  /**
+   * `dui` for a Default UI element, `cui` for a Columns UI panel.
+   * @zh 宿主类型（dui 表示 Default UI 元素，cui 表示 Columns UI 面板）
+   */
+  host: 'dui' | 'cui';
+  /**
+   * Whether the host's dark mode is on. Always `false` on Columns UI before 2.0.
+   * @zh 宿主是否处于深色模式。Columns UI 2.0 之前的版本恒为 false
+   */
+  darkMode: boolean;
+  /**
+   * The colours, each as `#RRGGBB`. Columns UI panels report the global colours.
+   * @zh 各项颜色，格式均为 #RRGGBB。Columns UI 面板报告的是全局颜色
+   */
+  colours: HostColours;
 }

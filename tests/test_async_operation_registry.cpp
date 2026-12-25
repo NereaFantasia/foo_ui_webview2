@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
@@ -15,6 +16,7 @@
 #include <vector>
 
 using fb2k_api::AsyncOperationRegistry;
+using fb2k_api::BatchProgress;
 using fb2k_api::BatchEmitScheduler;
 using fb2k_api::FormatAsyncOperationId;
 
@@ -436,6 +438,95 @@ TEST(AsyncOperationRegistryWindowScope, WindowSweepAndGlobalSweepSeeTheSameEntri
     EXPECT_EQ(registry.CancelAllForWindow("popup-a"), 1u);
     EXPECT_EQ(registry.CancelAll(), 2u);
     EXPECT_TRUE(anonymous->is_aborting());
+}
+
+TEST(ProbeCancellation, CancellationWinsBeforeTheFirstResultEvenBeforeTheSdkIsSignalled) {
+    struct Token {
+        std::function<void()> beforeSignal;
+        void abort() { beforeSignal(); }
+    };
+    AsyncOperationRegistry<Token> registry;
+    auto token = std::make_shared<Token>();
+    auto progress = std::make_shared<BatchProgress>(1);
+    ASSERT_TRUE(registry.Register("probe", token, "popup", progress));
+    bool called = false;
+    token->beforeSignal = [&] {
+        ASSERT_FALSE(called);
+        called = true;
+        EXPECT_FALSE(progress->Commit(true));
+        EXPECT_TRUE(progress->Finish());
+        EXPECT_EQ(progress->Done(), 0u);
+        EXPECT_FALSE(registry.Cancel("probe"));
+    };
+    EXPECT_TRUE(registry.Cancel("probe"));
+    EXPECT_TRUE(called);
+}
+
+TEST(ProbeCancellation, ACommittedLastResultClosesCancellationBeforeProgress) {
+    for (const bool success : {true, false}) {
+        Registry registry;
+        auto token = std::make_shared<FakeAbortToken>();
+        auto progress = std::make_shared<BatchProgress>(1);
+        ASSERT_TRUE(registry.Register("probe", token, "popup", progress));
+        ASSERT_TRUE(progress->Commit(success));
+        EXPECT_FALSE(registry.Cancel("probe"));
+        EXPECT_EQ(registry.CancelAllForWindow("popup"), 0u);
+        EXPECT_EQ(registry.CancelAll(), 0u);
+        EXPECT_FALSE(token->is_aborting());
+        EXPECT_FALSE(progress->Finish());
+        EXPECT_EQ(progress->SuccessCount(), success ? 1u : 0u);
+        EXPECT_EQ(progress->FailureCount(), success ? 0u : 1u);
+        EXPECT_TRUE(registry.Remove("probe"));
+    }
+}
+
+TEST(ProbeCancellation, CancellingFromAFullProgressBatchOnlyStopsOutstandingWork) {
+    constexpr size_t batch = BatchEmitScheduler::kDefaultFlushCount;
+    for (const size_t total : {batch, batch + 1}) {
+        Registry registry;
+        auto progress = std::make_shared<BatchProgress>(total);
+        ASSERT_TRUE(registry.Register("probe", std::make_shared<FakeAbortToken>(), "popup", progress));
+        for (size_t i = 0; i < batch; ++i) {
+            ASSERT_TRUE(progress->Commit(i != 0));
+        }
+        EXPECT_EQ(registry.Cancel("probe"), total > batch);
+        if (total > batch) {
+            EXPECT_FALSE(progress->Commit(false));
+        }
+        EXPECT_EQ(progress->Finish(), total > batch);
+        EXPECT_EQ(progress->Done(), batch);
+        EXPECT_EQ(progress->SuccessCount(), batch - 1);
+        EXPECT_EQ(progress->FailureCount(), 1u);
+        EXPECT_FALSE(registry.Cancel("probe"));
+    }
+}
+
+TEST(ProbeCancellation, WindowAndShutdownCancellationPreserveEarlierResults) {
+    for (const bool shutdown : {true, false}) {
+        Registry registry;
+        auto progress = std::make_shared<BatchProgress>(2);
+        ASSERT_TRUE(registry.Register("probe", std::make_shared<FakeAbortToken>(), "popup", progress));
+        ASSERT_TRUE(progress->Commit(false));
+        EXPECT_EQ(shutdown ? registry.CancelAll() : registry.CancelAllForWindow("popup"), 1u);
+        EXPECT_TRUE(registry.Cancel("probe"));
+        EXPECT_FALSE(progress->Commit(true));
+        EXPECT_TRUE(progress->Finish());
+        EXPECT_EQ(progress->SuccessCount(), 0u);
+        EXPECT_EQ(progress->FailureCount(), 1u);
+        EXPECT_FALSE(registry.Cancel("probe"));
+    }
+}
+
+TEST(ProbeCancellation, AnInterruptedReadAndAnUnexpectedWorkerFailureHaveDifferentOutcomes) {
+    for (const bool interrupted : {true, false}) {
+        Registry registry;
+        auto progress = std::make_shared<BatchProgress>(2);
+        ASSERT_TRUE(registry.Register("probe", std::make_shared<FakeAbortToken>(), "popup", progress));
+        ASSERT_TRUE(progress->Commit(true));
+        EXPECT_EQ(progress->Finish(interrupted), interrupted);
+        EXPECT_EQ(progress->Done(), 1u);
+        EXPECT_FALSE(registry.Cancel("probe"));
+    }
 }
 
 // ===========================================================================

@@ -38,7 +38,8 @@ Bytes MovieHeader(std::uint32_t scale = 1000, std::uint32_t duration = 2500) {
     return Box("mvhd", data);
 }
 Bytes Movie(const Bytes& payload, int width = 4) { return Box("moov", Join({MovieHeader(), payload}), width); }
-Bytes Track(std::string_view handler, std::string_view codec, const Bytes& extensions = {}, bool rotated = false, const Bytes& extraSample = {}, std::uint32_t id = 7, const Bytes& sampleHeader = {}) {
+Bytes Track(std::string_view handler, std::string_view codec, const Bytes& extensions = {}, bool rotated = false, const Bytes& extraSample = {}, std::uint32_t id = 7, const Bytes& sampleHeader = {},
+    const Bytes& sampleTables = {}) {
     Bytes tkhd(84);
     Put(tkhd, 12, id, 4);
     Put(tkhd, 40, rotated ? 0 : 65536, 4);
@@ -58,7 +59,7 @@ Bytes Track(std::string_view handler, std::string_view codec, const Bytes& exten
     if (!sampleHeader.empty()) sample = sampleHeader;
     Append(sample, extensions);
     return Box("trak", Join({Box("tkhd", tkhd), Box("mdia", Join({Box("mdhd", mdhd), Box("hdlr", hdlr),
-        Box("minf", Box("stbl", Box("stsd", Join({Number(0, 4), Number(extraSample.empty() ? 1 : 2, 4), Box(codec, sample), extraSample}))))}))}));
+        Box("minf", Box("stbl", Join({Box("stsd", Join({Number(0, 4), Number(extraSample.empty() ? 1 : 2, 4), Box(codec, sample), extraSample})), sampleTables})))}))}));
 }
 Bytes Ebml(std::uint32_t id, const Bytes& payload) {
     std::size_t idSize = id > 0xffffff ? 4 : id > 0xffff ? 3 : id > 0xff ? 2 : 1;
@@ -507,16 +508,17 @@ Bytes Concat(const std::vector<Bytes>& parts) {
     return out;
 }
 Bytes TextTrackSample(const Bytes& text) { return Join({Number(text.size(), 2), text}); }
-Bytes ChapterTrack(std::uint32_t id, const std::vector<std::uint32_t>& durations, const std::vector<Bytes>& samples, std::uint64_t chunk) {
+Bytes ChapterTrack(std::uint32_t id, const std::vector<std::uint32_t>& durations, const std::vector<Bytes>& samples, std::uint64_t chunk,
+    std::string_view handlerType = "text", std::string_view codec = "text") {
     Bytes tkhd(84), mdhd(24), hdlr(24);
     Put(tkhd, 12, id, 4); Put(mdhd, 12, 1000, 4); Put(mdhd, 16, 3000, 4);
-    const auto handler = Text("text");
+    const auto handler = Text(handlerType);
     std::copy(handler.begin(), handler.end(), hdlr.begin() + 8);
     Bytes stts = Join({Number(0, 4), Number(durations.size(), 4)});
     for (const auto duration : durations) Append(stts, Join({Number(1, 4), Number(duration, 4)}));
     Bytes stsz = Join({Number(0, 4), Number(0, 4), Number(samples.size(), 4)});
     for (const auto& sample : samples) Append(stsz, Number(sample.size(), 4));
-    const auto stbl = Join({Box("stsd", Join({Number(0, 4), Number(1, 4), Box("text", Bytes(8))})), Box("stts", stts),
+    const auto stbl = Join({Box("stsd", Join({Number(0, 4), Number(1, 4), Box(codec, Bytes(8))})), Box("stts", stts),
         Box("stsc", Join({Number(0, 4), Number(1, 4), Number(1, 4), Number(samples.size(), 4), Number(1, 4)})),
         Box("stsz", stsz), Box("stco", Join({Number(0, 4), Number(1, 4), Number(chunk, 4)}))});
     return Box("trak", Join({Box("tkhd", tkhd), Box("mdia", Join({Box("mdhd", mdhd), Box("hdlr", hdlr), Box("minf", Box("stbl", stbl))}))}));
@@ -672,4 +674,204 @@ TEST(MediaChapterSubsongs, LeavesSubsongsUnsetWhenAnyCheckFails) {
     auto lastOpen = make();
     lastOpen[2].end.reset();
     EXPECT_TRUE(media::AssignChapterSubsongs(lastOpen, {{1, 10.0}, {2, 10.0}, {3, 12.0}}));
+}
+
+namespace {
+// 在 RBSP 里插入防竞争字节，得到可放进配置记录的 NAL
+Bytes Escape(const Bytes& rbsp) {
+    Bytes out;
+    unsigned zeros = 0;
+    for (const auto byte : rbsp) {
+        if (zeros >= 2 && byte <= 3) { out.push_back(3); zeros = 0; }
+        out.push_back(byte);
+        zeros = byte == 0 ? zeros + 1 : 0;
+    }
+    return out;
+}
+// High 档次 SPS：带两张缩放表与 pic_order_cnt_type 1，VUI 标注 BT.709、全范围
+Bytes AvcSequenceSet() {
+    return Join({Bytes{0x67}, Escape(Bits({{100, 8}, {0, 8}, {40, 8},
+        {1, 1}, {2, 3}, {1, 1}, {1, 1}, {0, 1}, {1, 1},
+        {1, 1}, {0, 4}, {17, 5}, {1, 1}, {0xffff, 16}, {0, 6},
+        {1, 1}, {2, 3}, {0, 1}, {3, 3}, {2, 3}, {3, 3}, {3, 2},
+        {5, 5}, {0, 1}, {0, 6}, {120, 7}, {0, 6}, {68, 7},
+        {1, 1}, {1, 1}, {1, 1}, {1, 1}, {1, 1}, {1, 1}, {5, 5},
+        {1, 1}, {0, 1}, {0, 1}, {1, 1}, {5, 3}, {1, 1}, {1, 1}, {1, 8}, {1, 8}, {1, 8}, {1, 1}}))});
+}
+// Main 10 SPS：两组短期参考（第二组走帧间预测）与一项长期参考，VUI 标注 BT.2020、PQ、有限范围
+Bytes HevcSequenceSet() {
+    return Join({Bytes{0x42, 0x01}, Escape(Bits({{0, 4}, {0, 3}, {1, 1},
+        {0, 2}, {0, 1}, {2, 5}, {0x20000000, 32}, {9, 4}, {0, 32}, {0, 11}, {0, 1}, {120, 8},
+        {1, 1}, {2, 3}, {0, 10}, {1921, 11}, {0, 10}, {1081, 11}, {0, 1}, {3, 3}, {3, 3}, {5, 5},
+        {1, 1}, {5, 5}, {1, 1}, {1, 1},
+        {1, 1}, {4, 5}, {1, 1}, {4, 5}, {1, 1}, {1, 1},
+        {0, 1}, {3, 2}, {0, 1},
+        {3, 3}, {2, 3}, {1, 1}, {1, 1}, {1, 1}, {1, 1}, {0, 1}, {1, 1}, {1, 1}, {0, 1}, {1, 1},
+        {1, 1}, {2, 3}, {0x55, 8}, {1, 1}, {3, 2}, {1, 1},
+        {1, 1}, {255, 8}, {1, 16}, {1, 16}, {0, 1}, {1, 1}, {5, 3}, {0, 1}, {1, 1}, {9, 8}, {16, 8}, {9, 8}, {1, 1}}))});
+}
+Bytes AvcConfig(const Bytes& sps) { return Join({Bytes{1, 100, 0, 40, 0xff, 0xe1}, Number(sps.size(), 2), sps, Bytes{0}}); }
+Bytes HevcConfig(const Bytes& sps) {
+    Bytes header(23);
+    header[0] = 1; header[1] = 2; header[22] = 1;
+    return Join({header, Bytes{0xa1}, Number(1, 2), Number(sps.size(), 2), sps});
+}
+Bytes Nclx(std::uint16_t value, bool full) { return Box("colr", Join({Text("nclx"), Number(value, 2), Number(value, 2), Number(value, 2), Bytes{static_cast<std::uint8_t>(full ? 0x80 : 0)}})); }
+Bytes SampleSizes(std::uint32_t fixed, std::uint32_t count, const std::vector<std::uint32_t>& sizes = {}) {
+    Bytes data = Join({Number(0, 4), Number(fixed, 4), Number(count, 4)});
+    for (const auto size : sizes) Append(data, Number(size, 4));
+    return Box("stsz", data);
+}
+Bytes Bitrate(std::uint32_t average) { return Box("btrt", Join({Number(0, 4), Number(1574343, 4), Number(average, 4)})); }
+}
+
+TEST(MediaVideoSignal, SequenceParameterSetsReportVuiColourWhenTheContainerHasNone) {
+    const auto result = Inspect(Join({Ftyp(), Movie(Join({Track("vide", "avc1", Box("avcC", AvcConfig(AvcSequenceSet()))),
+        Track("vide", "hvc1", Box("hvcC", HevcConfig(HevcSequenceSet())), false, {}, 8)}))}));
+    ASSERT_EQ(result.tracks.size(), 2u);
+    const auto& avc = result.tracks[0];
+    EXPECT_EQ(avc.codecs, "avc1.640028");
+    EXPECT_EQ(avc.colorPrimaries, 1); EXPECT_EQ(avc.colorTransfer, 1); EXPECT_EQ(avc.colorMatrix, 1); EXPECT_EQ(avc.fullRange, true);
+    const auto& hevc = result.tracks[1];
+    EXPECT_EQ(hevc.colorPrimaries, 9); EXPECT_EQ(hevc.colorTransfer, 16); EXPECT_EQ(hevc.colorMatrix, 9); EXPECT_EQ(hevc.fullRange, false);
+}
+
+TEST(MediaVideoSignal, ContainerColourWinsRegardlessOfBoxOrderAndFieldsFillIndividually) {
+    const auto hvcc = Box("hvcC", HevcConfig(HevcSequenceSet()));
+    const auto nclc = Box("colr", Join({Text("nclc"), Number(1, 2), Number(1, 2), Number(1, 2)}));
+    const auto mp4 = Inspect(Join({Ftyp(), Movie(Join({Track("vide", "hvc1", Join({Nclx(1, true), hvcc})),
+        Track("vide", "hvc1", Join({hvcc, nclc}), false, {}, 8)}))}));
+    ASSERT_EQ(mp4.tracks.size(), 2u);
+    EXPECT_EQ(mp4.tracks[0].colorTransfer, 1); EXPECT_EQ(mp4.tracks[0].fullRange, true);
+    EXPECT_EQ(mp4.tracks[1].colorTransfer, 1); EXPECT_EQ(mp4.tracks[1].colorPrimaries, 1); EXPECT_EQ(mp4.tracks[1].fullRange, false);
+
+    const auto video = Ebml(0xae, Join({UInt(0xd7, 1), UInt(0x83, 1), Str(0x86, "V_MPEGH/ISO/HEVC"), Ebml(0x63a2, HevcConfig(HevcSequenceSet())),
+        Ebml(0xe0, Join({UInt(0xb0, 1920), UInt(0xba, 1080), Ebml(0x55b0, UInt(0x55ba, 1))}))}));
+    const auto mkv = Inspect(Mkv(Join({Ebml(0x1549a966, {}), Ebml(0x1654ae6b, video)})));
+    ASSERT_EQ(mkv.tracks.size(), 1u);
+    EXPECT_EQ(mkv.tracks[0].codec, "V_MPEGH/ISO/HEVC");
+    EXPECT_EQ(mkv.tracks[0].colorTransfer, 1); EXPECT_EQ(mkv.tracks[0].colorPrimaries, 9); EXPECT_EQ(mkv.tracks[0].colorMatrix, 9);
+}
+
+TEST(MediaVideoSignal, UnreadableSequenceParameterSetOnlyOmitsColour) {
+    const auto sps = HevcSequenceSet();
+    const auto truncated = Bytes(sps.begin(), sps.begin() + 24);
+    const auto avc = AvcSequenceSet();
+    const auto result = Inspect(Join({Ftyp(), Movie(Join({Track("vide", "hvc1", Box("hvcC", HevcConfig(truncated))),
+        Track("vide", "avc1", Box("avcC", AvcConfig(Bytes(avc.begin(), avc.begin() + 6))), false, {}, 8)}))}));
+    ASSERT_TRUE(result.recognized); ASSERT_EQ(result.tracks.size(), 2u);
+    for (const auto& track : result.tracks) {
+        EXPECT_FALSE(track.colorTransfer); EXPECT_FALSE(track.colorPrimaries); EXPECT_FALSE(track.fullRange);
+        EXPECT_TRUE(track.codecs);
+    }
+}
+
+TEST(MediaBitrate, Mp4VideoWithoutDeclaredBitrateUsesTotalSampleSize) {
+    const auto result = Inspect(Join({Ftyp(), Movie(Join({
+        Track("vide", "avc1", Bitrate(0), false, {}, 7, {}, SampleSizes(0, 3, {100000, 200000, 12500})),
+        Track("vide", "avc1", {}, false, {}, 8, {}, SampleSizes(1000, 250)),
+        Track("vide", "avc1", Bitrate(800000), false, {}, 9, {}, SampleSizes(0, 3, {100000, 200000, 12500})),
+        Track("vide", "avc1", {}, false, {}, 10, {}, SampleSizes(0, 1000)),
+        Track("soun", "mp4a", {}, false, {}, 11, {}, SampleSizes(1000, 250))}))}));
+    ASSERT_TRUE(result.recognized); ASSERT_EQ(result.tracks.size(), 5u);
+    EXPECT_EQ(result.tracks[0].bitrate, 1000000);
+    EXPECT_EQ(result.tracks[1].bitrate, 800000);
+    EXPECT_EQ(result.tracks[2].bitrate, 800000);
+    EXPECT_FALSE(result.tracks[3].bitrate);
+    EXPECT_FALSE(result.tracks[4].bitrate);
+}
+
+namespace {
+media::SubtitleTracks Subtitles(const Bytes& file, std::string_view trackId) {
+    return media::ReadSubtitleTracks(file.size(), [&](std::uint64_t offset, std::size_t size) {
+        if (offset > file.size() || size > file.size() - offset) throw std::runtime_error("invalid read");
+        return Bytes(file.begin() + static_cast<std::ptrdiff_t>(offset), file.begin() + static_cast<std::ptrdiff_t>(offset + size));
+    }, trackId);
+}
+std::string UnavailableCode(const Bytes& file, std::string_view trackId) {
+    try {
+        Subtitles(file, trackId);
+    } catch (const media::TrackUnavailable& error) {
+        return error.code;
+    }
+    return "available";
+}
+Bytes BlockBody(std::uint8_t track, std::int16_t relative, std::uint8_t flags, std::string_view text) {
+    return Join({Bytes{static_cast<std::uint8_t>(0x80 | track)}, Number(static_cast<std::uint16_t>(relative), 2), Bytes{flags}, Text(text)});
+}
+Bytes SimpleBlock(std::uint8_t track, std::int16_t relative, std::string_view text, std::uint8_t flags = 0x80) {
+    return Ebml(0xa3, BlockBody(track, relative, flags, text));
+}
+Bytes BlockGroup(std::uint8_t track, std::int16_t relative, std::uint64_t duration, std::string_view text) {
+    return Ebml(0xa0, Join({Ebml(0xa1, BlockBody(track, relative, 0, text)), UInt(0x9b, duration)}));
+}
+Bytes SubtitleEntry(std::uint8_t number, std::string_view codec, const Bytes& extra = {}) {
+    return Ebml(0xae, Join({UInt(0xd7, number), UInt(0x83, 0x11), Str(0x86, codec), extra}));
+}
+Bytes Compression(std::uint64_t algorithm, std::string_view settings = {}) {
+    return Ebml(0x6d80, Ebml(0x6240, Ebml(0x5034, Join({UInt(0x4254, algorithm), settings.empty() ? Bytes{} : Ebml(0x4255, Text(settings))}))));
+}
+const std::string_view kAssHeader =
+    "[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name\nStyle: Default\n\n[Events]\n"
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
+// 视频轨 1；字幕轨 3（SRT）、4（ASS）、5（PGS）、6（zlib）、7（头部剥离）、8（交错块）、9（早期编码名 S_SSA）。时间单位为毫秒
+Bytes SubtitleMkv(bool unknownLastCluster = false) {
+    const auto video = Ebml(0xae, Join({UInt(0xd7, 1), UInt(0x83, 1), Str(0x86, "V_MPEG4/ISO/AVC"), Ebml(0xe0, Join({UInt(0xb0, 32), UInt(0xba, 24)}))}));
+    const auto tracks = Ebml(0x1654ae6b, Join({video, SubtitleEntry(3, "S_TEXT/UTF8"), SubtitleEntry(4, "S_TEXT/ASS", Ebml(0x63a2, Text(kAssHeader))),
+        SubtitleEntry(5, "S_HDMV/PGS"), SubtitleEntry(6, "S_TEXT/UTF8", Compression(0)), SubtitleEntry(7, "S_TEXT/UTF8", Compression(3, "Hel")),
+        SubtitleEntry(8, "S_TEXT/UTF8"), SubtitleEntry(9, "S_SSA", Ebml(0x63a2, Text(kAssHeader)))}));
+    const auto first = Ebml(0x1f43b675, Join({UInt(0xe7, 1000), SimpleBlock(1, 0, "frame"), BlockGroup(3, 500, 1500, "Hello\r\nWorld\r\n"),
+        SimpleBlock(3, -200, "Early"), BlockGroup(4, 0, 1000, "1,0,Default,,0,0,0,,Second"), BlockGroup(4, 100, 500, "0,0,Default,,0,0,0,,First"),
+        BlockGroup(7, 0, 1000, "lo"), SimpleBlock(8, 0, "laced", 0x82), BlockGroup(9, 0, 1000, "0,0,Default,,0,0,0,,Old")}));
+    const auto lastContent = Join({UInt(0xe7, 4000), SimpleBlock(1, 0, "frame"), BlockGroup(3, 0, 250, "Last")});
+    const auto last = unknownLastCluster ? Join({Number(0x1f43b675, 4), Bytes{0xff}, lastContent}) : Ebml(0x1f43b675, lastContent);
+    return Mkv(Join({Ebml(0x1549a966, UInt(0x2ad7b1, 1000000)), tracks, first, last}));
+}
+}
+
+TEST(MediaSubtitles, MatroskaTextTracksBecomeSrtAndAssOnTheContainerTimeline) {
+    for (const bool unknown : {false, true}) {
+        SCOPED_TRACE(unknown);
+        const auto tracks = Subtitles(SubtitleMkv(unknown), "3");
+        ASSERT_TRUE(tracks.contains("3"));
+        EXPECT_EQ(tracks.at("3").format, "srt");
+        EXPECT_EQ(tracks.at("3").text,
+            "1\n00:00:00,800 --> 00:00:01,500\nEarly\n\n"
+            "2\n00:00:01,500 --> 00:00:03,000\nHello\r\nWorld\n\n"
+            "3\n00:00:04,000 --> 00:00:04,250\nLast\n\n");
+        ASSERT_TRUE(tracks.contains("4"));
+        EXPECT_EQ(tracks.at("4").format, "ass");
+        EXPECT_EQ(tracks.at("4").text, std::string(kAssHeader) +
+            "Dialogue: 0,0:00:01.10,0:00:01.60,Default,,0,0,0,,First\n"
+            "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Second\n");
+        ASSERT_TRUE(tracks.contains("7"));
+        EXPECT_EQ(tracks.at("7").text, "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n");
+        ASSERT_TRUE(tracks.contains("9"));
+        EXPECT_EQ(tracks.at("9").text, std::string(kAssHeader) + "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Old\n");
+        EXPECT_FALSE(tracks.contains("5")); EXPECT_FALSE(tracks.contains("6")); EXPECT_FALSE(tracks.contains("8"));
+    }
+}
+
+TEST(MediaSubtitles, UnavailableTracksFailBeforeScanningWithTheirOwnCode) {
+    const auto file = SubtitleMkv();
+    EXPECT_EQ(UnavailableCode(file, "1"), "NOT_FOUND");
+    EXPECT_EQ(UnavailableCode(file, "99"), "NOT_FOUND");
+    EXPECT_EQ(UnavailableCode(file, "5"), "NOT_SUPPORTED");
+    EXPECT_EQ(UnavailableCode(file, "6"), "NOT_SUPPORTED");
+    EXPECT_THROW(Subtitles(file, "8"), media::ContainerError);
+    EXPECT_EQ(UnavailableCode(Text("not a media file"), "1"), "NOT_FOUND");
+}
+
+TEST(MediaSubtitles, Mp4Tx3gSamplesBecomeSrtAndEmptySamplesAreGaps) {
+    const auto ftyp = Ftyp();
+    const std::vector<Bytes> samples{TextTrackSample(Text("A")), TextTrackSample({}), TextTrackSample(Text("B"))};
+    const auto movie = Box("moov", Join({MovieHeader(1000, 3000), Track("soun", "mp4a", {}, false, {}, 1),
+        ChapterTrack(2, {500, 1000, 1500}, samples, ftyp.size() + 8, "sbtl", "tx3g"), ChapterTrack(3, {3000}, {TextTrackSample(Text("Q"))}, ftyp.size() + 8)}));
+    const auto file = Join({ftyp, Box("mdat", Concat(samples)), movie});
+    const auto tracks = Subtitles(file, "2");
+    ASSERT_TRUE(tracks.contains("2"));
+    EXPECT_EQ(tracks.at("2").format, "srt");
+    EXPECT_EQ(tracks.at("2").text, "1\n00:00:00,000 --> 00:00:00,500\nA\n\n2\n00:00:01,500 --> 00:00:03,000\nB\n\n");
+    EXPECT_EQ(UnavailableCode(file, "1"), "NOT_FOUND");
+    EXPECT_EQ(UnavailableCode(file, "3"), "NOT_SUPPORTED");
 }

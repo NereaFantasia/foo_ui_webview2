@@ -68,6 +68,7 @@ protected:
 
     // Columns UI 的全局背景色（colour_background）。
     COLORREF QueryHostBackground() override;
+    bool QueryHostColours(api::common::HostColourScheme& out) override;
 
 private:
     static constexpr wchar_t CLASS_NAME[] = L"WebViewCuiPanel";
@@ -83,7 +84,8 @@ private:
         WebViewCuiPanel& m_owner;
     };
 
-    // 背景色变了：宿主窗口重绘，WebView 的不透明底色跟上。不依赖页面是否就绪。
+    // 宿主配色变更后调用：重绘宿主窗口并更新 WebView 的不透明底色，这两步不依赖页面是否就绪。
+    // 页面就绪时再发 ui:coloursChanged
     void OnHostColoursChanged();
     void RegisterColourListener();
     void UnregisterColourListener();

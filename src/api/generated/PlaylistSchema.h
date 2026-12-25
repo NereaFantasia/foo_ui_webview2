@@ -38,6 +38,8 @@ struct ReorderPlaylistsResult;
 struct ReorderPlaylistsParams;
 struct UndoParams;
 struct RedoParams;
+struct GetUndoStateResult;
+struct GetUndoStateParams;
 struct IsAutoplaylistResult;
 struct IsAutoplaylistParams;
 struct CreateAutoplaylistResult;
@@ -62,6 +64,8 @@ struct GetLockInfoResult;
 struct GetLockInfoParams;
 struct IsLockedResult;
 struct IsLockedParams;
+struct LockParams;
+struct UnlockParams;
 struct PlaylistColumnDefinition;
 struct GetAvailableColumnsResult;
 struct GetAvailableColumnsParams;
@@ -128,6 +132,7 @@ struct ReorderedPayload;
 struct ActivatedPayload;
 struct RenamedPayload;
 struct LockChangedPayload;
+struct UndoStateChangedPayload;
 struct AutoplaylistUIResultPayload;
 struct AutoplaylistConfigChangedPayload;
 struct DefaultFormatChangedPayload;
@@ -154,6 +159,8 @@ inline json ToJson(const ReorderPlaylistsResult& v);
 inline bool FromJson(const json& j, ReorderPlaylistsParams& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, UndoParams& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, RedoParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const GetUndoStateResult& v);
+inline bool FromJson(const json& j, GetUndoStateParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const IsAutoplaylistResult& v);
 inline bool FromJson(const json& j, IsAutoplaylistParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const CreateAutoplaylistResult& v);
@@ -178,6 +185,8 @@ inline json ToJson(const GetLockInfoResult& v);
 inline bool FromJson(const json& j, GetLockInfoParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const IsLockedResult& v);
 inline bool FromJson(const json& j, IsLockedParams& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, LockParams& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, UnlockParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const PlaylistColumnDefinition& v);
 inline json ToJson(const GetAvailableColumnsResult& v);
 inline bool FromJson(const json& j, GetAvailableColumnsParams& out, std::string& error, const std::string& where = {});
@@ -244,6 +253,7 @@ inline json ToJson(const ReorderedPayload& v);
 inline json ToJson(const ActivatedPayload& v);
 inline json ToJson(const RenamedPayload& v);
 inline json ToJson(const LockChangedPayload& v);
+inline json ToJson(const UndoStateChangedPayload& v);
 inline json ToJson(const AutoplaylistUIResultPayload& v);
 inline json ToJson(const AutoplaylistConfigChangedPayload& v);
 inline json ToJson(const DefaultFormatChangedPayload& v);
@@ -274,7 +284,7 @@ inline bool FromJson(const json& j, GetCountParams&, std::string& error, const s
 }
 
 struct PlaylistInfo {
-    static constexpr std::array<std::string_view, 8> kFields{{"index", "guid", "name", "trackCount", "isActive", "isPlaying", "isLocked", "isAutoplaylist"}};
+    static constexpr std::array<std::string_view, 9> kFields{{"index", "guid", "name", "trackCount", "isActive", "isPlaying", "isLocked", "canReorder", "isAutoplaylist"}};
 
     std::int64_t index{};
     std::string guid{};
@@ -283,6 +293,7 @@ struct PlaylistInfo {
     bool isActive{};
     bool isPlaying{};
     bool isLocked{};
+    bool canReorder{};
     bool isAutoplaylist{};
 };
 
@@ -295,6 +306,7 @@ inline json ToJson(const PlaylistInfo& v) {
     api::results::Put(j, "isActive", v.isActive);
     api::results::Put(j, "isPlaying", v.isPlaying);
     api::results::Put(j, "isLocked", v.isLocked);
+    api::results::Put(j, "canReorder", v.canReorder);
     api::results::Put(j, "isAutoplaylist", v.isAutoplaylist);
     return j;
 }
@@ -326,7 +338,7 @@ inline bool FromJson(const json& j, GetAllParams&, std::string& error, const std
 }
 
 struct GetActiveResult {
-    static constexpr std::array<std::string_view, 9> kFields{{"found", "index", "guid", "name", "trackCount", "isActive", "isPlaying", "isLocked", "duration"}};
+    static constexpr std::array<std::string_view, 10> kFields{{"found", "index", "guid", "name", "trackCount", "isActive", "isPlaying", "isLocked", "canReorder", "duration"}};
 
     bool found{};
     std::optional<std::int64_t> index{};
@@ -336,6 +348,7 @@ struct GetActiveResult {
     std::optional<bool> isActive{};
     std::optional<bool> isPlaying{};
     std::optional<bool> isLocked{};
+    std::optional<bool> canReorder{};
     std::optional<double> duration{};
 };
 
@@ -349,6 +362,7 @@ inline json ToJson(const GetActiveResult& v) {
     api::results::Put(j, "isActive", v.isActive);
     api::results::Put(j, "isPlaying", v.isPlaying);
     api::results::Put(j, "isLocked", v.isLocked);
+    api::results::Put(j, "canReorder", v.canReorder);
     api::results::Put(j, "duration", v.duration);
     return j;
 }
@@ -384,7 +398,7 @@ inline bool FromJson(const json& j, SetActiveParams& out, std::string& error, co
 }
 
 struct GetPlayingResult {
-    static constexpr std::array<std::string_view, 9> kFields{{"found", "index", "guid", "name", "trackCount", "isActive", "isPlaying", "isLocked", "duration"}};
+    static constexpr std::array<std::string_view, 10> kFields{{"found", "index", "guid", "name", "trackCount", "isActive", "isPlaying", "isLocked", "canReorder", "duration"}};
 
     bool found{};
     std::optional<std::int64_t> index{};
@@ -394,6 +408,7 @@ struct GetPlayingResult {
     std::optional<bool> isActive{};
     std::optional<bool> isPlaying{};
     std::optional<bool> isLocked{};
+    std::optional<bool> canReorder{};
     std::optional<double> duration{};
 };
 
@@ -407,6 +422,7 @@ inline json ToJson(const GetPlayingResult& v) {
     api::results::Put(j, "isActive", v.isActive);
     api::results::Put(j, "isPlaying", v.isPlaying);
     api::results::Put(j, "isLocked", v.isLocked);
+    api::results::Put(j, "canReorder", v.canReorder);
     api::results::Put(j, "duration", v.duration);
     return j;
 }
@@ -631,6 +647,42 @@ struct RedoParams {
 };
 
 inline bool FromJson(const json& j, RedoParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"playlist", "playlistGuid"})
+        && r.Optional("playlist", out.playlist)
+        && r.Range("playlist", out.playlist, std::optional<std::int64_t>(0), std::nullopt)
+        && r.Optional("playlistGuid", out.playlistGuid);
+}
+
+struct GetUndoStateResult {
+    static constexpr std::array<std::string_view, 4> kFields{{"playlist", "playlistGuid", "canUndo", "canRedo"}};
+
+    std::int64_t playlist{};
+    std::string playlistGuid{};
+    bool canUndo{};
+    bool canRedo{};
+};
+
+inline json ToJson(const GetUndoStateResult& v) {
+    json j = json::object();
+    api::results::Put(j, "playlist", v.playlist);
+    api::results::Put(j, "playlistGuid", v.playlistGuid);
+    api::results::Put(j, "canUndo", v.canUndo);
+    api::results::Put(j, "canRedo", v.canRedo);
+    return j;
+}
+
+struct GetUndoStateParams {
+    static constexpr const char* kMethod = "playlist.getUndoState";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetUndoStateResult;
+
+    std::optional<std::int64_t> playlist{};
+    std::optional<std::string> playlistGuid{};
+};
+
+inline bool FromJson(const json& j, GetUndoStateParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
         && r.OnlyKeys({"playlist", "playlistGuid"})
@@ -1046,11 +1098,14 @@ inline bool FromJson(const json& j, ShowAutoplaylistUIParams& out, std::string& 
 }
 
 struct GetLockInfoResult {
-    static constexpr std::array<std::string_view, 3> kFields{{"playlist", "playlistGuid", "isLocked"}};
+    static constexpr std::array<std::string_view, 6> kFields{{"playlist", "playlistGuid", "isLocked", "canReorder", "blockedOperations", "pageLock"}};
 
     std::int64_t playlist{};
     std::string playlistGuid{};
     bool isLocked{};
+    bool canReorder{};
+    std::vector<std::string> blockedOperations{};
+    bool pageLock{};
 };
 
 inline json ToJson(const GetLockInfoResult& v) {
@@ -1058,6 +1113,9 @@ inline json ToJson(const GetLockInfoResult& v) {
     api::results::Put(j, "playlist", v.playlist);
     api::results::Put(j, "playlistGuid", v.playlistGuid);
     api::results::Put(j, "isLocked", v.isLocked);
+    api::results::Put(j, "canReorder", v.canReorder);
+    api::results::Put(j, "blockedOperations", v.blockedOperations);
+    api::results::Put(j, "pageLock", v.pageLock);
     return j;
 }
 
@@ -1101,6 +1159,45 @@ struct IsLockedParams {
 };
 
 inline bool FromJson(const json& j, IsLockedParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"playlist", "playlistGuid"})
+        && r.Optional("playlist", out.playlist)
+        && r.Range("playlist", out.playlist, std::optional<std::int64_t>(0), std::nullopt)
+        && r.Optional("playlistGuid", out.playlistGuid);
+}
+
+struct LockParams {
+    static constexpr const char* kMethod = "playlist.lock";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = void;
+
+    std::optional<std::int64_t> playlist{};
+    std::optional<std::string> playlistGuid{};
+    std::optional<std::vector<std::string>> operations{};
+};
+
+inline bool FromJson(const json& j, LockParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"playlist", "playlistGuid", "operations"})
+        && r.Optional("playlist", out.playlist)
+        && r.Range("playlist", out.playlist, std::optional<std::int64_t>(0), std::nullopt)
+        && r.Optional("playlistGuid", out.playlistGuid)
+        && r.Optional("operations", out.operations)
+        && r.MinItems("operations", out.operations, 1);
+}
+
+struct UnlockParams {
+    static constexpr const char* kMethod = "playlist.unlock";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = void;
+
+    std::optional<std::int64_t> playlist{};
+    std::optional<std::string> playlistGuid{};
+};
+
+inline bool FromJson(const json& j, UnlockParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
         && r.OnlyKeys({"playlist", "playlistGuid"})
@@ -1666,12 +1763,15 @@ struct InsertTracksParams {
     std::int64_t position = 0;
     std::vector<json> handles{};
     std::optional<std::string> expectedVersion{};
+    bool clearSelection = false;
+    bool selectInserted = false;
+    bool focusInserted = false;
 };
 
 inline bool FromJson(const json& j, InsertTracksParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"playlist", "playlistGuid", "position", "handles", "expectedVersion"})
+        && r.OnlyKeys({"playlist", "playlistGuid", "position", "handles", "expectedVersion", "clearSelection", "selectInserted", "focusInserted"})
         && r.Optional("playlist", out.playlist)
         && r.Range("playlist", out.playlist, std::optional<std::int64_t>(0), std::nullopt)
         && r.Optional("playlistGuid", out.playlistGuid)
@@ -1679,7 +1779,10 @@ inline bool FromJson(const json& j, InsertTracksParams& out, std::string& error,
         && r.Range("position", out.position, std::optional<std::int64_t>(0), std::nullopt)
         && r.Required("handles", out.handles)
         && r.MinItems("handles", out.handles, 1)
-        && r.Optional("expectedVersion", out.expectedVersion);
+        && r.Optional("expectedVersion", out.expectedVersion)
+        && r.Optional("clearSelection", out.clearSelection)
+        && r.Optional("selectInserted", out.selectInserted)
+        && r.Optional("focusInserted", out.focusInserted);
 }
 
 struct AddPathsResult {
@@ -1759,17 +1862,23 @@ struct AddHandlesParams {
     std::optional<std::int64_t> playlist{};
     std::optional<std::string> playlistGuid{};
     std::vector<json> handles{};
+    bool clearSelection = false;
+    bool selectInserted = false;
+    bool focusInserted = false;
 };
 
 inline bool FromJson(const json& j, AddHandlesParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"playlist", "playlistGuid", "handles"})
+        && r.OnlyKeys({"playlist", "playlistGuid", "handles", "clearSelection", "selectInserted", "focusInserted"})
         && r.Optional("playlist", out.playlist)
         && r.Range("playlist", out.playlist, std::optional<std::int64_t>(0), std::nullopt)
         && r.Optional("playlistGuid", out.playlistGuid)
         && r.Required("handles", out.handles)
-        && r.MinItems("handles", out.handles, 1);
+        && r.MinItems("handles", out.handles, 1)
+        && r.Optional("clearSelection", out.clearSelection)
+        && r.Optional("selectInserted", out.selectInserted)
+        && r.Optional("focusInserted", out.focusInserted);
 }
 
 struct AddPathsSequentialResult {
@@ -2481,6 +2590,24 @@ inline json ToJson(const LockChangedPayload& v) {
     return j;
 }
 
+struct UndoStateChangedPayload {
+    static constexpr std::array<std::string_view, 4> kFields{{"playlist", "playlistGuid", "canUndo", "canRedo"}};
+
+    std::int64_t playlist{};
+    std::string playlistGuid{};
+    bool canUndo{};
+    bool canRedo{};
+};
+
+inline json ToJson(const UndoStateChangedPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "playlist", v.playlist);
+    api::results::Put(j, "playlistGuid", v.playlistGuid);
+    api::results::Put(j, "canUndo", v.canUndo);
+    api::results::Put(j, "canRedo", v.canRedo);
+    return j;
+}
+
 struct AutoplaylistUIResultPayload {
     static constexpr std::array<std::string_view, 6> kFields{{"operationId", "playlistGuid", "success", "error", "code", "reason"}};
 
@@ -2622,6 +2749,12 @@ struct LockChanged {
     static constexpr const char* kName = "playlist:lockChanged";
     static constexpr bool kCustomName = false;
     using Payload = LockChangedPayload;
+};
+
+struct UndoStateChanged {
+    static constexpr const char* kName = "playlist:undoStateChanged";
+    static constexpr bool kCustomName = false;
+    using Payload = UndoStateChangedPayload;
 };
 
 struct AutoplaylistUIResult {

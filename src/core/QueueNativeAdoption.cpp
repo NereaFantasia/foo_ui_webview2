@@ -496,6 +496,13 @@ void QueueManager::TidyNativeRestoreLists() {
     try { TidyTerminalLists(); } catch (...) {}
 }
 
+bool QueueManager::OwnsPlaylist(size_t index) const {
+    if (index == pfc::infinite_size) return false;
+    if (index == GetShadowPlaylistIndex()) return true;
+    const std::string guid = ListGuid(index);
+    return !guid.empty() && g_terminalLocks.contains(guid);
+}
+
 api::Result<js::AdoptNativeResult> QueueManager::SessionAdoptNative(const js::AdoptNativeParams& params,
                                                                    const CallerContext& caller) {
     SessionEventScope flush{*this};

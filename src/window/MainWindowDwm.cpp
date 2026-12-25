@@ -446,17 +446,11 @@ void MainWindow::SetFrameless(bool frameless) {
 }
 
 bool MainWindow::ShouldRouteToDwmDefWindowProc(UINT msg) const {
-    // WM_NCHITTEST 始终不路由给 DwmDefWindowProc（由 OnNcHitTest 自行处理）
-    if (msg == WM_NCHITTEST) return false;
-
-    // Bootstrap 和 SteadyState 阶段均全量路由给 DwmDefWindowProc。
-    // v1.1.19 验证结论：DwmDefWindowProc 全量路由是三大键不可见的前提条件。
-    // 三大键的视觉由 WS_SYSMENU 移除消除（DWM 按钮 overlay 依赖 WS_SYSMENU），
-    // DwmDefWindowProc 负责将 NC 消息在 DWM composited 管线内部消化，
-    // 阻止 DefWindowProcW 介入 NC 绘制。
-    // 若将 WM_NCACTIVATE 等从路由中移除，DefWindowProcW 会尝试自行绘制
-    // NC 装饰，导致三大键 overlay 残影。
-    return true;
+    // WM_NCHITTEST 由 OnNcHitTest 处理，其余消息一律交给 DwmDefWindowProc。
+    // DwmDefWindowProc 在 DWM 合成管线内消化非客户区消息，DefWindowProcW 因此不绘制非客户区装饰。
+    // 标题栏的最小化、最大化与关闭按钮靠移除 WS_SYSMENU 隐藏，DWM 的按钮覆盖层依赖这个样式。
+    // WM_NCACTIVATE 等消息不交给 DwmDefWindowProc 时，DefWindowProcW 会自行绘制装饰，留下按钮覆盖层的残影
+    return msg != WM_NCHITTEST;
 }
 
 void MainWindow::ApplyFramelessState(bool frameless) {

@@ -6,10 +6,12 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <winhttp.h>
+#include <wil/resource.h>
 
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -80,10 +82,18 @@ Outcome Fail(Failure failure, std::string message) {
 
 // ---- 进程级状态 ----
 
+struct KeyedSession {
+    HINTERNET session = nullptr;
+    int users = 0;
+    Clock::time_point lastUsed;
+};
+
 struct State {
     std::mutex mutex;
     std::condition_variable idle;
     HINTERNET session = nullptr;
+    // 带用户名的请求各用一个会话：NTLM 与 Negotiate 认证的是连接，共用连接池会把已认证的连接交给别人
+    std::map<std::string, KeyedSession> keyed;
     bool shuttingDown = false;
     std::unordered_multiset<CancelSource*> active;
 };
@@ -127,19 +137,86 @@ private:
     bool entered_;
 };
 
+HINTERNET OpenSession() {
+    HINTERNET session = WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                                    WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+    if (session) {
+        // 旧系统不认识的选项以 ERROR_WINHTTP_INVALID_OPTION 失败，不影响使用
+        DWORD on = TRUE;
+        WinHttpSetOption(session, WINHTTP_OPTION_ASSURED_NON_BLOCKING_CALLBACKS, &on, sizeof on);
+        WinHttpSetOption(session, WINHTTP_OPTION_DISABLE_GLOBAL_POOLING, &on, sizeof on);
+    }
+    return session;
+}
+
 HINTERNET Session() {
     State& g = Global();
     std::lock_guard lock(g.mutex);
     if (g.session || g.shuttingDown) return g.session;
-    g.session = WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
-                            WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
-    if (g.session) {
-        // 旧系统不认识的选项以 ERROR_WINHTTP_INVALID_OPTION 失败，不影响使用
-        DWORD on = TRUE;
-        WinHttpSetOption(g.session, WINHTTP_OPTION_ASSURED_NON_BLOCKING_CALLBACKS, &on, sizeof on);
-        WinHttpSetOption(g.session, WINHTTP_OPTION_DISABLE_GLOBAL_POOLING, &on, sizeof on);
-    }
+    g.session = OpenSession();
     return g.session;
+}
+
+constexpr auto kKeyedSessionIdle = std::chrono::minutes(5);
+
+// 一次请求期间占用的会话。键为空时用共享会话
+// ponytail: 闲置的带键会话只在下次取用与 Shutdown 时关闭，可能比 5 分钟多留一阵；要准时关闭时加定时器
+class SessionLease {
+public:
+    explicit SessionLease(std::string key) : key_(std::move(key)) {}
+    SessionLease(const SessionLease&) = delete;
+    SessionLease& operator=(const SessionLease&) = delete;
+    ~SessionLease() {
+        if (key_.empty() || !session_) return;
+        try {
+            State& g = Global();
+            std::lock_guard lock(g.mutex);
+            if (const auto it = g.keyed.find(key_); it != g.keyed.end()) {
+                --it->second.users;
+                it->second.lastUsed = Clock::now();
+            }
+        } catch (...) {
+        }
+    }
+
+    HINTERNET Get() {
+        if (session_) return session_;
+        if (key_.empty()) return session_ = Session();
+        State& g = Global();
+        std::lock_guard lock(g.mutex);
+        if (g.shuttingDown) return nullptr;
+        const auto now = Clock::now();
+        for (auto it = g.keyed.begin(); it != g.keyed.end();) {
+            if (it->second.users == 0 && now - it->second.lastUsed > kKeyedSessionIdle) {
+                WinHttpCloseHandle(it->second.session);
+                it = g.keyed.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        KeyedSession& entry = g.keyed[key_];
+        if (!entry.session) entry.session = OpenSession();
+        if (!entry.session) {
+            g.keyed.erase(key_);
+            return nullptr;
+        }
+        ++entry.users;
+        session_ = entry.session;
+        return session_;
+    }
+
+private:
+    std::string key_;
+    HINTERNET session_ = nullptr;
+};
+
+// Negotiate、NTLM、Digest、Basic 依次优先（设计稿 §8.4）
+DWORD PickAuthScheme(DWORD supported) {
+    for (const DWORD scheme : {WINHTTP_AUTH_SCHEME_NEGOTIATE, WINHTTP_AUTH_SCHEME_NTLM, WINHTTP_AUTH_SCHEME_DIGEST,
+                               WINHTTP_AUTH_SCHEME_BASIC}) {
+        if (supported & scheme) return scheme;
+    }
+    return 0;
 }
 
 // ---- 地址 ----
@@ -197,7 +274,9 @@ struct Call {
     std::atomic<bool> sending{false};
     std::atomic<Clock::rep> sendingAt{0};
     std::atomic<bool> addressRejected{false};
-    const std::function<bool(const IpAddress&)>* allowAddress = nullptr;
+    const std::function<bool(const IpAddress&, std::string_view)>* allowAddress = nullptr;
+    // 这一跳的 URL，在打开请求句柄之前写入
+    std::string url;
     // 以下三项由回调写入，工作线程在 done 有信号之后读取
     DWORD error = 0;
     DWORD available = 0;
@@ -235,7 +314,7 @@ void RejectAddress(Call& call) noexcept {
 // “地址被拒”。这个通知不带端口，也解析不出时交给发送前的核对
 void CheckConnectingAddress(Call& call, HINTERNET request, const wchar_t* text) {
     IpAddress ip;
-    if (text && ParseIp(text, ip) && !(*call.allowAddress)(ip) && !ViaProxy(request)) RejectAddress(call);
+    if (text && ParseIp(text, ip) && !(*call.allowAddress)(ip, call.url) && !ViaProxy(request)) RejectAddress(call);
 }
 
 // 这是请求头发出前最后一个能看到对端地址的回调。查不到地址时同样拒绝
@@ -245,7 +324,7 @@ void CheckConnectedAddress(Call& call, HINTERNET request) {
     DWORD size = sizeof info;
     IpAddress ip;
     if (WinHttpQueryOption(request, WINHTTP_OPTION_CONNECTION_INFO, &info, &size) &&
-        ToIp(reinterpret_cast<const sockaddr*>(&info.RemoteAddress), ip) && (*call.allowAddress)(ip)) {
+        ToIp(reinterpret_cast<const sockaddr*>(&info.RemoteAddress), ip) && (*call.allowAddress)(ip, call.url)) {
         return;
     }
     if (!ViaProxy(request)) RejectAddress(call);
@@ -386,8 +465,8 @@ std::optional<Outcome> ParseTarget(const std::string& url, Target& target) {
 
 // URL 主机的预检：localhost 与 IP 字面量直接核对，其余主机名解析后逐个核对。
 // 解析失败不算失败：只能走代理的网络里本机常常解析不了外网域名，直连时则由连接后的核对把关
-std::optional<Outcome> CheckHost(const std::wstring& host, const Request& request, const CancelSource& cancel,
-                                 Clock::time_point deadline) {
+std::optional<Outcome> CheckHost(const std::wstring& host, std::string_view url, const Request& request,
+                                 const CancelSource& cancel, Clock::time_point deadline) {
     if (!request.allowAddress) return std::nullopt;
     const Outcome rejected = Fail(Failure::AddressRejected, "Address not allowed");
 
@@ -395,9 +474,9 @@ std::optional<Outcome> CheckHost(const std::wstring& host, const Request& reques
     if (IsLocalhostName(Narrow(host))) {
         ip.bytes[0] = 127;
         ip.bytes[3] = 1;
-        return request.allowAddress(ip) ? std::nullopt : std::optional(rejected);
+        return request.allowAddress(ip, url) ? std::nullopt : std::optional(rejected);
     }
-    if (ParseIp(host, ip)) return request.allowAddress(ip) ? std::nullopt : std::optional(rejected);
+    if (ParseIp(host, ip)) return request.allowAddress(ip, url) ? std::nullopt : std::optional(rejected);
 
     EnsureWinsock();
     ADDRINFOEXW hints{};
@@ -425,7 +504,7 @@ std::optional<Outcome> CheckHost(const std::wstring& host, const Request& reques
     CloseHandle(overlapped.hEvent);
     if (!outcome && rc == NO_ERROR) {
         for (const ADDRINFOEXW* entry = results; entry; entry = entry->ai_next) {
-            if (entry->ai_addr && ToIp(entry->ai_addr, ip) && !request.allowAddress(ip)) {
+            if (entry->ai_addr && ToIp(entry->ai_addr, ip) && !request.allowAddress(ip, url)) {
                 outcome = rejected;
                 break;
             }
@@ -439,9 +518,25 @@ bool IsRedirect(DWORD status) {
     return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
 }
 
-void SetHopOptions(HINTERNET request, const Request& options, bool https, bool firstHop) {
+void SetHopOptions(HINTERNET request, const Request& options, bool https, const std::vector<Header>& headers) {
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof policy);
+    if (options.http2) {
+        // Windows 10 1607 起支持 HTTP/2，HTTP/3 要求更新的系统
+        DWORD protocols = WINHTTP_PROTOCOL_FLAG_HTTP2 | WINHTTP_PROTOCOL_FLAG_HTTP3;
+        if (!WinHttpSetOption(request, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &protocols, sizeof protocols)) {
+            protocols = WINHTTP_PROTOCOL_FLAG_HTTP2;
+            WinHttpSetOption(request, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &protocols, sizeof protocols);
+        }
+    }
+    if (!options.autoLogonToIntranet) {
+        // 不认识 PROXY_ONLY 的系统上退到 HIGH。实验中 HIGH 仍向 localhost 自动发送凭据（设计稿 §12）
+        DWORD level = WINHTTP_AUTOLOGON_SECURITY_LEVEL_PROXY_ONLY;
+        if (!WinHttpSetOption(request, WINHTTP_OPTION_AUTOLOGON_POLICY, &level, sizeof level)) {
+            level = WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH;
+            WinHttpSetOption(request, WINHTTP_OPTION_AUTOLOGON_POLICY, &level, sizeof level);
+        }
+    }
     if (options.decompress) {
         DWORD flags = WINHTTP_DECOMPRESSION_FLAG_ALL;
         WinHttpSetOption(request, WINHTTP_OPTION_DECOMPRESSION, &flags, sizeof flags);
@@ -460,8 +555,7 @@ void SetHopOptions(HINTERNET request, const Request& options, bool https, bool f
         DWORD receive = static_cast<DWORD>(backstop);
         WinHttpSetOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &receive, sizeof receive);
     }
-    if (!firstHop) return;
-    for (const Header& header : options.headers) {
+    for (const Header& header : headers) {
         const auto hasLineBreak = [](const std::string& s) { return s.find_first_of("\r\n") != std::string::npos; };
         if (hasLineBreak(header.name) || hasLineBreak(header.value)) continue;
         const std::wstring line = Widen(header.name) + L": " + Widen(header.value);
@@ -483,10 +577,22 @@ std::vector<Header> QueryHeaders(HINTERNET request) {
     return ParseRawHeaders(Narrow(raw));
 }
 
+std::string ProtocolUsed(HINTERNET request, bool http2) {
+    DWORD flags = 0;
+    DWORD size = sizeof flags;
+    if (!http2 || !WinHttpQueryOption(request, WINHTTP_OPTION_HTTP_PROTOCOL_USED, &flags, &size)) return "http/1.1";
+    if (flags & WINHTTP_PROTOCOL_FLAG_HTTP3) return "h3";
+    if (flags & WINHTTP_PROTOCOL_FLAG_HTTP2) return "h2";
+    return "http/1.1";
+}
+
 class Runner {
 public:
     Runner(const Request& request, const Handlers& handlers, const CancelSource& cancel)
-        : request_(request), handlers_(handlers), cancel_(cancel) {
+        : request_(request), handlers_(handlers), cancel_(cancel),
+          session_(request.username.empty()
+                       ? std::string()
+                       : request.sessionKey + "\n" + Origin(request.url) + "\n" + request.username) {
         if (request.totalTimeout.count() > 0) totalDeadline_ = Clock::now() + request.totalTimeout;
         if (request.allowAddress) call_.allowAddress = &request.allowAddress;
     }
@@ -495,6 +601,8 @@ public:
         std::string url = request_.url;
         std::string method = request_.method;
         std::string body = request_.body;
+        std::wstring bodyFile = request_.bodyFile;
+        std::vector<Header> headers = request_.headers;
         bool previousHttps = false;
         for (int hop = 0;; ++hop) {
             Target target;
@@ -505,32 +613,35 @@ public:
             previousHttps = target.https;
             connectDeadline_ = request_.connectTimeout.count() > 0 ? Clock::now() + request_.connectTimeout
                                                                     : kNoDeadline;
-            if (auto failure = CheckHost(target.host, request_, cancel_, Earliest(connectDeadline_))) {
+            if (auto failure = CheckHost(target.host, url, request_, cancel_, Earliest(connectDeadline_))) {
                 return Finish(std::move(*failure));
             }
 
-            HINTERNET session = Session();
+            HINTERNET session = session_.Get();
             if (!session) {
                 return Finish(cancel_.IsCancelled() ? Fail(Failure::Cancelled, "Request cancelled")
                                                     : Fail(Failure::Network, "Failed to open HTTP session"));
             }
+            call_.url = url;
             Hop handles(call_);
             if (!handles.Open(session, target.host, target.port, Widen(method), target.path, target.https)) {
                 return Finish(Fail(Failure::Network, "Failed to create request"));
             }
-            SetHopOptions(call_.request, request_, target.https, hop == 0);
+            SetHopOptions(call_.request, request_, target.https, headers);
 
-            if (auto failure = Exchange(body)) return Finish(std::move(*failure));
+            if (auto failure = Exchange(body, bodyFile)) return Finish(std::move(*failure));
 
-            DWORD status = 0;
-            DWORD size = sizeof status;
-            (void)WinHttpQueryHeaders(call_.request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                      WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
+            DWORD status = StatusCode();
+            if (status == 401 && !request_.username.empty() && !crossOrigin_ && AnswerChallenge()) {
+                if (auto failure = Exchange(body, bodyFile)) return Finish(std::move(*failure));
+                status = StatusCode();
+            }
             ResponseHead head;
             head.status = static_cast<int>(status);
             head.headers = QueryHeaders(call_.request);
             head.url = url;
             head.redirected = redirected_;
+            head.protocol = ProtocolUsed(call_.request, request_.http2);
 
             if (IsRedirect(status) && request_.redirect == RedirectMode::Error) {
                 Outcome outcome = Fail(Failure::RedirectRejected, "Redirect not allowed");
@@ -547,11 +658,26 @@ public:
                 }
                 auto next = ResolveReference(url, location->value);
                 if (!next) return Finish(Fail(Failure::InvalidUrl, "Invalid URL"));
-                url = std::move(*next);
-                if (status == 301 || status == 302 || status == 303) {
-                    method = "GET";
-                    body.clear();
+                // 与 Fetch 标准跨源时去掉凭据一致
+                if (!SameOrigin(url, *next)) crossOrigin_ = true;
+                if (request_.fetchRedirects) {
+                    std::string nextMethod = FetchRedirectMethod(static_cast<int>(status), method);
+                    const bool bodyDropped = nextMethod != method;
+                    if (bodyDropped) {
+                        body.clear();
+                        bodyFile.clear();
+                    }
+                    StripRedirectHeaders(headers, bodyDropped, !SameOrigin(url, *next));
+                    method = std::move(nextMethod);
+                } else {
+                    if (status == 301 || status == 302 || status == 303) {
+                        method = "GET";
+                        body.clear();
+                        bodyFile.clear();
+                    }
+                    headers.clear();
                 }
+                url = std::move(*next);
                 redirected_ = true;
                 continue;
             }
@@ -569,6 +695,34 @@ private:
     Outcome Finish(Outcome outcome) const {
         outcome.redirected = redirected_;
         return outcome;
+    }
+
+    DWORD StatusCode() const {
+        DWORD status = 0;
+        DWORD size = sizeof status;
+        (void)WinHttpQueryHeaders(call_.request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                  WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
+        return status;
+    }
+
+    // 每一跳只应答一轮：NTLM 与 Negotiate 的多步握手在这一次重发内完成；握手失败后在同一请求句柄上
+    // 再次重发，实验中请求 20 秒内没有完成（设计稿 §12）。代理的 407 不应答
+    bool AnswerChallenge() {
+        DWORD supported = 0;
+        DWORD first = 0;
+        DWORD target = 0;
+        if (!WinHttpQueryAuthSchemes(call_.request, &supported, &first, &target) ||
+            target != WINHTTP_AUTH_TARGET_SERVER) {
+            return false;
+        }
+        const DWORD scheme = PickAuthScheme(supported);
+        if (scheme == 0) return false;
+        const std::wstring user = Widen(request_.username);
+        std::wstring password = Widen(request_.password);
+        const BOOL set = WinHttpSetCredentials(call_.request, WINHTTP_AUTH_TARGET_SERVER, scheme, user.c_str(),
+                                               password.c_str(), nullptr);
+        SecureZeroMemory(password.data(), password.size() * sizeof(wchar_t));
+        return set != FALSE;
     }
 
     // 等待一次异步操作。连接阶段按连接超时计，请求开始发送之后按空闲超时计。
@@ -605,16 +759,10 @@ private:
         }
     }
 
-    // 发送请求并等到响应头。WinHTTP 要求重发时最多再发两次
-    std::optional<Outcome> Exchange(const std::string& body) {
+    // 发送请求并等到响应头。WinHTTP 要求重发时最多再发两次，每次都从头发送请求体
+    std::optional<Outcome> Exchange(const std::string& body, const std::wstring& bodyFile) {
         for (int attempt = 0;; ++attempt) {
-            void* data = body.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(body.data());
-            const auto length = static_cast<DWORD>(body.size());
-            if (!WinHttpSendRequest(call_.request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, data, length, length,
-                                    reinterpret_cast<DWORD_PTR>(&call_))) {
-                return Fail(Failure::Network, "Send failed: " + DescribeError(GetLastError()));
-            }
-            if (auto failure = Await("Send")) return failure;
+            if (auto failure = bodyFile.empty() ? Send(body) : SendFile(bodyFile)) return failure;
             if (!WinHttpReceiveResponse(call_.request, nullptr)) {
                 return Fail(Failure::Network, "Receive failed: " + DescribeError(GetLastError()));
             }
@@ -624,10 +772,70 @@ private:
         }
     }
 
+    std::optional<Outcome> Send(const std::string& body) {
+        void* data = body.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(body.data());
+        const auto length = static_cast<DWORD>(body.size());
+        if (!WinHttpSendRequest(call_.request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, data, length, length,
+                                reinterpret_cast<DWORD_PTR>(&call_))) {
+            return Fail(Failure::Network, "Send failed: " + DescribeError(GetLastError()));
+        }
+        return Await("Send");
+    }
+
+    // 先在 WinHttpSendRequest 里给出总长度，再分块写出。长度参数是 32 位，所以文件须小于 4 GiB
+    std::optional<Outcome> SendFile(const std::wstring& path) {
+        const wil::unique_hfile file(CreateFileW(path.c_str(), GENERIC_READ,
+                                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                                 OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+        LARGE_INTEGER size{};
+        if (!file || !GetFileSizeEx(file.get(), &size)) {
+            return Fail(Failure::BodyFile, "Failed to open the request body file: " + DescribeError(GetLastError()));
+        }
+        if (size.QuadPart > MAXDWORD) return Fail(Failure::BodyFile, "The request body file must be smaller than 4 GiB");
+        const auto total = static_cast<DWORD>(size.QuadPart);
+        if (!WinHttpSendRequest(call_.request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, total,
+                                reinterpret_cast<DWORD_PTR>(&call_))) {
+            return Fail(Failure::Network, "Send failed: " + DescribeError(GetLastError()));
+        }
+        if (auto failure = Await("Send")) return failure;
+        DWORD sent = 0;
+        while (sent < total) {
+            DWORD got = 0;
+            if (!ReadFile(file.get(), buffer_.data(), std::min(kBufferSize, total - sent), &got, nullptr)) {
+                return Fail(Failure::BodyFile, "Failed to read the request body file: " + DescribeError(GetLastError()));
+            }
+            if (got == 0) return Fail(Failure::BodyFile, "The request body file got shorter while it was sent");
+            if (!WinHttpWriteData(call_.request, buffer_.data(), got, nullptr)) {
+                return Fail(Failure::Network, "Write failed: " + DescribeError(GetLastError()));
+            }
+            if (auto failure = Await("Write")) return failure;
+            sent += got;
+            if (handlers_.onSent) handlers_.onSent(sent, total);
+        }
+        return std::nullopt;
+    }
+
+    // 不读取时 WinHTTP 不再从套接字取数据，TCP 背压让服务器放慢
+    std::optional<Outcome> WaitWhilePaused() {
+        if (!handlers_.paused || !handlers_.paused()) return std::nullopt;
+        do {
+            const DWORD wait = std::min<DWORD>(20, WaitMs(totalDeadline_));
+            if (WaitForSingleObject(cancel_.EventHandle(), wait) == WAIT_OBJECT_0) {
+                return Fail(Failure::Cancelled, "Request cancelled");
+            }
+            if (Clock::now() >= totalDeadline_) {
+                return Fail(Failure::Network, "Read failed: " + DescribeError(ERROR_WINHTTP_TIMEOUT));
+            }
+        } while (handlers_.paused());
+        idleFrom_ = Clock::now();
+        return std::nullopt;
+    }
+
     Outcome ReadBody(const std::string& method, const ResponseHead& head) {
-        std::vector<std::uint8_t> buffer(kBufferSize);
+        std::vector<std::uint8_t>& buffer = buffer_;
         std::uint64_t received = 0;
         for (;;) {
+            if (auto failure = WaitWhilePaused()) return std::move(*failure);
             if (!WinHttpQueryDataAvailable(call_.request, nullptr)) {
                 return Fail(Failure::Network, "Read failed: " + DescribeError(GetLastError()));
             }
@@ -659,11 +867,17 @@ private:
     const Handlers& handlers_;
     const CancelSource& cancel_;
     Call call_;
+    // 发送 bodyFile 与读取响应体共用。关闭请求句柄后，WinHTTP 在 HANDLE_CLOSING 之前仍可能访问缓冲区，
+    // 所以缓冲区归 Runner 所有，在每一跳的 Hop 析构之后才释放
+    std::vector<std::uint8_t> buffer_ = std::vector<std::uint8_t>(kBufferSize);
     Clock::time_point totalDeadline_ = kNoDeadline;
     Clock::time_point connectDeadline_ = kNoDeadline;
     Clock::time_point idleFrom_;
     bool redirected_ = false;
     bool resendRequested_ = false;
+    // 跟随过跨源重定向，此后不再应答认证质询
+    bool crossOrigin_ = false;
+    SessionLease session_;
 };
 
 }  // namespace
@@ -686,6 +900,24 @@ Outcome Perform(const Request& request, const Handlers& handlers) {
     return runner.Run();
 }
 
+MemoryResponse FetchToMemory(const Request& request) {
+    MemoryResponse response;
+    Handlers handlers;
+    handlers.onHead = [&response](const ResponseHead& head) {
+        response.status = head.status;
+        return head.status >= 200 && head.status < 300;
+    };
+    handlers.onChunk = [&response](const std::uint8_t* bytes, std::size_t size) {
+        response.body.append(reinterpret_cast<const char*>(bytes), size);
+        return true;
+    };
+    response.outcome = Perform(request, handlers);
+    if (response.outcome.failure == Failure::Aborted) {
+        response.outcome.message = "HTTP status " + std::to_string(response.status);
+    }
+    return response;
+}
+
 Outcome Precheck(const Request& request) {
     const auto cancel = request.cancel ? request.cancel : std::make_shared<CancelSource>();
     const ActiveScope scope(cancel.get());
@@ -696,7 +928,7 @@ Outcome Precheck(const Request& request) {
     auto deadline = kNoDeadline;
     if (request.connectTimeout.count() > 0) deadline = now + request.connectTimeout;
     if (request.totalTimeout.count() > 0) deadline = std::min(deadline, now + request.totalTimeout);
-    if (auto failure = CheckHost(target.host, request, *cancel, deadline)) return std::move(*failure);
+    if (auto failure = CheckHost(target.host, request.url, request, *cancel, deadline)) return std::move(*failure);
     return {};
 }
 
@@ -713,6 +945,8 @@ bool Shutdown(std::chrono::milliseconds wait) {
         WinHttpCloseHandle(g.session);
         g.session = nullptr;
     }
+    for (auto& [key, entry] : g.keyed) WinHttpCloseHandle(entry.session);
+    g.keyed.clear();
     return true;
 }
 

@@ -11,6 +11,8 @@
 //   SendTo           按 windowId 指定的窗口（owner / target），返回是否送达
 //   ToCaller         发起调用的窗口，只持有它的 windowId 与句柄时用（caller）：先按 windowId，
 //                    再经 CallerContext::FromHwnd 按句柄解析，最后落到主窗口页面
+//   ToPage           只发给句柄对应的页面，不回落（caller）：页面不在时返回 false，由调用方决定
+//                    是否取消产生事件的工作
 //   Post             直接交给一个 WebViewHost，信封与 BridgeCore::EmitEvent 相同
 // 载荷大到不该在主线程转 JSON 时，在工作线程构造 Prepared<E>，ToCaller 接受它。
 // 声明带 @customName 的事件另有 SendToNamed / EmitNamed，以订阅方起的名字送达。
@@ -82,7 +84,16 @@ void ToCaller(const std::string& windowId, HWND hwnd, const Prepared<E>& payload
     detail::ToCallerData<E>(windowId, hwnd, payload.Data());
 }
 
-// ponytail: 只有 ToCaller 接受 Prepared；别的投递方式遇到大载荷时再照此加重载。
+// 在主线程调用。hwnd 是页面所在 WebViewPanel 的窗口，即桥接注入的 _callerHwnd
+template <class E>
+bool ToPage(HWND hwnd, const Prepared<E>& payload) {
+    BridgeCore* bridge = WebViewContext::GetInstance().GetBridge(hwnd);
+    if (!bridge) return false;
+    bridge->EmitEvent(E::kName, payload.Data());
+    return true;
+}
+
+// ponytail: 只有 ToCaller 与 ToPage 接受 Prepared；别的投递方式遇到大载荷时再照此加重载。
 
 // Host 只需要 PostEventMessage(const std::string&, const std::wstring&)；这里不包含
 // WebViewHost.h，免得每个发事件的翻译单元都带上它。

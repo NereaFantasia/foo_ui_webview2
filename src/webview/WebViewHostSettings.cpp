@@ -65,6 +65,13 @@ void WebViewHost::SetupSettings() {
         settings4->put_IsGeneralAutofillEnabled(FALSE);
     }
 
+    // 默认开启时，手指横滑会让页面前进或后退，双指会放大并裁切整个界面
+    wil::com_ptr<ICoreWebView2Settings6> settings6;
+    if (SUCCEEDED(settings->QueryInterface(IID_PPV_ARGS(&settings6)))) {
+        settings6->put_IsSwipeNavigationEnabled(FALSE);
+        settings6->put_IsPinchZoomEnabled(FALSE);
+    }
+
     // Settings8: 关闭 SmartScreen 信誉检查 — 导航面受控（fb2k://、虚拟主机、
     // dev server），所有 WebView 均为 FALSE 时 SmartScreen 组件进程不再启动。
     // 若未来引入任意外部 URL 浏览能力，须重新评估此项。
@@ -106,6 +113,14 @@ void WebViewHost::SetupSettings() {
                 COREWEBVIEW2_PHYSICAL_KEY_STATUS status{};
                 args->get_PhysicalKeyStatus(&status);
                 const bool repeat = status.WasKeyDown != FALSE;
+
+                // 子窗口的内容由打开者写入，重载会清空它；按键也不转交 foobar2000 快捷键，归对话框处理
+                // 开发者模式下浏览器快捷键开着，Ctrl+R 也要拦
+                if (contentOnly_) {
+                    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+                    if (key == VK_F5 || (ctrl && key == 'R')) args->put_Handled(TRUE);
+                    return S_OK;
+                }
 
                 // F5 重载是组件自带的按键，不交给 foobar2000 快捷键，各类窗口一致（规格 §5.6）。可信页面载入完成后，
                 // 按键先交给页面：页面的 keydown 监听都没有取消它时，由引导脚本重载（BridgeBootstrapScript.inl）。

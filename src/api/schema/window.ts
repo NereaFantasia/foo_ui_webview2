@@ -67,18 +67,19 @@ export interface Api {
   getState(): GetStateResult;
 
   /**
-   * Start moving the calling window with the mouse, as pressing its title bar does. Call it from
-   * a `mousedown` handler while the button is still down. Fails in panel mode and when there is
-   * no window.
-   * @zh 开始用鼠标拖动调用方窗口，效果与按住标题栏相同。在 `mousedown` 处理函数里、按键仍按着时调用。面板模式与没有窗口时失败。
+   * Start moving the calling window with the mouse or a finger, as pressing its title bar does.
+   * Call it from a `pointerdown` handler. `mousedown` works for the mouse only: for a finger it
+   * fires after the finger is lifted, and the call then has no effect. Once the window follows the
+   * finger, the page receives `pointercancel`. Fails in panel mode and when there is no window.
+   * @zh 开始用鼠标或手指拖动调用方窗口，效果与按住标题栏相同。在 `pointerdown` 处理函数里调用。`mousedown` 只适用于鼠标：触摸时它在手指抬起后才触发，此时调用不起作用。窗口开始跟随手指后，页面收到 `pointercancel`。面板模式与没有窗口时失败。
    */
   startDrag(): void;
 
   /**
-   * Start resizing the calling window from one edge or corner with the mouse. Call it from a
-   * `mousedown` handler while the button is still down. Fails in panel mode and when there is no
-   * window.
-   * @zh 开始用鼠标从某条边或某个角调整调用方窗口的大小。在 `mousedown` 处理函数里、按键仍按着时调用。面板模式与没有窗口时失败。
+   * Start resizing the calling window from one edge or corner with the mouse or a finger. Call it
+   * from a `pointerdown` handler; `mousedown` works for the mouse only, as in `window.startDrag`.
+   * Fails in panel mode and when there is no window.
+   * @zh 开始用鼠标或手指从某条边或某个角调整调用方窗口的大小。在 `pointerdown` 处理函数里调用；与 `window.startDrag` 相同，`mousedown` 只适用于鼠标。面板模式与没有窗口时失败。
    */
   startResize(params: StartResizeParams): void;
 
@@ -104,17 +105,20 @@ export interface Api {
   toggleAlwaysOnTop(): ToggleAlwaysOnTopResult;
 
   /**
-   * Report the calling window's rectangle in screen coordinates, in physical pixels, frame
-   * included. While the window is minimized this is where Windows parks it, not the geometry it
-   * restores to. The rectangle is zero when there is no window.
-   * @zh 报告调用方窗口的矩形：屏幕坐标，物理像素，含边框。最小化时报的是 Windows 停放窗口的位置，不是还原后的几何。没有窗口时矩形全为 0。
+   * Report a window's rectangle in screen coordinates, in physical pixels, frame included. While
+   * the window is minimized this is where Windows parks it, not the geometry it restores to.
+   * Without `windowId` this is the calling window, and the rectangle is zero when there is none;
+   * an explicit `windowId` no window has fails with `NOT_FOUND`.
+   * @zh 报告窗口的矩形：屏幕坐标，物理像素，含边框。最小化时报的是 Windows 停放窗口的位置，不是还原后的几何。不传 `windowId` 时取调用方窗口，没有窗口时矩形全为 0；显式传入的 `windowId` 没有对应窗口时以 `NOT_FOUND` 失败。
    */
-  getBounds(): GetBoundsResult;
+  getBounds(params: GetBoundsParams): GetBoundsResult;
 
   /**
-   * Move or resize the calling window in one call; omitted keys keep their current value and
-   * fractions are dropped. Fails in panel mode and when there is no window.
-   * @zh 一次移动或缩放调用方窗口；省略的键保持当前值，小数部分舍去。面板模式与没有窗口时失败。
+   * Move or resize a window in one call; omitted keys keep their current value and fractions are
+   * dropped. Without `windowId` this is the calling window, and the call fails in panel mode and
+   * when there is no window. A popup can be targeted by `windowId` from a panel too. A popup
+   * whose new rectangle is on no monitor moves into the work area of the nearest one.
+   * @zh 一次移动或缩放窗口；省略的键保持当前值，小数部分舍去。不传 `windowId` 时取调用方窗口，面板模式与没有窗口时失败。按 `windowId` 指定 popup 时，从面板调用也可以。popup 的新矩形不在任何显示器上时，移进离它最近的显示器的工作区。
    */
   setBounds(params: SetBoundsParams): void;
 
@@ -127,9 +131,10 @@ export interface Api {
 
   /**
    * Set a window's minimum size; fractions are dropped. The host keeps it in DIPs of the target
-   * window, so it reads back within 1 px. A window smaller than the new minimum grows at once, unless it is maximized,
-   * fullscreen or minimized (a minimized window grows when restored). Fails in panel mode.
-   * @zh 设置窗口的最小尺寸，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px。窗口比新的下限小时立即长大；最大化、全屏时不动，最小化的窗口在还原时再长大。面板模式下失败。
+   * window, so it reads back within 1 px. A window smaller than the new minimum grows at once,
+   * unless it is maximized, fullscreen or minimized (a minimized window grows when restored). Fails
+   * in panel mode without `windowId`.
+   * @zh 设置窗口的最小尺寸，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px。窗口比新的下限小时立即长大；最大化、全屏时不动，最小化的窗口在还原时再长大。面板模式下不传 `windowId` 时失败。
    */
   setMinSize(params: SetMinSizeParams): SetMinSizeResult;
 
@@ -141,10 +146,11 @@ export interface Api {
   getMinSize(params: GetMinSizeParams): GetMinSizeResult;
 
   /**
-   * Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it in DIPs of the target
-   * window, so it reads back within 1 px (`0` exactly). A window larger than the new maximum
-   * shrinks at once, unless it is maximized, fullscreen or minimized. Fails in panel mode.
-   * @zh 设置窗口的最大尺寸；`0` 表示不设上限，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px（`0` 读回仍是 `0`）。窗口比新的上限大时立即缩小；最大化、全屏、最小化时不动。面板模式下失败。
+   * Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it
+   * in DIPs of the target window, so it reads back within 1 px (`0` exactly). A window larger than
+   * the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. Fails in
+   * panel mode without `windowId`.
+   * @zh 设置窗口的最大尺寸；`0` 表示不设上限，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px（`0` 读回仍是 `0`）。窗口比新的上限大时立即缩小；最大化、全屏、最小化时不动。面板模式下不传 `windowId` 时失败。
    */
   setMaxSize(params: SetMaxSizeParams): SetMaxSizeResult;
 
@@ -155,10 +161,20 @@ export interface Api {
   getMaxSize(params: GetMaxSizeParams): GetMaxSizeResult;
 
   /**
-   * Set whether the user can resize a window by its frame. Setting the value the window already
-   * has succeeds. Fails in panel mode, and with `OPERATION_FAILED` when Windows refuses the new
-   * style; that failure carries `windowId`.
-   * @zh 设置用户能否拖动边框调整窗口大小。设为窗口已有的值照常成功。面板模式下失败；Windows 拒绝新样式时以 `OPERATION_FAILED` 失败，失败里带 `windowId`。
+   * Keep a window's client area at a width-to-height ratio while the user resizes it by the frame
+   * or through `window.startResize`; `0` removes the lock. The minimum and maximum size take
+   * precedence over the ratio. Setting the ratio leaves the current size as it is, and programmatic
+   * resizing, maximizing, snapping and fullscreen ignore it. Fails in panel mode without
+   * `windowId`, and with `INVALID_PARAMS` when the ratio is negative.
+   * @zh 用户拖动边框或经 `window.startResize` 调整窗口大小时，让客户区保持给定的宽高比；`0` 取消锁定。最小、最大尺寸优先于宽高比。设置时窗口当前的大小不变；程序改尺寸、最大化、贴靠与全屏不受宽高比约束。面板模式下不传 `windowId` 时失败；比例为负数时以 `INVALID_PARAMS` 失败。
+   */
+  setAspectRatio(params: SetAspectRatioParams): SetAspectRatioResult;
+
+  /**
+   * Set whether the user can resize a window by its frame. Setting the value the window already has
+   * succeeds. Fails in panel mode without `windowId`, and with `OPERATION_FAILED` when Windows
+   * refuses the new style; that failure carries `windowId`.
+   * @zh 设置用户能否拖动边框调整窗口大小。设为窗口已有的值照常成功。面板模式下不传 `windowId` 时失败；Windows 拒绝新样式时以 `OPERATION_FAILED` 失败，失败里带 `windowId`。
    */
   setResizable(params: SetResizableParams): SetResizableResult;
 
@@ -171,28 +187,29 @@ export interface Api {
   /**
    * Enter or leave fullscreen. Setting the state the window already has succeeds. Leaving
    * fullscreen restores the rectangle, the maximized state and the always-on-top state the window
-   * had before. Fails in panel mode.
-   * @zh 进入或退出全屏。设为窗口已有的状态照常成功。退出全屏时恢复进入前的矩形、最大化状态与置顶状态。面板模式下失败。
+   * had before. Fails in panel mode without `windowId`.
+   * @zh 进入或退出全屏。设为窗口已有的状态照常成功。退出全屏时恢复进入前的矩形、最大化状态与置顶状态。面板模式下不传 `windowId` 时失败。
    */
   setFullscreen(params: SetFullscreenParams): SetFullscreenResult;
 
   /**
-   * Enter fullscreen, or leave it when the window is fullscreen. Fails in panel mode.
-   * @zh 进入全屏，窗口已全屏时退出。面板模式下失败。
+   * Enter fullscreen, or leave it when the window is fullscreen. Fails in panel mode without
+   * `windowId`.
+   * @zh 进入全屏，窗口已全屏时退出。面板模式下不传 `windowId` 时失败。
    */
   toggleFullscreen(params: ToggleFullscreenParams): ToggleFullscreenResult;
 
   /**
    * Enter fullscreen. A window that is already fullscreen fails with `OPERATION_FAILED`. Fails in
-   * panel mode.
-   * @zh 进入全屏。窗口已经全屏时以 `OPERATION_FAILED` 失败。面板模式下失败。
+   * panel mode without `windowId`.
+   * @zh 进入全屏。窗口已经全屏时以 `OPERATION_FAILED` 失败。面板模式下不传 `windowId` 时失败。
    */
   enterFullscreen(params: EnterFullscreenParams): EnterFullscreenResult;
 
   /**
    * Leave fullscreen and restore the state the window had before. A window that is not
-   * fullscreen fails with `OPERATION_FAILED`. Fails in panel mode.
-   * @zh 退出全屏并恢复进入前的状态。窗口不在全屏时以 `OPERATION_FAILED` 失败。面板模式下失败。
+   * fullscreen fails with `OPERATION_FAILED`. Fails in panel mode without `windowId`.
+   * @zh 退出全屏并恢复进入前的状态。窗口不在全屏时以 `OPERATION_FAILED` 失败。面板模式下不传 `windowId` 时失败。
    */
   exitFullscreen(params: ExitFullscreenParams): ExitFullscreenResult;
 
@@ -235,18 +252,19 @@ export interface Api {
 
   /**
    * Open the calling window's system menu (restore, move, size, minimize, maximize, close) and
-   * run the command picked from it. Coordinates are screen pixels; fractions are dropped. With a positive `w` and `h`
-   * the menu opens below the rectangle `x`, `y`, `w`, `h` and keeps clear of it; otherwise it
-   * opens at `x`, `y`. Fails in panel mode, when there is no window, and with `OPERATION_FAILED`
-   * when the window has no system menu.
-   * @zh 打开调用方窗口的系统菜单（还原、移动、大小、最小化、最大化、关闭）并执行选中的命令。坐标是屏幕像素，小数部分舍去。`w` 与 `h` 都为正时菜单在矩形 `x`、`y`、`w`、`h` 下方弹出并避开它，否则在 `x`、`y` 处弹出。面板模式、没有窗口时失败；窗口没有系统菜单时以 `OPERATION_FAILED` 失败。
+   * run the command picked from it. The position and size are physical screen pixels; fractions are
+   * dropped. With a positive `w` and `h` the menu opens below the rectangle `x`, `y`, `w`, `h` and
+   * keeps clear of it; otherwise it opens at `x`, `y`. Fails in panel mode, when there is no
+   * window, and with `OPERATION_FAILED` when Windows provides no menu.
+   * @zh 打开调用方窗口的系统菜单（还原、移动、大小、最小化、最大化、关闭）并执行选中的命令。位置与尺寸都是屏幕物理像素，小数部分舍去。`w` 与 `h` 都为正时菜单在矩形 `x`、`y`、`w`、`h` 下方弹出并避开它，否则在 `x`、`y` 处弹出。面板模式、没有窗口时失败；Windows 没有给出菜单时以 `OPERATION_FAILED` 失败。
    */
   showSystemMenu(params: ShowSystemMenuParams): void;
 
   /**
-   * Move the calling window's top-left corner, keeping its size; fractions are dropped. Fails in
-   * panel mode and when there is no window.
-   * @zh 移动调用方窗口的左上角，大小不变，小数部分舍去。面板模式与没有窗口时失败。
+   * Move the calling window's top-left corner, keeping its size; fractions are dropped. A popup
+   * moved onto no monitor goes into the work area of the nearest one instead. Fails in panel mode
+   * and when there is no window.
+   * @zh 移动调用方窗口的左上角，大小不变，小数部分舍去。popup 移到的位置不在任何显示器上时，改为移进离它最近的显示器的工作区。面板模式与没有窗口时失败。
    */
   setPosition(params: SetPositionParams): void;
 
@@ -376,8 +394,8 @@ export interface Api {
    * Enable or disable the Mica backdrop material on a window. If the effect cannot be applied
    * immediately (such as while the window is hidden at startup), the configuration is still saved;
    * the call fails with `OPERATION_FAILED` and includes result fields in the error response.
-   * Not supported in panel mode.
-   * @zh 启用或禁用窗口的 Mica 背景材质。若效果未能即时呈现（如启动时窗口处于隐藏状态），配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带状态字段。面板模式下不支持。
+   * Not supported in panel mode without `windowId`.
+   * @zh 启用或禁用窗口的 Mica 背景材质。若效果未能即时呈现（如启动时窗口处于隐藏状态），配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带状态字段。面板模式下须传 `windowId`。
    */
   setMica(params: SetMicaParams): SetMicaResult;
 
@@ -390,32 +408,33 @@ export interface Api {
   /**
    * Enable or disable the blur-behind effect on a window. If the effect cannot be applied
    * immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and
-   * includes `enabled` in the error response. Not supported in panel mode.
-   * @zh 启用或禁用窗口的背景模糊效果。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带 `enabled` 状态。面板模式下不支持。
+   * includes `enabled` in the error response. Not supported in panel mode without `windowId`.
+   * @zh 启用或禁用窗口的背景模糊效果。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带 `enabled` 状态。面板模式下须传 `windowId`。
    */
   setBlur(params: SetBlurParams): SetBlurResult;
 
   /**
    * Enable or disable the Acrylic backdrop material on a window. If the effect cannot be applied
    * immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and
-   * includes result fields in the error response. Not supported in panel mode.
-   * @zh 启用或禁用窗口的 Acrylic（亚克力）背景材质。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带状态字段。面板模式下不支持。
+   * includes result fields in the error response. Not supported in panel mode without `windowId`.
+   * @zh 启用或禁用窗口的 Acrylic（亚克力）背景材质。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带状态字段。面板模式下须传 `windowId`。
    */
   setAcrylic(params: SetAcrylicParams): SetAcrylicResult;
 
   /**
    * Switch a window's backdrop between dark and light themes. If the change cannot be applied
    * immediately, the configuration is still saved; the call fails with `OPERATION_FAILED` and
-   * includes `enabled` in the error response. Not supported in panel mode.
-   * @zh 切换窗口背景的深色与浅色主题变体。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带 `enabled` 状态。面板模式下不支持。
+   * includes `enabled` in the error response. Not supported in panel mode without `windowId`.
+   * @zh 切换窗口背景的深色与浅色主题变体。若未能即时呈现，配置仍会保存；此时以 `OPERATION_FAILED` 失败并附带 `enabled` 状态。面板模式下须传 `windowId`。
    */
   setDarkMode(params: SetDarkModeParams): SetDarkModeResult;
 
   /**
    * Set the window WebView background to transparent (revealing backdrop material effects) or
-   * opaque. Not supported in panel mode. Fails with `OPERATION_FAILED` (carrying result fields
-   * when the window has a WebView) if neither the window nor the WebView accepted the change.
-   * @zh 设置窗口 WebView 背景为透明（透出底层背景材质效果）或不透明。面板模式下不支持；若窗口与 WebView 均未能应用变更，以 `OPERATION_FAILED` 失败（窗口有 WebView 时附带状态字段）。
+   * opaque. Not supported in panel mode without `windowId`. Fails with `OPERATION_FAILED` (carrying
+   * result fields when the window has a WebView) if neither the window nor the WebView accepted the
+   * change.
+   * @zh 设置窗口 WebView 背景为透明（透出底层背景材质效果）或不透明。面板模式下须传 `windowId`；若窗口与 WebView 均未能应用变更，以 `OPERATION_FAILED` 失败（窗口有 WebView 时附带状态字段）。
    */
   setBackgroundTransparency(params: SetBackgroundTransparencyParams): SetBackgroundTransparencyResult;
 
@@ -428,9 +447,11 @@ export interface Api {
   refreshWebView(): void;
 
   /**
-   * Reload the calling window's page. Fails with `NOT_FOUND` when the calling window has no
-   * WebView of its own, as with a DUI/CUI panel.
-   * @zh 重新加载调用方窗口的页面。调用方窗口自己没有 WebView 时（例如 DUI/CUI 面板）以 `NOT_FOUND` 失败。
+   * Clear the browser cache, then reload the calling window's page, so that scripts, styles and
+   * images changed on disk take effect. `location.reload()` can take them from the cache. The
+   * cache is shared by all windows and panels. Fails with `NOT_FOUND` when the calling window
+   * has no WebView of its own, as with a DUI/CUI panel.
+   * @zh 清空浏览器缓存后重新加载调用方窗口的页面，磁盘上改过的脚本、样式与图片因此生效；`location.reload()` 可能仍从缓存读取它们。缓存由所有窗口与面板共用。调用方窗口自己没有 WebView 时（例如 DUI/CUI 面板）以 `NOT_FOUND` 失败。
    */
   reload(): void;
 
@@ -485,16 +506,17 @@ export interface Api {
   setZoomForDpi(params: SetZoomForDpiParams): SetZoomForDpiResult;
 
   /**
-   * Remove or restore the native frame and caption of a window. Fails in panel mode.
-   * @zh 去掉或恢复窗口的原生边框与标题栏。面板模式下失败。
+   * Remove or restore the native frame and caption of a window. Fails in panel mode without `windowId`.
+   * @zh 去掉或恢复窗口的原生边框与标题栏。面板模式下不传 `windowId` 时失败。
    */
   setFrameless(params: SetFramelessParams): SetFramelessResult;
 
   /**
    * Open a popup window with its own WebView and bridge; at most 8 popups can be open. Works
-   * from a DUI/CUI panel too. Fails with `OPERATION_FAILED` when 8 popups are already open or the
-   * window cannot be created.
-   * @zh 打开一个拥有独立 WebView 与桥的 popup 窗口；最多同时打开 8 个。从 DUI/CUI 面板也能调用。已有 8 个 popup 或窗口创建失败时以 `OPERATION_FAILED` 失败。
+   * from a DUI/CUI panel too. A rectangle given by `x`, `y`, `width` and `height` that is on no
+   * monitor moves into the work area of the nearest one. Fails with `OPERATION_FAILED` when 8
+   * popups are already open or the window cannot be created.
+   * @zh 打开一个拥有独立 WebView 与桥的 popup 窗口；最多同时打开 8 个。从 DUI/CUI 面板也能调用。`x`、`y`、`width`、`height` 给出的矩形不在任何显示器上时，移进离它最近的显示器的工作区。已有 8 个 popup 或窗口创建失败时以 `OPERATION_FAILED` 失败。
    */
   createPopup(params: CreatePopupParams): CreatePopupResult;
 
@@ -1044,13 +1066,13 @@ interface GetStateResult {
    */
   height: Int;
   /**
-   * Left edge in screen coordinates.
-   * @zh 左边缘的屏幕坐标。
+   * Left edge in screen coordinates, in physical pixels.
+   * @zh 左边缘的屏幕横坐标，单位为物理像素
    */
   x: Int;
   /**
-   * Top edge in screen coordinates.
-   * @zh 上边缘的屏幕坐标。
+   * Top edge in screen coordinates, in physical pixels.
+   * @zh 上边缘的屏幕纵坐标，单位为物理像素
    */
   y: Int;
 }
@@ -1097,13 +1119,13 @@ interface ToggleAlwaysOnTopResult {
 
 interface GetBoundsResult {
   /**
-   * Left edge in screen coordinates.
-   * @zh 左边缘的屏幕坐标。
+   * Left edge in screen coordinates, in physical pixels.
+   * @zh 左边缘的屏幕横坐标，单位为物理像素
    */
   x: Int;
   /**
-   * Top edge in screen coordinates.
-   * @zh 上边缘的屏幕坐标。
+   * Top edge in screen coordinates, in physical pixels.
+   * @zh 上边缘的屏幕纵坐标，单位为物理像素
    */
   y: Int;
   /**
@@ -1118,15 +1140,28 @@ interface GetBoundsResult {
   height: Int;
 }
 
+interface GetBoundsParams {
+  /**
+   * `main` or a popup id. Omitted or empty, the calling window's top-level window.
+   * @zh `main` 或 popup 的 id。省略或为空串时取调用方的顶层窗口。
+   */
+  windowId?: TargetWindowId;
+}
+
 interface SetBoundsParams {
   /**
-   * New left edge in screen coordinates.
-   * @zh 新的左边缘屏幕坐标。
+   * `main` or a popup id. Omitted or empty, the calling window's top-level window.
+   * @zh `main` 或 popup 的 id。省略或为空串时取调用方的顶层窗口。
+   */
+  windowId?: TargetWindowId;
+  /**
+   * Left edge in screen coordinates, in physical pixels.
+   * @zh 左边缘的屏幕横坐标，单位为物理像素
    */
   x?: number;
   /**
-   * New top edge in screen coordinates.
-   * @zh 新的上边缘屏幕坐标。
+   * Top edge in screen coordinates, in physical pixels.
+   * @zh 上边缘的屏幕纵坐标，单位为物理像素
    */
   y?: number;
   /**
@@ -1214,6 +1249,19 @@ interface GetMaxSizeResult {
    * @zh 最大高度，按窗口当前 DPI 换算的物理像素；`0` 表示不设上限。
    */
   height: Int;
+  windowId: ResolvedWindowId;
+}
+
+interface SetAspectRatioParams {
+  windowId?: TargetWindowId;
+  /**
+   * Client-area width divided by height, such as `16 / 9`; `0` removes the lock.
+   * @zh 客户区的宽除以高，例如 `16 / 9`；`0` 取消锁定。
+   */
+  ratio: number;
+}
+
+interface SetAspectRatioResult {
   windowId: ResolvedWindowId;
 }
 
@@ -1370,14 +1418,14 @@ interface ShowSystemMenuParams {
 
 interface SetPositionParams {
   /**
-   * New left edge in screen coordinates.
-   * @zh 新的左边缘屏幕坐标。
+   * Left edge in screen coordinates, in physical pixels.
+   * @zh 左边缘的屏幕横坐标，单位为物理像素
    * @default 0
    */
   x?: number;
   /**
-   * New top edge in screen coordinates.
-   * @zh 新的上边缘屏幕坐标。
+   * Top edge in screen coordinates, in physical pixels.
+   * @zh 上边缘的屏幕纵坐标，单位为物理像素
    * @default 0
    */
   y?: number;
@@ -1945,13 +1993,15 @@ interface CreatePopupParams {
    */
   title?: string;
   /**
-   * Left edge in screen coordinates; omitted, Windows places the window. Fractions are dropped.
-   * @zh 左边缘的屏幕坐标；省略时由 Windows 决定位置。小数部分舍去。
+   * Left edge in physical screen pixels. Fractions are dropped. Omit to center the popup
+   * horizontally on the primary monitor.
+   * @zh 左边缘的屏幕横坐标，单位为物理像素。小数部分舍去。省略时按主显示器宽度水平居中
    */
   x?: number;
   /**
-   * Top edge in screen coordinates; omitted, Windows places the window. Fractions are dropped.
-   * @zh 上边缘的屏幕坐标；省略时由 Windows 决定位置。小数部分舍去。
+   * Top edge in physical screen pixels. Fractions are dropped. Omit to center the popup
+   * vertically on the primary monitor.
+   * @zh 上边缘的屏幕纵坐标，单位为物理像素。小数部分舍去。省略时按主显示器高度垂直居中
    */
   y?: number;
   /**

@@ -2,34 +2,38 @@ import type { Int } from './common.js';
 
 export interface Api {
   /**
-   * Install the thumbnail toolbar shown on the taskbar preview. Windows lets a window install it
-   * once; change the buttons afterwards with `taskbar.updateButton`.
-   * @zh 配置任务栏缩略图预览工具栏按钮（Windows 系统限制每个窗口仅可初始化安装一次；后续状态变更须调用 taskbar.updateButton）
+   * Set the complete list of thumbnail buttons. Call again to replace the list, or use
+   * `taskbar.updateButton` to change one button. Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 设置任务栏缩略图工具栏的全部按钮。再次调用会替换整组按钮。更新单个按钮可用 `taskbar.updateButton`。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setThumbnailButtons(params: SetThumbnailButtonsParams): void;
 
   /**
-   * Update one installed thumbnail button in place. Buttons cannot be added or removed.
-   * @zh 更新已安装缩略图按钮的状态与属性（工具栏不支持动态增删按钮）
+   * Update one thumbnail button by ID. To add or remove buttons, use `taskbar.setThumbnailButtons`.
+   * Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 按 ID 更新单个缩略图按钮。增删按钮请用 `taskbar.setThumbnailButtons`。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   updateButton(params: UpdateButtonParams): void;
 
   /**
    * Set the progress bar drawn on the taskbar button. Once a theme sets it, the plugin stops
    * mirroring playback progress there until the next playback state change.
-   * @zh 设置任务栏图标上的进度条状态与进度值（主题主动写入进度后，宿主暂停自动镜像播放进度，直至下一次播放状态发生变更）
+   * Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 设置任务栏按钮上的进度条状态与进度值。主题设置进度后，宿主暂停同步播放进度，直至下一次播放状态变化。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setProgress(params: SetProgressParams): void;
 
   /**
    * Draw a small overlay badge on the taskbar button, or clear it.
-   * @zh 设置或清除任务栏图标上的状态徽标图标
+   * Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 设置或清除任务栏按钮上的状态徽标。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   setOverlayIcon(params: SetOverlayIconParams): void;
 
   /**
    * Flash the taskbar button to draw attention.
-   * @zh 触发任务栏窗口按钮闪烁以提示用户关注
+   * Without a standalone main window the call fails with `PANEL_MODE_UNSUPPORTED`.
+   * @zh 让任务栏按钮闪烁以提醒用户。没有独立主窗口时，调用以 `PANEL_MODE_UNSUPPORTED` 失败
    */
   flash(params: FlashParams): void;
 }
@@ -97,9 +101,9 @@ interface ThumbnailButton {
 
 interface SetThumbnailButtonsParams {
   /**
-   * Buttons in display order, at most seven. A longer list fails the whole call; it is never
-   * truncated.
-   * @zh 缩略图按钮配置列表（按显示顺序排列，最多允许 7 个；超出限制将直接报错拒绝而不做截断）
+   * Buttons in display order. A list over the limit fails the whole call.
+   * @zh 按显示顺序排列的缩略图按钮。超出上限时整次调用失败。
+   * @maxItems 7
    */
   buttons: ThumbnailButton[];
 }

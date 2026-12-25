@@ -126,36 +126,13 @@ TEST(SubsongUtils, MakeSidecarPath_SubsongZeroExplicit) {
 }
 
 // ============================================================================
-// TryMakeNativeMediaPath tests — re-implements the helper inline for the same
-// reason as above. Paths stay ASCII-only: SimpleWiden truncates bytes rather
-// than decoding UTF-8, so non-ASCII cases belong in live verification.
+// TryMakeNativeMediaPath tests — production code, from the SDK-free header.
+// Paths stay ASCII-only: SimpleWiden truncates bytes rather than decoding
+// UTF-8, so non-ASCII cases belong in live verification.
 // ============================================================================
 
 namespace SubsongUtils_Test {
-    inline bool TryMakeNativeMediaPath(const std::string& in, std::string& out) {
-        out.clear();
-        if (in.empty()) return false;
-
-        std::string body = in;
-        if (in.rfind("file://", 0) == 0) {
-            body = in.substr(7);
-        } else if (in.find("://") != std::string::npos) {
-            return false;
-        }
-
-        const std::string base = ParseSubsongPath(body).first;
-
-        const bool driveRooted =
-            base.size() >= 3 &&
-            ((base[0] >= 'A' && base[0] <= 'Z') || (base[0] >= 'a' && base[0] <= 'z')) &&
-            base[1] == ':' && (base[2] == '\\' || base[2] == '/');
-        const bool unc = base.size() >= 2 && base[0] == '\\' && base[1] == '\\';
-
-        if (!driveRooted && !unc) return false;
-
-        out = body;
-        return true;
-    }
+    using fb2k_paths::TryMakeNativeMediaPath;
 }
 
 TEST(SubsongUtils, NativePath_StripsFileScheme) {

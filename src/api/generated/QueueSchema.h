@@ -38,6 +38,7 @@ struct QueueContentRef;
 struct SetContentsParams;
 struct InsertNextResult;
 struct QueueListRef;
+struct QueueHostList;
 struct InsertNextParams;
 struct PlayNowResult;
 struct PlayNowParams;
@@ -63,6 +64,7 @@ inline bool FromJson(const json& j, QueueContentRef& out, std::string& error, co
 inline bool FromJson(const json& j, SetContentsParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const InsertNextResult& v);
 inline bool FromJson(const json& j, QueueListRef& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, QueueHostList& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, InsertNextParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const PlayNowResult& v);
 inline bool FromJson(const json& j, PlayNowParams& out, std::string& error, const std::string& where = {});
@@ -457,6 +459,20 @@ inline bool FromJson(const json& j, QueueListRef& out, std::string& error, const
         && r.Optional("expectedPlaylistVersion", out.expectedPlaylistVersion);
 }
 
+struct QueueHostList {
+    std::string listId{};
+    std::optional<std::vector<std::int64_t>> indices{};
+};
+
+inline bool FromJson(const json& j, QueueHostList& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"listId", "indices"})
+        && r.Required("listId", out.listId)
+        && r.Optional("indices", out.indices)
+        && r.ItemsRange("indices", out.indices, std::optional<std::int64_t>(0), std::nullopt);
+}
+
 struct InsertNextParams {
     static constexpr const char* kMethod = "queue.insertNext";
     static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"paths", api::params::PathAccess::MediaRead, true, false, nullptr}}};
@@ -464,6 +480,7 @@ struct InsertNextParams {
 
     std::optional<std::vector<std::string>> paths{};
     std::optional<std::vector<QueueListRef>> items{};
+    std::optional<QueueHostList> list{};
     std::int64_t position = 0;
     std::optional<std::string> expectedVersion{};
 };
@@ -471,9 +488,10 @@ struct InsertNextParams {
 inline bool FromJson(const json& j, InsertNextParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"paths", "items", "position", "expectedVersion"})
+        && r.OnlyKeys({"paths", "items", "list", "position", "expectedVersion"})
         && r.Optional("paths", out.paths)
         && r.Optional("items", out.items)
+        && r.Optional("list", out.list)
         && r.Optional("position", out.position)
         && r.Range("position", out.position, std::optional<std::int64_t>(0), std::nullopt)
         && r.Optional("expectedVersion", out.expectedVersion);

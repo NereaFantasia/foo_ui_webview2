@@ -10,6 +10,7 @@
 #include "api/BridgeCore.h"
 #include "api/EventEmit.h"
 #include "api/generated/PanelSchema.h"
+#include "api/generated/UiSchema.h"
 #include "webview/HostShortcutRelay.h"
 #include "webview/WebViewHost.h"
 #include "window/WindowManager.h"
@@ -45,14 +46,27 @@ COLORREF WebViewCuiPanel::QueryHostBackground() {
     return cui::colours::helper().get_colour(cui::colours::colour_background);
 }
 
-void WebViewCuiPanel::ColourListener::on_colour_changed(uint32_t changedItemsMask) const {
-    if (changedItemsMask & cui::colours::colour_flag_background) {
-        m_owner.OnHostColoursChanged();
-    }
+bool WebViewCuiPanel::QueryHostColours(api::common::HostColourScheme& out) {
+    const cui::colours::helper colours;
+    out.host = "cui";
+    out.darkMode = colours.is_dark_mode_active();
+    out.colours.text = FormatHostColour(colours.get_colour(cui::colours::colour_text));
+    out.colours.background = FormatHostColour(colours.get_colour(cui::colours::colour_background));
+    out.colours.selectionBackground = FormatHostColour(colours.get_colour(cui::colours::colour_selection_background));
+    out.colours.selectionText = FormatHostColour(colours.get_colour(cui::colours::colour_selection_text));
+    out.colours.inactiveSelectionText = FormatHostColour(colours.get_colour(cui::colours::colour_inactive_selection_text));
+    out.colours.inactiveSelectionBackground =
+        FormatHostColour(colours.get_colour(cui::colours::colour_inactive_selection_background));
+    out.colours.activeItemFrame = FormatHostColour(colours.get_colour(cui::colours::colour_active_item_frame));
+    return true;
+}
+
+void WebViewCuiPanel::ColourListener::on_colour_changed(uint32_t) const {
+    m_owner.OnHostColoursChanged();
 }
 
 void WebViewCuiPanel::ColourListener::on_bool_changed(uint32_t changedItemsMask) const {
-    // 切换深色模式会整套换色，通知里不一定带 colour_flag_background。
+    // 切换深色模式会整套换色，按配色变更处理
     if (changedItemsMask & cui::colours::bool_flag_dark_mode_enabled) {
         m_owner.OnHostColoursChanged();
     }
@@ -63,6 +77,7 @@ void WebViewCuiPanel::OnHostColoursChanged() {
         InvalidateRect(m_hostWnd, nullptr, TRUE);
     }
     RefreshHostBackground();
+    EmitHostColoursChanged();
 }
 
 void WebViewCuiPanel::RegisterColourListener() {
@@ -353,6 +368,15 @@ LRESULT WebViewCuiPanel::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARA
             break;
         }
         
+        case WM_POINTERENTER:
+        case WM_POINTERDOWN:
+        case WM_POINTERUPDATE:
+        case WM_POINTERUP:
+        case WM_POINTERLEAVE:
+        case WM_POINTERCAPTURECHANGED:
+            if (GetWebView() && GetWebView()->HandleTouchMessage(msg, wParam, nullptr)) return 0;
+            break;
+
         // Mouse message forwarding (needed for Visual Hosting mode)
         case WM_MOUSEMOVE:
         case WM_LBUTTONDOWN:

@@ -131,7 +131,7 @@ void WebViewHost::LogLifecycle(const char* event, const std::string& detail) con
         HRESULT suspendedHr = E_NOINTERFACE;
         if (webview_) {
             wil::com_ptr<ICoreWebView2_3> webview3;
-            if (SUCCEEDED(webview_.try_query_to(&webview3)) && webview3) {
+            if (webview_.try_query_to(&webview3)) {
                 suspendedHr = webview3->get_IsSuspended(&suspended);
             }
         }

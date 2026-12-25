@@ -43,6 +43,15 @@ TEST(KeyboardHotkeyParse, NamedKeysMapToVirtualKeys) {
     EXPECT_EQ(Parse("Ctrl+\\").vk, static_cast<UINT>(VK_OEM_5));
 }
 
+TEST(KeyboardHotkeyParse, ArrowKeysAcceptKeyboardEventNames) {
+    EXPECT_EQ(Parse("Up").vk, static_cast<UINT>(VK_UP));
+    EXPECT_EQ(Parse("ArrowUp").vk, static_cast<UINT>(VK_UP));
+    EXPECT_EQ(Parse("arrowdown").vk, static_cast<UINT>(VK_DOWN));
+    EXPECT_EQ(Parse("Ctrl+ArrowLeft").vk, static_cast<UINT>(VK_LEFT));
+    EXPECT_EQ(Parse("Ctrl+ArrowLeft").mods, static_cast<UINT>(MOD_CONTROL));
+    EXPECT_EQ(Parse("ArrowRight").vk, static_cast<UINT>(VK_RIGHT));
+}
+
 TEST(KeyboardHotkeyParse, UnknownKeyNameFails) {
     EXPECT_FALSE(Parse("Ctrl+Hyper").ok);
     EXPECT_FALSE(Parse("Ctrl+F13").ok);

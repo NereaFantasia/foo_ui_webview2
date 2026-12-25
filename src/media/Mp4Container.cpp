@@ -3,6 +3,7 @@
 #include "compat/fb2k_types.h"
 #endif
 #include "media/MediaCodecs.h"
+#include "utils/Base64.h"
 
 #include <algorithm>
 #include <map>
@@ -92,9 +93,14 @@ struct TrackState {
     bool invalidChapterReference = false;
     std::optional<std::string> extendedLanguage;
     std::uint64_t timescale = 0;
+    std::optional<Box> syncSamples;
+    std::optional<Box> compositionOffsets;
+    std::optional<Box> editList;
+    std::uint64_t descriptionCount = 0;
+    std::optional<Bytes> decoderRecord;
 };
 
-// 章节轨的样本表；只在解析完全部轨道后，为被 tref/chap 引用的轨道读取。
+// 各轨的样本表，在解析完全部轨道后读取：被 tref/chap 引用的轨道取章节，视频轨估算码率与列出关键帧
 struct SampleTables {
     std::uint32_t id = 0;
     std::uint64_t timescale = 0;
@@ -105,6 +111,11 @@ struct SampleTables {
     bool largeOffsets = false;
     std::vector<std::uint32_t> chapterTracks;
     bool invalidChapterReference = false;
+    std::optional<Box> syncs;
+    std::optional<Box> compositions;
+    std::optional<Box> edits;
+    std::uint64_t descriptionCount = 0;
+    std::optional<Bytes> decoderRecord;
 };
 
 // tref 里的 chap 列出章节文本轨的轨道 ID。结构有误时只标记，由章节解析省略章节，不让整个文件失败。
@@ -240,19 +251,30 @@ void MergeDescription(api::media::ContainerTrack& target, const api::media::Cont
     Common(target.fullRange, other.fullRange); Common(target.sampleRate, other.sampleRate); Common(target.channels, other.channels);
 }
 
-void Descriptions(Reader& reader, TrackState& state, unsigned depth) {
+// 视频样本描述里 avcC、hvcC 或 av1C 记录的原文，即 WebCodecs 的 description
+std::optional<Bytes> DecoderRecord(Reader& reader, const Box& sample, unsigned depth) {
+    std::optional<Bytes> record;
+    Boxes(reader, sample.payload + 78, sample.end, depth, [&reader, &record](const Box& box) {
+        if (box.type == "avcC" || box.type == "hvcC" || box.type == "av1C") record = reader.Metadata(box.payload, box.Size());
+    });
+    return record;
+}
+
+void Descriptions(Reader& reader, TrackState& state, unsigned depth, bool keepRecord) {
     if (!state.descriptions) return;
     const auto& box = *state.descriptions;
     const auto count = Unsigned(Prefix(reader, box, 8), 4, 4);
     Require(count <= Reader::kEntryLimit, "Too many MP4 sample descriptions");
     std::uint64_t seen = 0;
     api::media::ContainerTrack merged;
-    Boxes(reader, box.payload + 8, box.end, depth, [&reader, &state, &seen, &merged, depth](const Box& sample) {
+    Boxes(reader, box.payload + 8, box.end, depth, [&reader, &state, &seen, &merged, depth, keepRecord](const Box& sample) {
         const auto entry = SampleEntry(reader, sample, state.track.type, depth);
         if (seen++ == 0) merged = entry;
         else MergeDescription(merged, entry);
+        if (keepRecord && seen == 1 && state.track.type == "video") state.decoderRecord = DecoderRecord(reader, sample, depth + 1);
     });
     Require(seen == count, "MP4 sample description count mismatch");
+    state.descriptionCount = count;
     auto& track = state.track;
     track.codec = count ? merged.codec : "unknown";
     track.codecs = merged.codecs; track.width = merged.width; track.height = merged.height;
@@ -310,9 +332,42 @@ FileBrands ReadFileBrands(Reader& reader, const Box& box) {
 bool IsTrackLeaf(std::string_view type, std::string_view parent) {
     if (parent == "trak") return type == "tkhd" || type == "tref";
     if (parent == "mdia") return type == "hdlr" || type == "mdhd" || type == "elng";
-    if (parent == "stbl") return type == "stsd" || type == "stts" || type == "stsc" || type == "stsz" || type == "stco" || type == "co64";
+    if (parent == "stbl") return type == "stsd" || type == "stts" || type == "stsc" || type == "stsz" || type == "stco" || type == "co64"
+        || type == "stss" || type == "ctts";
+    if (parent == "edts") return type == "elst";
     return false;
 }
+
+// 按顺序读样本表的表项，每次从文件取一段；Next 返回的视图在下一次调用前有效
+class TableCursor {
+public:
+    TableCursor(Reader& reader, const Box& box, std::size_t header, std::uint64_t count, std::size_t width)
+        : reader_(reader), start_(box.payload + header), count_(count), width_(width) {
+        Require(box.Size() >= header && (box.Size() - header) / width >= count, "Truncated MP4 sample table");
+    }
+    bool Done() const { return index_ == count_; }
+    View Next() {
+        Require(index_ < count_, "MP4 sample table ends early");
+        if (position_ == data_.size()) {
+            const auto amount = std::min<std::uint64_t>(count_ - index_, 4096);
+            data_ = reader_.Read(start_ + index_ * width_, static_cast<std::size_t>(amount * width_));
+            position_ = 0;
+        }
+        const auto entry = View(data_).subspan(position_, width_);
+        position_ += width_;
+        ++index_;
+        return entry;
+    }
+
+private:
+    Reader& reader_;
+    std::uint64_t start_;
+    std::uint64_t count_;
+    std::size_t width_;
+    std::uint64_t index_ = 0;
+    Bytes data_;
+    std::size_t position_ = 0;
+};
 
 class Mp4Parser {
 public:
@@ -332,10 +387,56 @@ public:
             if (fragmented_) track.frameRate.reset();
         }
         ReadChapters();
+        AverageBitrates();
         return std::move(result_);
     }
 
+    // 只支持 tx3g（mov_text），读成 SRT。其余 tx3g 轨顺带读出，读不出的略过，不影响请求的那一条
+    SubtitleTracks Subtitles(std::string_view trackId) {
+        const auto info = Parse();
+        const auto requested = std::ranges::find(info.tracks, trackId, &api::media::ContainerTrack::id);
+        if (requested == info.tracks.end() || requested->type != "subtitle") throw TrackUnavailable("Subtitle track not found", "NOT_FOUND");
+        if (requested->codec != "tx3g") throw TrackUnavailable("Subtitle codec is not supported", "NOT_SUPPORTED");
+        // 分片文件的样本在 moof 里，moov 的样本表是空的
+        if (fragmented_) throw TrackUnavailable("Subtitles in fragmented MP4 are not supported", "NOT_SUPPORTED");
+        SubtitleTracks tracks;
+        for (std::size_t index = 0; index < info.tracks.size(); ++index) {
+            const auto& track = info.tracks[index];
+            if (track.type != "subtitle" || track.codec != "tx3g") continue;
+            try {
+                tracks.emplace(track.id, api::media::ReadSubtitleTrackResult{"srt", WriteCues(TextCues(tables_[index]), false, {})});
+            } catch (const ContainerError&) {
+                if (track.id == trackId) throw;
+            }
+        }
+        return tracks;
+    }
+
+    // 关键帧取 stss 列出的同步样本，没有 stss 时每个样本都是同步样本
+    api::media::GetKeyframesResult Keyframes(std::string_view trackId) {
+        keyframes_ = true;
+        const auto info = Parse();
+        if (!info.recognized) throw TrackUnavailable("Container is not supported", "NOT_SUPPORTED");
+        const auto found = std::ranges::find_if(info.tracks, [trackId](const api::media::ContainerTrack& track) {
+            return trackId.empty() ? track.type == "video" : track.id == trackId;
+        });
+        if (found == info.tracks.end() || found->type != "video") throw TrackUnavailable("Video track not found", "NOT_FOUND");
+        // 分片文件的样本在 moof 里，moov 的样本表是空的
+        if (fragmented_) throw TrackUnavailable("Keyframes in fragmented MP4 are not supported", "NOT_SUPPORTED");
+        const auto& tables = tables_[static_cast<std::size_t>(found - info.tracks.begin())];
+        if (tables.descriptionCount != 1 || !found->codecs) throw TrackUnavailable("Video codec configuration is not supported", "NOT_SUPPORTED");
+        api::media::GetKeyframesResult result;
+        result.trackId = found->id;
+        result.codec = *found->codecs;
+        if (tables.decoderRecord) result.description = utils::Base64Encode(tables.decoderRecord->data(), tables.decoderRecord->size());
+        result.keyframes = SyncSamples(tables);
+        FinishKeyframes(result.keyframes);
+        return result;
+    }
+
 private:
+    static constexpr std::uint64_t kSampleLimit = 50000000;
+
     // 只按 box 长度跳过 mdat，仍可找到文件尾的 moov；图片容器的兼容品牌不能冒充视频格式。
     bool Identify() {
         bool fileType = false;
@@ -410,9 +511,12 @@ private:
         }
     }
 
-    // 以下样本表只供章节轨读取；重复时保留第一个，不改变其余轨道的解析结果。
+    // 以下样本表留到全部轨道解析完再读；重复时保留第一个，不改变其余轨道的解析结果
     void ChapterTableLeaf(const Box& box, TrackState& state) {
         if (box.type == "stsc") { if (!state.sampleToChunk) state.sampleToChunk = box; }
+        else if (box.type == "stss") { if (!state.syncSamples) state.syncSamples = box; }
+        else if (box.type == "ctts") { if (!state.compositionOffsets) state.compositionOffsets = box; }
+        else if (box.type == "elst") { if (!state.editList) state.editList = box; }
         else if (box.type == "stsz") { if (!state.sampleSizes) state.sampleSizes = box; }
         else if (box.type == "stco" || box.type == "co64") {
             if (!state.chunkOffsets) { state.chunkOffsets = box; state.largeChunkOffsets = box.type == "co64"; }
@@ -434,27 +538,31 @@ private:
             (next.descriptions || (quickTime_ && next.emptySampleTable)) && next.timescale > 0,
             "MP4 track media metadata is incomplete");
         Require(trackIdentifiers_.insert(next.track.id).second, "Duplicate MP4 track identifier");
-        Descriptions(reader_, next, next.descriptionDepth + 1);
+        Descriptions(reader_, next, next.descriptionDepth + 1, keyframes_);
         FrameRate(reader_, next);
         if (next.extendedLanguage) next.track.language = std::move(next.extendedLanguage);
         Require(result_.tracks.size() < Reader::kEntryLimit, "Too many MP4 tracks");
         tables_.emplace_back(static_cast<std::uint32_t>(std::stoul(next.track.id)), next.timescale, next.timeTable,
             next.sampleToChunk, next.sampleSizes, next.chunkOffsets, next.largeChunkOffsets, std::move(next.chapterTracks),
-            next.invalidChapterReference);
+            next.invalidChapterReference, next.syncSamples, next.compositionOffsets, next.editList, next.descriptionCount,
+            std::move(next.decoderRecord));
         result_.tracks.push_back(std::move(next.track));
     }
 
     void EnterContainer(const Box& box, TrackState* state, std::string_view parent) {
         if (box.type == "mdia") {
-            Require(parent == "trak" && state && !state->hasMedia, "Invalid MP4 media container");
+            if (!state) throw ContainerError("Invalid MP4 media container");
+            Require(parent == "trak" && !state->hasMedia, "Invalid MP4 media container");
             state->hasMedia = true;
         }
         if (box.type == "minf") {
-            Require(parent == "mdia" && state && !state->hasMediaInfo, "Invalid MP4 media information container");
+            if (!state) throw ContainerError("Invalid MP4 media information container");
+            Require(parent == "mdia" && !state->hasMediaInfo, "Invalid MP4 media information container");
             state->hasMediaInfo = true;
         }
         if (box.type == "stbl") {
-            Require(parent == "minf" && state && !state->hasSampleTable, "Invalid MP4 sample table container");
+            if (!state) throw ContainerError("Invalid MP4 sample table container");
+            Require(parent == "minf" && !state->hasSampleTable, "Invalid MP4 sample table container");
             state->hasSampleTable = true;
             state->emptySampleTable = box.payload == box.end;
         }
@@ -471,7 +579,9 @@ private:
             Require(parent == "moov" && !hasMovieHeader_, "Invalid MP4 movie header");
             const auto version = Prefix(reader_, box, 1)[0];
             Prefix(reader_, box, version == 1 ? 112 : 100);
-            result_.duration = ReadTime(reader_, box).duration;
+            const auto time = ReadTime(reader_, box);
+            result_.duration = time.duration;
+            movieScale_ = time.scale;
             hasMovieHeader_ = true;
         }
         else if (box.type == "cmov") throw ContainerError("Compressed QuickTime movie metadata is unsupported");
@@ -489,7 +599,7 @@ private:
             } else if (box.type == "trak") {
                 ReadTrack(box, depth, parent);
             } else if (box.type == "moov" || box.type == "mdia" || box.type == "minf" || box.type == "stbl"
-                || box.type == "udta" || box.type == "ilst" || box.type == "covr") {
+                || box.type == "udta" || box.type == "ilst" || box.type == "covr" || (box.type == "edts" && parent == "trak" && keyframes_)) {
                 EnterContainer(box, state, parent);
                 Walk(box.payload, box.end, depth + 1, state, box.type);
             } else if (box.type == "meta") {
@@ -526,15 +636,44 @@ private:
         });
     }
 
-    std::vector<std::uint64_t> SampleDurations(const Box& box) {
+    // 视频轨没有声明码率时，按样本总字节数除以轨道时长估算。最后执行，样本表损坏或读取预算用尽只省略码率
+    void AverageBitrates() {
+        if (fragmented_) return;
+        for (std::size_t index = 0; index < result_.tracks.size(); ++index) {
+            auto& track = result_.tracks[index];
+            const auto& sizes = tables_[index].sizes;
+            if (track.type != "video" || track.bitrate.has_value() || !sizes || !track.duration.has_value() || *track.duration <= 0) continue;
+            std::uint64_t bytes = 0;
+            try { bytes = SampleBytes(*sizes); } catch (const ContainerError&) { continue; }
+            if (bytes) track.bitrate = static_cast<std::int64_t>(std::llround(static_cast<double>(bytes) * 8 / *track.duration));
+        }
+    }
+
+    std::uint64_t SampleBytes(const Box& box) {
+        const auto header = Prefix(reader_, box, 12);
+        const auto fixed = Unsigned(header, 4, 4);
+        const auto count = Unsigned(header, 8, 4);
+        if (fixed) return fixed * count;
+        Require(box.Size() - 12 >= count * 4, "Truncated MP4 sample sizes");
+        std::uint64_t total = 0;
+        for (std::uint64_t done = 0; done < count;) {
+            const auto entries = std::min<std::uint64_t>(count - done, 4096);
+            const auto data = reader_.Read(box.payload + 12 + done * 4, static_cast<std::size_t>(entries * 4));
+            for (std::size_t offset = 0; offset < data.size(); offset += 4) total += Unsigned(data, offset, 4);
+            done += entries;
+        }
+        return total;
+    }
+
+    std::vector<std::uint64_t> SampleDurations(const Box& box, std::size_t limit) {
         const auto count = Unsigned(Prefix(reader_, box, 8), 4, 4);
-        Require(count <= Reader::kEntryLimit && box.Size() - 8 == count * 8, "Invalid MP4 chapter time table");
+        Require(count <= limit && box.Size() - 8 == count * 8, "Invalid MP4 sample time table");
         const auto data = reader_.Read(box.payload + 8, static_cast<std::size_t>(count * 8));
         std::vector<std::uint64_t> durations;
         for (std::size_t offset = 0; offset < data.size(); offset += 8) {
             const auto amount = Unsigned(data, offset, 4);
             const auto delta = Unsigned(data, offset + 4, 4);
-            Require(amount <= Reader::kEntryLimit - durations.size(), "Too many MP4 chapters");
+            Require(amount <= limit - durations.size(), "Too many MP4 samples");
             durations.insert(durations.end(), static_cast<std::size_t>(amount), delta);
         }
         return durations;
@@ -544,9 +683,9 @@ private:
         const auto header = Prefix(reader_, box, 12);
         const auto fixed = Unsigned(header, 4, 4);
         const auto count = Unsigned(header, 8, 4);
-        Require(count == samples, "MP4 chapter sample count mismatch");
+        Require(count == samples, "MP4 sample count mismatch");
         if (fixed) return std::vector<std::uint64_t>(samples, fixed);
-        Require(box.Size() - 12 >= count * 4, "Truncated MP4 chapter sample sizes");
+        Require(box.Size() - 12 >= count * 4, "Truncated MP4 sample sizes");
         const auto data = reader_.Read(box.payload + 12, static_cast<std::size_t>(count * 4));
         std::vector<std::uint64_t> sizes;
         for (std::size_t offset = 0; offset < data.size(); offset += 4) sizes.push_back(Unsigned(data, offset, 4));
@@ -555,38 +694,148 @@ private:
 
     // 按 stsc 把样本依次分进各个 chunk，chunk 内的样本首尾相接。
     std::vector<std::uint64_t> SampleOffsets(const Box& chunkOffsets, bool largeOffsets, const Box& sampleToChunk,
-                                             const std::vector<std::uint64_t>& sizes) {
+                                             const std::vector<std::uint64_t>& sizes, std::size_t limit) {
         const auto chunkCount = Unsigned(Prefix(reader_, chunkOffsets, 8), 4, 4);
         const std::size_t width = largeOffsets ? 8 : 4;
-        Require(chunkCount <= Reader::kEntryLimit && chunkOffsets.Size() - 8 >= chunkCount * width, "Invalid MP4 chapter chunk offsets");
+        Require(chunkCount <= limit && chunkOffsets.Size() - 8 >= chunkCount * width, "Invalid MP4 chunk offsets");
         const auto chunks = reader_.Read(chunkOffsets.payload + 8, static_cast<std::size_t>(chunkCount * width));
         const auto runCount = Unsigned(Prefix(reader_, sampleToChunk, 8), 4, 4);
-        Require(runCount <= Reader::kEntryLimit && sampleToChunk.Size() - 8 >= runCount * 12, "Invalid MP4 chapter sample-to-chunk table");
+        Require(runCount <= limit && sampleToChunk.Size() - 8 >= runCount * 12, "Invalid MP4 sample-to-chunk table");
         const auto runs = reader_.Read(sampleToChunk.payload + 8, static_cast<std::size_t>(runCount * 12));
         std::vector<std::uint64_t> offsets;
         for (std::size_t run = 0; run < runCount && offsets.size() < sizes.size(); ++run) {
             const auto first = Unsigned(runs, run * 12, 4);
             const auto perChunk = Unsigned(runs, run * 12 + 4, 4);
             const auto next = run + 1 < runCount ? Unsigned(runs, (run + 1) * 12, 4) : chunkCount + 1;
-            Require(first >= 1 && first < next && next <= chunkCount + 1, "Invalid MP4 chapter chunk run");
+            Require(first >= 1 && first < next && next <= chunkCount + 1, "Invalid MP4 chunk run");
             for (auto chunk = first; chunk < next && offsets.size() < sizes.size(); ++chunk) {
                 auto offset = Unsigned(chunks, static_cast<std::size_t>((chunk - 1) * width), width);
                 for (std::uint64_t sample = 0; sample < perChunk && offsets.size() < sizes.size(); ++sample) {
                     offsets.push_back(offset);
-                    Require(sizes[offsets.size() - 1] <= UINT64_MAX - offset, "MP4 chapter sample offset overflows");
+                    Require(sizes[offsets.size() - 1] <= UINT64_MAX - offset, "MP4 sample offset overflows");
                     offset += sizes[offsets.size() - 1];
                 }
             }
         }
-        Require(offsets.size() == sizes.size(), "MP4 chapter samples exceed their chunks");
+        Require(offsets.size() == sizes.size(), "MP4 samples exceed their chunks");
         return offsets;
     }
 
-    // 文本样本以两字节长度开头；带 BOM 的是 UTF-16，否则按 UTF-8 读，后面的样式 box 不读。
-    std::optional<std::string> ChapterTitle(std::uint64_t offset, std::uint64_t size) {
+    std::uint64_t EntryCount(const Box& box) { return Unsigned(Prefix(reader_, box, 8), 4, 4); }
+
+    // 编辑列表开头的空编辑推迟显示，首个有效编辑的 media_time 是轨道开始显示的位置；之后的编辑不处理
+    struct EditShift {
+        std::int64_t mediaTime = 0;
+        double delay = 0;
+    };
+
+    // media_time 以轨道刻度返回，由调用方先在刻度上相减再换算成秒，整数刻度的时间不带浮点误差；delay 为秒数
+    EditShift ReadEditShift(const SampleTables& tables) {
+        if (!tables.edits || !movieScale_) return {};
+        const auto version = Prefix(reader_, *tables.edits, 1)[0];
+        Require(version <= 1, "Unsupported MP4 edit list version");
+        TableCursor edits(reader_, *tables.edits, 8, EntryCount(*tables.edits), version ? 20 : 12);
+        double delay = 0;
+        while (!edits.Done()) {
+            const auto entry = edits.Next();
+            const auto duration = Unsigned(entry, 0, version ? 8 : 4);
+            const auto mediaTime = version ? static_cast<std::int64_t>(Unsigned(entry, 8, 8))
+                                           : static_cast<std::int64_t>(static_cast<std::int32_t>(Unsigned(entry, 4, 4)));
+            if (mediaTime != -1) return {mediaTime, delay};
+            delay += static_cast<double>(duration) / static_cast<double>(movieScale_);
+        }
+        return {0, delay};
+    }
+
+    // 逐个样本累加解码时间，加 ctts 偏移与编辑列表平移得到显示时间；按 stsc 把样本依次分进各个 chunk 得到偏移。
+    // ctts 两个版本都按有符号数读，与 ffmpeg 相同
+    std::vector<api::media::VideoKeyframe> SyncSamples(const SampleTables& tables) {
+        if (!tables.timescale || !tables.times || !tables.chunks || !tables.sizes || !tables.offsets) {
+            throw ContainerError("MP4 video track tables are incomplete");
+        }
+        const auto sizeHeader = Prefix(reader_, *tables.sizes, 12);
+        const auto fixedSize = Unsigned(sizeHeader, 4, 4);
+        const auto samples = Unsigned(sizeHeader, 8, 4);
+        Require(samples <= kSampleLimit, "Too many MP4 samples");
+        TableCursor sizes(reader_, *tables.sizes, 12, fixedSize ? 0 : samples, 4);
+        TableCursor times(reader_, *tables.times, 8, EntryCount(*tables.times), 8);
+        const std::size_t width = tables.largeOffsets ? 8 : 4;
+        TableCursor chunks(reader_, *tables.offsets, 8, EntryCount(*tables.offsets), width);
+        TableCursor runs(reader_, *tables.chunks, 8, EntryCount(*tables.chunks), 12);
+        std::optional<TableCursor> compositions;
+        std::optional<TableCursor> syncs;
+        if (tables.compositions) compositions.emplace(reader_, *tables.compositions, 8, EntryCount(*tables.compositions), 8);
+        if (tables.syncs) syncs.emplace(reader_, *tables.syncs, 8, EntryCount(*tables.syncs), 4);
+        const auto shift = ReadEditShift(tables);
+        const auto scale = static_cast<double>(tables.timescale);
+
+        const auto nextSync = [&syncs](std::uint64_t previous) -> std::uint64_t {
+            if (!syncs || syncs->Done()) return 0;
+            const auto number = Unsigned(syncs->Next(), 0, 4);
+            Require(number > previous, "MP4 sync samples are not in order");
+            return number;
+        };
+        std::uint64_t sync = nextSync(0);
+        Require(!runs.Done(), "MP4 sample-to-chunk table is empty");
+        auto run = runs.Next();
+        Require(Unsigned(run, 0, 4) == 1, "Invalid MP4 chunk run");
+        std::uint64_t perChunk = Unsigned(run, 4, 4);
+        std::optional<std::pair<std::uint64_t, std::uint64_t>> nextRun;
+        const auto readRun = [&runs, &nextRun](std::uint64_t current) {
+            nextRun.reset();
+            if (runs.Done()) return;
+            const auto entry = runs.Next();
+            nextRun.emplace(Unsigned(entry, 0, 4), Unsigned(entry, 4, 4));
+            Require(nextRun->first > current, "Invalid MP4 chunk run");
+        };
+        readRun(1);
+
+        std::vector<api::media::VideoKeyframe> keyframes;
+        std::uint64_t chunk = 0, remaining = 0, offset = 0;
+        std::uint64_t decodeTime = 0, timeLeft = 0, delta = 0, compositionLeft = 0;
+        std::int64_t composition = 0;
+        for (std::uint64_t number = 1; number <= samples; ++number) {
+            while (remaining == 0) {
+                ++chunk;
+                while (nextRun && chunk >= nextRun->first) {
+                    perChunk = nextRun->second;
+                    readRun(nextRun->first);
+                }
+                offset = Unsigned(chunks.Next(), 0, width);
+                remaining = perChunk;
+            }
+            const auto size = fixedSize ? fixedSize : Unsigned(sizes.Next(), 0, 4);
+            while (timeLeft == 0) {
+                const auto entry = times.Next();
+                timeLeft = Unsigned(entry, 0, 4);
+                delta = Unsigned(entry, 4, 4);
+            }
+            while (compositions && compositionLeft == 0) {
+                const auto entry = compositions->Next();
+                compositionLeft = Unsigned(entry, 0, 4);
+                composition = static_cast<std::int32_t>(Unsigned(entry, 4, 4));
+            }
+            if (!syncs || number == sync) {
+                Require(offset <= reader_.Size() && size <= reader_.Size() - offset, "MP4 sample escapes the file");
+                const auto ticks = static_cast<double>(decodeTime) + static_cast<double>(composition - shift.mediaTime);
+                keyframes.push_back({ticks / scale + shift.delay, SignedSize(offset), SignedSize(size)});
+                if (syncs) sync = nextSync(sync);
+            }
+            decodeTime += delta;
+            --timeLeft;
+            if (compositions) --compositionLeft;
+            Require(size <= UINT64_MAX - offset, "MP4 sample offset overflows");
+            offset += size;
+            --remaining;
+        }
+        return keyframes;
+    }
+
+    // 章节与 tx3g 字幕的文本样本以两字节长度开头；带 BOM 的是 UTF-16，否则按 UTF-8 读，后面的样式 box 不读。
+    std::optional<std::string> TextSample(std::uint64_t offset, std::uint64_t size) {
         if (size < 2) return std::nullopt;
         const auto length = Unsigned(reader_.Read(offset, 2), 0, 2);
-        Require(length <= size - 2, "MP4 chapter title escapes its sample");
+        Require(length <= size - 2, "MP4 text escapes its sample");
         const auto text = reader_.Metadata(offset + 2, length);
         if (text.size() >= 2 && ((text[0] == 0xfe && text[1] == 0xff) || (text[0] == 0xff && text[1] == 0xfe))) {
             return OptionalText(Utf16ToUtf8(View(text).subspan(2), text[0] == 0xfe));
@@ -594,13 +843,33 @@ private:
         return OptionalText(String(text));
     }
 
+    // 样本时间按轨道自身的时间刻度从 0 累加，不套用 edit list；没有文本的样本是两条字幕之间的空档
+    std::vector<SubtitleCue> TextCues(const SampleTables& tables) {
+        if (!tables.timescale || !tables.times || !tables.chunks || !tables.sizes || !tables.offsets) {
+            throw ContainerError("MP4 subtitle track tables are incomplete");
+        }
+        const auto durations = SampleDurations(*tables.times, kSubtitleEntryLimit);
+        const auto sizes = SampleSizes(*tables.sizes, durations.size());
+        const auto offsets = SampleOffsets(*tables.offsets, tables.largeOffsets, *tables.chunks, sizes, kSubtitleEntryLimit);
+        std::vector<SubtitleCue> cues;
+        std::uint64_t time = 0;
+        const auto scale = static_cast<double>(tables.timescale);
+        for (std::size_t i = 0; i < durations.size(); ++i) {
+            Require(durations[i] <= UINT64_MAX - time, "MP4 sample time overflows");
+            const auto start = static_cast<double>(time) / scale;
+            time += durations[i];
+            if (auto text = TextSample(offsets[i], sizes[i])) cues.push_back({start, static_cast<double>(time) / scale, std::move(*text)});
+        }
+        return cues;
+    }
+
     Chapters QuickTimeChapters(const SampleTables& tables) {
         if (!tables.timescale || !tables.times || !tables.chunks || !tables.sizes || !tables.offsets) {
             throw ContainerError("MP4 chapter track tables are incomplete");
         }
-        const auto durations = SampleDurations(*tables.times);
+        const auto durations = SampleDurations(*tables.times, Reader::kEntryLimit);
         const auto sizes = SampleSizes(*tables.sizes, durations.size());
-        const auto offsets = SampleOffsets(*tables.offsets, tables.largeOffsets, *tables.chunks, sizes);
+        const auto offsets = SampleOffsets(*tables.offsets, tables.largeOffsets, *tables.chunks, sizes, Reader::kEntryLimit);
         Chapters chapters;
         std::uint64_t time = 0;
         const auto scale = static_cast<double>(tables.timescale);
@@ -610,7 +879,7 @@ private:
             chapter.start = static_cast<double>(time) / scale;
             time += durations[i];
             chapter.end = static_cast<double>(time) / scale;
-            chapter.title = ChapterTitle(offsets[i], sizes[i]);
+            chapter.title = TextSample(offsets[i], sizes[i]);
             chapters.push_back(std::move(chapter));
         }
         return chapters;
@@ -646,6 +915,9 @@ private:
     bool hasMoov_ = false;
     bool hasMovieHeader_ = false;
     bool fragmented_ = false;
+    // 关键帧请求另读编辑列表与解码配置原文
+    bool keyframes_ = false;
+    std::uint64_t movieScale_ = 0;
     std::set<std::string> trackIdentifiers_;
     std::vector<SampleTables> tables_;
     std::optional<Box> neroChapters_;
@@ -654,5 +926,7 @@ private:
 } // namespace
 
 api::media::GetContainerInfoResult ReadMp4(Reader& reader) { return Mp4Parser(reader).Parse(); }
+SubtitleTracks ReadMp4Subtitles(Reader& reader, std::string_view trackId) { return Mp4Parser(reader).Subtitles(trackId); }
+api::media::GetKeyframesResult ReadMp4Keyframes(Reader& reader, std::string_view trackId) { return Mp4Parser(reader).Keyframes(trackId); }
 
 } // namespace media::detail

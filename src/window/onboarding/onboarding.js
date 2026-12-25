@@ -21,7 +21,7 @@
       folderT: '模板文件夹',
       folderD: '存放已安装的主题',
       getT: '获取默认主题',
-      getD: '从 CNB 下载 .zip 安装包',
+      getD: '下载并安装最新的兼容版本，或从 CNB 手动下载',
       prefsT: '首选项',
       prefsD: '在“WebView2 UI”页设置模板、背景效果与组件语言',
       docsT: '安装说明',
@@ -29,11 +29,14 @@
       pickZip: '选择 .zip 文件…',
       pickDir: '选择文件夹…',
       openFolder: '打开文件夹',
+      installDefault: '下载并安装',
       openDownload: '打开下载页',
       openPrefs: '打开首选项',
       viewDocs: '查看文档',
       note: '主题可以运行程序、读写本机文件，请只安装来源可信的主题',
       dropRelease: '松开以安装主题',
+      downloading: '正在下载默认主题…',
+      downloadingVersion: '正在下载默认主题 {version}…',
       installing: '正在安装…',
       done: '已安装 {name}，正在加载…',
       linkFailed: '无法打开链接，点击下面的地址复制',
@@ -56,6 +59,10 @@
         EXTRACT_TIMEOUT: '解压超过 60 秒，请手动解压后选择文件夹',
         IO_FAILED: '复制或移动文件失败，请检查磁盘空间与模板文件夹的权限',
         ACTIVATE_FAILED: '主题已安装但未启用，请在首选项的“WebView2 UI”页选择它',
+        DOWNLOAD_FAILED: '无法下载默认主题，请检查网络连接',
+        UNTRUSTED: '下载的内容未通过校验',
+        NO_COMPATIBLE_VERSION: '没有可自动安装、且与此插件版本兼容的默认主题',
+        MANUAL_ONLY: '无法自动安装默认主题的当前发布',
         unknown: '安装失败（{code}）',
       },
     },
@@ -67,7 +74,7 @@
       folderT: 'Template folder',
       folderD: 'Where installed themes are stored',
       getT: 'Get the default theme',
-      getD: 'Download the .zip file from GitHub',
+      getD: 'Download and install the latest compatible version, or download it from GitHub manually',
       prefsT: 'Preferences',
       prefsD: 'Set the template, backdrop and component language on the WebView2 UI page',
       docsT: 'Installation guide',
@@ -75,11 +82,14 @@
       pickZip: 'Choose .zip file…',
       pickDir: 'Choose folder…',
       openFolder: 'Open folder',
+      installDefault: 'Download and install',
       openDownload: 'Open download page',
       openPrefs: 'Open Preferences',
       viewDocs: 'View guide',
       note: 'Themes can run programs and read or write local files. Install themes only from sources you trust',
       dropRelease: 'Release to install the theme',
+      downloading: 'Downloading the default theme…',
+      downloadingVersion: 'Downloading the default theme {version}…',
       installing: 'Installing…',
       done: 'Installed {name}. Loading…',
       linkFailed: 'The link could not be opened. Click the address below to copy it',
@@ -102,6 +112,10 @@
         EXTRACT_TIMEOUT: 'Extraction took longer than 60 seconds. Extract the file manually, then choose the folder',
         IO_FAILED: 'Copying or moving files failed. Check the disk space and the permissions of the template folder',
         ACTIVATE_FAILED: 'The theme was installed but not enabled. Select it on the WebView2 UI page in Preferences',
+        DOWNLOAD_FAILED: 'The default theme could not be downloaded. Check your network connection',
+        UNTRUSTED: 'The downloaded content failed verification',
+        NO_COMPATIBLE_VERSION: 'No default theme compatible with this component version can be installed automatically',
+        MANUAL_ONLY: 'The current release of the default theme cannot be installed automatically',
         unknown: 'Installation failed ({code})',
       },
     },
@@ -136,29 +150,42 @@
     $('msg-link').hidden = true;
   }
 
+  function showLink(text, onClick) {
+    const link = $('msg-link');
+    link.textContent = text;
+    link.hidden = false;
+    link.onclick = onClick;
+  }
+
   // shell.openExternal 失败时，把地址放进消息条，点击复制
   async function openLink(url) {
     const result = await call('shell.openExternal', { url });
     if (result && result.success !== false) return;
     showMessage('error', t('linkFailed'));
-    const link = $('msg-link');
-    link.textContent = url;
-    link.hidden = false;
-    link.onclick = async () => {
+    showLink(url, async () => {
       const copied = await call('clipboard.write', { text: url });
       if (copied && copied.success !== false) showMessage('ok', t('linkCopied'));
-    };
+    });
   }
 
   function onState(s) {
     if (!s) return;
     const errors = STRINGS[lang].err;
-    if (s.state === 'installing') showMessage('busy', t('installing'));
-    else if (s.state === 'failed') showMessage('error', errors[s.code] || fill(errors.unknown, { code: s.code }));
-    else if (s.state === 'done') showMessage('ok', t('done', { name: s.name }));
+    if (s.state === 'downloading') {
+      showMessage('busy', s.version ? t('downloadingVersion', { version: s.version }) : t('downloading'));
+    } else if (s.state === 'installing') {
+      showMessage('busy', t('installing'));
+    } else if (s.state === 'failed') {
+      showMessage('error', errors[s.code] || fill(errors.unknown, { code: s.code }));
+      // 下载并安装失败后，提供手动下载的入口
+      if (s.source === 'default') showLink(t('openDownload'), () => openLink(DOWNLOAD_URL[lang]));
+    } else if (s.state === 'done') {
+      showMessage('ok', t('done', { name: s.name }));
+    }
     // hover 与 idle 只改悬停层，不清除上一次的提示
-    document.documentElement.dataset.state = s.state === 'hover' || s.state === 'installing' ? s.state : 'idle';
-    document.querySelectorAll('[data-act^="pick"]').forEach((b) => { b.disabled = s.state === 'installing'; });
+    const busy = s.state === 'downloading' || s.state === 'installing';
+    document.documentElement.dataset.state = busy || s.state === 'hover' ? s.state : 'idle';
+    document.querySelectorAll('[data-act^="pick"], [data-act="install-default"]').forEach((b) => { b.disabled = busy; });
   }
 
   async function install(pickMethod, dialogTitleKey, filters, pathKey) {
@@ -200,6 +227,7 @@
       const source = await call('webview.getSource');
       if (source && source.templatesDirectory) call('shell.showInExplorer', { path: source.templatesDirectory });
     },
+    'install-default': () => call('onboarding.__installDefault'),
     'get-theme': () => openLink(DOWNLOAD_URL[lang]),
     'open-prefs': () => call('misc.showPreferences'),
     'open-docs': () => openLink(DOCS_URL + (lang === 'zh' ? 'zh/how-to/install-theme' : 'how-to/install-theme')),

@@ -515,7 +515,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_NCRBUTTONUP:
             if (wParam == HTCAPTION) {
                 POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-                ShowSystemMenu(pt.x, pt.y);
+                ShowSystemMenu({pt.x, pt.y, pt.x, pt.y});
                 return 0;
             }
             break;
@@ -565,6 +565,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             // 会到达这里，故无需枚举各隐藏调用方。
             if (wParam == FALSE) {
                 dwmCompositionResetPending_ = true;
+                // Visual Hosting 的渲染输入窗属于 msedgewebview2，宿主 SW_HIDE 不会隐藏它，
+                // 页面保持可见时它留在原矩形吞鼠标。直接 SW_HIDE 的来源也按托盘隐藏投影；
+                // 经 HideWindowNatively 隐藏时投影已先行完成，这里不再改变状态
+                SetBgSuspend(kBgSuspendTrayHidden, true, "window-hidden");
             }
             if (wParam != FALSE) {
                 // 托盘恢复的统一入口：所有重新显示窗口的路径（WebViewUI::activate /
@@ -598,7 +602,8 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         }
 
         case WM_SIZING: {
-            // 本 case 全部内容都是诊断：拖拽期间逐帧触发，trace 关闭时连 extra
+            FitSizingRectToAspectRatio(wParam, lParam);
+            // 以下是诊断：拖拽期间逐帧触发，trace 关闭时连 extra
             // 字符串都不应构造（TraceWindowPhase 内部门控在链路末端，不足以省下拼装）。
             if (WindowChromeTrace::AuxiliaryTraceEnabled()) {
                 const RECT* sizingRect = reinterpret_cast<const RECT*>(lParam);
@@ -696,8 +701,6 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                         0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
             }
-            // z-order/位置变化可能改变“是否被完全覆盖”，防抖后重评估
-            ScheduleCoverReevaluation();
             break;
         }
         
@@ -714,12 +717,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             if (wParam == SHORT_REVEAL_TIMER_ID) {
                 KillTimer(hwnd_, SHORT_REVEAL_TIMER_ID);
-                LOG("MainWindow: Short reveal timer fired (", SHORT_REVEAL_TIMEOUT_MS, "ms)");
+                LOG("MainWindow: Short reveal timer fired");
                 if (!startupRevealCommitted_) {
-                    // 短超时触发：WebView 首帧 authority 未在 250ms 内齐备，
-                    // 退化为空 Mica 窗口，行为与之前 immediate-show 一致。
-                    // 使用 ForceFallbackReveal 而非 OnFallbackTimerFired，
-                    // 因为短超时时导航可能尚未完成。
+                    // WebView 未及时就绪，或就绪后导航迟迟没有完成：先显示没有页面内容的窗口。
+                    // 导航可能尚未完成，所以用 ForceFallbackReveal 而非 OnFallbackTimerFired
                     ApplyStartupPresentationDecision(
                         startupPresentationCoordinator_.ForceFallbackReveal(),
                         "ShortRevealTimer");
@@ -762,16 +763,6 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 if (!isMinimized_) {
                     RestoreSurfaceAfterHidden("deferred-background-resume");
                 }
-                return 0;
-            }
-            if (wParam == COVER_REEVAL_TIMER_ID) {
-                KillTimer(hwnd_, COVER_REEVAL_TIMER_ID);
-                EvaluateCoverState();
-                return 0;
-            }
-            if (wParam == COVER_POLL_TIMER_ID) {
-                // 覆盖态周期重检：不再被完全覆盖即恢复并停轮询（在 EvaluateCoverState 内处理）
-                EvaluateCoverState();
                 return 0;
             }
             if (wParam == BG_RESUME_RETRY_TIMER_ID) {
@@ -906,12 +897,11 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 // 最小化统一走 background_suspend_policy 投影（不再直调
                 // SetVisible(false)+SetMemoryUsageLow(true)）。投影决定：
                 // put_IsVisible(FALSE)（页面 visibilityState=hidden，事件门控随之生效）
-                // → TrySuspend 深挂起（advconfig 关闭时回退 Low）；CDP 自动化
+                // → TrySuspend 深挂起（开关关闭时只设 Low）；CDP 自动化
                 // keep-alive veto 在投影内（截图需持续出帧）。
                 // 关键经验（CDP 实测）：仅 Low 是净零——occlusion 已禁用时页面保持
                 // visible、rAF/定时器不停，释放的内存立刻被回占；必须先 hidden。
                 // 仍不使用 SetBoundsVisible(false)（零视口会导致 HMR 导航失败）。
-                ClearCoverSuspend();  // 进入最小化：清覆盖记账+停轮询，恢复后会重新评估
                 SetBgSuspend(kBgSuspendMinimized, true, "minimize");
                 return 0;
             }
@@ -983,25 +973,10 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_ACTIVATE:
             OnActivate(wParam, lParam);
-            // 覆盖检测：失活 → 防抖后评估是否被完全覆盖；激活 → 立即解除覆盖挂起（获焦必然未被覆盖）
-            if (LOWORD(wParam) == WA_INACTIVE) {
-                ScheduleCoverReevaluation();
-            } else {
-                SetBgSuspend(kBgSuspendCovered, false, "activated");
-                KillTimer(hwnd_, COVER_POLL_TIMER_ID);
-                KillTimer(hwnd_, COVER_REEVAL_TIMER_ID);
-            }
             break;
 
         case WM_ACTIVATEAPP:
             OnActivateApp(wParam != FALSE);
-            if (wParam != FALSE) {
-                SetBgSuspend(kBgSuspendCovered, false, "app-activated");
-                KillTimer(hwnd_, COVER_POLL_TIMER_ID);
-                KillTimer(hwnd_, COVER_REEVAL_TIMER_ID);
-            } else {
-                ScheduleCoverReevaluation();
-            }
             return 0;
             
         case WM_SETFOCUS: {
@@ -1137,6 +1112,20 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             break;
 
+        // 触摸直接交给页面。拖拽区域的触摸仍由系统合成鼠标消息，走下面的窗口拖动
+        case WM_POINTERENTER:
+        case WM_POINTERDOWN:
+        case WM_POINTERUPDATE:
+        case WM_POINTERUP:
+        case WM_POINTERLEAVE:
+        case WM_POINTERCAPTURECHANGED:
+            if (webView_ && webView_->HandleTouchMessage(msg, wParam, [this](POINT pt) {
+                    return IsPointInDragRegion(pt.x, pt.y) && !IsPointInNoDragRegion(pt.x, pt.y);
+                })) {
+                return 0;
+            }
+            break;
+
         // ============================================
         // Visual Hosting 模式：鼠标消息转发
         // ============================================
@@ -1191,7 +1180,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                         // 在拖拽区域内右键，显示系统菜单
                         POINT screenPt = pt;
                         ClientToScreen(hwnd_, &screenPt);
-                        ShowSystemMenu(screenPt.x, screenPt.y);
+                        ShowSystemMenu({screenPt.x, screenPt.y, screenPt.x, screenPt.y});
                         return 0;
                     }
                 }
@@ -1325,31 +1314,33 @@ void MainWindow::OnClose() {
 }
 
 void MainWindow::HideWindowToTray() {
-    // 托盘隐藏统一走 background_suspend_policy 投影（不再直调
-    // SetVisible(false)+SetMemoryUsageLow(true)）。投影在 SW_HIDE 前
-    // 应用（仅 SW_HIDE 不会让页面 visibilityState=hidden，因 IsVisible 仍 TRUE +
-    // occlusion 已禁用）：put_IsVisible(FALSE) → TrySuspend 深挂起（advconfig 关闭
-    // 时回退 Low）；CDP 自动化 keep-alive veto 在投影内（托盘期间 CDP 工具须持续可用）。
-    // WM_SHOWWINDOW(TRUE) 或从最小化恢复的 WM_SIZE 分支清除 kBgSuspendTrayHidden；
-    // 各恢复调用方随后通过 RestoreSurfaceAfterHidden 同步 surface 状态。
-    //
     // 没有托盘图标时隐藏的窗口无处恢复（关闭/最小化到托盘可在首选项里勾选，与页面是否
     // 调用 tray.create 无关），退回为最小化到任务栏。
     if (!TrayIcon::GetInstance().IsCreated()) {
         ShowWindow(hwnd_, SW_MINIMIZE);
         return;
     }
-    ClearCoverSuspend();
-    SetBgSuspend(kBgSuspendTrayHidden, true, "tray-hide");
+    HideWindowNatively("tray-hide");
+}
+
+void MainWindow::HideWindowNatively(const char* why) {
+    // 隐藏统一走 background_suspend_policy 投影（不再直调
+    // SetVisible(false)+SetMemoryUsageLow(true)）。投影在 SW_HIDE 前
+    // 应用（仅 SW_HIDE 不会让页面 visibilityState=hidden，因 IsVisible 仍 TRUE +
+    // occlusion 已禁用）：put_IsVisible(FALSE) → TrySuspend 深挂起（开关关闭
+    // 时只设 Low）；CDP 自动化 keep-alive veto 在投影内（隐藏期间 CDP 工具须持续可用）。
+    // WM_SHOWWINDOW(TRUE) 或从最小化恢复的 WM_SIZE 分支清除 kBgSuspendTrayHidden；
+    // 各恢复调用方随后通过 RestoreSurfaceAfterHidden 同步 surface 状态
+    SetBgSuspend(kBgSuspendTrayHidden, true, why);
     // 投影被否决（CDP keep-alive）时页面保持 IsVisible=TRUE，Visual Hosting 的渲染/输入
     // 顶层窗（msedgewebview2 的 Chrome_WidgetWin_1）不随宿主 SW_HIDE 消失，会留在原矩形
     // 拦截桌面鼠标输入。先最小化，让 Chromium 把该窗同步停泊到
     // (-32000,-32000)，再隐藏；停泊期间仍出帧，CDP 截图不受影响。收 bounds 不可取：
-    // 零视口会停帧，而 keep-alive 存在的目的正是保持出帧。三条恢复路径
-    //（WebViewUI::activate / window.focus / window.restore）都先按 IsIconic 做
-    // SW_RESTORE，能处理"最小化+隐藏"复合态；SaveWindowPosition 按
+    // 零视口会停帧，而 keep-alive 存在的目的正是保持出帧。各恢复路径
+    //（WebViewUI::activate / window.focus / window.restore / background_service::ShowWindow）
+    // 都先按 IsIconic 做 SW_RESTORE，能处理"最小化+隐藏"复合态；SaveWindowPosition 按
     // WPF_RESTORETOMAXIMIZED 保住最大化事实。
-    // 过渡动画临时禁用：隐藏到托盘不该出现"缩进任务栏"的最小化动画。
+    // 过渡动画临时禁用：隐藏窗口不该出现"缩进任务栏"的最小化动画
     if (!bgSuspendPageHidden_ && webView_ && webView_->IsReady() && !IsIconic(hwnd_)) {
         constexpr DWORD DWMWA_TRANSITIONS_FORCEDISABLED = 3;
         BOOL transitionsDisabled = TRUE;
@@ -1360,7 +1351,7 @@ void MainWindow::HideWindowToTray() {
         transitionsDisabled = FALSE;
         S_DwmSetWindowAttribute(hwnd_, DWMWA_TRANSITIONS_FORCEDISABLED,
             &transitionsDisabled, sizeof(transitionsDisabled));
-        LogSurfaceDiagnostics("HideWindowToTray.parked");
+        LogSurfaceDiagnostics((std::string("HideWindowNatively.parked/") + why).c_str());
         return;
     }
     ShowWindow(hwnd_, SW_HIDE);
@@ -1516,8 +1507,8 @@ bool MainWindow::BroadcastWindowStateChangedIfNeeded(bool force) {
 
 void MainWindow::OnPaint() {
     PAINTSTRUCT ps;
-    HDC hdc = BeginPaint(hwnd_, &ps);
-    
+    BeginPaint(hwnd_, &ps);
+
     // 完全不绘制任何内容
     // 窗口背景由 DWM Mica/Acrylic 效果处理
     // WebView 的透明背景会显示 DWM 效果
@@ -1566,6 +1557,11 @@ void MainWindow::OnWebViewReady() {
     lastBroadcastIsActive_ = isActive_;
     OnSize(rect.right, rect.bottom);
     LogWebViewLifecycle("window.webview-ready-sized");
+    // 新 controller 创建即可见。启动期或重建前已记下的隐藏原因（托盘、最小化、
+    // 锁屏）要对它重新投影，否则宿主隐藏时渲染输入窗会留在桌面上吞鼠标
+    if (bgSuspendReasons_ != 0) {
+        SetBgSuspend(bgSuspendReasons_, true, "webview-ready");
+    }
 
     // cold-start reveal 路径下该标志始终为 false（immediate-show 才会置位）。
     startupChromeLayerSuppressed_ = false;
@@ -1577,9 +1573,10 @@ void MainWindow::OnWebViewReady() {
     chromeBackdropBroadcastReady_ = false;
     ApplyResolvedChrome(true);
 
-    // Cold-start reveal：WebView 就绪后取消短超时 timer（若尚未触发）
-    if (hwnd_ && IsWindow(hwnd_)) {
-        KillTimer(hwnd_, SHORT_REVEAL_TIMER_ID);
+    // 短超时只约束 WebView 就绪。就绪后同一计时器改用保底时长等待导航完成：服务器收下请求
+    // 却不应答时没有导航完成事件，由它显示窗口。导航完成后由 ArmStartupFallbackTimer 接替
+    if (!startupRevealCommitted_ && hwnd_ && IsWindow(hwnd_)) {
+        SetTimer(hwnd_, SHORT_REVEAL_TIMER_ID, STARTUP_REVEAL_TIMEOUT_MS, nullptr);
     }
 
     MaybeCommitStartupRevealAfterChromeReady("OnWebViewReady");
@@ -1710,14 +1707,9 @@ void MainWindow::OnWebViewInitFailed() {
 }
 
 bool MainWindow::IsStartupRevealChromeReady() const {
-    const bool hasPluginEffect =
-        S_IsPluginManagedBackdropEffect(resolvedChromeState_.effectiveActiveEffect) ||
-        S_IsPluginManagedBackdropEffect(resolvedChromeState_.effectiveInactiveEffect);
-    if (!hasPluginEffect && !resolvedChromeState_.transparentBackground) {
-        return false;
-    }
     // chrome ready 语义不弱于一次真实 apply：WebView 必须已就绪，
-    // 这样 transparent background 和 RefreshForDwmEffect 才真正生效
+    // 这样 transparent background 和 RefreshForDwmEffect 才真正生效。
+    // 没有材质的窗口条件相同，不支持材质的 Windows 10 也属于这种情况
     return webView_ && webView_->IsReady();
 }
 
@@ -1989,6 +1981,7 @@ void MainWindow::TryCommitStartupReveal() {
     startupPresentationCoordinator_.MarkRevealStarted(fallbackUsed);
     SyncStartupRevealProjection();
 
+    KillTimer(hwnd_, SHORT_REVEAL_TIMER_ID);
     KillTimer(hwnd_, STARTUP_REVEAL_TIMER_ID);
 
     const bool canRefreshSurface = webView_ && webView_->IsReady();
@@ -2242,6 +2235,13 @@ void MainWindow::TryCommitStartupReveal() {
         SyncStartupRevealProjection();
     }
 
+    // 对已隐藏的窗口 SW_HIDE 不发 WM_SHOWWINDOW，上方首帧提交又把页面设为可见，
+    // 渲染输入窗会留在宿主矩形里吞鼠标，所以这里显式投影。WebView 尚未就绪时
+    // 只记下原因，由 OnWebViewReady 补做
+    if (!startupVisibilityHint_) {
+        SetBgSuspend(kBgSuspendTrayHidden, true, "startup-hidden");
+    }
+
     LOG("MainWindow: Startup reveal committed, reason=",
         revealReason.c_str(), " showCmd=", showCmd,
         " postShowSurfaceFirstPresent=", postShowSurfaceFirstPresent ? "true" : "false",
@@ -2258,6 +2258,7 @@ void MainWindow::TryCommitStartupReveal() {
 
 void MainWindow::ArmStartupFallbackTimer() {
     if (startupRevealCommitted_) return;
+    KillTimer(hwnd_, SHORT_REVEAL_TIMER_ID);
     SetTimer(hwnd_, STARTUP_REVEAL_TIMER_ID, STARTUP_REVEAL_TIMEOUT_MS, nullptr);
     LOG("MainWindow: Startup fallback timer armed (", STARTUP_REVEAL_TIMEOUT_MS, "ms)");
 }

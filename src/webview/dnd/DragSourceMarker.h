@@ -46,6 +46,11 @@ DragSource ClassifyDragSource(const std::optional<DragSourceMarker>& marker,
 // "self", "other-window" or "external".
 const char* DragSourceToWire(DragSource source);
 
+// A page of this component started the drag, in this window or another one. Such
+// drags keep the page's drop effect and go to the page rather than native receive.
+// It only picks the path; nothing that grants access may depend on it.
+constexpr bool StartedInComponentPage(DragSource source) { return source != DragSource::External; }
+
 // The registered clipboard format that carries the marker. Registered on first
 // use; 0 when registration failed, which callers treat as "no marker".
 CLIPFORMAT DragSourceClipboardFormat() noexcept;

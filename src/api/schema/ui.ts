@@ -1,4 +1,4 @@
-import type { Int } from './common.js';
+import type { HostColourScheme, Int } from './common.js';
 
 export interface Api {
   /**
@@ -30,9 +30,9 @@ export interface Api {
   hideNotification(): void;
 
   /**
-   * Open the main window's own context menu. Coordinates that are omitted, not positive, or
-   * more than 50 px away from the real cursor are replaced by the cursor position.
-   * @zh 弹出 foobar2000 主窗口上下文菜单（省略坐标、传入非正数或传入坐标与实际光标距离超过 50 像素时，自动纠正为当前系统光标位置以适配高 DPI 场景）
+   * Open the main window's context menu. The menu opens at the pointer if either coordinate
+   * is missing, nonpositive or more than 50 physical pixels from the pointer on that axis.
+   * @zh 打开主窗口的上下文菜单。任一坐标缺省、不大于 0 或与对应的光标坐标相差超过 50 个物理像素时，菜单会在光标位置打开
    */
   showContextMenu(params: ShowContextMenuParams): void;
 
@@ -76,13 +76,14 @@ export interface Events {
   toast: ToastPayload;
 
   /**
-   * The colours of foobar2000's Default UI changed. Only pages in this plugin's Default UI
-   * panels receive it, together with `system:themeChanged`; Columns UI panels and the plugin's
-   * own windows do not.
-   * @zh foobar2000 Default UI 宿主配色方案变更事件；仅投递给承载于 Default UI 面板中的页面（与 `system:themeChanged` 联动派发；Columns UI 面板与插件独立弹窗不接收此事件）
+   * The colours or dark mode of the host that holds the panel changed. The payload is the new
+   * scheme, as `panel.getColours` reports it. Only pages in this plugin's Default UI and
+   * Columns UI panels receive it; the plugin's own windows do not. Default UI panels receive
+   * `system:themeChanged` along with it.
+   * @zh 面板所在宿主的配色或深色模式变更时派发，载荷是变更后的配色，与 panel.getColours 的返回值一致。只有本插件的 Default UI 与 Columns UI 面板中的页面会收到，插件自己的窗口不会收到。Default UI 面板同时收到 system:themeChanged
    * @delivery window
    */
-  coloursChanged: void;
+  coloursChanged: HostColourScheme;
 
   /**
    * The fonts of foobar2000's Default UI changed. Only pages in this plugin's Default UI panels
@@ -286,14 +287,14 @@ interface ShowNotificationResult {
 
 interface ShowContextMenuParams {
   /**
-   * Screen x in pixels.
-   * @zh 目标屏幕横坐标 X（像素；缺省或传入 -1 时自动采用当前鼠标光标横坐标）
+   * Horizontal screen coordinate in physical pixels.
+   * @zh 屏幕横坐标，单位为物理像素
    * @default -1
    */
   x?: Int;
   /**
-   * Screen y in pixels.
-   * @zh 目标屏幕纵坐标 Y（像素；缺省或传入 -1 时自动采用当前鼠标光标纵坐标）
+   * Vertical screen coordinate in physical pixels.
+   * @zh 屏幕纵坐标，单位为物理像素
    * @default -1
    */
   y?: Int;

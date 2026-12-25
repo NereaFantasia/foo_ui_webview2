@@ -184,8 +184,9 @@ namespace {
         // 不限制可执行命令: 主题来自用户自己或可信来源, 信任边界等同于安装一个
         // foobar2000 组件。命令名白名单 (cmd/powershell/node 等解释器) 既挡不住
         // 恶意主题 (可经 cmd /c、powershell -Command 任意执行), 又绊住正常主题的
-        // 直接调用, 因此不作为安全边界。实际护栏是 cwd 的路径校验 (见下)
-        // 与 FileApi 的 MediaWrite 路径黑名单。
+        // 直接调用, 因此不作为安全边界。安全边界是桥接层的来源检查: 只有可信来源
+        // 的页面能调用本方法。下方的 cwd 校验只约束工作目录本身, 不限制命令能访问
+        // 的位置
 
         // Build command line
         std::wstring cmdLine = Utf8ToWide(params.command);
@@ -265,9 +266,8 @@ namespace {
             return api::Fail("executable is empty after trim", ApiErrorCode::INVALID_PARAMS);
         }
 
-        // 不限制可执行文件: 见 ShellExec 说明。信任主题作者前提下, 可执行白名单
-        // 挡不住恶意输入, 不作为安全边界。实际护栏是下方绝对路径与 cwd 的
-        // PathSecurity 校验, 以及 FileApi 的 MediaWrite 路径黑名单。
+        // 不限制可执行文件, 理由与安全边界见 ShellExec。下方对绝对路径与 cwd 的
+        // 校验只约束这两个参数本身, 不限制进程启动后能访问的位置
 
         // 绝对路径可执行文件需要通过路径安全校验
         if (IsAbsolutePath(executable)) {

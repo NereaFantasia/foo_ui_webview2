@@ -105,6 +105,17 @@ static std::string GetCallerWindowId(const CallerContext& caller) {
     return GetCallerWindowIdentity(caller).CurrentWindowId();
 }
 
+// 调用方页面本身是 DUI/CUI 面板。面板打开的 popup 有自己的顶级窗口，不算面板；
+// 与 window.getMode 的 panelMode 同一判据
+static bool CalledFromPanel(const CallerContext& caller) {
+    return IsPanelMode() && GetCallerWindowIdentity(caller).panelMode;
+}
+
+// 面板没有可操作的顶级窗口，但可以用 windowId 指定它打开的 popup 与子窗口
+static bool CalledFromPanel(const CallerContext& caller, const std::optional<std::string>& windowId) {
+    return (!windowId || windowId->empty()) && CalledFromPanel(caller);
+}
+
 static PopupWindow* FindPopupByCallerHwnd(HWND callerHwnd, std::string* outWindowId = nullptr) {
     auto& wm = WindowManager::GetInstance();
     for (const auto& id : wm.GetAllWindowIds()) {
@@ -593,7 +604,7 @@ PopupWindow* FindClickThroughPopup(const std::optional<std::string>& windowId, c
 // 使用 WM_SYSCOMMAND 而不是 ShowWindow，以触发 Windows 原生动画效果
 
 api::Result<void> WindowMinimize(const wn::MinimizeParams&, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.minimize");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.minimize");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
 
@@ -604,7 +615,7 @@ api::Result<void> WindowMinimize(const wn::MinimizeParams&, const CallerContext&
 
 
 api::Result<void> WindowMaximize(const wn::MaximizeParams&, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.maximize");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.maximize");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
 
@@ -620,7 +631,7 @@ api::Result<void> WindowMaximize(const wn::MaximizeParams&, const CallerContext&
 
 
 api::Result<void> WindowRestore(const wn::RestoreParams&, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.restore");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.restore");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
 
@@ -637,7 +648,7 @@ api::Result<void> WindowRestore(const wn::RestoreParams&, const CallerContext& c
 
 
 api::Result<void> WindowClose(const wn::CloseParams&, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.close");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.close");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (hwnd) {
         // 使用 WM_SYSCOMMAND 触发系统关闭动画
@@ -649,7 +660,7 @@ api::Result<void> WindowClose(const wn::CloseParams&, const CallerContext& calle
 
 api::Result<wn::ToggleMaximizeResult> WindowToggleMaximize(const wn::ToggleMaximizeParams&,
                                                            const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.toggleMaximize");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.toggleMaximize");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound({{"maximized", false}});
 
@@ -743,10 +754,25 @@ api::Result<wn::GetStateResult> WindowGetState(const wn::GetStateParams&, const 
 
 // ========== Drag ==========
 
+// 页面是用手指按下的时，由 WebViewHost 跟随手指拖动窗口，并返回 true
+static bool DragByTouch(const CallerContext& caller, HWND hwnd, int hit) {
+    WebViewHost* host = WebViewContext::GetInstance().GetWebViewHost(caller.callerHwnd);
+    if (!host || !host->LastPressWasTouch()) return false;
+    ExitFullscreenIfActive(hwnd);
+    if (hit != HTCAPTION) {
+        const auto target = WindowTargetResolver::ResolveForObservation(std::nullopt, caller.callerHwnd);
+        if (!target.Success() || !target.shell->IsResizableShell()) return true;
+    }
+    host->BeginTouchDrag(hit);
+    return true;
+}
+
 api::Result<void> WindowStartDrag(const wn::StartDragParams&, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.startDrag");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.startDrag");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
+
+    if (DragByTouch(caller, hwnd, HTCAPTION)) return api::Ok();
 
     // Release mouse capture and send drag message
     ReleaseCapture();
@@ -756,13 +782,13 @@ api::Result<void> WindowStartDrag(const wn::StartDragParams&, const CallerContex
 
 
 api::Result<void> WindowStartResize(const wn::StartResizeParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.startResize");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.startResize");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
 
     // 认不出的取值按右下角处理。
     const std::string& edge = p.edge;
-    WPARAM hitTest = HTBOTTOMRIGHT;
+    int hitTest = HTBOTTOMRIGHT;
     if (edge == "left") hitTest = HTLEFT;
     else if (edge == "right") hitTest = HTRIGHT;
     else if (edge == "top") hitTest = HTTOP;
@@ -771,6 +797,8 @@ api::Result<void> WindowStartResize(const wn::StartResizeParams& p, const Caller
     else if (edge == "topright") hitTest = HTTOPRIGHT;
     else if (edge == "bottomleft") hitTest = HTBOTTOMLEFT;
     else if (edge == "bottomright") hitTest = HTBOTTOMRIGHT;
+
+    if (DragByTouch(caller, hwnd, hitTest)) return api::Ok();
 
     ReleaseCapture();
     SendMessage(hwnd, WM_NCLBUTTONDOWN, hitTest, 0);
@@ -781,7 +809,7 @@ api::Result<void> WindowStartResize(const wn::StartResizeParams& p, const Caller
 // ========== Always On Top ==========
 
 api::Result<void> WindowSetAlwaysOnTop(const wn::SetAlwaysOnTopParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setAlwaysOnTop");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.setAlwaysOnTop");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
 
@@ -824,7 +852,7 @@ api::Result<wn::IsAlwaysOnTopResult> WindowIsAlwaysOnTop(const wn::IsAlwaysOnTop
 
 api::Result<wn::ToggleAlwaysOnTopResult> WindowToggleAlwaysOnTop(const wn::ToggleAlwaysOnTopParams&,
                                                                  const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.toggleAlwaysOnTop");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.toggleAlwaysOnTop");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound({{"enabled", false}});
 
@@ -855,9 +883,18 @@ api::Result<wn::ToggleAlwaysOnTopResult> WindowToggleAlwaysOnTop(const wn::Toggl
 
 // ========== Bounds ==========
 
-api::Result<wn::GetBoundsResult> WindowGetBounds(const wn::GetBoundsParams&, const CallerContext& caller) {
+// 显式 windowId 按目标解析，打开者借此操作子窗口；省略时保持调用方顶层窗口的旧语义，
+// 面板调用方得到 foobar2000 主框架的矩形。
+api::Result<wn::GetBoundsResult> WindowGetBounds(const wn::GetBoundsParams& p, const CallerContext& caller) {
     wn::GetBoundsResult result;  // 没有窗口时矩形全为 0
-    HWND hwnd = CallerTopLevelHwnd(caller);
+    HWND hwnd = nullptr;
+    if (p.windowId && !p.windowId->empty()) {
+        auto target = WindowTargetResolver::ResolveForObservation(p.windowId, caller.callerHwnd);
+        if (!target.Success()) return TargetFailure(target, "window.getBounds");
+        hwnd = target.shell->GetShellHwnd();
+    } else {
+        hwnd = CallerTopLevelHwnd(caller);
+    }
     if (!hwnd) return result;
 
     RECT rc{};
@@ -870,9 +907,25 @@ api::Result<wn::GetBoundsResult> WindowGetBounds(const wn::GetBoundsParams&, con
 }
 
 
+// popup 的新位置不在任何显示器上时挪进最近的工作区；主窗口按原坐标移动
+static void KeepPopupOnScreen(HWND hwnd, int& x, int& y, int width, int height) {
+    const auto target = WindowTargetResolver::ResolveByCallerHwnd(hwnd);
+    if (target.Success() && target.shell->GetWindowKind() == WindowKind::Popup) {
+        PopupWindow::KeepOnScreen(x, y, width, height);
+    }
+}
+
+// 显式 windowId 不受面板模式限制：面板打开的 popup 与子窗口也要能移动和缩放。
 api::Result<void> WindowSetBounds(const wn::SetBoundsParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setBounds");
-    HWND hwnd = CallerTopLevelHwnd(caller);
+    HWND hwnd = nullptr;
+    if (p.windowId && !p.windowId->empty()) {
+        auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
+        if (!target.Success()) return TargetFailure(target, "window.setBounds");
+        hwnd = target.shell->GetShellHwnd();
+    } else {
+        if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.setBounds");
+        hwnd = CallerTopLevelHwnd(caller);
+    }
     if (!hwnd) return WindowNotFound();
 
     RECT currentRect{};
@@ -886,6 +939,7 @@ api::Result<void> WindowSetBounds(const wn::SetBoundsParams& p, const CallerCont
 
     UINT flags = SWP_NOZORDER;
     if (!p.x && !p.y) flags |= SWP_NOMOVE;
+    else KeepPopupOnScreen(hwnd, x, y, width, height);
     if (!p.width && !p.height) flags |= SWP_NOSIZE;
 
     SetWindowPos(hwnd, nullptr, x, y, width, height, flags);
@@ -894,7 +948,7 @@ api::Result<void> WindowSetBounds(const wn::SetBoundsParams& p, const CallerCont
 
 
 api::Result<void> WindowCenter(const wn::CenterParams&, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.center");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.center");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
 
@@ -931,7 +985,7 @@ static int GetShellDpi(WindowShellBase* shell) {
 }
 
 api::Result<wn::SetMinSizeResult> WindowSetMinSize(const wn::SetMinSizeParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setMinSize");
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.setMinSize");
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, "window.setMinSize");
 
@@ -966,7 +1020,7 @@ api::Result<wn::GetMinSizeResult> WindowGetMinSize(const wn::GetMinSizeParams& p
 
 
 api::Result<wn::SetMaxSizeResult> WindowSetMaxSize(const wn::SetMaxSizeParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setMaxSize");
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.setMaxSize");
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, "window.setMaxSize");
 
@@ -998,8 +1052,23 @@ api::Result<wn::GetMaxSizeResult> WindowGetMaxSize(const wn::GetMaxSizeParams& p
 }
 
 
+api::Result<wn::SetAspectRatioResult> WindowSetAspectRatio(const wn::SetAspectRatioParams& p,
+                                                           const CallerContext& caller) {
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.setAspectRatio");
+    if (p.ratio < 0) return api::Fail("ratio must be 0 or positive", ApiErrorCode::INVALID_PARAMS);
+    auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
+    if (!target.Success()) return TargetFailure(target, "window.setAspectRatio");
+
+    target.shell->aspectRatio_ = p.ratio;
+
+    wn::SetAspectRatioResult result;
+    result.windowId = target.windowId;
+    return result;
+}
+
+
 api::Result<wn::SetResizableResult> WindowSetResizable(const wn::SetResizableParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setResizable");
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.setResizable");
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, "window.setResizable");
 
@@ -1032,7 +1101,7 @@ api::Result<wn::IsResizableResult> WindowIsResizable(const wn::IsResizableParams
 
 api::Result<wn::SetFullscreenResult> WindowSetFullscreen(const wn::SetFullscreenParams& p,
                                                          const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setFullscreen");
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.setFullscreen");
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, "window.setFullscreen");
     if (!target.shell->GetCapabilities().supportsFullscreen) {
@@ -1056,7 +1125,7 @@ api::Result<wn::SetFullscreenResult> WindowSetFullscreen(const wn::SetFullscreen
 
 api::Result<wn::ToggleFullscreenResult> WindowToggleFullscreen(const wn::ToggleFullscreenParams& p,
                                                                const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.toggleFullscreen");
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.toggleFullscreen");
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, "window.toggleFullscreen");
     if (!target.shell->GetCapabilities().supportsFullscreen) {
@@ -1162,7 +1231,7 @@ api::Result<void> WindowBlur(const wn::BlurParams&, const CallerContext& caller)
 // ========== Title ==========
 
 api::Result<void> WindowSetTitle(const wn::SetTitleParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setTitle");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.setTitle");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
 
@@ -1187,7 +1256,7 @@ api::Result<wn::GetTitleResult> WindowGetTitle(const wn::GetTitleParams&, const 
 // ========== Flash ==========
 
 api::Result<void> WindowFlash(const wn::FlashParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.flash");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.flash");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
 
@@ -1207,48 +1276,17 @@ api::Result<void> WindowFlash(const wn::FlashParams& p, const CallerContext& cal
 // 支持传入触发元素的矩形区域，避免菜单遮挡按钮
 
 api::Result<void> WindowShowSystemMenu(const wn::ShowSystemMenuParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.showSystemMenu");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.showSystemMenu");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
 
+    const auto target = WindowTargetResolver::ResolveByCallerHwnd(hwnd);
+    if (!target.Success()) return TargetFailure(target, "window.showSystemMenu");
+
     const int x = PixelArg(p.x);
     const int y = PixelArg(p.y);
-    const int w = PixelArg(p.w);
-    const int h = PixelArg(p.h);
-
-    HMENU sysMenu = GetSystemMenu(hwnd, FALSE);
-    if (!sysMenu) {
+    if (!target.shell->ShowSystemMenu({x, y, x + PixelArg(p.w), y + PixelArg(p.h)})) {
         return api::Fail("System menu not available", ApiErrorCode::OPERATION_FAILED);
-    }
-
-    UINT cmd = 0;
-    if (w > 0 && h > 0) {
-        // 使用 TrackPopupMenuEx 支持排除区域
-        // 菜单会避开按钮区域，不会遮挡
-        TPMPARAMS tpm = { sizeof(TPMPARAMS) };
-        tpm.rcExclude.left = x;
-        tpm.rcExclude.top = y;
-        tpm.rcExclude.right = x + w;
-        tpm.rcExclude.bottom = y + h;
-
-        // TPM_VERTICAL: 优先垂直定位（上下弹出）
-        cmd = TrackPopupMenuEx(
-            sysMenu,
-            TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_VERTICAL,
-            x, y + h,  // 默认在按钮下方弹出
-            hwnd, &tpm
-        );
-    } else {
-        cmd = TrackPopupMenu(
-            sysMenu,
-            TPM_LEFTBUTTON | TPM_RETURNCMD,
-            x, y,
-            0, hwnd, nullptr
-        );
-    }
-
-    if (cmd) {
-        PostMessage(hwnd, WM_SYSCOMMAND, cmd, 0);
     }
     return api::Ok();
 }
@@ -1275,7 +1313,7 @@ api::Result<wn::GetTitlebarHeightResult> WindowGetTitlebarHeight(const wn::GetTi
 
 api::Result<wn::SetTitlebarHeightResult> WindowSetTitlebarHeight(const wn::SetTitlebarHeightParams& p,
                                                                  const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setTitlebarHeight");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.setTitlebarHeight");
     // 范围按截掉小数之后的整数判，与迁移前 value<int> 的读法一致
     const int height = PixelArg(p.height);
     if (height < 24 || height > 100) {
@@ -1346,7 +1384,7 @@ double PageScaleFor(HWND hwnd, double dpiScale) {
 
 api::Result<wn::SetDragRegionsResult> WindowSetDragRegions(const wn::SetDragRegionsParams& p,
                                                            const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setDragRegions");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.setDragRegions");
     HWND callerHwnd = CallerTopLevelHwnd(caller);
     if (!callerHwnd) return WindowNotFound();
 
@@ -1371,7 +1409,7 @@ api::Result<wn::SetDragRegionsResult> WindowSetDragRegions(const wn::SetDragRegi
 
 
 api::Result<void> WindowClearDragRegions(const wn::ClearDragRegionsParams&, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.clearDragRegions");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.clearDragRegions");
     HWND callerHwnd = CallerTopLevelHwnd(caller);
     if (auto* mainWnd = FindMainByCallerHwnd(callerHwnd)) {
         mainWnd->ClearDragRegions();
@@ -1387,7 +1425,7 @@ api::Result<void> WindowClearDragRegions(const wn::ClearDragRegionsParams&, cons
 
 api::Result<wn::SetNoDragRegionsResult> WindowSetNoDragRegions(const wn::SetNoDragRegionsParams& p,
                                                                const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setNoDragRegions");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.setNoDragRegions");
     HWND callerHwnd = CallerTopLevelHwnd(caller);
     if (!callerHwnd) return WindowNotFound();
 
@@ -1412,7 +1450,7 @@ api::Result<wn::SetNoDragRegionsResult> WindowSetNoDragRegions(const wn::SetNoDr
 
 
 api::Result<void> WindowClearNoDragRegions(const wn::ClearNoDragRegionsParams&, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.clearNoDragRegions");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.clearNoDragRegions");
     HWND callerHwnd = CallerTopLevelHwnd(caller);
     if (auto* mainWnd = FindMainByCallerHwnd(callerHwnd)) {
         mainWnd->ClearNoDragRegions();
@@ -1430,7 +1468,7 @@ api::Result<void> WindowClearNoDragRegions(const wn::ClearNoDragRegionsParams&, 
 // 贴靠布局也只对主窗口有意义。
 api::Result<wn::SetMaximizeButtonRegionResult> WindowSetMaximizeButtonRegion(
     const wn::SetMaximizeButtonRegionParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setMaximizeButtonRegion");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.setMaximizeButtonRegion");
     HWND callerHwnd = CallerTopLevelHwnd(caller);
     if (!callerHwnd) return WindowNotFound();
 
@@ -1655,16 +1693,21 @@ api::Result<api::system::GetLocaleResult> SystemGetLocale(const api::system::Get
 // ========== Additional Window APIs ==========
 
 api::Result<void> WindowSetPosition(const wn::SetPositionParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setPosition");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.setPosition");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
-    SetWindowPos(hwnd, nullptr, PixelArg(p.x), PixelArg(p.y), 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    RECT rect{};
+    GetWindowRect(hwnd, &rect);
+    int x = PixelArg(p.x);
+    int y = PixelArg(p.y);
+    KeepPopupOnScreen(hwnd, x, y, rect.right - rect.left, rect.bottom - rect.top);
+    SetWindowPos(hwnd, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     return api::Ok();
 }
 
 
 api::Result<void> WindowSetSize(const wn::SetSizeParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setSize");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.setSize");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
     SetWindowPos(hwnd, nullptr, 0, 0, PixelArg(p.width), PixelArg(p.height), SWP_NOMOVE | SWP_NOZORDER);
@@ -1690,7 +1733,7 @@ api::Result<wn::GetDpiScaleResult> WindowGetDpiScale(const wn::GetDpiScaleParams
 
 
 api::Result<void> WindowFlashTaskbar(const wn::FlashTaskbarParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.flashTaskbar");
+    if (CalledFromPanel(caller)) return api::PanelModeUnsupported("window.flashTaskbar");
     HWND hwnd = CallerTopLevelHwnd(caller);
     if (!hwnd) return WindowNotFound();
     FLASHWINFO fi = {sizeof(FLASHWINFO), hwnd, FLASHW_ALL, static_cast<UINT>(p.count), 0};
@@ -1701,7 +1744,7 @@ api::Result<void> WindowFlashTaskbar(const wn::FlashTaskbarParams& p, const Call
 
 api::Result<wn::EnterFullscreenResult> WindowEnterFullscreen(const wn::EnterFullscreenParams& p,
                                                              const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.enterFullscreen");
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.enterFullscreen");
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, "window.enterFullscreen");
     if (!target.shell->GetCapabilities().supportsFullscreen) {
@@ -1722,7 +1765,7 @@ api::Result<wn::EnterFullscreenResult> WindowEnterFullscreen(const wn::EnterFull
 
 api::Result<wn::ExitFullscreenResult> WindowExitFullscreen(const wn::ExitFullscreenParams& p,
                                                            const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.exitFullscreen");
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.exitFullscreen");
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, "window.exitFullscreen");
     if (!target.shell->GetCapabilities().supportsFullscreen) {
@@ -1744,7 +1787,7 @@ api::Result<wn::ExitFullscreenResult> WindowExitFullscreen(const wn::ExitFullscr
 // setMica 与 setMicaEffect 同形；两个方法各有一份参数与结果结构体（kMethod 不同）。
 template <class R, class P>
 api::Result<R> SetMicaEffectImpl(const P& p, const CallerContext& caller, std::string_view method) {
-    if (IsPanelMode()) return api::PanelModeUnsupported(method);
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported(method);
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, method);
 
@@ -1779,7 +1822,7 @@ api::Result<wn::SetMicaEffectResult> WindowSetMicaEffect(const wn::SetMicaEffect
 
 
 api::Result<wn::SetBlurResult> WindowSetBlur(const wn::SetBlurParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setBlur");
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.setBlur");
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, "window.setBlur");
 
@@ -1792,7 +1835,7 @@ api::Result<wn::SetBlurResult> WindowSetBlur(const wn::SetBlurParams& p, const C
 
 
 api::Result<wn::SetAcrylicResult> WindowSetAcrylic(const wn::SetAcrylicParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setAcrylic");
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.setAcrylic");
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, "window.setAcrylic");
 
@@ -1811,7 +1854,7 @@ api::Result<wn::SetAcrylicResult> WindowSetAcrylic(const wn::SetAcrylicParams& p
 
 
 api::Result<wn::SetDarkModeResult> WindowSetDarkMode(const wn::SetDarkModeParams& p, const CallerContext& caller) {
-    if (IsPanelMode()) return api::PanelModeUnsupported("window.setDarkMode");
+    if (CalledFromPanel(caller, p.windowId)) return api::PanelModeUnsupported("window.setDarkMode");
     auto target = WindowTargetResolver::ResolveForMutation(p.windowId, caller.callerHwnd);
     if (!target.Success()) return TargetFailure(target, "window.setDarkMode");
 
@@ -2361,6 +2404,22 @@ api::Result<api::panel::GetConfigResult> PanelGetConfig(const api::panel::GetCon
 }
 
 
+// panel.getColours - 面板所在宿主的当前配色
+api::Result<api::panel::GetColoursResult> PanelGetColours(const api::panel::GetColoursParams&, const CallerContext& caller) {
+    const auto identity = GetCallerWindowIdentity(caller);
+    auto* panel = identity.panelHwnd ? WebViewContext::GetInstance().GetPanelByHwnd(identity.panelHwnd) : nullptr;
+    api::common::HostColourScheme scheme;
+    if (!panel || !panel->QueryHostColours(scheme)) {
+        return api::Fail("Panel not found", ApiErrorCode::NOT_FOUND);
+    }
+    api::panel::GetColoursResult result;
+    result.host = std::move(scheme.host);
+    result.darkMode = scheme.darkMode;
+    result.colours = std::move(scheme.colours);
+    return result;
+}
+
+
 // panel.setConfig - 设置面板配置（安全字段白名单）
 api::Result<api::panel::SetConfigResult> PanelSetConfig(const api::panel::SetConfigParams& p, const CallerContext& caller) {
     const auto identity = GetCallerWindowIdentity(caller);
@@ -2381,6 +2440,7 @@ api::Result<api::panel::SetConfigResult> PanelSetConfig(const api::panel::SetCon
         api::panel::SetConfigResult result;
         result.changed = newConfig.HasChanged(oldConfig);
         if (result.changed) {
+            panel->SetPanelConfig(newConfig);
             panel->ApplyConfig(oldConfig, newConfig);
         }
         return result;
@@ -2414,6 +2474,7 @@ void RegisterWindowApi() {
     api::RegisterApi("window.getMinSize", WindowGetMinSize);
     api::RegisterApi("window.setMaxSize", WindowSetMaxSize);
     api::RegisterApi("window.getMaxSize", WindowGetMaxSize);
+    api::RegisterApi("window.setAspectRatio", WindowSetAspectRatio);
     api::RegisterApi("window.setResizable", WindowSetResizable);
     api::RegisterApi("window.isResizable", WindowIsResizable);
     api::RegisterApi("window.setFullscreen", WindowSetFullscreen);
@@ -2480,5 +2541,6 @@ void RegisterWindowApi() {
     api::RegisterApi("window.broadcast", WindowBroadcast);
     api::RegisterApi("window.getMode", WindowGetMode);
     api::RegisterApi("panel.getConfig", PanelGetConfig);
+    api::RegisterApi("panel.getColours", PanelGetColours);
     api::RegisterApi("panel.setConfig", PanelSetConfig);
 }

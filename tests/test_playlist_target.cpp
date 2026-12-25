@@ -203,4 +203,46 @@ TEST_F(PlaylistTargetTest, GuidOrderWithAMalformedGuidFailsWithInvalidParams) {
     EXPECT_EQ(failure->extra.at("details").at("index"), 1);
 }
 
+// 与生成的 Params 同名的三个选项
+struct RowOptions {
+    bool clearSelection = false;
+    bool selectInserted = false;
+    bool focusInserted = false;
+};
+
+TEST_F(PlaylistTargetTest, InsertedRowOptionsSelectOnlyTheNewRowsAndFocusTheFirst) {
+    api::ApplyInsertedRowOptions(mock, 0, 3, 2, RowOptions{true, true, true});
+    EXPECT_EQ(mock.lastSetSelectionIndices, (std::vector<size_t>{3, 4}));
+    EXPECT_TRUE(mock.lastSetSelectionClearOthers);
+    EXPECT_EQ(mock.setFocusItemCallCount, 1);
+    EXPECT_EQ(mock.lastSetFocusIndex, 3u);
+}
+
+TEST_F(PlaylistTargetTest, SelectInsertedAloneKeepsThePreviousSelection) {
+    api::ApplyInsertedRowOptions(mock, 0, 3, 2, RowOptions{false, true, false});
+    EXPECT_EQ(mock.setSelectionCallCount, 1);
+    EXPECT_FALSE(mock.lastSetSelectionClearOthers);
+    EXPECT_EQ(mock.setFocusItemCallCount, 0);
+}
+
+TEST_F(PlaylistTargetTest, ClearSelectionAloneDeselectsEveryRow) {
+    api::ApplyInsertedRowOptions(mock, 0, 3, 2, RowOptions{true, false, false});
+    EXPECT_EQ(mock.deselectAllCallCount, 1);
+    EXPECT_EQ(mock.setSelectionCallCount, 0);
+}
+
+TEST_F(PlaylistTargetTest, DefaultInsertedRowOptionsLeaveSelectionAndFocus) {
+    api::ApplyInsertedRowOptions(mock, 0, 3, 2, RowOptions{});
+    EXPECT_EQ(mock.setSelectionCallCount, 0);
+    EXPECT_EQ(mock.deselectAllCallCount, 0);
+    EXPECT_EQ(mock.setFocusItemCallCount, 0);
+}
+
+TEST_F(PlaylistTargetTest, InsertedRowOptionsWithNoNewRowsOnlyClear) {
+    api::ApplyInsertedRowOptions(mock, 0, 3, 0, RowOptions{true, true, true});
+    EXPECT_EQ(mock.deselectAllCallCount, 1);
+    EXPECT_EQ(mock.setSelectionCallCount, 0);
+    EXPECT_EQ(mock.setFocusItemCallCount, 0);
+}
+
 }  // namespace

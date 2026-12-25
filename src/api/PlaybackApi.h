@@ -15,6 +15,3 @@ void RegisterPlaybackApi();
 // Default is Fb2kPlaybackService (production). Pass nullptr to reset to default.
 void SetPlaybackService(IPlaybackService* service);
 IPlaybackService* GetPlaybackService();
-
-// Helper: Get track info as JSON
-json GetTrackInfo(const metadb_handle_ptr& track);

@@ -187,18 +187,24 @@
     <ClCompile Include="src\media\MediaCodecs.cpp" />
     <ClCompile Include="src\media\MediaIoQueue.cpp" />
     <ClCompile Include="src\media\MediaService.cpp" />
+    <ClCompile Include="src\media\HasVideoField.cpp" />
     <ClCompile Include="src\webview\WebViewHostMedia.cpp" />
     <ClCompile Include="src\api\MediaApi.cpp" />
     <ClCompile Include="src\pch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\settings\LocalAccessConfig.cpp" />
+    <ClCompile Include="src\settings\CredentialStore.cpp" />
+    <ClCompile Include="src\core\CredentialVault.cpp" />
+    <ClCompile Include="src\api\CredentialApi.cpp" />
     <ClCompile Include="src\settings\WindowStateConfig.cpp" />
     <ClCompile Include="src\settings\AdvancedConfig.cpp" />
     <ClCompile Include="src\ui\UserInterface.cpp" />
     <ClCompile Include="src\prefs\PreferencesPage.cpp" />
     <ClCompile Include="src\prefs\PreferencesTemplateActions.cpp" />
     <ClCompile Include="src\prefs\TemplateNamePrompt.cpp" />
+    <ClCompile Include="src\prefs\ThemeInstallPrompt.cpp" />
     <ClCompile Include="src\prefs\ApiInventoryWindow.cpp" />
     <ClCompile Include="src\prefs\PreferencesPageBase.cpp" />
     <ClCompile Include="src\prefs\PreferencesDeveloperPage.cpp" />
@@ -224,6 +230,7 @@
     <ClCompile Include="src\domain\library\LibraryTreeIndex.cpp" />
     <ClCompile Include="src\ui\AppQuit.cpp" />
     <ClCompile Include="src\ui\BackgroundService.cpp" />
+    <ClCompile Include="src\ui\MessageDialog.cpp" />
     <ClCompile Include="src\ui\UiModuleSwitch.cpp" />
     <ClCompile Include="src\ui\WebViewMainMenu.cpp" />
     <ClCompile Include="src\core\WebViewContext.cpp" />
@@ -231,6 +238,7 @@
     <ClCompile Include="src\core\PanelBootstrap.cpp" />
     <ClCompile Include="src\core\PanelCrashDiagnostics.cpp" />
     <ClCompile Include="src\core\FrontendDirectoryPolicy.cpp" />
+    <ClCompile Include="src\core\DefaultThemeSource.cpp" />
     <ClCompile Include="src\core\HttpFetch.cpp" />
     <ClCompile Include="src\core\HttpFetchRules.cpp" />
     <ClCompile Include="src\core\TemplateInstaller.cpp" />
@@ -264,6 +272,7 @@
     <ClCompile Include="src\window\ChromeController.cpp" />
     <ClCompile Include="src\window\WindowTargetResolver.cpp" />
     <ClCompile Include="src\window\WindowTargetPolicy.cpp" />
+    <ClCompile Include="src\window\ChildWindowRequest.cpp" />
     <ClCompile Include="src\window\WindowGeometryMath.cpp" />
     <ClCompile Include="src\window\WindowDpiProbe.cpp" />
     <ClCompile Include="src\window\WindowManager.cpp" />
@@ -288,6 +297,7 @@
     <ClCompile Include="src\webview\dnd\HdropReader.cpp" />
     <ClCompile Include="src\webview\dnd\ShortcutResolver.cpp" />
     <ClCompile Include="src\webview\dnd\DropEffectPolicy.cpp" />
+    <ClCompile Include="src\webview\dnd\DragOutSource.cpp" />
     <ClCompile Include="src\webview\dnd\DragStartPolicy.cpp" />
     <ClCompile Include="src\webview\dnd\DragSourceMarker.cpp" />
     <ClCompile Include="src\webview\dnd\DndTrace.cpp" />
@@ -309,6 +319,7 @@
     <ClCompile Include="src\api\PlaybackApi.cpp" />
     <ClCompile Include="src\api\ConfigApi.cpp" />
     <ClCompile Include="src\api\PlaylistApi.cpp" />
+    <ClCompile Include="src\api\PlaylistPageLock.cpp" />
     <ClCompile Include="src\api\LibraryApi.cpp" />
     <ClCompile Include="src\api\WindowApi.cpp" />
     <ClCompile Include="src\api\ArtworkApi.cpp" />
@@ -399,6 +410,7 @@
     <ClInclude Include="src\media\MediaHttp.h" />
     <ClInclude Include="src\media\MediaRange.h" />
     <ClInclude Include="src\media\MediaService.h" />
+    <ClInclude Include="src\media\HasVideoField.h" />
     <ClInclude Include="src\media\MediaTokens.h" />
     <ClInclude Include="src\api\MediaApi.h" />
     <ClInclude Include="src\api\PathValidationBatch.h" />
@@ -418,9 +430,15 @@
     <ClInclude Include="src\prefs\PreferencesZoom.h" />
     <ClInclude Include="src\prefs\PreferencesTemplateName.h" />
     <ClInclude Include="src\prefs\TemplateNamePrompt.h" />
+    <ClInclude Include="src\prefs\ThemeInstallPrompt.h" />
     <ClInclude Include="src\settings\AdvconfigI18n.h" />
     <ClInclude Include="src\settings\AdvancedConfig.h" />
     <ClInclude Include="src\settings\SecurityConfig.h" />
+    <ClInclude Include="src\settings\LocalAccessConfig.h" />
+    <ClInclude Include="src\settings\CredentialStore.h" />
+    <ClInclude Include="src\core\CredentialVault.h" />
+    <ClInclude Include="src\api\CredentialApi.h" />
+    <ClInclude Include="src\api\generated\CredentialSchema.h" />
     <ClInclude Include="src\settings\WindowStateConfig.h" />
     <ClInclude Include="src\ComponentDescription.inc" />
     <ClInclude Include="src\domain\PathSecurity.h" />
@@ -437,11 +455,13 @@
     <ClInclude Include="src\domain\library\LibraryTreeIndex.h" />
     <ClInclude Include="src\ui\AppQuit.h" />
     <ClInclude Include="src\ui\BackgroundService.h" />
+    <ClInclude Include="src\ui\MessageDialog.h" />
     <ClInclude Include="src\ui\UiModuleSwitch.h" />
     <ClInclude Include="src\core\WebViewContext.h" />
     <ClInclude Include="src\core\WebViewPanel.h" />
     <ClInclude Include="src\core\PanelCrashDiagnostics.h" />
     <ClInclude Include="src\core\FrontendDirectoryPolicy.h" />
+    <ClInclude Include="src\core\DefaultThemeSource.h" />
     <ClInclude Include="src\core\HttpFetch.h" />
     <ClInclude Include="src\core\HttpFetchRules.h" />
     <ClInclude Include="src\core\TemplateInstallPlan.h" />
@@ -483,6 +503,7 @@
     <ClInclude Include="src\window\ChromeController.h" />
     <ClInclude Include="src\window\WindowTargetResolver.h" />
     <ClInclude Include="src\window\WindowTargetPolicy.h" />
+    <ClInclude Include="src\window\ChildWindowRequest.h" />
     <ClInclude Include="src\window\WindowGeometryMath.h" />
     <ClInclude Include="src\window\MaximizeButtonRegion.h" />
     <ClInclude Include="src\window\WindowDpiProbe.h" />
@@ -497,6 +518,7 @@
     <ClInclude Include="src\webview\dnd\HdropReader.h" />
     <ClInclude Include="src\webview\dnd\ShortcutResolver.h" />
     <ClInclude Include="src\webview\dnd\DropEffectPolicy.h" />
+    <ClInclude Include="src\webview\dnd\DragOutSource.h" />
     <ClInclude Include="src\webview\dnd\DragStartPolicy.h" />
     <ClInclude Include="src\webview\dnd\DragSourceMarker.h" />
     <ClInclude Include="src\webview\dnd\DndTrace.h" />
@@ -589,6 +611,7 @@
     <ClInclude Include="src\api\ClipboardApi.h" />
     <ClInclude Include="src\api\ShellApi.h" />
     <ClInclude Include="src\api\HttpApi.h" />
+    <ClInclude Include="src\api\HttpJobs.h" />
     <ClInclude Include="src\api\KeyboardApi.h" />
     <ClInclude Include="src\api\KeyboardHotkeyRules.h" />
     <ClInclude Include="src\webview\HostShortcutRelay.h" />
@@ -604,6 +627,7 @@
     <ClInclude Include="src\api\MetadataTagValues.h" />
     <ClInclude Include="src\api\AudioApi.h" />
     <ClInclude Include="src\api\DspApi.h" />
+    <ClInclude Include="src\api\EqualizerPreset.h" />
     <ClInclude Include="src\api\OutputApi.h" />
     <ClInclude Include="src\api\ConsoleApi.h" />
     <ClInclude Include="src\api\MiscApi.h" />
@@ -703,5 +727,30 @@
   <ItemGroup>
     <ClCompile Include="src\api\AudioStreamApi.cpp" />
     <ClInclude Include="src\api\AudioStreamApi.h" />
+    <ClCompile Include="src\api\DndResolveApi.cpp" />
+    <ClCompile Include="src\api\DndReceiveApi.cpp" />
+    <ClInclude Include="src\api\DndReceiveApi.h" />
+    <ClCompile Include="src\webview\dnd\DndReceiveSession.cpp" />
+    <ClCompile Include="src\webview\dnd\DndHoverSummary.cpp" />
+    <ClInclude Include="src\webview\dnd\DndHoverSummary.h" />
+    <ClInclude Include="src\webview\dnd\DndHoverClassification.h" />
+    <ClInclude Include="src\webview\dnd\DndRowMove.h" />
+    <ClInclude Include="src\webview\dnd\DndReceiveSession.h" />
+    <ClInclude Include="src\webview\dnd\DndReceiveRegion.h" />
+    <ClCompile Include="src\api\DndCopyApi.cpp" />
+    <ClInclude Include="src\api\DndCopyApi.h" />
+    <ClCompile Include="src\webview\dnd\DndCopyService.cpp" />
+    <ClInclude Include="src\webview\dnd\DndCopyService.h" />
+    <ClCompile Include="src\webview\dnd\DndCopyNative.cpp" />
+    <ClInclude Include="src\webview\dnd\DndCopyNative.h" />
+    <ClCompile Include="src\webview\dnd\DndPlaylistVersions.cpp" />
+    <ClInclude Include="src\webview\dnd\DndPlaylistVersions.h" />
+    <ClInclude Include="src\api\DndResolveApi.h" />
+    <ClCompile Include="src\webview\dnd\DndResolveRegistry.cpp" />
+    <ClInclude Include="src\webview\dnd\DndResolveRegistry.h" />
+    <ClCompile Include="src\webview\dnd\DndResolveService.cpp" />
+    <ClInclude Include="src\webview\dnd\DndResolveService.h" />
+    <ClCompile Include="src\webview\dnd\DndResolveNative.cpp" />
+    <ClInclude Include="src\webview\dnd\DndResolveNative.h" />
   </ItemGroup>
 </Project>

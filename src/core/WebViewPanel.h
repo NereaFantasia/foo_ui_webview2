@@ -10,10 +10,15 @@
 #pragma once
 #include "core/FrontendDirectoryPolicy.h"
 #include "panels/PanelConfig.h"
+#include <wil/resource.h>
 
 class WebViewHost;
 class BridgeCore;
 class SelectionHolder;
+
+namespace api::common {
+struct HostColourScheme;
+}
 
 namespace fb2k_dnd {
 class DndRegistrar;
@@ -84,6 +89,9 @@ public:
     
     // 只应用新旧配置之间有变化的部分，避免不必要的页面重载。
     void ApplyConfig(const PanelConfig& oldCfg, const PanelConfig& newCfg);
+
+    // 面板所在宿主（DUI、CUI）当前的配色，每次现取。独立窗口返回 false
+    virtual bool QueryHostColours(api::common::HostColourScheme& out);
     
     SelectionHolder* GetSelectionHolder() const { return selectionHolder_.get(); }
 
@@ -118,6 +126,9 @@ public:
         std::wstring url;
     };
     const FrontendOrigin& GetFrontendOrigin() const { return frontendOrigin_; }
+
+    // 模板目录映射到的虚拟主机名。每个 WebView 把它映射到自己的模板目录
+    static std::wstring GetVirtualHostName();
     
 protected:
     // ========== 可重写的虚函数 ==========
@@ -130,7 +141,7 @@ protected:
     /**
      * 处理来自 JS 的消息（子类可重写以添加自定义处理）
      */
-    virtual void HandleWebMessage(const std::wstring& json);
+    virtual void HandleWebMessage(const std::wstring& json, const std::wstring& source);
     
     /**
      * 初始导航完成回调（Standalone 窗口重写用于启动可见性收敛）
@@ -175,7 +186,12 @@ protected:
      * 基类空实现。
      */
     virtual void OnWebViewInitFailed();
-    
+
+    /**
+     * 本实例是子窗口：WebView 交给打开者的 window.open，只显示打开者写入的内容（WebViewHost::SetContentOnly）。
+     */
+    virtual bool HostsOpenerContent() const { return false; }
+
     /**
      * 按本实例的面板模板与全局配置解析本地前端目录；查找顺序见 core/FrontendDirectoryResolver.h。
      */
@@ -201,11 +217,17 @@ protected:
      */
     virtual COLORREF QueryHostBackground();
 
+    // 宿主换色后调用：把 QueryHostColours() 的结果作为 ui:coloursChanged 发给页面。页面未就绪时不发
+    void EmitHostColoursChanged();
+
+    // COLORREF（0x00BBGGRR）转成 #RRGGBB
+    static std::string FormatHostColour(COLORREF colour);
+
     /**
-     * 宿主窗口的 WM_ERASEBKGND 处理：让父窗口把它在本窗口位置上的背景画进 hdc，
-     * 容器自绘的渐变、图片因此原样透出，不必知道容器画的是什么。
-     * 父窗口不应答时（返回 0，例如它在 WM_PAINT 里才画背景）用 QueryHostBackground() 的颜色填满。
-     * 只用于面板窗口；hwnd 是面板的宿主窗口，hdc 取自 WM_ERASEBKGND 的 wParam。
+     * 面板宿主窗口的 WM_ERASEBKGND 处理。
+     * WebView 背景透明时，取父窗口在本窗口位置上的背景，容器自绘的渐变、图片因此原样透出。
+     * 父窗口没有绘制的区域，以及 WebView 不透明或尚未建好时的整个客户区，使用 QueryHostBackground() 的颜色。
+     * hwnd 传面板的宿主窗口，hdc 传 WM_ERASEBKGND 的 wParam
      */
     void EraseHostBackground(HWND hwnd, HDC hdc);
 
@@ -266,6 +288,12 @@ protected:
      */
     void CompleteWebViewInit(uint64_t generation);
 
+    /**
+     * 页面经 window.open 请求子窗口（window/ChildWindowRequest.h）时交给 WindowManager。
+     * 带子窗口标记的请求不走 WebView2 的默认处理；只有可信文档的主框架能打开子窗口。
+     */
+    void HandleChildWindowRequest(ICoreWebView2NewWindowRequestedEventArgs* args);
+
 protected:
     HWND hwnd_ = nullptr;
     
@@ -309,10 +337,11 @@ protected:
     
     PanelConfig panelConfig_;
 
+    // EraseHostBackground 的离屏位图，父窗口在上面绘制背景。位图与父窗口客户区等大，父窗口尺寸变化时重建
+    wil::unique_hbitmap parentBackdrop_;
+    SIZE parentBackdropSize_{};
+
     // 宿主最近一次提交导航时的页面来源，见 GetFrontendOrigin。
     FrontendOrigin frontendOrigin_;
-    
-    // 虚拟主机名（编译时加密，运行时解密）
-    static std::wstring GetVirtualHostName();
 };
 

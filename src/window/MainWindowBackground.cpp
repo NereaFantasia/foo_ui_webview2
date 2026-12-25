@@ -1,4 +1,4 @@
-﻿// MainWindowBackground.cpp — 主窗口的后台挂起投影、完全遮挡检测与轮询、隐藏后恢复、页面健康探测与 WebView 重建
+﻿// MainWindowBackground.cpp — 主窗口的后台挂起投影、隐藏后恢复、页面健康探测与 WebView 重建
 #include "pch.h"
 #include "window/MainWindow.h"
 #include "window/WindowBehaviorTrace.h"
@@ -26,8 +26,8 @@ bool MainWindow::RestoreSurfaceAfterHidden(const char* reason) {
     LogWebViewLifecycle("restore.begin", std::string("reason=") + restoreReason);
     EnsureAuthoritativeNativeChrome(restoreReason);
     // 恢复顺序必须先 put_IsVisible(TRUE)：挂起态由运行时自动 Resume 并把内存目标
-    // 恢复为 Normal。随后 SetBgSuspend 以当前 reasons 重新投影，必要时（例如仍被
-    // covered）再手动补 Low；禁止在 TrySuspend 尚未 Resume 时手动改内存目标。
+    // 恢复为 Normal。随后 SetBgSuspend 以当前 reasons 重新投影，必要时再手动补 Low；
+    // 禁止在 TrySuspend 尚未 Resume 时手动改内存目标
     const bool visible = RefreshStartupRevealSurface();
     const bool restored = visible && EnsureSurfaceConvergedAfterNativeFrame(restoreReason);
 
@@ -52,8 +52,6 @@ bool MainWindow::RestoreSurfaceAfterHidden(const char* reason) {
         // 远不会成功，必须重建。
         ScheduleProcessDeadRebuild("restore-process-dead");
     }
-    // 任何隐藏→可见的恢复后，重新评估是否（仍）被完全覆盖
-    ScheduleCoverReevaluation();
     return restored;
 }
 
@@ -255,7 +253,7 @@ void MainWindow::SetBgSuspend(unsigned reason, bool active, const char* why) {
         // 锁屏/最小化/托盘隐藏都没有可见 surface 消费者，可暂停页面并回收内存。
         // 顺序：SetVisible(false)（页面 hidden，事件门控随之生效）
         // → TrySuspend。深挂起与手动 Low 互斥（TrySuspend 自动置 Low、Resume 自动
-        // 回 Normal）；advconfig 关闭时退化为现状 Low 路径（尾部统一投影）。
+        // 回 Normal）；深度挂起开关关闭时只设 Low（尾部统一投影）。
         const bool hidden = webView_->SetVisible(false);
         const auto applied = background_suspend_policy::ApplyVisibilityResult(
             bgSuspendPageHidden_, /*desiredHidden=*/true, hidden);
@@ -270,7 +268,7 @@ void MainWindow::SetBgSuspend(unsigned reason, bool active, const char* why) {
     }
 
     if (!currentProjection.hideSurface && bgSuspendPageHidden_) {
-        // 即使仍处于 covered/Low，也必须先恢复 surface，供窗口本体与 DWM 预览消费。
+        // 即使投影仍要求 Low，也必须先恢复 surface，供窗口本体与 DWM 预览消费。
         // put_IsVisible(TRUE)（在 RefreshStartupRevealSurface 内）会自动 resume 挂起态。
         bool restored = RestoreSurfaceAfterHidden(why ? why : "bg-resume");
         if (!restored) {
@@ -303,12 +301,11 @@ void MainWindow::SetBgSuspend(unsigned reason, bool active, const char* why) {
         }
     }
 
-    // 按当前 reasons 统一重投影内存等级（统一恢复序列的收尾）：覆盖态只降内存
-    // 不隐藏 surface（DWM 任务栏预览仍消费）；"锁屏解除但仍被覆盖"等组合在此
-    // 自然落位 Low，不等覆盖轮询兜底。深挂起在途/生效期间跳过——互斥铁律
-    //（TrySuspend 自动管理内存目标，手动设置会被忽略且破坏状态推理）。
+    // 按当前 reasons 统一重投影内存等级（统一恢复序列的收尾）。深挂起在途/生效
+    // 期间跳过——互斥铁律（TrySuspend 自动管理内存目标，手动设置会被忽略且破坏
+    // 状态推理）
     if (!bgSuspendDeepRequested_) {
-        // kill-switch 关闭时，deepSuspend 投影显式降级为手动 Low；正常深挂起路径
+        // 深度挂起开关关闭时，deepSuspend 投影改用手动 Low；深挂起路径
         // 的 useLowMemory=false，由 TrySuspend/Resume 独占内存目标控制。
         const bool useManualLow = currentProjection.useLowMemory ||
             (currentProjection.deepSuspend && !deepSuspendEnabled);
@@ -337,92 +334,5 @@ void MainWindow::SetSessionKeepsRunning(bool keep) {
     if (projection.deepSuspend && security_config::IsDeepSuspendEnabled()) {
         bgSuspendDeepRequested_ = true;
         webView_->TrySuspendDeep();
-    }
-}
-
-bool MainWindow::IsMainWindowFullyCovered() const {
-    if (!hwnd_ || !IsWindow(hwnd_)) return false;
-    if (isMinimized_ || !IsWindowVisible(hwnd_)) return false;  // 最小化/隐藏不算“被覆盖”
-    if (isFullscreen_) return false;                            // 自己全屏
-
-    RECT self{};
-    if (!GetWindowRect(hwnd_, &self) || IsRectEmpty(&self)) return false;
-
-    HWND fg = GetForegroundWindow();
-    if (!fg || fg == hwnd_) return false;                       // 自己在前台 → 未被覆盖
-    if (GetAncestor(fg, GA_ROOTOWNER) == hwnd_) return false;   // 自己的 owned 弹窗/歌词
-    if (!IsWindowVisible(fg)) return false;
-
-    // 桌面外壳例外：点击桌面会让 Progman/WorkerW 成为前台，其矩形覆盖整屏，
-    // 下方"前台几何完全包含本窗口"会把"桌面在前台"误判为"本窗口被完全覆盖"，
-    // 进而错误地把 WebView SetVisible(false) 挂起、内容消失（聚焦才恢复）。
-    // 桌面成为前台时本窗口实际仍完全可见，因此在覆盖谓词本身排除该情况。
-    if (fg == ::GetShellWindow()) return false;
-    {
-        wchar_t fgClass[64] = {};
-        if (GetClassNameW(fg, fgClass, ARRAYSIZE(fgClass)) &&
-            (wcscmp(fgClass, L"Progman") == 0 || wcscmp(fgClass, L"WorkerW") == 0)) {
-            return false;
-        }
-    }
-
-    BOOL cloaked = FALSE;
-    if (SUCCEEDED(DwmGetWindowAttribute(fg, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
-        return false;                                           // UWP/异虚拟桌面 cloak
-
-    const LONG_PTR ex = GetWindowLongPtrW(fg, GWL_EXSTYLE);
-    if (ex & WS_EX_TRANSPARENT) return false;                   // 点击穿透层
-    if (ex & WS_EX_LAYERED) {
-        BYTE alpha = 255; COLORREF key = 0; DWORD lflags = 0;
-        if (GetLayeredWindowAttributes(fg, &key, &alpha, &lflags)) {
-            if ((lflags & LWA_ALPHA) && alpha < 255) return false;  // 半透明
-        } else {
-            return false;                                       // per-pixel alpha 无法判定 → 保守放弃
-        }
-    }
-
-    HMONITOR mSelf = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONULL);
-    HMONITOR mFg   = MonitorFromWindow(fg,    MONITOR_DEFAULTTONULL);
-    if (!mSelf || mSelf != mFg) return false;                   // 必须同屏
-
-    RECT fr{};
-    if (!GetWindowRect(fg, &fr)) return false;
-    // 前台窗口几何上完全包含本窗口 → 判定完全覆盖（保守；部分遮挡不处理）
-    return (fr.left <= self.left && fr.top <= self.top &&
-            fr.right >= self.right && fr.bottom >= self.bottom);
-}
-
-void MainWindow::ScheduleCoverReevaluation() {
-    if (!hwnd_ || !IsWindow(hwnd_)) return;
-    if (startupRevealPending_ || !startupRevealCommitted_ || startupRevealSettling_) return;
-    // 防抖：连续激活/位置变化只在静默 COVER_REEVAL_DELAY_MS 后评估一次
-    SetTimer(hwnd_, COVER_REEVAL_TIMER_ID, COVER_REEVAL_DELAY_MS, nullptr);
-}
-
-void MainWindow::EvaluateCoverState() {
-    if (!hwnd_ || !IsWindow(hwnd_)) return;
-    if (startupRevealPending_ || !startupRevealCommitted_ || startupRevealSettling_) return;
-
-    // 最小化/托盘隐藏由各自路径管理可见性；此处仅清账并停轮询
-    if (isMinimized_ || !IsWindowVisible(hwnd_)) {
-        ClearCoverSuspend();
-        return;
-    }
-
-    if (IsMainWindowFullyCovered()) {
-        SetBgSuspend(kBgSuspendCovered, true, "covered");
-        // 启动/续期轮询以检测“重新露出”（仅覆盖态运行）
-        SetTimer(hwnd_, COVER_POLL_TIMER_ID, COVER_POLL_INTERVAL_MS, nullptr);
-    } else {
-        SetBgSuspend(kBgSuspendCovered, false, "uncovered");
-        KillTimer(hwnd_, COVER_POLL_TIMER_ID);
-    }
-}
-
-void MainWindow::ClearCoverSuspend() {
-    bgSuspendReasons_ &= ~kBgSuspendCovered;
-    if (hwnd_ && IsWindow(hwnd_)) {
-        KillTimer(hwnd_, COVER_POLL_TIMER_ID);
-        KillTimer(hwnd_, COVER_REEVAL_TIMER_ID);
     }
 }

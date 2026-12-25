@@ -13,6 +13,20 @@ struct ThumbnailButton {
     bool enabled = true;
     bool visible = true;
     bool dismissOnClick = false;
+
+    // THB_FLAGS 会覆盖整组标志，单独更新提示文字时也要保留点击后收起预览的设置
+    THUMBBUTTON ToNative(UINT slot) const noexcept {
+        THUMBBUTTON button{};
+        button.dwMask = THB_BITMAP | THB_TOOLTIP | THB_FLAGS;
+        button.iId = slot;
+        button.iBitmap = slot;
+        button.dwFlags = THBF_ENABLED;
+        wcsncpy_s(button.szTip, tooltip.c_str(), _TRUNCATE);
+        if (!enabled) button.dwFlags |= THBF_DISABLED;
+        if (!visible) button.dwFlags |= THBF_HIDDEN;
+        if (dismissOnClick) button.dwFlags |= THBF_DISMISSONCLICK;
+        return button;
+    }
 };
 
 /**
@@ -72,7 +86,7 @@ private:
     TaskbarIntegration(const TaskbarIntegration&) = delete;
     TaskbarIntegration& operator=(const TaskbarIntegration&) = delete;
 
-    bool AddButtons();
+    bool ApplyButtons();
     bool RefreshImageList();
     HIMAGELIST BuildImageList();
     HICON ResolveIcon(const std::string& base64, int size = 16);

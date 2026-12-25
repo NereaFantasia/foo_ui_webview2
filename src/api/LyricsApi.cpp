@@ -76,31 +76,12 @@ namespace {
                                  std::uint64_t generation) {
         std::lock_guard<std::mutex> lock(g_lyricsCacheMutex);
         if (generation != g_lyricsCacheGeneration) return;
-        g_lyricsCache[MakeCacheKey(path, source)] = { result, std::chrono::steady_clock::now() };
-    }
-
-    // Superseded by SubsongUtils::TryResolveNativeMediaPath, which decides the same
-    // question and hands back the converted path in one step. Kept for reference:
-    // note that the fallback below treats any path without "://" as a filesystem
-    // path, so a relative path such as "foo/bar.flac" was accepted and then
-    // resolved against the process working directory (the foobar2000 install
-    // folder). The replacement rejects that form outright.
-    bool IsFilesystemPath(const std::string& path) {
-        if (path.empty()) return false;
-        if (path.rfind("\\\\?\\", 0) == 0 || path.rfind("\\\\", 0) == 0) {
-            return true;
-        }
-
-        if (path.size() >= 3 && std::isalpha(static_cast<unsigned char>(path[0])) &&
-            path[1] == ':' && (path[2] == '\\' || path[2] == '/')) {
-            return true;
-        }
-
-        if (path.rfind("file://", 0) == 0) {
-            return true;
-        }
-
-        return path.find("://") == std::string::npos;
+        // A lookup drops only its own expired entry, so the others are dropped here.
+        const auto now = std::chrono::steady_clock::now();
+        std::erase_if(g_lyricsCache, [now](const auto& item) {
+            return now - item.second.cachedAt > LYRICS_CACHE_TTL;
+        });
+        g_lyricsCache[MakeCacheKey(path, source)] = { result, now };
     }
 
     using SubsongUtils::ParseSubsongPath;

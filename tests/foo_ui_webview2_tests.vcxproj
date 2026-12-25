@@ -96,12 +96,28 @@
 
   <!-- Test sources -->
   <ItemGroup>
+    <ClCompile Include="test_dnd_playlist_versions.cpp" />
+    <ClCompile Include="test_dnd_copy_service.cpp" />
+    <ClCompile Include="..\src\webview\dnd\DndCopyService.cpp">
+      <ForcedIncludeFiles>pch.h;$(ProjectDir)compat\fb2k_types.h</ForcedIncludeFiles>
+    </ClCompile>
+    <ClCompile Include="..\src\webview\dnd\DndPlaylistVersions.cpp" />
+    <ClCompile Include="test_dnd_resolve_registry.cpp" />
+    <ClCompile Include="test_dnd_receive_region.cpp" />
+    <ClCompile Include="test_dnd_hover_classification.cpp" />
+    <ClCompile Include="test_dnd_row_move.cpp" />
+    <ClCompile Include="test_dnd_resolve_service.cpp" />
+    <ClCompile Include="..\src\webview\dnd\DndResolveService.cpp">
+      <ForcedIncludeFiles>pch.h;$(ProjectDir)compat\fb2k_types.h</ForcedIncludeFiles>
+    </ClCompile>
+    <ClCompile Include="..\src\webview\dnd\DndResolveRegistry.cpp" />
     <ClCompile Include="..\src\utils\ImageUtils.cpp" />
     <ClCompile Include="..\src\api\ArtworkRequestParser.cpp" />
     <ClCompile Include="..\src\window\WindowGeometryMath.cpp" />
     <ClCompile Include="..\src\window\MaximizeButtonRegion.cpp" />
     <ClCompile Include="test_dwm_compatibility.cpp" />
     <ClCompile Include="..\src\window\WindowTargetPolicy.cpp" />
+    <ClCompile Include="..\src\window\ChildWindowRequest.cpp" />
     <ClCompile Include="..\src\webview\dnd\HdropReader.cpp" />
     <ClCompile Include="..\src\webview\dnd\ShortcutResolver.cpp" />
     <ClCompile Include="..\src\api\AsyncOperationRegistry.cpp" />
@@ -119,6 +135,7 @@
     <ClCompile Include="..\src\api\PcmPack.cpp" />
     <ClCompile Include="..\src\api\PcmRing.cpp" />
     <ClCompile Include="..\src\webview\dnd\DropEffectPolicy.cpp" />
+    <ClCompile Include="..\src\webview\dnd\DragOutSource.cpp" />
     <ClCompile Include="..\src\webview\dnd\DragStartPolicy.cpp" />
     <ClCompile Include="..\src\webview\dnd\DragSourceMarker.cpp" />
     <ClCompile Include="..\src\webview\dnd\DragOverThrottle.cpp" />
@@ -132,6 +149,8 @@
     <ClCompile Include="..\src\utils\PathCanonicalCache.cpp" />
     <ClCompile Include="..\src\core\FrontendDirectoryPolicy.cpp" />
     <ClCompile Include="..\src\core\HttpFetchRules.cpp" />
+    <ClCompile Include="..\src\core\DefaultThemeSource.cpp" />
+    <ClCompile Include="..\src\core\CredentialVault.cpp" />
     <!-- src\utils\I18n.cpp needs the full SDK to probe fb2k's own strings;
          this project builds against compat\fb2k_types.h, so stub it instead. -->
     <ClCompile Include="compat\i18n_stub.cpp">
@@ -140,6 +159,9 @@
     <ClCompile Include="test_error_envelope.cpp" />
     <ClCompile Include="test_base64.cpp" />
     <ClCompile Include="test_http_fetch_rules.cpp" />
+    <ClCompile Include="test_http_jobs.cpp" />
+    <ClCompile Include="test_default_theme_source.cpp" />
+    <ClCompile Include="test_credential_vault.cpp" />
     <ClCompile Include="test_tag_write_guard.cpp" />
     <ClCompile Include="test_guid_utils.cpp" />
     <ClCompile Include="test_artwork_cache_key.cpp" />
@@ -149,6 +171,7 @@
     <ClCompile Include="test_artwork_request_lifecycle.cpp" />
     <ClCompile Include="test_artwork_instrumentation.cpp" />
     <ClCompile Include="test_subsong_utils.cpp" />
+    <ClCompile Include="test_equalizer_preset.cpp" />
     <ClCompile Include="test_lyrics_file_policy.cpp" />
     <ClCompile Include="test_keyboard_hotkey_rules.cpp" />
     <ClCompile Include="test_host_shortcut_relay.cpp" />
@@ -215,9 +238,11 @@
     <ClCompile Include="test_window_geometry_math.cpp" />
     <ClCompile Include="test_maximize_button_region.cpp" />
     <ClCompile Include="test_window_target_policy.cpp" />
+    <ClCompile Include="test_child_window_request.cpp" />
     <ClCompile Include="test_window_caller_identity.cpp" />
     <ClCompile Include="test_dnd_hdrop_parse.cpp" />
     <ClCompile Include="test_dnd_effect_policy.cpp" />
+    <ClCompile Include="test_dnd_drag_out_source.cpp" />
     <ClCompile Include="test_dnd_drag_start_policy.cpp" />
     <ClCompile Include="test_dnd_drag_source_marker.cpp" />
     <ClCompile Include="test_dnd_drag_over_throttle.cpp" />
@@ -263,6 +288,7 @@
     <ClCompile Include="test_skipped_path_filter.cpp" />
     <ClCompile Include="test_media_range.cpp" />
     <ClCompile Include="test_media_tokens.cpp" />
+    <ClCompile Include="test_has_video_field.cpp" />
     <ClCompile Include="test_media_http.cpp" />
     <ClCompile Include="test_media_file.cpp" />
     <ClCompile Include="..\src\media\MediaFile.cpp" />
@@ -299,8 +325,11 @@
     <ClInclude Include="..\src\window\WindowGeometryMath.h" />
     <ClInclude Include="..\src\window\MaximizeButtonRegion.h" />
     <ClInclude Include="..\src\window\WindowTargetPolicy.h" />
+    <ClInclude Include="..\src\window\ChildWindowRequest.h" />
     <ClInclude Include="..\src\core\FrontendDirectoryPolicy.h" />
     <ClInclude Include="..\src\core\HttpFetchRules.h" />
+    <ClInclude Include="..\src\core\DefaultThemeSource.h" />
+    <ClInclude Include="..\src\core\CredentialVault.h" />
     <ClInclude Include="..\src\core\JitShadowRows.h" />
     <ClInclude Include="..\src\core\JitSessionModel.h" />
     <ClInclude Include="..\src\core\QueueSessionState.h" />
@@ -308,9 +337,11 @@
     <ClInclude Include="..\src\webview\dnd\HdropReader.h" />
     <ClInclude Include="..\src\webview\dnd\ShortcutResolver.h" />
     <ClInclude Include="..\src\api\AsyncOperationRegistry.h" />
+    <ClInclude Include="..\src\api\HttpJobs.h" />
     <ClInclude Include="..\src\api\AutoplaylistEditor.h" />
     <ClInclude Include="..\src\api\ProbeFailureClassifier.h" />
     <ClInclude Include="..\src\webview\dnd\DropEffectPolicy.h" />
+    <ClInclude Include="..\src\webview\dnd\DragOutSource.h" />
     <ClInclude Include="..\src\webview\dnd\DragStartPolicy.h" />
     <ClInclude Include="..\src\webview\dnd\DragSourceMarker.h" />
     <ClInclude Include="..\src\webview\dnd\DragOverThrottle.h" />

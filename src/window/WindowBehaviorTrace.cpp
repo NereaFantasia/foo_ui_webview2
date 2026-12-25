@@ -504,6 +504,8 @@ void MaybeFlushLocked(State& s, bool ui) {
 }
 
 std::string InvokeHeader(const std::string& method, const nlohmann::json& params) {
+    // credential.* 的参数里有凭据名与字段值，一律不记
+    if (method.starts_with("credential.")) return Clean(method, 80);
     std::string paramsText;
     if (params.is_object()) {
         nlohmann::json visible = nlohmann::json::object();

@@ -2,6 +2,7 @@
 #include "selection/SelectionWatcher.h"
 #include "core/WebViewPanel.h"
 #include "api/EventEmit.h"
+#include "api/SelectionApi.h"
 #include "api/TrackRow.h"
 #include "api/generated/SelectionSchema.h"
 
@@ -110,24 +111,8 @@ void SelectionWatcher::on_selection_changed(metadb_handle_list_cref selection) {
 // ============================================
 
 void SelectionWatcher::EmitSelectionChanged(metadb_handle_list_cref selection) {
-    // Get selection type
-    auto selMgr = ui_selection_manager::get();
-    GUID type = selMgr->get_selection_type();
-    
-    // Map type to string
-    std::string typeStr = "unknown";
-    if (type == contextmenu_item::caller_now_playing) {
-        typeStr = "now_playing";
-    } else if (type == contextmenu_item::caller_active_playlist_selection) {
-        typeStr = "active_playlist_selection";
-    } else if (type == contextmenu_item::caller_active_playlist) {
-        typeStr = "active_playlist";
-    } else if (type == contextmenu_item::caller_playlist_manager) {
-        typeStr = "playlist_manager";
-    } else if (type == contextmenu_item::caller_media_library_viewer) {
-        typeStr = "media_library_viewer";
-    }
-    
+    const std::string typeStr = GetSelectionTypeString(ui_selection_manager::get()->get_selection_type());
+
     size_t count = selection.get_count();
     
     api::selection::ChangedPayload payload;
@@ -139,15 +124,7 @@ void SelectionWatcher::EmitSelectionChanged(metadb_handle_list_cref selection) {
     size_t maxHandles = std::min(count, static_cast<size_t>(100));
     
     for (size_t i = 0; i < maxHandles; i++) {
-        metadb_handle_ptr h = selection[i];
-        pfc::string8 nativePath;
-        filesystem::g_get_native_path(h->get_path(), nativePath);
-        std::string handlePath = nativePath.get_ptr();
-        t_uint32 subsong = h->get_subsong_index();
-        if (subsong > 0) {
-            handlePath += "|subsong:" + std::to_string(subsong);
-        }
-        payload.handles.push_back(std::move(handlePath));
+        payload.handles.push_back(TrackIdentityOf(selection[i]).handle);
     }
     
     // If only one track is selected, include full track info

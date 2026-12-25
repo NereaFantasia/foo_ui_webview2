@@ -159,36 +159,6 @@ bool MainWindow::IsPointInNoDragRegion(int clientX, int clientY) const {
     return false;
 }
 
-void MainWindow::ShowSystemMenu(int screenX, int screenY) {
-    // 获取系统菜单
-    HMENU sysMenu = GetSystemMenu(hwnd_, FALSE);
-    if (!sysMenu) return;
-    
-    // 根据窗口状态更新菜单项
-    UINT enableRestore = isMaximized_ ? MF_ENABLED : MF_GRAYED;
-    UINT enableMaximize = isMaximized_ ? MF_GRAYED : MF_ENABLED;
-    UINT enableMove = isMaximized_ ? MF_GRAYED : MF_ENABLED;
-    UINT enableSize = isMaximized_ ? MF_GRAYED : MF_ENABLED;
-    
-    EnableMenuItem(sysMenu, SC_RESTORE, MF_BYCOMMAND | enableRestore);
-    EnableMenuItem(sysMenu, SC_MAXIMIZE, MF_BYCOMMAND | enableMaximize);
-    EnableMenuItem(sysMenu, SC_MOVE, MF_BYCOMMAND | enableMove);
-    EnableMenuItem(sysMenu, SC_SIZE, MF_BYCOMMAND | enableSize);
-    
-    // 设置默认项（还原或最大化）
-    SetMenuDefaultItem(sysMenu, isMaximized_ ? SC_RESTORE : SC_MAXIMIZE, FALSE);
-    
-    // 显示菜单并跟踪选择
-    UINT cmd = TrackPopupMenu(sysMenu,
-        TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON,
-        screenX, screenY, 0, hwnd_, nullptr);
-    
-    // 执行选中的命令
-    if (cmd != 0) {
-        PostMessageW(hwnd_, WM_SYSCOMMAND, cmd, 0);
-    }
-}
-
 // ============================================
 // 窗口尺寸限制方法
 // ============================================

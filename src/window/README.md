@@ -25,7 +25,7 @@ WebViewPanel (core/)
 | File | Responsibility |
 |------|------|
 | `MainWindow.h/.cpp` | Main window: creation and teardown, the message procedure (`WndProc`/`HandleMessage`), resizing, WebView callbacks, and the startup reveal state machine |
-| `MainWindowCaption.cpp` | Client-area extended title bar (`WM_NCCALCSIZE`/`WM_NCHITTEST`), drag and no-drag regions, caption button geometry, system menu, DPI changes, min/max size |
+| `MainWindowCaption.cpp` | Client-area extended title bar (`WM_NCCALCSIZE`/`WM_NCHITTEST`), drag and no-drag regions, caption button geometry, DPI changes, min/max size |
 | `MainWindowActivation.cpp` | `WM_ACTIVATE`/`WM_ACTIVATEAPP` handling, overlay mis-activation defense, expected always-on-top guarding |
 | `MainWindowBackground.cpp` | Background suspension to save memory: occlusion detection, WebView suspend and restore, page health probe after restore, rebuild after the render process dies |
 | `MainWindowPlacement.cpp` | Saving and restoring the window position, and default size constraints from the initial DPI |
@@ -37,7 +37,7 @@ WebViewPanel (core/)
 | `MainWindowInternal.h/.cpp` | Non-member helpers shared by the `MainWindow*.cpp` units: DWM call wrappers, dark mode, evidence logging, formatting |
 | `PopupWindow.h/.cpp` | Popup window: `CreateParams` creation parameters, profiles (standard/miniPlayer/desktopLyrics), `beforeClose` async close, mouse pass-through + interactive hot zones, overlay custom dragging and activation-chain elimination |
 | `WindowManager.h/.cpp` | Singleton: popup creation/destruction/query, cross-window directed/broadcast messaging, activation-handoff sink, panel-mode reference counting, `MAX_POPUPS=8` limit |
-| `WindowShellBase.h/.cpp` | Unified window-shell abstraction: capability descriptor `WindowShellCapabilities`, observation snapshot `WindowShellSnapshot`, Chrome commands, and full-screen lifecycle interface |
+| `WindowShellBase.h/.cpp` | Unified window-shell abstraction: capability descriptor `WindowShellCapabilities`, observation snapshot `WindowShellSnapshot`, Chrome commands, and full-screen lifecycle interface; the system menu |
 | `WindowTargetPolicy.h/.cpp` | Input classification for `WindowTargetResolver`; pure logic, unit-testable |
 | `WindowGeometryMath.h/.cpp` / `WindowDpiProbe.h/.cpp` | Pure DPI conversion and size-constraint logic; probes the target monitor's DPI before `CreateWindowExW` |
 | `BackgroundSuspendPolicy.h` | The background-suspend decision: combinations of locked, covered, minimized and similar conditions |

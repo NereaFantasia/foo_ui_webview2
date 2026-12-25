@@ -3,7 +3,6 @@
 #include "api/BridgeCore.h"
 #include "api/TypedApi.h"
 #include "api/generated/PlaybackSchema.h"
-#include "api/MetaAccess.h"
 #include "api/PlaylistLock.h"
 #include "api/PlaylistApi.h"
 #include "api/PlaylistTarget.h"
@@ -17,90 +16,6 @@
 // Helper Functions
 // ============================================
 
-using SubsongUtils::ParseSubsongPath;
-
-json GetTrackInfo(const metadb_handle_ptr& track) {
-    if (!track.is_valid()) return nullptr;
-
-    std::string rawPath = track->get_path();
-    auto [rawBasePath, rawPathSubsong] = ParseSubsongPath(rawPath);
-
-    // 输出规范化：
-    // absolutePath = 纯文件路径，不带 subsong 后缀
-    // fullPath = absolutePath + "|subsong:N"（仅 subsong>0）
-    pfc::string8 nativePath;
-    filesystem::g_get_native_path(rawBasePath.c_str(), nativePath);
-    std::string absolutePath = nativePath.get_ptr();
-    if (absolutePath.empty()) {
-        absolutePath = rawBasePath;
-    }
-
-    t_uint32 subsongIndex = track->get_subsong_index();
-    if (subsongIndex == 0 && rawPathSubsong > 0) {
-        subsongIndex = rawPathSubsong;
-    }
-
-    std::string fullPath = absolutePath;
-    if (subsongIndex > 0 && !absolutePath.empty()) {
-        fullPath = absolutePath + "|subsong:" + std::to_string(subsongIndex);
-    }
-
-    // 保持 id 唯一性：优先使用 fullPath（含 subsong）
-    std::string idPath = fullPath.empty() ? rawPath : fullPath;
-    
-    // Use get_info_ref() instead of deprecated get_info()
-    // get_info_ref() is the recommended method since foobar2000 SDK 1.3
-    metadb_info_container::ptr infoContainer = track->get_info_ref();
-    if (!infoContainer.is_valid()) {
-        // Fallback: return minimal info
-        return {
-            {"id", idPath},              // Use full path as ID (含 subsong 后缀)
-            {"path", rawPath},           // Original foobar path (may be relative)
-            {"absolutePath", absolutePath},  // Normalized absolute path (no subsong suffix)
-            {"fullPath", fullPath},      // Absolute path with optional subsong suffix
-            {"subsong", subsongIndex},
-            {"duration", track->get_length()},
-        };
-    }
-    
-    const file_info& info = infoContainer->info();
-    
-    auto getMeta = [&](const char* name) -> std::string {
-        const char* value = info.meta_get(name, 0);
-        return value ? value : "";
-    };
-    
-    auto getMetaInt = [&](const char* name) -> int {
-        const char* value = info.meta_get(name, 0);
-        return value ? atoi(value) : 0;
-    };
-    
-    // Get codec info
-    const char* codecValue = info.info_get("codec");
-    std::string codec = codecValue ? codecValue : "";
-    
-    return {
-        {"id", idPath},                  // Use full path as ID (含 subsong 后缀)
-        {"title", getMeta("title")},
-        {"artist", MetaJoined(info, "artist")},
-        {"album", getMeta("album")},
-        {"albumArtist", MetaJoined(info, "album artist")},
-        {"genre", MetaJoined(info, "genre")},
-        {"date", getMeta("date")},
-        {"trackNumber", getMetaInt("tracknumber")},
-        {"discNumber", getMetaInt("discnumber")},
-        {"duration", info.get_length()},
-        {"path", rawPath},               // Original foobar path
-        {"absolutePath", absolutePath},  // Normalized absolute path (no subsong suffix)
-        {"fullPath", fullPath},          // Absolute path with optional subsong suffix
-        {"subsong", subsongIndex},       // Subsong index (0 = normal file, >0 = CUE subsong)
-        {"fileSize", static_cast<int64_t>(track->get_filesize())},
-        {"bitrate", static_cast<int>(info.info_get_bitrate())},
-        {"sampleRate", static_cast<int>(info.info_get_int("samplerate"))},
-        {"channels", static_cast<int>(info.info_get_int("channels"))},
-        {"codec", codec},
-    };
-}
 
 // ============================================
 // Playback Order Helpers
@@ -459,8 +374,10 @@ json TestPing(const json& params) {
 api::Result<playback::PlayPathResult> PlaybackPlayPath(const playback::PlayPathParams& params) {
     try {
         // 解析路径和 subsong 索引
-        auto [filePath, subsongIndex] = ParseSubsongPath(params.path);
-        const bool subsongRequested = (params.path.find("|subsong:") != std::string::npos);
+        const auto parts = SubsongUtils::SplitSubsongPath(params.path);
+        const std::string& filePath = parts.path;
+        const t_uint32 subsongIndex = parts.subsong;
+        const bool subsongRequested = parts.hasSuffix;
 
         FB2K_console_print("[PlaybackApi] playPath: ", filePath.c_str(), " subsong:", std::to_string(subsongIndex).c_str());
 

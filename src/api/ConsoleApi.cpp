@@ -201,6 +201,9 @@ namespace {
 
             file << message << '\n';
             file.close();
+            if (file.fail()) {
+                return api::Fail("Failed to write log file", ApiErrorCode::OPERATION_FAILED);
+            }
 
             api::log::WriteResult out;
             out.path = pfc::stringcvt::string_utf8_from_wide(logPath.c_str()).get_ptr();
@@ -268,6 +271,9 @@ namespace {
             std::wstring logPath = GetLogFilePath();
             std::ofstream file(logPath, std::ios::trunc);
             file.close();
+            if (file.fail()) {
+                return api::Fail("Failed to clear log file", ApiErrorCode::OPERATION_FAILED);
+            }
 
             return api::Ok();
         } catch (const std::exception& e) {
