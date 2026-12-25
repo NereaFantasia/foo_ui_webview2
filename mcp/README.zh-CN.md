@@ -207,7 +207,7 @@ npm start
 | `playlist.getSelectedTracks` | `playlist?`, `playlistGuid?` | 播放列表里选中的行，按列表顺序，不带播放统计。 |
 | `playlist.getSelection` | `playlist?`, `playlistGuid?` | 列出播放列表中被选中的行。 |
 | `playlist.getFocusedTrack` | `playlist?`, `playlistGuid?` | 报告播放列表的焦点行。 |
-| `playlist.getLockInfo` | `playlist?`, `playlistGuid?` | 报告一个播放列表是否带锁，例如自动播放列表的锁。 |
+| `playlist.getLockInfo` | `playlist?`, `playlistGuid?` | 报告一个播放列表是否带锁，以及锁拦截哪些操作。 |
 | `playlist.getAutoplaylistInfo` | `playlist?`, `playlistGuid?` | 描述播放列表的自动列表状态及原生编辑器可用性，不打开 UI。 |
 | `playlist.getAutoplaylistConfig` | `playlist?`, `playlistGuid?` | 读取由本组件托管的自动播放列表配置。 |
 | `playlist.getAvailableColumns` | — | 列出 foobar2000 与已装组件为默认界面播放列表视图定义的列。 |
@@ -241,17 +241,17 @@ npm start
 |--------|--------|-------------|
 | `playlist.addPaths` | `playlist?`, `playlistGuid?`, `paths` | 把文件、文件夹或 URL 追加到播放列表，事先保存撤销点。 |
 | `playlist.addPathsSequential` | `playlist?`, `playlistGuid?`, `paths` | 按传入顺序把路径追加到播放列表，事先保存撤销点；展开成多首曲目的路径（文件夹、cue）占住它自己的位置。 |
-| `playlist.addHandles` | `playlist?`, `playlistGuid?`, `handles` | 把曲目追加到播放列表，事先保存撤销点。 |
-| `playlist.insertTracks` | `playlist?`, `playlistGuid?`, `position?`, `handles`, `expectedVersion?` | 在播放列表的某个位置插入曲目，事先保存撤销点。 |
-| `playlist.replaceAllAndPlay` | `playlist?`, `playlistGuid?`, `paths`, `playIndex?`, `stopFirst?`, `autoPlay?` | 替换播放列表的全部内容并播放：停止播放，清空列表（保存撤销点），像 `playlist.addPathsSequential` 那样按传入顺序加入路径，把列表设为活动列表，再播放或聚焦 `playIndex`。 |
+| `playlist.addHandles` | `playlist?`, `playlistGuid?`, `handles`, `clearSelection?`, `selectInserted?`, `focusInserted?` | 把曲目追加到播放列表，事先保存撤销点。 |
+| `playlist.insertTracks` | `playlist?`, `playlistGuid?`, `position?`, `handles`, `expectedVersion?`, `clearSelection?`, `selectInserted?`, `focusInserted?` | 在播放列表的某个位置插入曲目，事先保存撤销点。 |
+| `playlist.replaceAllAndPlay` | `playlist?`, `playlistGuid?`, `paths`, `playIndex?`, `stopFirst?`, `autoPlay?` | 按 `paths` 的顺序替换播放列表内容，激活列表并播放或聚焦 `playIndex` 指定的行。 |
 | `playlist.removeTracks` | `playlist?`, `playlistGuid?`, `items`, `expectedVersion?` | 从播放列表移除行，事先保存撤销点。 |
 | `playlist.removeSelectedTracks` | `playlist?`, `playlistGuid?` | 从播放列表移除选中的行，事先保存撤销点。 |
 | `playlist.clear` | `playlist?`, `playlistGuid?` | 移除播放列表里的全部曲目，事先保存撤销点。 |
-| `playlist.moveTracks` | `playlist?`, `playlistGuid?`, `items?`, `delta`, `expectedVersion?` | 将播放列表中选中的曲目平移 `delta` 个位置，操作前自动保存撤销历史。 |
+| `playlist.moveTracks` | `playlist?`, `playlistGuid?`, `items?`, `delta`, `expectedVersion?` | 将播放列表中选中的曲目平移 `delta` 个位置，事先保存撤销点。 |
 | `playlist.reorder` | `playlist?`, `playlistGuid?`, `newOrder`, `expectedVersion?` | 重排播放列表的曲目，事先保存撤销点：`newOrder[i]` 是移到第 `i` 行的那首曲目的当前行号。 |
 | `playlist.sort` | `playlist?`, `playlistGuid?`, `pattern?`, `descending?`, `selectedOnly?` | 按 Title Formatting 模式给播放列表排序，事先保存撤销点。 |
 | `playlist.shuffle` | `playlist?`, `playlistGuid?` | 把播放列表的曲目打乱成随机顺序，事先保存撤销点。 |
-| `playlist.reverse` | `playlist?`, `playlistGuid?` | 反转播放列表中的曲目顺序，操作前自动保存撤销历史。 |
+| `playlist.reverse` | `playlist?`, `playlistGuid?` | 反转播放列表中的曲目顺序，事先保存撤销点。 |
 | `playlist.undo` | `playlist?`, `playlistGuid?` | 把播放列表恢复到上一个撤销点。 |
 | `playlist.redo` | `playlist?`, `playlistGuid?` | 重新应用上一次 `playlist.undo` 撤销的改动。 |
 
@@ -291,8 +291,8 @@ npm start
 | Action | 参数 | 说明 |
 |--------|--------|-------------|
 | `queue.add` | `playlist?`, `playlistGuid?`, `tracks?`, `track?`, `expectedPlaylistVersion?` | 按播放列表行号将一首或多首曲目追加至待播队列；超出列表范围的索引自动忽略，无任一有效索引时以 `INVALID_INDEX` 失败，负数索引以 `INVALID_PARAMS` 失败 |
-| `queue.addPaths` | `paths`, `useQueuePlaylist?`, `playlist?`, `playlistGuid?` | 按文件路径或 URL 将曲目加入待播队列；宿主会先将曲目追加至播放列表（默认专用 `[WebView Queue]` 列表，不存在则自动创建）后再入队；目标列表已锁定时以 `LOCKED` 失败且不执行追加与入队；路径解析后重新定位目标列表，若期间被删除则以 `OPERATION_FAILED` 失败；未通过媒体根目录安全检查时整次调用以 `PERMISSION_DENIED` 失败；解析失败的无效路径自动丢弃，无任一有效曲目时以 `NOT_FOUND` 失败并在 `invalidCount` 中注明 |
-| `queue.insertNext` | `paths?`, `items?`, `position?`, `expectedVersion?` | 将指定曲目插入待播队列前端以便下一首播放；已存在于队列中的曲目直接前移而不重复入队；`items` 列表排在 `paths` 列表之前，各自保持输入顺序；未提供 `paths` 与 `items` 时以 `INVALID_PARAMS` 失败；在解析路径前预检所有 `items` 引用，任一项非法立即失败且不写入变更；路径未通过媒体根目录安全检查以 `PERMISSION_DENIED` 失败；无效路径自动丢弃并计入 `invalidCount`，无任一有效曲目插入时以 `NOT_FOUND` 失败；路径解析期间播放列表发生变动或队列重建失败以 `OPERATION_FAILED` 失败；在路径解析完成后写入队列前校验 `expectedVersion` |
+| `queue.addPaths` | `paths`, `useQueuePlaylist?`, `playlist?`, `playlistGuid?` | 按文件路径或 URL 将曲目加入待播队列；宿主会先将曲目追加至播放列表（默认专用 `[WebView Queue]` 列表，不存在则自动创建）后再入队；目标列表拦下添加曲目（见 `playlist.getLockInfo`）或其锁拒绝加入时以 `LOCKED` 失败，不执行追加与入队；路径解析后重新定位目标列表，若期间被删除则以 `OPERATION_FAILED` 失败；未通过媒体根目录安全检查时整次调用以 `PERMISSION_DENIED` 失败；解析失败的无效路径自动丢弃，无任一有效曲目时以 `NOT_FOUND` 失败并在 `invalidCount` 中注明 |
+| `queue.insertNext` | `paths?`, `items?`, `list?`, `position?`, `expectedVersion?` | 将指定曲目插入待播队列前端以便下一首播放；已存在于队列中的曲目直接前移而不重复入队；依次放入 `items`、`list` 与 `paths`，各自保持输入顺序；`paths`、`items` 与 `list` 都未提供时以 `INVALID_PARAMS` 失败；在解析路径前预检所有 `items` 引用与 `list`，任一项非法立即失败且不写入变更；路径未通过媒体根目录安全检查以 `PERMISSION_DENIED` 失败；无效路径自动丢弃并计入 `invalidCount`，无任一有效曲目插入时以 `NOT_FOUND` 失败；插入后队列长度将超过 `max(256, 当前队列长度)` 时以 `INVALID_PARAMS` 失败，队列不变；路径解析期间播放列表发生变动或队列重建失败以 `OPERATION_FAILED` 失败；在路径解析完成后写入队列前校验 `expectedVersion` |
 | `queue.setContents` | `items`, `expectedVersion?` | 使用指定的有序引用列表全量替换当前待播队列；任一引用项校验失败整次调用立即终止且不写入变更；传入空列表等同清空队列；播放列表索引以调用到达时的状态为准，使用 `playlistGuid` 可稳定引用目标列表；单项同时传入 `playlist` 与 `playlistGuid` 或 GUID 格式非法时以 `INVALID_PARAMS` 失败，GUID 未匹配到列表时以 `NOT_FOUND` 失败 |
 | `queue.moveToTop` | `index`, `expectedVersion?` | 将指定队列位置的条目移动至队首以便下一首播放；仅调整队列排序，保持其他条目的相对顺序；传入 `index: 0`、越界索引或队列为空时均以 `INVALID_INDEX` 失败；队列重建失败时以 `OPERATION_FAILED` 失败（附带 `queueCount`） |
 | `queue.playNow` | `index?`, `expectedVersion?` | 立即起播队列中指定索引的条目；若目标不在队首则先行移至队首；队列为空时以 `NOT_FOUND` 失败，索引越界以 `INVALID_INDEX` 失败；条目移动后队列重建失败时以 `OPERATION_FAILED` 失败且不起播 |
@@ -323,7 +323,7 @@ npm start
 | Action | 参数 | 说明 |
 |--------|--------|-------------|
 | `metadata.write` | `path`, `tags`, `cueIndex?` | 将针对单个曲目的标签写入请求加入后台队列并立即返回；foobar2000 宿主在后台线程执行物理文件写入，并在操作完成后向所有窗口广播 `metadata:writeComplete` 事件；请求中未包含有效待写标签时直接返回成功且不派发后台写入；目标为 WAV 且写入后标签含非 ASCII 文本时以 `NOT_SUPPORTED` 拒绝（`details.reason` 为 `wavInfoNonAscii`）且不改动文件，因为 foobar2000 在 WAV 的 RIFF INFO 块里只存 ASCII，其余字符一律写成 `?` |
-| `metadata.writeBatch` | `items` | 批量排入多个曲目的标签写入请求，并报告成功入队的数量；已派发的单项写入在完成后独立广播 `metadata:writeComplete` 事件（不存在的文件在此阶段亦计入入队成功）；若有条目参数非法则整次调用以 `OPERATION_FAILED` 失败（错误详情附带 `successCount`、`failCount` 与 `errors` 列表，其他合法项照常入队） |
+| `metadata.writeBatch` | `items` | 逐项提交标签写入请求。 |
 | `rating.set` | `path?`, `rating`, `cueIndex?` | 设置指定曲目的星级评分（优先通过 foo_playcount 上下文菜单写入统计，菜单不可用时回退写入音频文件的 RATING 标签；省略 path 时优先为正在播放的曲目评分，无播放曲目时回退为当前活动播放列表的选中项，两者均无时返回 NO_ACTIVE_ITEM 失败）；回退写标签时，目标是含非 ASCII 标签文本的 WAV 则与 `metadata.write` 一样以 `NOT_SUPPORTED` 失败 |
 | `metadata.embedArtwork` | `path`, `imageData`, `type?`, `target?`, `filename?` | 将封面图片写入音频文件内嵌标签、写为同目录下的独立图片文件或两处同时写入；指定单个目标时返回该目标的写入结果；同时指定两处目标时在 `results` 下分别列出各自状态，仅当两处写入均失败时整次调用以 `OPERATION_FAILED` 失败 |
 | `metadata.removeEmbeddedArt` | `path`, `type?`, `removeAll?` | 从音频文件中移除内嵌的封面图片；支持按 `type` 删除指定类型，或在省略 `type` 及设置 `removeAll: true` 时全量清空；音频格式不受专辑封面编辑器支持时以 `NOT_SUPPORTED` 失败 |

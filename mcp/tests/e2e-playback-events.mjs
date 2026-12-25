@@ -15,6 +15,10 @@
  * PT-07 checks the hostTime that playback positions carry: it must come from the clock the
  * page reads with Date.now(), so a page can take Date.now() - hostTime as the delivery delay.
  *
+ * PT-08 checks the playlist location that playback:trackChanged carries: it matches
+ * playback.getCurrentTrackIndex for a track started from a playlist row, including a track that
+ * follows the previous one to its end.
+ *
  * Several cases record what foobar2000 does rather than a choice this component made:
  * which stop reason a transition reports, and whether a stopped state comes between two
  * tracks. They are pinned so a change shows up here before it surprises a page.
@@ -65,9 +69,32 @@ const brief = (events) => events.map((event) => ({ name: event.name, payload: su
 
 function summaryOf(event) {
     const p = event.payload ?? {};
-    if (event.name === "playback:trackChanged") return { title: p.title, subsong: p.subsong };
+    if (event.name === "playback:trackChanged") {
+        return { title: p.title, subsong: p.subsong, playlist: p.playlist, playlistGuid: p.playlistGuid, index: p.index };
+    }
     return p;
 }
+
+const trackOf = (events) => events.find((event) => event.name === "playback:trackChanged")?.payload;
+
+/** The location trackChanged carried next to what getCurrentTrackIndex answers after it. */
+async function locationOf(invoke, events, expectedIndex) {
+    const payload = trackOf(events);
+    const answer = await invoke("playback.getCurrentTrackIndex", {});
+    return {
+        expectedIndex,
+        payload: payload && { playlist: payload.playlist, playlistGuid: payload.playlistGuid, index: payload.index },
+        getCurrentTrackIndex: { found: answer?.found, playlist: answer?.playlist, playlistGuid: answer?.playlistGuid, index: answer?.index },
+    };
+}
+
+const locationMatches = (location, guid) =>
+    location.payload?.index === location.expectedIndex &&
+    location.payload?.playlistGuid === guid &&
+    location.getCurrentTrackIndex.found === true &&
+    location.payload.playlist === location.getCurrentTrackIndex.playlist &&
+    location.payload.playlistGuid === location.getCurrentTrackIndex.playlistGuid &&
+    location.payload.index === location.getCurrentTrackIndex.index;
 
 const states = (events) => events.filter((event) => event.name === "playback:stateChanged");
 const indexOf = (events, name, from = 0) => events.findIndex((event, i) => i >= from && event.name === name);
@@ -177,10 +204,12 @@ async function checkHostTime(bridge, recorder, pausedEvent, resumedEvent) {
 async function runTransitions(bridge, recorder, collector, scratch, tracks) {
     const { invoke } = bridge;
     const mark = () => collector.received.length;
+    const locations = [];
 
     let from = mark();
     const started = await invoke("playlist.playTrack", { playlistGuid: scratch.guid, index: 0 });
     let events = await untilStateAfterTrack(collector, from);
+    locations.push(await locationOf(invoke, events, 0));
     let state = await invoke("playback.getState");
     let settled = stateAfterTrack(events);
     const starting = events.find((event) => event.name === "playback:starting")?.payload;
@@ -203,6 +232,7 @@ async function runTransitions(bridge, recorder, collector, scratch, tracks) {
     from = mark();
     await invoke("playlist.playTrack", { playlistGuid: scratch.guid, index: 1 });
     events = await untilStateAfterTrack(collector, from);
+    locations.push(await locationOf(invoke, events, 1));
     settled = stateAfterTrack(events);
     const stoppedAt = indexOf(events, "playback:stopped");
     const stoppedState = states(events).find((event) => event.payload?.state === "stopped")?.payload;
@@ -224,6 +254,7 @@ async function runTransitions(bridge, recorder, collector, scratch, tracks) {
     from = mark();
     const next = await invoke("playback.next");
     events = await untilStateAfterTrack(collector, from);
+    locations.push(await locationOf(invoke, events, 2));
     settled = stateAfterTrack(events);
     const nextStop = events.find((event) => event.name === "playback:stopped")?.payload;
     recorder.assertCase(
@@ -236,6 +267,24 @@ async function runTransitions(bridge, recorder, collector, scratch, tracks) {
             settled?.canSeek === true,
         { events: brief(events) },
         { stopReason: "starting_another or none", stateStopped: "never", settled: "playing, canSeek true" },
+    );
+
+    // Row 0 played to its end: foobar2000 moves on to row 1 by itself.
+    from = mark();
+    await invoke("playlist.playTrack", { playlistGuid: scratch.guid, index: 0 });
+    await untilStateAfterTrack(collector, from);
+    from = mark();
+    await invoke("playback.setPosition", { position: Math.max(0, tracks[0].duration - END_LEAD_SECONDS) });
+    const followed = await collector.waitFor(
+        (received) => received.slice(from).some((event) => event.name === "playback:trackChanged"),
+        { timeoutMs: eventTimeoutMs + END_LEAD_SECONDS * 1000 },
+    );
+    locations.push(await locationOf(invoke, followed.slice(from), 1));
+    recorder.assertCase(
+        "PT-08 trackChanged carries the playlist location getCurrentTrackIndex reports, after playTrack, another playTrack, next and a track played to its end",
+        locations.every((location) => locationMatches(location, scratch.guid)),
+        { locations },
+        { index: [0, 1, 2, 1], playlistGuid: scratch.guid, matches: "getCurrentTrackIndex" },
     );
 
     from = mark();
@@ -335,7 +384,7 @@ try {
 
     if (entry.state?.state !== "stopped") {
         recorder.addCase(
-            "PT-01 to PT-07 playback transitions: skipped, not run",
+            "PT-01 to PT-08 playback transitions: skipped, not run",
             true,
             { skipped: `playback was ${entry.state?.state} on entry` },
         );

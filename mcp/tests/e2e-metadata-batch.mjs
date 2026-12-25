@@ -482,6 +482,25 @@ async function runCancelProbeCase(bridge, recorder, events, area) {
             ? { complete: { cancelled: true, failureCount: 0 }, results: "one per reported path, none for the rest" }
             : { skipped: "the race was lost; readings recorded" },
     );
+
+    const late = await invoke("metadata.cancelProbe", { operationId });
+    await events.drain();
+    const sequence = events.received.filter((e) => e.payload?.operationId === operationId);
+    let seen = 0;
+    const ordered = sequence.slice(0, -1).every(({ name, payload }) => {
+        if (name !== "metadata:probeProgress" || !Array.isArray(payload.results)) return false;
+        const start = seen;
+        seen += payload.results.length;
+        return payload.total === many.length && payload.done === seen &&
+            payload.results.every((row, i) => row.path === many[start + i]);
+    });
+    recorder.assertCase(
+        "MB-13b a probe reports an ordered prefix, completes once and refuses further cancellation",
+        late?.success === true && late.cancelled === false && ordered && seen === reported &&
+            complete?.total === many.length && sequence.at(-1)?.name === "metadata:probeComplete",
+        { late, complete, seen, events: sequence.map(({ name, payload }) => [name, payload.done]) },
+        { cancelledAfterCompletion: false, results: reported, lastEvent: "metadata:probeComplete" },
+    );
 }
 
 async function runWriteBatchCases(bridge, recorder, events, area, fixtures) {

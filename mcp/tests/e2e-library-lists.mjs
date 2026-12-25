@@ -1,6 +1,7 @@
 /**
- * Covers library.createList, library.getListTracks, library.addListToPlaylist and
- * library.releaseList: lists of tracks that the host keeps for the calling document.
+ * Covers library.createList, library.getListTracks, library.addListToPlaylist,
+ * library.releaseList and queue.insertNext with a list: lists of tracks that the host keeps
+ * for the calling document.
  *
  * Rows of a list are compared with library.query under the same query and sort,
  * and playlist rows after an add are compared handle by handle. Every playlist the
@@ -155,6 +156,31 @@ async function runCases(bridge, recorder, context) {
         { code: "NOT_FOUND", param: "listId" },
     );
 
+    // Queues at the end so that entries already in the queue keep their places, and removes the new entries afterwards.
+    const queueBefore = await invoke("queue.getCount");
+    const atEnd = queueBefore?.count ?? 0;
+    const queued = await invoke("queue.insertNext", { list: { listId, indices: [2, 0, 1] }, position: atEnd });
+    const queueAfter = await invoke("queue.get");
+    const queuedHandles = handlesOf(queueAfter?.items?.slice(atEnd));
+    const queueOutside = await invoke("queue.insertNext", { list: { listId, indices: [total] } });
+    const queueUnknown = await invoke("queue.insertNext", { list: { listId: unknown } });
+    const queueCountAfterFailures = (await invoke("queue.getCount"))?.count;
+    if (queued?.success === true) {
+        await invoke("queue.remove", { indices: queueAfter.items.slice(atEnd).map((item) => item.queueIndex) });
+    }
+    recorder.assertCase(
+        "LL-14 queue.insertNext queues list positions in the order given; a position outside the list or an unknown listId queues nothing",
+        queued?.success === true &&
+            queued.insertedCount === 3 &&
+            queued.movedCount === 0 &&
+            same(queuedHandles, [h[2], h[0], h[1]]) &&
+            failedWith(queueOutside, "INVALID_PARAMS", "indices") &&
+            failedWith(queueUnknown, "NOT_FOUND", "listId") &&
+            queueCountAfterFailures === atEnd + 3,
+        { queued, queuedHandles, outside: queueOutside, unknown: queueUnknown, queueCountAfterFailures },
+        { insertedCount: 3, handles: [h[2], h[0], h[1]], failures: ["INVALID_PARAMS indices", "NOT_FOUND listId"] },
+    );
+
     const empty = await invoke("library.createList", { query: `title IS e2e-library-lists-no-match-${runId}` });
     context.lists.push(empty?.listId);
     const emptyAdd = await invoke("library.addListToPlaylist", { listId: empty?.listId, playlistGuid: picked });
@@ -168,6 +194,66 @@ async function runCases(bridge, recorder, context) {
             failedWith(emptyIndexed, "INVALID_PARAMS", "indices"),
         { total: empty?.total, added: emptyAdd?.added, indexed: emptyIndexed?.code },
         { total: 0, added: 0, indexed: "INVALID_PARAMS" },
+    );
+
+    // LL-15 to LL-17 work on the playlist LL-05 filled with the whole list.
+    const target = { playlistGuid: whole };
+    const wholeBefore = await playlistHandles(invoke, whole, 0, PAGE);
+    const replaced = await invoke("library.addListToPlaylist", { listId, indices: [2, 0], ...target, replace: true, focusInserted: true });
+    const replacedRows = await playlistHandles(invoke, whole, 0, 10);
+    const replacedFocus = await invoke("playlist.getFocusTrack", target);
+    const undone = await invoke("playlist.undo", target);
+    const undoneRows = await playlistHandles(invoke, whole, 0, PAGE);
+    recorder.assertCase(
+        "LL-15 replace leaves only the new tracks, focuses the first of them, and a single undo restores the previous ones",
+        replaced?.success === true &&
+            replaced.added === 2 &&
+            replacedRows.total === 2 &&
+            same(replacedRows.handles, [h[2], h[0]]) &&
+            replacedFocus?.index === 0 &&
+            undone?.success === true &&
+            undoneRows.total === total &&
+            same(undoneRows.handles, wholeBefore.handles),
+        { replaced, rows: replacedRows, focus: replacedFocus, undoneTotal: undoneRows.total },
+        { added: 2, total: 2, focus: 0, undoneTotal: total },
+    );
+
+    const refusals = {};
+    for (const operation of ["add", "remove"]) {
+        await invoke("playlist.lock", { ...target, operations: [operation] });
+        try {
+            const byList = await invoke("library.addListToPlaylist", { listId, indices: [0], ...target, replace: true });
+            const byPath = await invoke("library.addToPlaylist", { paths: [h[0]], ...target, replace: true });
+            const left = await playlistHandles(invoke, whole, 0, PAGE);
+            refusals[operation] = {
+                codes: [byList?.code, byPath?.code],
+                untouched: left.total === total && same(left.handles, wholeBefore.handles),
+            };
+        } finally {
+            await invoke("playlist.unlock", target);
+        }
+    }
+    recorder.assertCase(
+        "LL-16 replace fails with LOCKED and changes nothing when the lock blocks only adding or only removing",
+        ["add", "remove"].every((op) => same(refusals[op]?.codes, ["LOCKED", "LOCKED"]) && refusals[op].untouched),
+        refusals,
+        { codes: ["LOCKED", "LOCKED"], untouched: true },
+    );
+
+    const byPaths = await invoke("library.addToPlaylist", { paths: [h[1], h[0]], ...target, replace: true });
+    const byPathsRows = await playlistHandles(invoke, whole, 0, 10);
+    const emptied = await invoke("library.addListToPlaylist", { listId: empty?.listId, ...target, replace: true });
+    const emptiedRows = await playlistHandles(invoke, whole, 0, 10);
+    recorder.assertCase(
+        "LL-17 library.addToPlaylist replaces by path, and replacing with an empty list empties the playlist",
+        byPaths?.success === true &&
+            byPaths.added === 2 &&
+            same(byPathsRows, { total: 2, handles: [h[1], h[0]] }) &&
+            emptied?.success === true &&
+            emptied.added === 0 &&
+            emptiedRows.total === 0,
+        { byPaths, rows: byPathsRows, emptied, emptiedTotal: emptiedRows.total },
+        { added: 2, handles: [h[1], h[0]], emptiedTotal: 0 },
     );
 
     const released = await invoke("library.releaseList", { listId: empty?.listId });

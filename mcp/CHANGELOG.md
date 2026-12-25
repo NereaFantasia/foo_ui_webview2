@@ -5,6 +5,26 @@ All notable changes to foo-ui-webview2-mcp will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-25
+
+Released together with foo_ui_webview2 2.4.0. The new parameters need that
+version of the host; earlier versions reject them.
+
+### Added
+
+- `playlist.addHandles` and `playlist.insertTracks` take `clearSelection`,
+  `selectInserted` and `focusInserted`, which set the selection and focus once
+  the tracks are inserted. Each defaults to `false`.
+- `queue.insertNext` takes `list`: a `listId` that the page got from
+  `library.createList`, with optional positions in that list. No tool creates
+  such a list.
+
+### Changed
+
+- The description of `playlist.replaceAllAndPlay` states that the rows follow
+  the order of `paths`, as they do from foo_ui_webview2 2.2.0 on, and that the
+  playlist stays empty when no path resolves.
+
 ## [0.3.0] - 2026-10-27
 
 Released together with foo_ui_webview2 2.1.0. The new actions and parameters

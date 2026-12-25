@@ -708,6 +708,31 @@ async function runConstraintAndStateCases(bridge, recorder, entry, geometry) {
         { defaultRead: { resizable: true }, backRead: { resizable: entryResizable } },
     );
 
+    // ---- aspect ratio: only user resizing follows it, so the API contract is all CDP can check ----
+    const beforeRatio = await invoke("window.getBounds", {});
+    const ratioSet = await invoke("window.setAspectRatio", { ratio: 16 / 9 });
+    const afterRatio = await invoke("window.getBounds", {});
+    const negativeRatio = await invokeRaw("window.setAspectRatio", { ratio: -1 });
+    const ratioCleared = await invoke("window.setAspectRatio", { ratio: 0 });
+    recorder.assertCase(
+        "W-58 setAspectRatio answers the window id without resizing, rejects a negative ratio with INVALID_PARAMS, and 0 removes the lock",
+        ratioSet?.success === true &&
+            hasExactKeys(ratioSet, ["success", "windowId"]) &&
+            ratioSet.windowId === mainWindowId &&
+            sameRect(afterRatio, beforeRatio) &&
+            negativeRatio?.kind === "result" &&
+            negativeRatio.value?.success === false &&
+            negativeRatio.value?.code === "INVALID_PARAMS" &&
+            ratioCleared?.success === true,
+        { ratioSet, before: rect(beforeRatio), after: rect(afterRatio), negativeRatio, ratioCleared },
+        {
+            ratioSet: { success: true, windowId: mainWindowId },
+            rect: "unchanged",
+            negativeRatio: { success: false, code: "INVALID_PARAMS" },
+            ratioCleared: { success: true },
+        },
+    );
+
     // ---- toggleMaximize: the answer is a prediction, so the state is polled ----
     const beforeToggle = await invoke("window.getBounds", {});
     const toggleOn = await invoke("window.toggleMaximize", {});

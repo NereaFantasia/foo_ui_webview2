@@ -433,22 +433,26 @@ async function runRatingCases(bridge, recorder, area, collector) {
 
     if (arrival === null) return;
 
+    // With foo_playcount installed the rating goes to its statistics, whatever the UI language.
+    const components = (await invoke("discovery.getComponents", {}))?.components ?? [];
+    const store = components.some((component) => /foo_playcount/i.test(component?.filename ?? "")) ? "stats" : "file";
     const before = await invoke("rating.get", { path });
     const set = await invoke("rating.set", { path, rating: 4 });
     const after = await invoke("rating.get", { path });
     recorder.assertCase(
-        "MW-14 a rating round-trips and reports which store answered",
+        "MW-14 a rating round-trips through foo_playcount's statistics when it is installed, otherwise through the RATING tag",
         before?.rating === 0 &&
             set?.success === true &&
             set.rating === 4 &&
+            set.storage === store &&
             after?.rating === 4 &&
-            (after.storage === "stats" || after.storage === "file"),
+            after.storage === store,
         {
             before: { rating: before?.rating, storage: before?.storage },
-            set: { rating: set?.rating, storage: set?.storage, menuPath: set?.menuPath },
+            set: { rating: set?.rating, storage: set?.storage, menuPath: set?.menuPath, note: set?.note },
             after: { rating: after?.rating, storage: after?.storage },
         },
-        { before: 0, after: { rating: 4, storage: "stats or file" } },
+        { before: 0, set: { storage: store }, after: { rating: 4, storage: store } },
     );
 
     const cleared = await invoke("rating.set", { path, rating: 0 });

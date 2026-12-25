@@ -976,6 +976,7 @@ async function runQueueCases(bridge, recorder, collector, scratch) {
             "PQ-50 A27 a coordinate with no exact match moves the same track's entry and rewrites it to the coordinate given",
             "PQ-51 A28 two coordinates for one track fold into the first, and a malformed items argument is refused by name",
             "PQ-52 A30 folding two coordinates for one track keeps the one already queued instead of rewriting the entry",
+            "PQ-58 queue additions report only entries accepted at the capacity limit",
         ]) {
             recorder.addCase(
                 name,
@@ -1167,9 +1168,9 @@ async function runQueueCases(bridge, recorder, collector, scratch) {
     recorder.assertCase(
         "PQ-46 A23 a call with nothing to insert is refused by name and announces nothing",
         noArguments?.success === false &&
-            noArguments.error === "No paths or items specified" &&
+            noArguments.error === "No paths, items or list specified" &&
             emptyArrays?.success === false &&
-            emptyArrays.error === "No paths or items specified" &&
+            emptyArrays.error === "No paths, items or list specified" &&
             afterEmptyCalls === beforeEmptyCalls &&
             afterEmptyCount?.count === 1,
         {
@@ -1179,7 +1180,7 @@ async function runQueueCases(bridge, recorder, collector, scratch) {
             count: afterEmptyCount?.count,
         },
         {
-            error: "No paths or items specified",
+            error: "No paths, items or list specified",
             queueChanged: "no new event",
             count: 1,
         },
@@ -1374,6 +1375,27 @@ async function runQueueCases(bridge, recorder, collector, scratch) {
     );
 
     await removeOwnQueueEntries(bridge, baselineItems, scratch);
+    await runQueueCapacityCases(bridge, recorder, scratch);
+    await removeOwnQueueEntries(bridge, baselineItems, scratch);
+}
+
+async function runQueueCapacityCases({ invoke }, recorder, { playlist, paths }) {
+    const before = await invoke("playlist.getTrackCount", { playlist });
+    const batch = await invoke("queue.add", { playlist, tracks: Array(300).fill(0) });
+    const full = await invoke("queue.getCount", {});
+    const single = await invoke("queue.add", { playlist, track: 0 });
+    const byPath = await invoke("queue.addPaths", { paths: [paths[0]], useQueuePlaylist: false, playlist });
+    const after = await invoke("playlist.getTrackCount", { playlist });
+    const final = await invoke("queue.getCount", {});
+    recorder.assertCase(
+        "PQ-58 queue additions report only entries accepted at the capacity limit",
+        full?.count === 256 && batch?.success === true && batch.addedCount === full.count &&
+            batch.queueCount === full.count && single?.success === true && single.addedCount === 0 &&
+            byPath?.success === true && byPath.addedCount === 0 && after?.count === before?.count + 1 &&
+            single.queueCount === full.count && byPath.queueCount === full.count && final?.count === full.count,
+        { batch, full, single, byPath, before, after, final },
+        { queueCount: 256, addedCount: [256, 0, 0], playlistGrowth: 1 },
+    );
 }
 
 async function runTitleformatCases(bridge, recorder, scratch) {
@@ -1453,16 +1475,17 @@ async function runTitleformatCases(bridge, recorder, scratch) {
 
     const fields = await invoke("titleformat.evalFields", {
         path,
-        fields: { who: "%artist%", what: "%title%", math: "$add(1,2)" },
+        fields: { a: "", b: "", who: "%artist%", what: "%title%", math: "$add(1,2)" },
     });
     recorder.assertCase(
         "PQ-35 evalFields returns one result per requested name, keyed by that name",
         fields?.success === true &&
+            fields.a === "" && fields.b === "" &&
             fields.who === track.artist &&
             fields.what === track.title &&
             fields.math === "3",
-        { who: fields?.who, what: fields?.what, math: fields?.math },
-        { who: track.artist, what: track.title, math: "3" },
+        { a: fields?.a, b: fields?.b, who: fields?.who, what: fields?.what, math: fields?.math },
+        { a: "", b: "", who: track.artist, what: track.title, math: "3" },
     );
 
     const batch = await invoke("titleformat.evalBatch", {
@@ -1471,7 +1494,7 @@ async function runTitleformatCases(bridge, recorder, scratch) {
     });
     const fieldsBatch = await invoke("titleformat.evalFieldsBatch", {
         paths: scratch.paths.slice(0, 2),
-        fields: { what: "%title%" },
+        fields: { a: "", what: "%title%", z: "" },
     });
     recorder.assertCase(
         "PQ-36 both batch forms answer per path, with totals that add up",
@@ -1481,11 +1504,12 @@ async function runTitleformatCases(bridge, recorder, scratch) {
             batch.results.map((row) => row.result).join("|") ===
                 scratch.tracks.slice(0, 2).map((t) => t.title).join("|") &&
             fieldsBatch?.total === 2 &&
+            fieldsBatch.results.every((row) => row.a === "" && row.z === "") &&
             fieldsBatch.results.map((row) => row.what).join("|") ===
                 scratch.tracks.slice(0, 2).map((t) => t.title).join("|"),
         {
             batch: { total: batch?.total, results: batch?.results?.map((r) => r.result) },
-            fieldsBatch: { total: fieldsBatch?.total, results: fieldsBatch?.results?.map((r) => r.what) },
+            fieldsBatch: { total: fieldsBatch?.total, results: fieldsBatch?.results?.map(({ a, what, z }) => ({ a, what, z })) },
         },
         { titles: scratch.tracks.slice(0, 2).map((t) => t.title) },
     );

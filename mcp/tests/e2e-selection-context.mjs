@@ -413,6 +413,9 @@ async function runPagingCases(bridge, recorder, playlistTrackCount) {
     // the playlist; and the active playlist itself can change under a run.
     const playback = await invoke("playback.getState", {});
     const currentCount = await invoke("playlist.getTrackCount", {});
+    const tail = implicit?.count > 100
+        ? await Promise.all([implicit.count - 1, implicit.count].map(offset => invoke("selection.get", { offset })))
+        : [];
     await invoke("selection.setPlaylistTracking", { mode: "selection" });
 
     const trackLoaded = playback?.state !== "stopped";
@@ -444,7 +447,11 @@ async function runPagingCases(bridge, recorder, playlistTrackCount) {
                   implicit.hasMore === true &&
                   windowed.handles.length === 2 &&
                   windowed.hasMore === true &&
-                  explicitLimit?.handles.length === 150
+                  explicitLimit?.handles.length === Math.min(150, held) &&
+                  tail.length === 2 &&
+                  tail.every((page, i) =>
+                      page?.count === held && page.offset === held - 1 + i &&
+                      page.handles.length === 1 - i && page.hasMore === false && page.truncated === true)
                 : implicit.handles.length === held &&
                   implicit.hasMore === false &&
                   !("truncated" in implicit) &&
@@ -467,13 +474,15 @@ async function runPagingCases(bridge, recorder, playlistTrackCount) {
                 truncatedPresent: "truncated" in (windowed ?? {}),
             },
             explicitLimit: { returned: explicitLimit?.handles?.length },
+            tail: tail.map(({ offset, handles, hasMore, truncated }) => ({ offset, returned: handles?.length, hasMore, truncated })),
             everything: { returned: everything?.handles?.length, hasMore: everything?.hasMore },
         },
         largerThanPage
             ? {
                   implicit: { count: held, returned: 100, truncated: true, hasMore: true },
                   windowed: { returned: 2, offset: 5, hasMore: true, truncatedPresent: false },
-                  explicitLimit: { returned: 150, truncatedPresent: false },
+                  explicitLimit: { returned: Math.min(150, held), truncatedPresent: false },
+                  tail: { returned: [1, 0], hasMore: false, truncated: true },
                   limitZero: { returned: "every handle", hasMore: false },
               }
             : {
@@ -541,15 +550,13 @@ async function runPanelCases(bridge, recorder) {
 
     const get = await invoke("panel.getConfig", {});
     const set = await invoke("panel.setConfig", { panelName: `e2e-${runId}` });
+    const colours = await invoke("panel.getColours", {});
     recorder.assertCase(
-        "SC-14 both panel endpoints report no panel on a standalone window, because a panel config only exists for a DUI element or a CUI panel",
-        get?.success === false &&
-            get.code === "NOT_FOUND" &&
-            get.error === "Panel not found" &&
-            set?.success === false &&
-            set.code === "NOT_FOUND" &&
-            set.error === "Panel not found",
-        { get, set },
+        "SC-14 the panel endpoints report no panel on a standalone window, because a panel config and host colours only exist for a DUI element or a CUI panel",
+        [get, set, colours].every(
+            (r) => r?.success === false && r.code === "NOT_FOUND" && r.error === "Panel not found",
+        ),
+        { get, set, colours },
         { each: { success: false, code: "NOT_FOUND", error: "Panel not found" } },
     );
 }

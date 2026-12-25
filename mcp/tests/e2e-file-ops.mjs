@@ -289,6 +289,30 @@ async function runRenameCases(bridge, recorder) {
             disk: "both files unchanged",
         },
     );
+
+    // A drive-relative name would land in drive C's current directory instead of the scratch
+    // directory, so the subject is a file of its own that the other cases do not use.
+    const escapee = file("colon-subject.txt", "c");
+    const [driveRelative, stream, dots] = await Promise.all([
+        invokeRaw("file.rename", { path: escapee, newName: "c:colon-escape.txt" }),
+        invokeRaw("file.rename", { path: escapee, newName: "colon-subject.txt:hidden" }),
+        invokeRaw("file.rename", { path: escapee, newName: ".." }),
+    ]);
+    recorder.assertCase(
+        "FO-08b rename refuses a name with ':' (drive-relative or a stream) and a name of periods only as INVALID_PARAMS, and the file stays",
+        driveRelative?.value?.code === "INVALID_PARAMS" &&
+            stream?.value?.code === "INVALID_PARAMS" &&
+            dots?.value?.code === "INVALID_PARAMS" &&
+            existsSync(escapee) &&
+            body(escapee) === "c",
+        {
+            driveRelative: driveRelative?.value,
+            stream: stream?.value,
+            dots: dots?.value,
+            disk: existsSync(escapee) ? body(escapee) : null,
+        },
+        { driveRelative: "INVALID_PARAMS", stream: "INVALID_PARAMS", dots: "INVALID_PARAMS", disk: "c" },
+    );
 }
 
 async function runSyncMoveCases(bridge, recorder) {

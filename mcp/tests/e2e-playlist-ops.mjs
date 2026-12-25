@@ -21,11 +21,13 @@
  * Not covered, with reasons: `playTrack` starts playback, which cannot be put
  * back the way it was found, the same reason track changes stay out of the
  * playback suite; `replaceAllAndPlay` is therefore exercised with autoPlay and
- * stopFirst off, so it never starts or stops anything. The locked-playlist
- * refusal (`PlaylistLocked`, code LOCKED) needs a lock owned by another
- * component and cannot be created from the bridge. `playlist:itemsReplaced` fires
- * on item replacement rather than on any bridge call, and `playlist:lockChanged`
- * and `playlist:defaultFormatChanged` have no bridge trigger either.
+ * stopFirst off, so it never starts or stops anything. Autoplaylists supply the
+ * locks for the LOCKED cases of the ordering methods (PO-67 to PO-70) and of
+ * adding and removing (PO-72), and for undo without a restore point (PO-71);
+ * changing an autoplaylist's keep-sorted setting triggers `playlist:lockChanged`.
+ * `playlist.lock` and `unlock` are checked on a playlist of the run's own (PO-73 to PO-77).
+ * `playlist:itemsReplaced` fires on item replacement rather than on any bridge
+ * call, and `playlist:defaultFormatChanged` has no bridge trigger either.
  *
  * Usage: node mcp/tests/e2e-playlist-ops.mjs
  * Environment: FB2K_CDP_PORT, FB2K_E2E_TIMEOUT_MS, FB2K_EVENT_TIMEOUT_MS.
@@ -60,6 +62,8 @@ const EVENT_NAMES = [
     "playlist:focusChanged",
     "playlist:reordered",
     "playlist:addComplete",
+    "playlist:undoStateChanged",
+    "playlist:lockChanged",
 ];
 
 function matching(collector, name, filter) {
@@ -615,13 +619,17 @@ async function runOrderCases(bridge, recorder, collector, scratch) {
         { payloadKeys: ["contentVersion", "count", "playlist", "playlistGuid"], count: SUBJECT_COUNT },
     );
 
-    // undo/redo report whether a step was there to restore, which is the only
-    // signal a caller gets: there is no "can undo" query.
+    const stateBeforeUndo = await invoke("playlist.getUndoState", { playlist: scratch });
+    const undoStateSeen = matching(collector, "playlist:undoStateChanged", forPlaylist).length;
     const beforeUndo = await trackPaths(bridge, scratch);
     const undone = await invoke("playlist.undo", { playlist: scratch });
     const afterUndo = await trackPaths(bridge, scratch);
+    const stateAfterUndo = await invoke("playlist.getUndoState", { playlist: scratch });
+    const eventsAfterUndo = await waitForMore(collector, "playlist:undoStateChanged", undoStateSeen, forPlaylist);
     const redone = await invoke("playlist.redo", { playlist: scratch });
     const afterRedo = await trackPaths(bridge, scratch);
+    const stateAfterRedo = await invoke("playlist.getUndoState", { playlist: scratch });
+    const eventsAfterRedo = await waitForMore(collector, "playlist:undoStateChanged", eventsAfterUndo.length, forPlaylist);
     recorder.assertCase(
         "PO-23 undo restores the order before the last change and redo puts it back",
         undone?.success === true &&
@@ -636,6 +644,24 @@ async function runOrderCases(bridge, recorder, collector, scratch) {
             afterRedo,
         },
         { undoChangedTheOrder: true, redoRestoredIt: true },
+    );
+
+    const undoEvent = eventsAfterUndo[eventsAfterUndo.length - 1]?.payload;
+    const redoEvent = eventsAfterRedo[eventsAfterRedo.length - 1]?.payload;
+    recorder.assertCase(
+        "PO-66 getUndoState and playlist:undoStateChanged follow undo and redo: redo becomes available after an undo and goes away after the redo",
+        stateBeforeUndo?.success === true &&
+            stateBeforeUndo.canUndo === true &&
+            stateBeforeUndo.playlist === scratch &&
+            GUID_SHAPE.test(stateBeforeUndo.playlistGuid ?? "") &&
+            stateAfterUndo?.canRedo === true &&
+            stateAfterRedo?.canRedo === false &&
+            sameSet(keysOf(undoEvent), ["playlist", "playlistGuid", "canUndo", "canRedo"]) &&
+            undoEvent?.canRedo === true &&
+            undoEvent?.playlistGuid === stateBeforeUndo.playlistGuid &&
+            redoEvent?.canRedo === false,
+        { stateBeforeUndo, stateAfterUndo, stateAfterRedo, undoEvent, redoEvent },
+        { canUndoBefore: true, canRedoAfterUndo: true, canRedoAfterRedo: false, eventsMatch: true },
     );
 }
 
@@ -1454,6 +1480,84 @@ async function runIdentityCases(bridge, recorder, subjects, names) {
 }
 
 /**
+ * playlist.insertTracks, playlist.addHandles, library.addToPlaylist and library.addListToPlaylist
+ * take clearSelection, selectInserted and focusInserted; without them the selection and focus
+ * stay as they were. Runs on a playlist of its own.
+ */
+async function runInsertedRowCases(bridge, recorder, subjects, names) {
+    const { invoke } = bridge;
+    const list = await invoke("playlist.create", { name: `${names.scratch} rows` });
+    const playlistGuid = list?.guid;
+    const paths = subjects.slice(0, 3).map((track) => track.absolutePath);
+    const state = async () => ({
+        selected: (await invoke("playlist.getSelection", { playlistGuid }))?.items,
+        focus: (await invoke("playlist.getFocusTrack", { playlistGuid }))?.index,
+    });
+    const same = (actual, selected, focus) =>
+        JSON.stringify(actual.selected) === JSON.stringify(selected) && actual.focus === focus;
+
+    await invoke("playlist.addHandles", { playlistGuid, handles: paths });
+    await invoke("playlist.setSelection", { playlistGuid, indices: [0], clearOthers: true });
+    await invoke("playlist.setFocusedTrack", { playlistGuid, index: 0 });
+    const before = await state();
+    const plain = await invoke("playlist.addHandles", { playlistGuid, handles: [paths[0]] });
+    const afterPlain = await state();
+    recorder.assertCase(
+        "PO-64 addHandles without the row options leaves the selection and focus as they were",
+        plain?.success === true && same(before, [0], 0) && same(afterPlain, [0], 0),
+        { before, after: afterPlain },
+        { selected: [0], focus: 0 },
+    );
+
+    // Rows 0 to 3 exist. Each step below records what it changed.
+    const steps = {};
+    const record = async (name, call, selected, focus) => {
+        const response = await call();
+        const actual = await state();
+        steps[name] = { success: response?.success, actual, expected: { selected, focus } };
+        return response?.success === true && same(actual, selected, focus);
+    };
+    const results = [
+        await record(
+            "insertTracks at 1, all three options",
+            () => invoke("playlist.insertTracks", {
+                playlistGuid, position: 1, handles: [paths[1], paths[2]],
+                clearSelection: true, selectInserted: true, focusInserted: true,
+            }),
+            [1, 2], 1,
+        ),
+        await record(
+            "addHandles, selectInserted only",
+            () => invoke("playlist.addHandles", { playlistGuid, handles: [paths[0]], selectInserted: true }),
+            [1, 2, 6], 1,
+        ),
+        await record(
+            "library.addToPlaylist, clearSelection only",
+            () => invoke("library.addToPlaylist", { paths: [paths[1]], playlistGuid, clearSelection: true }),
+            [], 1,
+        ),
+    ];
+    const created = await invoke("library.createList", { query: "ALL" });
+    results.push(
+        await record(
+            "library.addListToPlaylist, all three options",
+            () => invoke("library.addListToPlaylist", {
+                listId: created?.listId, indices: [0, 1], playlistGuid,
+                clearSelection: true, selectInserted: true, focusInserted: true,
+            }),
+            [8, 9], 8,
+        ),
+    );
+    if (created?.listId) await invoke("library.releaseList", { listId: created.listId });
+    recorder.assertCase(
+        "PO-65 insertTracks, addHandles, library.addToPlaylist and library.addListToPlaylist apply clearSelection, selectInserted and focusInserted to the rows they inserted",
+        results.every(Boolean),
+        { steps },
+        { eachStep: "selection and focus as expected" },
+    );
+}
+
+/**
  * addPathsAsync expands a playlist file after the call has answered, so the target can move or
  * go away before the tracks are inserted. The call and the change are posted from one page
  * script, back to back, so the change reaches the host before the expansion finishes. Where
@@ -2005,6 +2109,274 @@ async function runWindowingCases(bridge, recorder, subjects, names) {
     );
 }
 
+/** Polls until the playlist holds `count` rows; autoplaylists fill after the call returns. */
+async function waitForRows(bridge, playlist, count) {
+    for (let attempt = 0; attempt < 40; attempt++) {
+        const rows = await trackPaths(bridge, playlist);
+        if (rows.length === count) return rows;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return trackPaths(bridge, playlist);
+}
+
+// An autoplaylist carries a lock. The built-in client's lock blocks reordering only while the
+// playlist keeps itself sorted, so the two settings give a lock that allows reordering and one
+// that blocks it.
+async function runReorderLockCases(bridge, recorder, collector, subjects, names) {
+    const { invoke } = bridge;
+    const members = subjects.slice(0, 4);
+    const query = members.map((track) => `%path% IS "${track.absolutePath}"`).join(" OR ");
+    const lockedRefusal = (response) => response?.success === false && response?.code === "LOCKED";
+
+    const open = await invoke("playlist.createAutoplaylist", { name: names.reorderable, query, keepSorted: false });
+    const openIndex = open?.index;
+    const openRows = await waitForRows(bridge, openIndex, members.length);
+    const openLock = await invoke("playlist.getLockInfo", { playlist: openIndex });
+    const openEntry = (await invoke("playlist.getAll", {}))?.playlists?.[openIndex];
+    recorder.assertCase(
+        "PO-67 an autoplaylist that does not keep itself sorted carries a lock that allows reordering",
+        openRows.length === members.length &&
+            openLock?.isLocked === true &&
+            openLock?.canReorder === true &&
+            Array.isArray(openLock?.blockedOperations) &&
+            !openLock.blockedOperations.includes("reorder") &&
+            openEntry?.isLocked === true &&
+            openEntry?.canReorder === true,
+        { rows: openRows.length, lock: openLock, entry: openEntry },
+        { rows: members.length, isLocked: true, canReorder: true, blockedOperations: "without reorder" },
+    );
+
+    const start = await trackPaths(bridge, openIndex);
+    const reversed = await invoke("playlist.reverse", { playlist: openIndex });
+    const afterReverse = await trackPaths(bridge, openIndex);
+    const swapFirstTwo = [1, 0, ...start.slice(2).map((_, offset) => offset + 2)];
+    const reordered = await invoke("playlist.reorder", { playlist: openIndex, newOrder: swapFirstTwo });
+    const afterReorder = await trackPaths(bridge, openIndex);
+    const moved = await invoke("playlist.moveTracks", { playlist: openIndex, items: [0], delta: 1 });
+    const afterMove = await trackPaths(bridge, openIndex);
+    const shuffled = await invoke("playlist.shuffle", { playlist: openIndex });
+    const afterShuffle = await trackPaths(bridge, openIndex);
+    const sortedUp = await invoke("playlist.sort", { playlist: openIndex, pattern: "%title%" });
+    const ascending = await trackPaths(bridge, openIndex);
+    const sortedAgain = await invoke("playlist.sort", { playlist: openIndex, pattern: "%title%" });
+    const identity = await invoke("playlist.reorder", { playlist: openIndex, newOrder: ascending.map((_, row) => row) });
+    const sortedDown = await invoke("playlist.sort", { playlist: openIndex, pattern: "%title%", descending: true });
+    const descending = await trackPaths(bridge, openIndex);
+    const reversedStart = [...start].reverse();
+    const swapped = [reversedStart[1], reversedStart[0], ...reversedStart.slice(2)];
+    const responses = { reversed, reordered, moved, shuffled, sortedUp, sortedAgain, identity, sortedDown };
+    recorder.assertCase(
+        "PO-68 on that autoplaylist sort, shuffle, reverse, reorder and moveTracks succeed and change the order as asked, including a sort that changes nothing and an identity reorder",
+        Object.values(responses).every((response) => response?.success !== false) &&
+            JSON.stringify(afterReverse) === JSON.stringify(reversedStart) &&
+            JSON.stringify(afterReorder) === JSON.stringify(swapped) &&
+            JSON.stringify(afterMove) === JSON.stringify(reversedStart) &&
+            sameSet(afterShuffle, start) &&
+            sameSet(ascending, start) &&
+            JSON.stringify(descending) === JSON.stringify([...ascending].reverse()),
+        { responses, start, afterReverse, afterReorder, afterMove, afterShuffle, ascending, descending },
+        { allSucceed: true, reverse: "start reversed", reorder: "first two swapped", moveTracks: "swapped back" },
+    );
+
+    const kept = await invoke("playlist.createAutoplaylist", { name: names.keptSorted, query, keepSorted: true });
+    const keptIndex = kept?.index;
+    await waitForRows(bridge, keptIndex, members.length);
+    const keptLock = await invoke("playlist.getLockInfo", { playlist: keptIndex });
+    const keptEntry = (await invoke("playlist.getAll", {}))?.playlists?.[keptIndex];
+    const keptBefore = await trackPaths(bridge, keptIndex);
+    const undoBefore = await invoke("playlist.getUndoState", { playlist: keptIndex });
+    const refusals = {
+        sort: await invoke("playlist.sort", { playlist: keptIndex, pattern: "%title%", descending: true }),
+        shuffle: await invoke("playlist.shuffle", { playlist: keptIndex }),
+        reverse: await invoke("playlist.reverse", { playlist: keptIndex }),
+        reorder: await invoke("playlist.reorder", { playlist: keptIndex, newOrder: [1, 0, 2, 3] }),
+        moveTracks: await invoke("playlist.moveTracks", { playlist: keptIndex, items: [0], delta: 1 }),
+    };
+    const keptAfter = await trackPaths(bridge, keptIndex);
+    const undoAfter = await invoke("playlist.getUndoState", { playlist: keptIndex });
+    recorder.assertCase(
+        "PO-69 an autoplaylist that keeps itself sorted blocks reordering: the five methods fail with LOCKED and leave the rows and the undo history as they were",
+        keptLock?.canReorder === false &&
+            keptLock?.blockedOperations?.includes("reorder") === true &&
+            keptEntry?.canReorder === false &&
+            Object.values(refusals).every(lockedRefusal) &&
+            JSON.stringify(keptAfter) === JSON.stringify(keptBefore) &&
+            undoAfter?.canUndo === undoBefore?.canUndo,
+        { lock: keptLock, entry: keptEntry, refusals, keptBefore, keptAfter, undoBefore, undoAfter },
+        { canReorder: false, blockedOperations: "with reorder", refusals: "LOCKED", rows: "unchanged" },
+    );
+
+    // A lock refuses undo only when there is a restore point to go back to.
+    const undoMissing = await invoke("playlist.undo", { playlist: keptIndex });
+    const redoMissing = await invoke("playlist.redo", { playlist: keptIndex });
+    recorder.assertCase(
+        "PO-71 undo and redo on a locked playlist without a restore point fail with NOT_FOUND, not LOCKED",
+        undoAfter?.canUndo === false &&
+            undoAfter?.canRedo === false &&
+            undoMissing?.success === false &&
+            undoMissing?.code === "NOT_FOUND" &&
+            redoMissing?.success === false &&
+            redoMissing?.code === "NOT_FOUND",
+        { undoState: undoAfter, undo: undoMissing, redo: redoMissing },
+        { undoState: { canUndo: false, canRedo: false }, undo: "NOT_FOUND", redo: "NOT_FOUND" },
+    );
+
+    // Adding and removing are checked against the lock's mask too; an autoplaylist's lock blocks
+    // both whether or not it keeps itself sorted.
+    const openBefore = await trackPaths(bridge, openIndex);
+    const extra = subjects[4].absolutePath;
+    const writeRefusals = {
+        addPaths: await invoke("playlist.addPaths", { playlist: openIndex, paths: [extra] }),
+        insertTracks: await invoke("playlist.insertTracks", { playlist: openIndex, position: 0, handles: [extra] }),
+        removeTracks: await invoke("playlist.removeTracks", { playlist: openIndex, items: [0] }),
+        removeSelectedTracks: await invoke("playlist.removeSelectedTracks", { playlist: openIndex }),
+        clear: await invoke("playlist.clear", { playlist: openIndex }),
+    };
+    const openAfter = await trackPaths(bridge, openIndex);
+    recorder.assertCase(
+        "PO-72 the autoplaylist's lock blocks adding and removing: addPaths, insertTracks, removeTracks, removeSelectedTracks and clear fail with LOCKED and leave the rows as they were",
+        ["add", "remove"].every((operation) => openLock?.blockedOperations?.includes(operation)) &&
+            Object.values(writeRefusals).every(lockedRefusal) &&
+            JSON.stringify(openAfter) === JSON.stringify(openBefore),
+        { blockedOperations: openLock?.blockedOperations, writeRefusals, openBefore, openAfter },
+        { blockedOperations: "with add and remove", refusals: "LOCKED", rows: "unchanged" },
+    );
+
+    // Turning keep-sorted on or off replaces the lock, which is what playlist:lockChanged reports.
+    const managed = await invoke("playlist.createManagedAutoplaylist", { name: names.managed, query, keepSorted: true });
+    const managedIndex = await indexOfName(bridge, names.managed);
+    await waitForRows(bridge, managedIndex, members.length);
+    const managedBefore = await invoke("playlist.getLockInfo", { playlist: managedIndex });
+    const forManaged = (payload) => payload?.playlistGuid === managed?.playlistGuid;
+    // Creating the playlist installs its lock; that event can arrive after the call returns.
+    await waitForMore(collector, "playlist:lockChanged", 0, forManaged).catch(() => undefined);
+    const lockSeen = matching(collector, "playlist:lockChanged", forManaged).length;
+    const toggled = await invoke("playlist.setAutoplaylistConfig", {
+        playlistGuid: managed?.playlistGuid,
+        expectedRevision: managed?.revision,
+        keepSorted: false,
+    });
+    await waitForMore(collector, "playlist:lockChanged", lockSeen + 1, forManaged).catch(() => undefined);
+    const lockEvents = matching(collector, "playlist:lockChanged", forManaged)
+        .slice(lockSeen)
+        .map((event) => event.payload?.locked);
+    const managedAfter = await invoke("playlist.getLockInfo", { playlist: managedIndex });
+    recorder.assertCase(
+        "PO-70 turning keep-sorted off sends playlist:lockChanged false then true, and the lock read afterwards allows reordering",
+        managedBefore?.canReorder === false &&
+            toggled?.success !== false &&
+            JSON.stringify(lockEvents) === JSON.stringify([false, true]) &&
+            managedAfter?.isLocked === true &&
+            managedAfter?.canReorder === true,
+        { managed, before: managedBefore, toggled, lockEvents, after: managedAfter },
+        { before: { canReorder: false }, lockEvents: [false, true], after: { isLocked: true, canReorder: true } },
+    );
+}
+
+// playlist.lock places a lock of the host's own; foobar2000 then refuses the chosen operations,
+// and the methods report them as LOCKED. Locks of other components, such as an autoplaylist's,
+// can be neither replaced nor removed.
+async function runPageLockCases(bridge, recorder, collector, subjects, names) {
+    const { invoke } = bridge;
+    const lockedRefusal = (response) => response?.success === false && response?.code === "LOCKED";
+    const created = await invoke("playlist.create", { name: names.pageLocked });
+    const index = created?.index;
+    const guid = created?.guid;
+    await invoke("playlist.addPathsSequential", {
+        playlist: index,
+        paths: subjects.slice(0, 2).map((track) => track.absolutePath),
+    });
+    const forList = (payload) => payload?.playlistGuid === guid;
+    const lockSeen = matching(collector, "playlist:lockChanged", forList).length;
+
+    const locked = await invoke("playlist.lock", { playlistGuid: guid, operations: ["rename", "add", "remove"] });
+    await waitForMore(collector, "playlist:lockChanged", lockSeen + 1, forList).catch(() => undefined);
+    const lockEvents = matching(collector, "playlist:lockChanged", forList)
+        .slice(lockSeen)
+        .map((event) => event.payload?.locked);
+    const info = await invoke("playlist.getLockInfo", { playlistGuid: guid });
+    recorder.assertCase(
+        "PO-73 playlist.lock places a page lock with the chosen operations: getLockInfo reports them and pageLock, and playlist:lockChanged reports the lock",
+        locked?.success !== false &&
+            info?.isLocked === true &&
+            info?.pageLock === true &&
+            JSON.stringify(info?.blockedOperations) === JSON.stringify(["add", "remove", "rename"]) &&
+            lockEvents.includes(true),
+        { locked, info, lockEvents },
+        { blockedOperations: ["add", "remove", "rename"], pageLock: true, lockEvents: "with true" },
+    );
+
+    const before = await trackPaths(bridge, index);
+    const refusals = {
+        addPaths: await invoke("playlist.addPaths", { playlist: index, paths: [subjects[2].absolutePath] }),
+        removeTracks: await invoke("playlist.removeTracks", { playlist: index, items: [0] }),
+        rename: await invoke("playlist.rename", { playlistGuid: guid, name: names.renamed }),
+    };
+    const reversed = await invoke("playlist.reverse", { playlist: index });
+    const after = await trackPaths(bridge, index);
+    recorder.assertCase(
+        "PO-74 foobar2000 refuses the locked operations: addPaths, removeTracks and rename fail with LOCKED, while reversing, which the lock allows, succeeds",
+        Object.values(refusals).every(lockedRefusal) &&
+            reversed?.success !== false &&
+            JSON.stringify(after) === JSON.stringify([...before].reverse()),
+        { refusals, reversed, before, after },
+        { refusals: "LOCKED", reversed: "success", rows: "reversed" },
+    );
+
+    const unknown = await invoke("playlist.lock", { playlistGuid: guid, operations: ["defaultAction"] });
+    const relocked = await invoke("playlist.lock", { playlistGuid: guid });
+    const allInfo = await invoke("playlist.getLockInfo", { playlistGuid: guid });
+    const removal = await invoke("playlist.remove", { playlistGuid: guid });
+    recorder.assertCase(
+        "PO-75 an unknown operation fails with INVALID_PARAMS; locking again without operations replaces them with all six, so removing the playlist fails with LOCKED",
+        unknown?.success === false &&
+            unknown?.code === "INVALID_PARAMS" &&
+            unknown?.details?.param === "operations" &&
+            relocked?.success !== false &&
+            JSON.stringify(allInfo?.blockedOperations) ===
+                JSON.stringify(["add", "remove", "reorder", "replace", "rename", "removePlaylist"]) &&
+            lockedRefusal(removal),
+        { unknown, relocked, allInfo, removal },
+        { unknown: { code: "INVALID_PARAMS", details: { param: "operations" } }, removal: "LOCKED" },
+    );
+
+    const auto = await invoke("playlist.createAutoplaylist", {
+        name: names.pageLockAuto,
+        query: `%path% IS "${subjects[0].absolutePath}"`,
+    });
+    // The autoplaylist fills after the call returns; its playlist:itemsAdded must not reach later cases.
+    await waitForMore(collector, "playlist:itemsAdded", 0, (payload) => payload?.playlistGuid === auto?.guid).catch(
+        () => undefined,
+    );
+    const autoLock = await invoke("playlist.lock", { playlist: auto?.index });
+    const autoUnlock = await invoke("playlist.unlock", { playlist: auto?.index });
+    const autoInfo = await invoke("playlist.getLockInfo", { playlist: auto?.index });
+    recorder.assertCase(
+        "PO-76 an autoplaylist's lock can be neither replaced nor removed: lock and unlock fail with LOCKED, and getLockInfo reports pageLock false",
+        lockedRefusal(autoLock) && lockedRefusal(autoUnlock) && autoInfo?.isLocked === true && autoInfo?.pageLock === false,
+        { autoLock, autoUnlock, autoInfo },
+        { lock: "LOCKED", unlock: "LOCKED", pageLock: false },
+    );
+
+    const unlocked = await invoke("playlist.unlock", { playlistGuid: guid });
+    const again = await invoke("playlist.unlock", { playlistGuid: guid });
+    const freeInfo = await invoke("playlist.getLockInfo", { playlistGuid: guid });
+    const addedSeen = matching(collector, "playlist:itemsAdded", forList).length;
+    const added = await invoke("playlist.addPaths", { playlist: index, paths: [subjects[2].absolutePath] });
+    // The event arrives after the call returns; waiting keeps it out of the cases that count events next.
+    await waitForMore(collector, "playlist:itemsAdded", addedSeen, forList).catch(() => undefined);
+    recorder.assertCase(
+        "PO-77 playlist.unlock removes the lock, a second unlock succeeds on the unlocked playlist, and adding works again",
+        unlocked?.success !== false &&
+            again?.success !== false &&
+            freeInfo?.isLocked === false &&
+            freeInfo?.pageLock === false &&
+            added?.success !== false,
+        { unlocked, again, freeInfo, added },
+        { unlock: "success", again: "success", isLocked: false, added: "success" },
+    );
+}
+
 const recorder = createRecorder();
 let client;
 let bridge;
@@ -2029,6 +2401,11 @@ const names = {
     movedOther: `${PREFIX} moved other`,
     removedTarget: `${PREFIX} removed target`,
     removedNext: `${PREFIX} removed next`,
+    reorderable: `${PREFIX} reorderable`,
+    keptSorted: `${PREFIX} kept sorted`,
+    pageLocked: `${PREFIX} page locked`,
+    pageLockAuto: `${PREFIX} page lock auto`,
+    managed: `${PREFIX} managed`,
 };
 let fixture;
 
@@ -2088,6 +2465,9 @@ try {
         await runRefusalCases(bridge, recorder, scratch);
         await runIdentityCases(bridge, recorder, subjects, names);
         await runWindowingCases(bridge, recorder, subjects, names);
+        await runInsertedRowCases(bridge, recorder, subjects, names);
+        await runReorderLockCases(bridge, recorder, collector, subjects, names);
+        await runPageLockCases(bridge, recorder, collector, subjects, names);
 
         // A playlist file, so addPathsAsync takes its background path; a monitored root is where
         // the path policy lets the host read it.
@@ -2130,6 +2510,8 @@ try {
             .filter((entry) => entry.name.startsWith(PREFIX))
             .sort((left, right) => right.index - left.index);
         for (const entry of mine) {
+            // A page lock outlives the run, so it goes before the playlist does.
+            await quiet("playlist.unlock", { playlist: entry.index });
             await quiet("playlist.remove", { playlist: entry.index });
         }
         if (context) context.removed = mine.map((entry) => entry.name);

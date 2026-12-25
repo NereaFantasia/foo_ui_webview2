@@ -827,6 +827,43 @@ async function runToastCases(bridge, recorder, events) {
     );
 }
 
+/**
+ * The injected bridge script writes the outcome of a host-run drag-out into the dragend that
+ * follows. Synthetic events stand in for the drag, which needs a real mouse.
+ */
+async function runDragOutcomeCase(bridge, recorder) {
+    const seen = await bridge.evaluateValue(`(() => {
+        // The bridge cancels a dragstart whose last press was by finger, as after e2e-touch-input.
+        window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse' }));
+        const dragend = (initial) => {
+            const event = new Event('dragend');
+            Object.defineProperty(event, 'dataTransfer', { value: { dropEffect: initial } });
+            let atPage;
+            const read = (e) => { atPage = e.dataTransfer.dropEffect; };
+            window.addEventListener('dragend', read);
+            window.dispatchEvent(event);
+            window.removeEventListener('dragend', read);
+            return atPage;
+        };
+        const completed = (result) => window.fb2k._emit('dnd:dragCompleted', { result });
+        const out = {};
+        completed('copy'); out.copy = dragend('none');
+        completed('none'); out.none = dragend('none');
+        out.withoutOutcome = dragend('move');
+        window.fb2k._emit('dnd:dragEnded', { result: 'failed', code: 'PERMISSION_DENIED', error: '' });
+        out.afterRefusal = dragend('move');
+        completed('copy'); window.dispatchEvent(new Event('dragstart')); out.nextDrag = dragend('move');
+        return out;
+    })()`);
+    const expected = { copy: "copy", none: "none", withoutOutcome: "move", afterRefusal: "move", nextDrag: "move" };
+    recorder.assertCase(
+        "BI-35 dragend reports the outcome of dnd:dragCompleted before page listeners run, once, and is left alone after a refusal or for the next drag",
+        Object.entries(expected).every(([key, value]) => seen?.[key] === value),
+        seen,
+        expected,
+    );
+}
+
 const recorder = createRecorder();
 let client;
 let bridge;
@@ -856,6 +893,7 @@ try {
     await runLogCases(bridge, recorder, logState);
     await runRegistryAndCursorCases(bridge, recorder, events, cursorEntry);
     await runToastCases(bridge, recorder, events);
+    await runDragOutcomeCase(bridge, recorder);
 } catch (error) {
     fatalError = error;
     blocked = Boolean(error?.blocked);

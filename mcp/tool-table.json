@@ -252,7 +252,7 @@
           "description": "Insert tracks into a playlist by handle"
         },
         "playlist.replaceAllAndPlay": {
-          "description": "Atomic operation: clear playlist, add new tracks and play"
+          "description": "Clear the playlist, then add tracks in path order and play or focus a row. If no tracks resolve, the call fails with NOT_FOUND and the playlist stays empty. Set stopFirst to false to skip the initial stop."
         },
         "playlist.removeTracks": {
           "description": "Remove tracks by index from a playlist"

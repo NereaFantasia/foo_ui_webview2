@@ -133,6 +133,70 @@ async function checkContainers(bridge, paths) {
     recorder.assertCase("统一参数解析拒收未声明键", extra?.success === false && extra.code === "INVALID_PARAMS", extra, "INVALID_PARAMS");
 }
 
+// 期望值是 ffmpeg -c:s copy 从同一样本导出的字幕，见 tests/fixtures/media/README.md。
+async function checkSubtitles(bridge, paths) {
+    for (const [name, path, trackId, format, exported] of [
+        ["MKV SubRip", paths.subtitlesMkv, "2", "srt", "subtitles-mkv.srt"],
+        ["MKV ASS", paths.subtitlesMkv, "3", "ass", "subtitles-mkv.ass"],
+        ["MP4 mov_text", paths.subtitlesMp4, "2", "srt", "subtitles-mp4.srt"],
+    ]) {
+        const value = await bridge.invoke("media.readSubtitleTrack", { path, trackId });
+        const expected = readFileSync(join(repo, "tests/fixtures/media", exported), "utf8");
+        recorder.assertCase(`media.readSubtitleTrack ${name} 与 ffmpeg 导出一致`,
+            value?.success && value.format === format && value.text === expected,
+            { success: value?.success, code: value?.code, format: value?.format, length: value?.text?.length }, `${format} / ${expected.length} chars`);
+    }
+    const viaSdk = await bridge.evaluateValue(`fb.media.readSubtitleTrack(${JSON.stringify(paths.subtitlesMkv)}, '3')
+        .then(value => ({ success: value.success, format: value.format, lines: value.text?.split('\\n').filter(line => line.startsWith('Dialogue:')).length }))`);
+    recorder.assertCase("SDK media.readSubtitleTrack 取回 ASS 事件", viaSdk?.success && viaSdk.format === "ass" && viaSdk.lines === 2,
+        viaSdk, "ass / 2 条 Dialogue");
+    const video = await bridge.invoke("media.readSubtitleTrack", { path: paths.subtitlesMkv, trackId: "1" });
+    recorder.assertCase("视频轨不能当字幕读取", video?.success === false && video.code === "NOT_FOUND", video, "NOT_FOUND");
+    const empty = await bridge.invoke("media.readSubtitleTrack", { path: paths.subtitlesMkv, trackId: "" });
+    recorder.assertCase("空 trackId 返回 INVALID_PARAMS", empty?.success === false && empty.code === "INVALID_PARAMS", empty, "INVALID_PARAMS");
+    const extra = await bridge.invoke("media.readSubtitleTrack", { path: paths.subtitlesMkv, trackId: "2", undeclared: true });
+    recorder.assertCase("字幕读取拒收未声明键", extra?.success === false && extra.code === "INVALID_PARAMS", extra, "INVALID_PARAMS");
+}
+
+// 期望值是 ffprobe 列出的关键帧（时间、字节数、CRC32），见 tests/fixtures/media/README.md。
+// 解码在弹窗的 WebView2 里经 KeyframePreview 真实进行
+async function checkKeyframes(popup, paths) {
+    for (const [name, path, fixture, codec] of [
+        ["MP4", paths.keyframesMp4, "keyframes.mp4", /^avc1\./],
+        ["MKV", paths.keyframesMkv, "keyframes.mkv", /^avc1\./],
+        ["WebM VP9", paths.keyframesWebm, "keyframes.webm", /^vp09\.00\.10\.08$/],
+    ]) {
+        const index = await popup.bridge.invoke("media.getKeyframes", { path });
+        const expected = readFileSync(join(repo, "tests/fixtures/media", `${fixture}.keyframes.csv`), "utf8").trim().split("\n")
+            .map((line) => line.split(","));
+        recorder.assertCase(`media.getKeyframes ${name} 与 ffprobe 的关键帧一致`,
+            index?.success && codec.test(index.codec) && index.trackId === "1" && index.keyframes.length === expected.length &&
+            index.keyframes.every((frame, i) => Math.abs(frame.time - Number(expected[i][0])) < 1e-6 && frame.size === Number(expected[i][1])),
+            { success: index?.success, code: index?.code, codec: index?.codec, count: index?.keyframes?.length }, `${expected.length} 个关键帧`);
+        const decoded = await popup.bridge.evaluateValue(`(async () => {
+            const preview = new fb.KeyframePreview(${JSON.stringify(path)}, { width: 64 });
+            try {
+                await preview.ready;
+                const frame = await preview.frameAt(1.2);
+                const image = new Image();
+                image.src = frame.url;
+                await image.decode();
+                return { time: frame.time, width: image.naturalWidth, height: image.naturalHeight };
+            } finally {
+                preview.dispose();
+            }
+        })()`, true, 30000);
+        recorder.assertCase(`KeyframePreview ${name} 在 WebView2 里解出 1.2 秒之前的关键帧`,
+            decoded?.time === 1 && decoded.width === 64 && decoded.height === 48, decoded, "time 1、64×48");
+    }
+    const missing = await popup.bridge.invoke("media.getKeyframes", { path: paths.keyframesMp4, trackId: "99" });
+    recorder.assertCase("关键帧：不存在的轨道返回 NOT_FOUND", missing?.success === false && missing.code === "NOT_FOUND", missing, "NOT_FOUND");
+    const fragmented = await popup.bridge.invoke("media.getKeyframes", { path: paths.keyframesFragmented });
+    recorder.assertCase("关键帧：分片 MP4 返回 NOT_SUPPORTED", fragmented?.success === false && fragmented.code === "NOT_SUPPORTED", fragmented, "NOT_SUPPORTED");
+    const extra = await popup.bridge.invoke("media.getKeyframes", { path: paths.keyframesMp4, undeclared: true });
+    recorder.assertCase("关键帧：拒收未声明键", extra?.success === false && extra.code === "INVALID_PARAMS", extra, "INVALID_PARAMS");
+}
+
 async function checkRanges(bridge, paths) {
     const small = await issue(bridge, paths.mp4);
     const expected = readFileSync(paths.mp4);
@@ -281,11 +345,19 @@ try {
     scratch = mkdtempSync(join(tmpdir(), "fb2k-media-"));
     const paths = { mp4: join(scratch, "clip.mp4"), mkv: join(scratch, "clip.mkv"), video: join(scratch, "large.mp4"),
         large: join(scratch, "large.bin"), broken: join(scratch, "broken.mp4"),
-        chaptersMp4: join(scratch, "chapters.m4a"), chaptersMkv: join(scratch, "chapters.mka") };
+        chaptersMp4: join(scratch, "chapters.m4a"), chaptersMkv: join(scratch, "chapters.mka"),
+        subtitlesMkv: join(scratch, "subtitles.mkv"), subtitlesMp4: join(scratch, "subtitles.mp4"),
+        keyframesMp4: join(scratch, "keyframes.mp4"), keyframesMkv: join(scratch, "keyframes.mkv"),
+        keyframesWebm: join(scratch, "keyframes.webm"), keyframesFragmented: join(scratch, "keyframes-fragmented.mp4") };
     copyFileSync(join(repo, "tests/fixtures/media/av-subtitle.mp4"), paths.mp4);
     copyFileSync(join(repo, "tests/fixtures/media/av-subtitle.mkv"), paths.mkv);
     copyFileSync(join(repo, "tests/fixtures/media/chapters.m4a"), paths.chaptersMp4);
     copyFileSync(join(repo, "tests/fixtures/media/chapters.mka"), paths.chaptersMkv);
+    copyFileSync(join(repo, "tests/fixtures/media/subtitles.mkv"), paths.subtitlesMkv);
+    copyFileSync(join(repo, "tests/fixtures/media/subtitles.mp4"), paths.subtitlesMp4);
+    for (const name of ["keyframes.mp4", "keyframes.mkv", "keyframes.webm", "keyframes-fragmented.mp4"]) {
+        copyFileSync(join(repo, "tests/fixtures/media", name), join(scratch, name));
+    }
     writeFileSync(paths.large, Buffer.alloc(2 * 1024 * 1024 + 64, 42));
     // ftyp 合法，后面的 moov 声明长度超过文件末尾。
     writeFileSync(paths.broken, Buffer.from("000000186674797069736f6d0000000069736f6d6d703432000001006d6f6f76", "hex"));
@@ -305,6 +377,8 @@ try {
     const baseUrl = `http://127.0.0.1:${server.address().port}/`;
     const popup = await openPopup(baseUrl);
     await checkContainers(popup.bridge, paths);
+    await checkSubtitles(popup.bridge, paths);
+    await checkKeyframes(popup, paths);
     const url = await checkRanges(popup.bridge, paths);
     await checkElement(popup, paths.video);
     await checkOwnership(popup, url, baseUrl, paths.mp4);

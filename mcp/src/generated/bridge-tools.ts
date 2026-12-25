@@ -990,7 +990,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
     },
     {
         "name": "fb2k_playlist_edit",
-        "description": "Change the tracks of a playlist: add files, folders or tracks, insert, remove, move, reorder, sort, shuffle or reverse rows, clear it, replace everything and play, and undo or redo.\n\nPass one of these as `action`, with the parameters it lists; `?` marks an optional one.\n- playlist.addPaths(playlist?, playlistGuid?, paths): Add tracks by file/folder paths to a playlist\n- playlist.addPathsSequential(playlist?, playlistGuid?, paths): Add file paths to a playlist sequentially\n- playlist.addHandles(playlist?, playlistGuid?, handles): Add tracks by handle list (no auto CUE expansion)\n- playlist.insertTracks(playlist?, playlistGuid?, position?, handles, expectedVersion?): Insert tracks into a playlist by handle\n- playlist.replaceAllAndPlay(playlist?, playlistGuid?, paths, playIndex?, stopFirst?, autoPlay?): Atomic operation: clear playlist, add new tracks and play\n- playlist.removeTracks(playlist?, playlistGuid?, items, expectedVersion?): Remove tracks by index from a playlist\n- playlist.removeSelectedTracks(playlist?, playlistGuid?): Remove all selected tracks from a playlist\n- playlist.clear(playlist?, playlistGuid?): Clear all tracks from a playlist\n- playlist.moveTracks(playlist?, playlistGuid?, items?, delta, expectedVersion?): Move selected tracks in a playlist (up/down)\n- playlist.reorder(playlist?, playlistGuid?, newOrder, expectedVersion?): Reorder tracks in a playlist by custom order\n- playlist.sort(playlist?, playlistGuid?, pattern?, descending?, selectedOnly?): Sort playlist by title format pattern\n- playlist.shuffle(playlist?, playlistGuid?): Shuffle track order in a playlist\n- playlist.reverse(playlist?, playlistGuid?): Reverse track order in a playlist\n- playlist.undo(playlist?, playlistGuid?): Undo last playlist operation\n- playlist.redo(playlist?, playlistGuid?): Redo last undone playlist operation",
+        "description": "Change the tracks of a playlist: add files, folders or tracks, insert, remove, move, reorder, sort, shuffle or reverse rows, clear it, replace everything and play, and undo or redo.\n\nPass one of these as `action`, with the parameters it lists; `?` marks an optional one.\n- playlist.addPaths(playlist?, playlistGuid?, paths): Add tracks by file/folder paths to a playlist\n- playlist.addPathsSequential(playlist?, playlistGuid?, paths): Add file paths to a playlist sequentially\n- playlist.addHandles(playlist?, playlistGuid?, handles, clearSelection?, selectInserted?, focusInserted?): Add tracks by handle list (no auto CUE expansion)\n- playlist.insertTracks(playlist?, playlistGuid?, position?, handles, expectedVersion?, clearSelection?, selectInserted?, focusInserted?): Insert tracks into a playlist by handle\n- playlist.replaceAllAndPlay(playlist?, playlistGuid?, paths, playIndex?, stopFirst?, autoPlay?): Clear the playlist, then add tracks in path order and play or focus a row. If no tracks resolve, the call fails with NOT_FOUND and the playlist stays empty. Set stopFirst to false to skip the initial stop.\n- playlist.removeTracks(playlist?, playlistGuid?, items, expectedVersion?): Remove tracks by index from a playlist\n- playlist.removeSelectedTracks(playlist?, playlistGuid?): Remove all selected tracks from a playlist\n- playlist.clear(playlist?, playlistGuid?): Clear all tracks from a playlist\n- playlist.moveTracks(playlist?, playlistGuid?, items?, delta, expectedVersion?): Move selected tracks in a playlist (up/down)\n- playlist.reorder(playlist?, playlistGuid?, newOrder, expectedVersion?): Reorder tracks in a playlist by custom order\n- playlist.sort(playlist?, playlistGuid?, pattern?, descending?, selectedOnly?): Sort playlist by title format pattern\n- playlist.shuffle(playlist?, playlistGuid?): Shuffle track order in a playlist\n- playlist.reverse(playlist?, playlistGuid?): Reverse track order in a playlist\n- playlist.undo(playlist?, playlistGuid?): Undo last playlist operation\n- playlist.redo(playlist?, playlistGuid?): Redo last undone playlist operation",
         "annotations": {
             "readOnlyHint": false,
             "destructiveHint": true,
@@ -1045,6 +1045,18 @@ export const bridgeTools: readonly ToolDefinition[] = [
                         "type": "json"
                     },
                     "minItems": 1
+                },
+                "clearSelection": {
+                    "type": "boolean",
+                    "description": "Clear the playlist's previous selection once the tracks are inserted."
+                },
+                "selectInserted": {
+                    "type": "boolean",
+                    "description": "Select the inserted rows."
+                },
+                "focusInserted": {
+                    "type": "boolean",
+                    "description": "Focus the first inserted row, without activating the playlist or starting playback."
                 },
                 "position": {
                     "type": "integer",
@@ -1171,6 +1183,18 @@ export const bridgeTools: readonly ToolDefinition[] = [
                                 "type": "json"
                             },
                             "minItems": 1
+                        },
+                        "clearSelection": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "selectInserted": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "focusInserted": {
+                            "type": "boolean",
+                            "default": false
                         }
                     },
                     "required": [
@@ -1203,6 +1227,18 @@ export const bridgeTools: readonly ToolDefinition[] = [
                         },
                         "expectedVersion": {
                             "type": "string"
+                        },
+                        "clearSelection": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "selectInserted": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "focusInserted": {
+                            "type": "boolean",
+                            "default": false
                         }
                     },
                     "required": [
@@ -1762,7 +1798,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
     },
     {
         "name": "fb2k_queue_edit",
-        "description": "Change the playback queue: add playlist rows or files, insert tracks to play next, remove entries, move one to the front, replace or clear the whole queue, and play an entry now. Read the queue with `queue.get` on fb2k_playback_read.\n\nPass one of these as `action`, with the parameters it lists; `?` marks an optional one.\n- queue.add(playlist?, playlistGuid?, tracks?, track?, expectedPlaylistVersion?): Add playlist tracks to the playback queue\n- queue.addPaths(paths, useQueuePlaylist?, playlist?, playlistGuid?): Add tracks by file path/URL to the playback queue\n- queue.insertNext(paths?, items?, position?, expectedVersion?): Insert tracks by path or by playlist item reference so they play next, ahead of everything already queued; at the target position the item references land first, then the paths, and a track already in the queue is moved rather than queued a second time.\n- queue.setContents(items, expectedVersion?): Replace the entire playback queue with an ordered list of references, either existing queue slots or playlist items. An empty array clears the queue. Any entry with an unrecognized shape fails the whole call and leaves the queue unchanged.\n- queue.moveToTop(index, expectedVersion?): Move a queue item to the top (play next)\n- queue.playNow(index?, expectedVersion?): Play the queue entry at the given index immediately, moving it to the front of the queue first if it is not already there\n- queue.remove(index?, indices?, expectedVersion?): Remove items from the playback queue\n- queue.clear: Clear the entire playback queue",
+        "description": "Change the playback queue: add playlist rows or files, insert tracks to play next, remove entries, move one to the front, replace or clear the whole queue, and play an entry now. Read the queue with `queue.get` on fb2k_playback_read.\n\nPass one of these as `action`, with the parameters it lists; `?` marks an optional one.\n- queue.add(playlist?, playlistGuid?, tracks?, track?, expectedPlaylistVersion?): Add playlist tracks to the playback queue\n- queue.addPaths(paths, useQueuePlaylist?, playlist?, playlistGuid?): Add tracks by file path/URL to the playback queue\n- queue.insertNext(paths?, items?, list?, position?, expectedVersion?): Insert tracks by path or by playlist item reference so they play next, ahead of everything already queued; at the target position the item references land first, then the paths, and a track already in the queue is moved rather than queued a second time.\n- queue.setContents(items, expectedVersion?): Replace the entire playback queue with an ordered list of references, either existing queue slots or playlist items. An empty array clears the queue. Any entry with an unrecognized shape fails the whole call and leaves the queue unchanged.\n- queue.moveToTop(index, expectedVersion?): Move a queue item to the top (play next)\n- queue.playNow(index?, expectedVersion?): Play the queue entry at the given index immediately, moving it to the front of the queue first if it is not already there\n- queue.remove(index?, indices?, expectedVersion?): Remove items from the playback queue\n- queue.clear: Clear the entire playback queue",
         "annotations": {
             "readOnlyHint": false,
             "destructiveHint": true,
@@ -1891,6 +1927,28 @@ export const bridgeTools: readonly ToolDefinition[] = [
                         }
                     ]
                 },
+                "list": {
+                    "type": "object",
+                    "description": "Tracks of a list from `library.createList`. The entries they produce carry no playlist position. The tracks are not checked against the library again.",
+                    "properties": {
+                        "listId": {
+                            "type": "string",
+                            "description": "`listId` from `library.createList`. A list the calling document does not hold fails with `NOT_FOUND` and `details.param` `listId`."
+                        },
+                        "indices": {
+                            "type": "array",
+                            "description": "Positions in the list, in the order to queue; omitted, the whole list. A position outside the list fails with `INVALID_PARAMS` and `details.param` `indices`. More than `max(256, current queue length)` tracks fail with `INVALID_PARAMS`.",
+                            "items": {
+                                "type": "integer",
+                                "minimum": 0
+                            }
+                        }
+                    },
+                    "required": [
+                        "listId"
+                    ],
+                    "additionalProperties": false
+                },
                 "position": {
                     "type": "integer",
                     "description": "Where to insert, counted after any moved entries are taken out; `0` is the front.",
@@ -2010,6 +2068,25 @@ export const bridgeTools: readonly ToolDefinition[] = [
                                 ],
                                 "additionalProperties": false
                             }
+                        },
+                        "list": {
+                            "type": "object",
+                            "properties": {
+                                "listId": {
+                                    "type": "string"
+                                },
+                                "indices": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                    }
+                                }
+                            },
+                            "required": [
+                                "listId"
+                            ],
+                            "additionalProperties": false
                         },
                         "position": {
                             "type": "integer",
@@ -2401,7 +2478,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
                 },
                 "filename": {
                     "type": "string",
-                    "description": "File name for the `file` target, used as it is instead of the derived one (no extension is added); must be a plain name without separators or traversal."
+                    "description": "File name for the `file` target, used as it is instead of the derived one (no extension is added); must be a plain name without separators, `:` or traversal."
                 },
                 "removeAll": {
                     "type": "boolean",

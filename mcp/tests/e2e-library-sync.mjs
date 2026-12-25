@@ -116,12 +116,30 @@ async function runBaseCases(bridge, recorder) {
         tooMany?.success === false &&
             tooMany?.code === "INVALID_PARAMS" &&
             tooMany?.details?.param === "handles" &&
+            tooMany?.details?.limit === LIMIT &&
             unknownField?.success === false &&
             unknownField?.code === "INVALID_PARAMS" &&
             Array.isArray(unknownField?.details?.unknownFields) &&
             unknownField.details.unknownFields.includes("noSuchField"),
         { tooMany, unknownField },
         { code: "INVALID_PARAMS" },
+    );
+
+    const handles = Array.from({ length: LIMIT }, (_, i) => `${MISSING}.${i}`);
+    const atLimit = await invoke("library.getTracks", { handles, fields: ["handle"] });
+    const bothInvalid = await invoke("library.getTracks", {
+        handles: [...handles, MISSING],
+        fields: ["noSuchField"],
+    });
+    recorder.assertCase(
+        "LS-05b getTracks accepts 5000 handles and checks field names before the handle limit",
+        atLimit?.success === true &&
+            atLimit?.missing?.length === LIMIT &&
+            bothInvalid?.success === false &&
+            bothInvalid?.code === "INVALID_PARAMS" &&
+            bothInvalid?.details?.unknownFields?.includes("noSuchField") === true,
+        { missing: atLimit?.missing?.length, bothInvalid },
+        { missing: LIMIT, unknownFields: ["noSuchField"] },
     );
 
     return mark;

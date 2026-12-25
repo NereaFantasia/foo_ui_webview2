@@ -3,7 +3,7 @@
  * their behaviour policy, click-through and its exclude regions, the
  * beforeClose handshake, and the two cross-window message endpoints.
  *
- * Five groups, in an order that is not negotiable:
+ * Six groups, in an order that is not negotiable:
  *
  * 1. Zero-disturbance cases first. Everything here either touches only the
  *    main window's own page (sendMessage to itself, broadcast on a single
@@ -27,7 +27,10 @@
  *    front of an "@" gets the same, and an absolute URL the opener trusts
  *    keeps the bridge.
  *
- * Groups 2 to 5 run only when getAllWindows lists no popup at all; the bridge
+ * 6. When a popup appears. One popup opens a page whose server accepts the
+ *    request and never answers; another has no backdrop effect.
+ *
+ * Groups 2 to 6 run only when getAllWindows lists no popup at all; the bridge
  * cannot tell a user's popup from a stale one, so a non-zero count skips the
  * group and records the reading.
  *
@@ -218,8 +221,11 @@ async function cornerPlacement(bridge) {
  * navigated, so both the listing and the bridge have to be polled. The last
  * step - getCurrentWindowId answering with the popup's id - is what proves the
  * session is really talking to that popup and the host resolves its caller.
+ *
+ * The built-in page carries no windowId in its URL. With `knownTargetIds`, the ids listed
+ * before the popup was created, the page is found as the first target outside that set.
  */
-async function connectPopupPage(port, popupId, timeoutMs) {
+async function connectPopupPage(port, popupId, timeoutMs, knownTargetIds) {
     const startedAt = Date.now();
     const deadline = startedAt + timeoutMs;
     const urlPattern = new RegExp(`[?&]windowId=${popupId}(?:[&#]|$)`);
@@ -231,7 +237,11 @@ async function connectPopupPage(port, popupId, timeoutMs) {
             .filter((target) => target.type === "page")
             .map((target) => String(target.url || "").slice(0, 120));
         page = targets.find(
-            (target) => target.type === "page" && urlPattern.test(String(target.url || "")),
+            (target) =>
+                target.type === "page" &&
+                (knownTargetIds
+                    ? !knownTargetIds.has(target.id)
+                    : urlPattern.test(String(target.url || ""))),
         );
         if (!page) await sleep(100);
     }
@@ -1254,7 +1264,8 @@ async function runDevServerFallbackCases(bridge, recorder, createdPopups, placem
     let attach = { stage: "create", waitedMs: 0 };
     let created;
     let source;
-    let finalUrl;
+    let finalUrl = "";
+    const knownTargetIds = new Set((await CDP.List({ port })).map((target) => target.id));
     try {
         await invoke("window.setDevServerConfig", { useDevServer: true, devServerUrl: deadUrl });
         created = await invoke("window.createPopup", {
@@ -1266,7 +1277,7 @@ async function runDevServerFallbackCases(bridge, recorder, createdPopups, placem
         const popupId = created?.windowId;
         if (typeof popupId === "string") {
             createdPopups.push(popupId);
-            attach = await connectPopupPage(port, popupId, popupReadyTimeoutMs);
+            attach = await connectPopupPage(port, popupId, popupReadyTimeoutMs, knownTargetIds);
         }
         if (attach.stage === "ready") {
             source = await attach.bridge.invokeRaw("webview.getSource", {});
@@ -1541,6 +1552,77 @@ async function runOriginGateCases(bridge, recorder, createdPopups, placement, po
     }
 }
 
+const REVEAL_CASE_NAMES = [
+    "WP-34 a popup whose page never answers is shown after the startup timeout instead of staying hidden",
+    "WP-35 a popup without a backdrop effect is shown when its page is ready, not after the startup timeout",
+];
+
+/** Polls the popup's shell snapshot until the window is visible; times are from the call. */
+async function watchReveal(bridge, windowId, budgetMs) {
+    const started = Date.now();
+    const seen = {};
+    while (Date.now() - started < budgetMs) {
+        const item = popupItems(await bridge.invoke("window.getAllWindows", {}))
+            .find((entry) => entry?.windowId === windowId);
+        const elapsed = Date.now() - started;
+        if (item?.shell?.startupPresentation?.navigationCompleted) seen.navigatedMs ??= elapsed;
+        if (item?.shell?.lifecycle?.visible) {
+            seen.visibleMs = elapsed;
+            break;
+        }
+        await sleep(25);
+    }
+    return seen;
+}
+
+async function runRevealCases(bridge, recorder, createdPopups, placement) {
+    const sockets = new Set();
+    const server = createHttpServer(() => {});
+    server.on("connection", (socket) => sockets.add(socket));
+    await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.2", resolve);
+    });
+    const open = async (extra) => {
+        const created = await bridge.invoke("window.createPopup", {
+            ...placement,
+            ...POPUP_GEOMETRY,
+            behavior: { noActivate: true },
+            ...extra,
+        });
+        if (typeof created?.windowId === "string") createdPopups.push(created.windowId);
+        return created;
+    };
+    try {
+        const stalled = await open({
+            url: `http://127.0.0.2:${server.address().port}/stall.html`,
+            title: `${POPUP_TITLE} stalled`,
+        });
+        const stalledSeen = await watchReveal(bridge, stalled?.windowId, 8000);
+        recorder.assertCase(
+            REVEAL_CASE_NAMES[0],
+            sockets.size > 0 && stalledSeen.visibleMs !== undefined && stalledSeen.navigatedMs === undefined,
+            { created: stalled, requests: sockets.size, ...stalledSeen },
+            { visibleMs: "< 8000", navigatedMs: undefined },
+        );
+
+        const plain = await open({
+            title: `${POPUP_TITLE} plain`,
+            backdropPolicy: { activeEffect: "none", inactiveEffect: "none" },
+        });
+        const plainSeen = await watchReveal(bridge, plain?.windowId, 8000);
+        recorder.assertCase(
+            REVEAL_CASE_NAMES[1],
+            plainSeen.visibleMs - (plainSeen.navigatedMs ?? plainSeen.visibleMs) < 1000,
+            { created: plain, ...plainSeen },
+            { visibleAfterNavigation: "< 1000 ms; the timeout is 1500 ms" },
+        );
+    } finally {
+        for (const socket of sockets) socket.destroy();
+        server.close();
+    }
+}
+
 function skipGroup(recorder, names, popups) {
     for (const name of names) {
         recorder.addCase(
@@ -1639,6 +1721,19 @@ try {
         await runOriginGateCases(bridge, recorder, createdPopups, placementInfo.placement, connection.port);
     } else {
         skipGroup(recorder, ORIGIN_GATE_CASE_NAMES, beforeOriginGate);
+    }
+
+    // The origin gate leaves its popups for the cleanup below, so they are closed here first.
+    for (const windowId of createdPopups) {
+        await bridge.invokeRaw("window.closePopup", { windowId });
+        await waitForPopupGone(bridge, windowId);
+    }
+    const beforeReveal = popupItems(await bridge.invoke("window.getAllWindows", {}));
+    if (beforeReveal.length === 0) {
+        placementInfo ??= await cornerPlacement(bridge);
+        await runRevealCases(bridge, recorder, createdPopups, placementInfo.placement);
+    } else {
+        skipGroup(recorder, REVEAL_CASE_NAMES, beforeReveal);
     }
 } catch (error) {
     fatalError = error;

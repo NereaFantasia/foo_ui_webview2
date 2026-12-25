@@ -2352,8 +2352,9 @@ async function runResubscribeCases(bridge, recorder, fixtures) {
 
 // Bin output on the playback tier (SPECTRUM_BINS_SPEC.md A-B7, E-B2). Runs last:
 // it pauses playback, which the cases before it do not expect.
-// playback:trackChanged sends the shared Track: the same keys and handle as the track row of
-// playback.getCurrentTrack, and none of the old payload's id and fullPath.
+// playback:trackChanged sends the shared LocatedTrack: the keys and handle of the track row of
+// playback.getCurrentTrack, plus the playlist location when the track has one, and none of the
+// old payload's id and fullPath.
 async function runTrackEventCases(bridge, recorder, fixtures) {
     await bridge.invoke("playback.stop", {});
     await sleep(300);
@@ -2366,9 +2367,10 @@ async function runTrackEventCases(bridge, recorder, fixtures) {
         const event = received.find((e) => e.name === "playback:trackChanged")?.payload ?? null;
         const current = await bridge.invoke("playback.getCurrentTrack", {});
         const row = current?.track ?? null;
-        const keys = (o) => Object.keys(o ?? {}).sort().join(",");
+        const location = new Set(["playlist", "playlistGuid", "index"]);
+        const keys = (o) => Object.keys(o ?? {}).filter((key) => !location.has(key)).sort().join(",");
         recorder.assertCase(
-            "AV-43 playback:trackChanged sends the track as playback.getCurrentTrack answers it: the same keys and handle, with no id or fullPath",
+            "AV-43 playback:trackChanged sends the track as playback.getCurrentTrack answers it, plus its playlist location: the same keys and handle, with no id or fullPath",
             event !== null &&
                 row !== null &&
                 keys(event) === keys(row) &&
@@ -2378,7 +2380,7 @@ async function runTrackEventCases(bridge, recorder, fixtures) {
                 !("id" in event) &&
                 !("fullPath" in event),
             { eventKeys: keys(event), rowKeys: keys(row), eventHandle: event?.handle, rowHandle: row?.handle },
-            { eventKeys: "the keys of getCurrentTrack().track", handle: "equal", absent: ["id", "fullPath"] },
+            { eventKeys: "the keys of getCurrentTrack().track, besides playlist, playlistGuid and index", handle: "equal", absent: ["id", "fullPath"] },
         );
     } finally {
         await collector.stop();
