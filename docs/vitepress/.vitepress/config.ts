@@ -1,5 +1,7 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig, type DefaultTheme, type HeadConfig } from 'vitepress'
 import { writeRedirectPages } from './published-urls.mjs'
+import { readTypePages, signatureLinks } from './signature-links.mjs'
 
 // Public origin for GitHub Pages under /foo_ui_webview2/
 const SITE_URL = 'https://nereafantasia.github.io/foo_ui_webview2/'
@@ -67,7 +69,7 @@ const englishNav: DefaultTheme.NavItem[] = [
   { text: 'Reference', link: '/reference/types' },
   { text: 'MCP', link: '/mcp/overview' },
   {
-    text: 'v2.3.0',
+    text: 'v2.4.0',
     items: [{ text: 'Changelog', link: '/changelog' }],
   },
 ]
@@ -82,7 +84,7 @@ const chineseNav: DefaultTheme.NavItem[] = [
   { text: '参考', link: '/reference/types' },
   { text: 'MCP', link: '/mcp/overview' },
   {
-    text: 'v2.3.0',
+    text: 'v2.4.0',
     items: [{ text: '更新日志', link: '/changelog' }],
   },
 ]
@@ -162,6 +164,7 @@ const englishSidebar: DefaultTheme.Sidebar = {
       collapsed: false,
       items: [
         { text: 'fb.clipboard Clipboard', link: '/sdk/clipboard' },
+        { text: 'fb.credential Credentials', link: '/sdk/credential' },
         { text: 'fb.dialog Dialogs', link: '/sdk/dialog' },
         { text: 'fb.file File System', link: '/sdk/file' },
         { text: 'fb.http HTTP', link: '/sdk/http' },
@@ -256,6 +259,7 @@ const englishSidebar: DefaultTheme.Sidebar = {
         { text: 'Dialog', link: '/api/dialog' },
         { text: 'Shell', link: '/api/shell' },
         { text: 'HTTP', link: '/api/http' },
+        { text: 'Credential', link: '/api/credential' },
         { text: 'UI', link: '/api/ui' },
         { text: 'Keyboard', link: '/api/keyboard' },
         { text: 'Drag and Drop', link: '/api/dnd' },
@@ -393,6 +397,7 @@ const chineseSidebar: DefaultTheme.Sidebar = {
       collapsed: false,
       items: [
         { text: 'fb.clipboard 剪贴板', link: '/sdk/clipboard' },
+        { text: 'fb.credential 凭据', link: '/sdk/credential' },
         { text: 'fb.dialog 对话框', link: '/sdk/dialog' },
         { text: 'fb.file 文件系统', link: '/sdk/file' },
         { text: 'fb.http HTTP 请求', link: '/sdk/http' },
@@ -487,6 +492,7 @@ const chineseSidebar: DefaultTheme.Sidebar = {
         { text: 'Dialog 对话框', link: '/api/dialog' },
         { text: 'Shell 系统外壳', link: '/api/shell' },
         { text: 'HTTP 网络请求', link: '/api/http' },
+        { text: 'Credential 凭据', link: '/api/credential' },
         { text: 'UI 界面', link: '/api/ui' },
         { text: 'Keyboard 键盘', link: '/api/keyboard' },
         { text: 'DnD 拖放', link: '/api/dnd' },
@@ -709,6 +715,12 @@ export default defineConfig({
     theme: {
       light: 'github-light',
       dark: 'github-dark',
+    },
+    config(md) {
+      signatureLinks(md, {
+        pages: readTypePages(fileURLToPath(new URL('../public/sdk-reference', import.meta.url))),
+        base: `${SITE_BASE}sdk-reference/`,
+      })
     },
   },
 

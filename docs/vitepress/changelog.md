@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.4.0 (Unreleased)
+## v2.4.0 (2026-12-25)
 
 ### New features
 
