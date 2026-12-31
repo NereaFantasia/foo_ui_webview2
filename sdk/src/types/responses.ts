@@ -39,7 +39,7 @@ import type {
     LibraryBrowseTreeSuccess,
 } from './generated/responses.js';
 import type {
-    AudioGenerateFullWaveformParams, HttpGetParams, LyricsGetParams, LyricsSaveParams, PlaylistInsertTracksParams,
+    AudioGenerateFullWaveformParams, HttpGetParams, LyricsGetParams, LyricsSaveParams, MenuShowParams, PlaylistInsertTracksParams,
     ShellExecParams, ShellSpawnParams, WindowSetPopupBehaviorParams,
 } from './generated/params.js';
 import type { SpectrumChannels, SpectrumOutput, SpectrumScale } from './overrides/audio.js';
@@ -1311,6 +1311,12 @@ export interface MenuPopupOptions {
      *   window hosting the menu DOM.
      */
     windowModel?: 'fullscreen' | 'contentSized';
+
+    /**
+     * Prefer the same side at every submenu level. A submenu that does not fit
+     * opens on the opposite side. The default `'auto'` lets the host choose.
+     */
+    submenuSide?: MenuShowParams['submenuSide'];
 
     /**
      * Frontend style takeover. The CSS string (at most 256 KiB) is injected into

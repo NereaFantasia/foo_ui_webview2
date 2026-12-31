@@ -45,6 +45,7 @@ function buildShowPayload(
     const payload: MenuShowPayload = withPosition({ items }, position);
     if (!opts) return payload;
     if (opts.windowModel !== undefined) payload.windowModel = opts.windowModel;
+    if (opts.submenuSide !== undefined) payload.submenuSide = opts.submenuSide;
     if (opts.css !== undefined) payload.css = opts.css;
     if (opts.cssReplace !== undefined) payload.cssReplace = opts.cssReplace;
     if (opts.backdrop !== undefined) payload.backdrop = opts.backdrop;

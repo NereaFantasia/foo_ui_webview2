@@ -4,6 +4,7 @@
 #include "window/MainWindow.h"
 #include "window/WindowChromeTrace.h"
 #include <sstream>
+#include <utility>
 #include "window/TaskbarTrayContracts.h"
 #include "utils/IconLoader.h"
 #include "api/BridgeCore.h"
@@ -13,6 +14,11 @@
 #include "prefs/PreferencesPage.h"
 #include <shellapi.h>
 #include <foobar2000/SDK/playback_control.h>
+#include <foobar2000/SDK/play_callback.h>
+#include <foobar2000/SDK/playlist.h>
+#include <foobar2000/SDK/output.h>
+#include <foobar2000/SDK/timer.h>
+#include <foobar2000/SDK/threadsLite.h>
 #include <foobar2000/SDK/core_api.h>
 #include <foobar2000/SDK/menu_helpers.h>  // standard_commands::run_main / guid_main_exit
 #include <algorithm>
@@ -46,17 +52,17 @@ const char* DetectImageMime(const uint8_t* d, size_t n) {
     return "image/jpeg";
 }
 
-// Build a small data: URL for the current track's FRONT cover, or "" on miss.
-// Opening the menu must never trigger a synchronous artwork read from disk.
-std::string BuildCurrentCoverDataUrl(int maxSize) {
+// 缓存未命中时等加载通知，托盘菜单不自行读盘
+album_art_data::ptr ReadCurrentCover() {
     try {
-        album_art_data::ptr data = now_playing_album_art_notify_manager::get()->current();
-        if (!data.is_valid() || data->get_size() == 0) {
-            return std::string();
-        }
-        const uint8_t* src = static_cast<const uint8_t*>(data->data());
-        const size_t srcLen = data->get_size();
+        auto data = now_playing_album_art_notify_manager::get()->current();
+        if (data.is_valid() && data->get_size()) return data;
+    } catch (...) {}
+    return {};
+}
 
+std::string EncodeCoverDataUrl(const uint8_t* src, size_t srcLen, int maxSize) {
+    try {
         int outW = 0, outH = 0;
         const char* outMime = "image/jpeg";
         constexpr size_t kCoverByteCap = 256 * 1024;
@@ -107,32 +113,39 @@ bool FormatCurrentTitleArtist(std::string& title, std::string& artist) {
     }
 }
 
-// Now-playing smart fallback (generic; any frontend). For each nowplaying item,
-// fill any field the frontend left empty from the current track (frontend-first).
-// cover is webview-only; the native degrade fills text (title/artist) only.
+// 首次打开同步填图。保留缓存对象，注册通知后补读时可跳过重复编码
+struct OpeningCover {
+    album_art_data::ptr data;
+    std::optional<std::string> url;
+};
+
 void AutoFillNowPlaying(std::vector<TrayMenuItem>& items, const TrayMenuConfig& config,
-                        std::optional<std::string>& cover) {
+                        OpeningCover& cover) {
     const bool autoOn = config.autoNowPlaying;
     const bool includeCover = config.render == TrayMenuRender::WebView;
     if (!autoOn) return;
     for (auto& it : items) {
         if (it.type == "nowplaying") {
-            const bool fillTitle = taskbar_tray_contracts::TrayShouldAutoFillField(autoOn, !it.title.empty());
-            const bool fillSub   = taskbar_tray_contracts::TrayShouldAutoFillField(autoOn, !it.subtitle.empty());
-            if (fillTitle || fillSub) {
+            const auto fields = TrayHostSnapshot::FieldsOf(it, autoOn);
+            if (fields & TrayHostSnapshot::Text) {
                 std::string title, artist;
                 if (FormatCurrentTitleArtist(title, artist)) {
-                    if (fillTitle) it.title = title;
-                    if (fillSub)   it.subtitle = artist;
+                    if (fields & TrayHostSnapshot::Title) it.title = title;
+                    if (fields & TrayHostSnapshot::Subtitle) it.subtitle = artist;
                 }
             }
-            if (includeCover &&
-                taskbar_tray_contracts::TrayShouldAutoFillField(autoOn, !it.cover.empty())) {
-                if (!cover) cover = BuildCurrentCoverDataUrl(config.nowPlayingCoverSize);
-                if (!cover->empty()) it.cover = *cover;
+            if (includeCover && (fields & TrayHostSnapshot::Cover)) {
+                if (!cover.url) {
+                    cover.data = ReadCurrentCover();
+                    cover.url = cover.data.is_valid()
+                        ? EncodeCoverDataUrl(static_cast<const uint8_t*>(cover.data->data()),
+                                             cover.data->get_size(), config.nowPlayingCoverSize)
+                        : std::string();
+                }
+                if (!cover.url->empty()) it.cover = *cover.url;
             }
         }
-        if (!it.submenu.empty()) AutoFillNowPlaying(it.submenu, config, cover);
+        if (it.type == "submenu" && !it.submenu.empty()) AutoFillNowPlaying(it.submenu, config, cover);
     }
 }
 
@@ -263,6 +276,10 @@ void TrayIcon::RecreateAfterShellRestart() {
 }
 
 void TrayIcon::Destroy() {
+    if (m_hwnd) {
+        auto& overlay = MenuOverlayHost::GetInstance();
+        if (overlay.IsActiveTrayMenu(overlay.CurrentMenuId())) overlay.Hide("destroy");
+    }
     m_clickPolicy.Destroyed();
     m_clickAction = "event";
     m_doubleClickAction = "followClick";
@@ -572,7 +589,13 @@ json TrayItemToMenuJson(const TrayMenuItem& m, const char* zone = nullptr) {
     json j;
     j["label"] = m.label;
     if (m.shortcut) j["shortcut"] = *m.shortcut;
-    j["enabled"] = m.enabled;
+    // 建表时分别记录原始授权与设备限制，页面只收到合并后的 enabled
+    j["enabled"] = m.enabled || m.volumeBlocked;
+    if (m.volumeBlocked) j["_volumeBlocked"] = true;
+    // 普通项与 checkbox 发到页面时都省略 type，须按原类型判断
+    if (m.keepOpen.value_or(false) && menu_action::IsNormalLeaf(m.type, !m.submenu.empty())) {
+        j["_keepOpen"] = true;
+    }
     // Preserve checkable field existence (including checked:false) for ARIA
     // menuitemcheckbox mapping in the overlay.
     if (m.checkable || m.checked || m.type == "checkbox") j["checked"] = m.checked;
@@ -634,7 +657,7 @@ json TrayItemToMenuJson(const TrayMenuItem& m, const char* zone = nullptr) {
         j["_builtinAction"] = *actionFields.builtin;
         j["_builtinArg"] = actionFields.arg;
     }
-    // Host state applied at open time; the renderer writes it to data-state.
+    // 页面用 data-state 暴露当前状态
     if (!m.activeState.empty()) j["state"] = m.activeState;
 
     if (m.type == "submenu" && !m.submenu.empty()) {
@@ -701,19 +724,223 @@ void RestoreMainWindowNatively() {
     }
 }
 
+bool DeviceControlsVolume(const playback_control::ptr& pc) {
+    playback_control_v3::ptr v3;
+    return pc->service_query_t(v3) && v3->custom_volume_is_active();
+}
+
 TrayHostSnapshot ReadTrayHostSnapshot() {
     TrayHostSnapshot host;
     try {
         auto pc = playback_control::get();
         host.playback = pc->is_paused() ? "paused" : pc->is_playing() ? "playing" : "stopped";
+        host.customVolume = DeviceControlsVolume(pc);
         host.volumeDb = pc->get_volume();
         host.muted = pc->is_muted();
-        playback_control_v3::ptr v3;
-        host.customVolume = pc->service_query_t(v3) && v3->custom_volume_is_active();
         host.orderIndex = static_cast<int>(playlist_manager::get()->playback_order_get_active());
     } catch (...) {}
     return host;
 }
+
+class TrayMenuSession final : public std::enable_shared_from_this<TrayMenuSession> {
+    static constexpr unsigned kVolumeFields = TrayHostSnapshot::Mute | TrayHostSnapshot::Volume;
+
+public:
+    TrayMenuSession(int coverSize, album_art_data::ptr openingArt)
+        : coverSize_(coverSize), coverData_(std::move(openingArt)) {}
+
+    void Start(const std::string& menuId, TrayHostRows bindings) {
+        auto& overlay = MenuOverlayHost::GetInstance();
+        if (!overlay.IsActiveTrayMenu(menuId) || !bindings.Bind(overlay.GetMenuStateJson())) return;
+        menuId_ = menuId;
+        rows_ = std::move(bindings.rows);
+        watched_ = bindings.fields;
+        unsigned flags = 0;
+        if (bindings.fields & TrayHostSnapshot::Playback) {
+            flags |= play_callback::flag_on_playback_starting | play_callback::flag_on_playback_pause;
+        }
+        if (bindings.fields & (TrayHostSnapshot::Playback | TrayHostSnapshot::NowPlaying)) {
+            flags |= play_callback::flag_on_playback_new_track | play_callback::flag_on_playback_stop;
+        }
+        if (bindings.fields & TrayHostSnapshot::NowPlaying) {
+            flags |= play_callback::flag_on_playback_edited | play_callback::flag_on_playback_dynamic_info_track;
+        }
+        if (bindings.fields & kVolumeFields) flags |= play_callback::flag_on_volume_change;
+        if (flags) playback_.emplace(*this, flags);
+        if (bindings.fields & TrayHostSnapshot::Cover) artwork_.emplace(weak_from_this());
+        if (bindings.fields & TrayHostSnapshot::Order) order_.emplace(*this);
+        if (bindings.fields & TrayHostSnapshot::Volume) {
+            if (auto output = output_manager_v2::tryGet(); output.is_valid()) {
+                output_ = output->addCallback([weak = weak_from_this()] {
+                    fb2k::inMainThread([weak] {
+                        if (auto session = weak.lock()) session->Schedule(kVolumeFields);
+                    });
+                });
+            }
+        }
+        // 建窗和注册之间也可能切换播放状态
+        Refresh(bindings.fields);
+    }
+
+    void Stop() {
+        menuId_.clear();
+        timer_.release();
+        covers_.Replace(false);
+        coverData_.reset();
+        artwork_.reset();
+        output_.release();
+        order_.reset();
+        playback_.reset();
+    }
+
+private:
+    struct Playback final : play_callback_impl_base {
+        Playback(TrayMenuSession& owner, unsigned flags) : play_callback_impl_base(flags), session(owner) {}
+        void on_playback_starting(play_control::t_track_command, bool) noexcept override { Changed(); }
+        void on_playback_new_track(metadb_handle_ptr) noexcept override { session.ChangeTrack(false); }
+        void on_playback_edited(metadb_handle_ptr) noexcept override { session.Schedule(TrayHostSnapshot::NowPlaying); }
+        void on_playback_dynamic_info_track(const file_info&) noexcept override {
+            session.Schedule(TrayHostSnapshot::NowPlaying);
+        }
+        void on_playback_pause(bool) noexcept override { Changed(); }
+        void on_playback_stop(play_control::t_stop_reason reason) noexcept override {
+            if (reason == play_control::stop_reason_shutting_down) {
+                session.covers_.Replace(false);
+                return;
+            }
+            session.ChangeTrack(reason == play_control::stop_reason_starting_another);
+        }
+        void on_volume_change(float) noexcept override { session.Schedule(kVolumeFields); }
+        void Changed() noexcept { session.Schedule(TrayHostSnapshot::Playback); }
+        TrayMenuSession& session;
+    };
+    struct Artwork final : now_playing_album_art_notify {
+        explicit Artwork(std::weak_ptr<TrayMenuSession> owner) : session(std::move(owner)) {
+            manager->add(this);
+        }
+        ~Artwork() { manager->remove(this); }
+
+        void on_album_art(album_art_data::ptr) noexcept override {
+            // 通知没有曲目标识，回到主线程后再读当前曲目的缓存
+            try {
+                fb2k::inMainThread([weak = session] {
+                    if (auto owner = weak.lock()) owner->Schedule(TrayHostSnapshot::Cover);
+                });
+            } catch (...) {}
+        }
+
+        now_playing_album_art_notify_manager::ptr manager = now_playing_album_art_notify_manager::get();
+        const std::weak_ptr<TrayMenuSession> session;
+    };
+    struct Order final : playlist_callback_impl_base {
+        explicit Order(TrayMenuSession& owner)
+            : playlist_callback_impl_base(flag_on_playback_order_changed), session(owner) {}
+        void on_playback_order_changed(t_size) noexcept override { session.Schedule(TrayHostSnapshot::Order); }
+        TrayMenuSession& session;
+    };
+
+    void ChangeTrack(bool switching) noexcept {
+        // 在合并通知的计时器到期前，旧封面的编码也可能完成
+        covers_.Replace(false);
+        coverData_.reset();
+        // starting_another 到新曲确认之间保留原有图文，忽略上一首迟到的通知
+        switching_ = switching;
+        dirty_ &= ~TrayHostSnapshot::NowPlaying;
+        Schedule(TrayHostSnapshot::Playback | TrayHostSnapshot::NowPlaying);
+    }
+
+    void Schedule(unsigned fields) noexcept {
+        // SDK 禁止在播放回调中读取 playback_control。首个通知安排刷新，后续通知不延长等待
+        fields &= watched_;
+        if (switching_) fields &= ~TrayHostSnapshot::NowPlaying;
+        if (menuId_.empty() || !fields) return;
+        dirty_ |= fields;
+        if (timer_.is_valid()) return;
+        try {
+            timer_ = fb2k::registerTimer(0.016, [weak = weak_from_this()] {
+                if (auto session = weak.lock(); session && session->timer_.is_valid()) {
+                    // 计时器持有正在执行的回调，等回调返回再释放
+                    const auto timer = std::move(session->timer_);
+                    session->Refresh(std::exchange(session->dirty_, 0u));
+                }
+            });
+        } catch (...) {}
+    }
+
+    void Refresh(unsigned fields) {
+        auto& overlay = MenuOverlayHost::GetInstance();
+        if (!overlay.IsActiveTrayMenu(menuId_) || core_api::is_shutting_down()) return;
+        auto snapshot = ReadTrayHostSnapshot();
+        if (fields & TrayHostSnapshot::Text) FormatCurrentTitleArtist(snapshot.title, snapshot.subtitle);
+        if (fields & TrayHostSnapshot::Cover) {
+            auto data = snapshot.playback == "stopped" ? album_art_data::ptr{} : ReadCurrentCover();
+            if (coverData_ && album_art_data::equals(*coverData_, data)) {
+                fields &= ~TrayHostSnapshot::Cover;
+            } else {
+                coverData_ = std::move(data);
+                covers_.Replace(coverData_->is_valid());
+            }
+        }
+        // 新图编码期间先清掉旧图，无图时保留占位
+        Apply(fields, snapshot);
+        if (fields & TrayHostSnapshot::Cover) StartCoverEncoding();
+    }
+
+    void Apply(unsigned fields, const TrayHostSnapshot& snapshot) const {
+        std::unordered_map<std::string, json> updates;
+        for (const auto& row : rows_) {
+            if (const auto changed = row.fields & fields) {
+                updates.emplace(row.token, TrayHostRowUpdate(row.source, snapshot, changed));
+            }
+        }
+        MenuOverlayHost::GetInstance().ApplyTrayUpdates(menuId_, updates);
+    }
+
+    void StartCoverEncoding() {
+        const auto request = covers_.Begin();
+        if (!request) return;
+        try {
+            const auto* src = static_cast<const uint8_t*>((*coverData_)->data());
+            std::vector<uint8_t> bytes(src, src + (*coverData_)->get_size());
+            fb2k::inCpuWorkerThread([weak = weak_from_this(), id = *request,
+                                     size = coverSize_, bytes = std::move(bytes)] {
+                if (weak.expired()) return;
+                auto url = EncodeCoverDataUrl(bytes.data(), bytes.size(), size);
+                if (weak.expired() || core_api::is_shutting_down()) return;
+                fb2k::inMainThread([weak, id, url = std::move(url)]() mutable {
+                    if (auto session = weak.lock()) session->FinishCoverEncoding(id, std::move(url));
+                });
+            });
+        } catch (...) {
+            covers_.Finish(*request);
+        }
+    }
+
+    void FinishCoverEncoding(uint64_t id, std::string url) {
+        if (core_api::is_shutting_down() || !MenuOverlayHost::GetInstance().IsActiveTrayMenu(menuId_)) return;
+        if (covers_.Finish(id)) {
+            TrayHostSnapshot snapshot;
+            snapshot.cover = std::move(url);
+            Apply(TrayHostSnapshot::Cover, snapshot);
+        }
+        StartCoverEncoding();
+    }
+
+    std::string menuId_;
+    unsigned watched_ = 0;
+    unsigned dirty_ = 0;
+    bool switching_ = false;
+    const int coverSize_;
+    // 未读过新曲缓存时，即使首次读到空指针也要清除上一首的封面
+    std::optional<album_art_data::ptr> coverData_;
+    TrayCoverRequests covers_;
+    std::vector<TrayHostRows::Row> rows_;
+    std::optional<Playback> playback_;
+    std::optional<Artwork> artwork_;
+    std::optional<Order> order_;
+    service_ptr output_;
+    fb2k::objRef timer_;
+};
 }  // namespace
 
 std::vector<TrayMenuItem> TrayIcon::ComposeMenu() const {
@@ -790,8 +1017,9 @@ void TrayIcon::RouteValueChanged(const menu_action::ResolvedAction& action, int 
         normalized.builtin == menu_action::Builtin::SetVolume) {
         try {
             const auto scale = static_cast<menu_action::VolumeScale>(normalized.arg);
-            playback_control::get()->set_volume(
-                static_cast<float>(TrayVolumeDbFromPosition(value, scale)));
+            // 设备切换可能早于下一次菜单刷新
+            auto pc = playback_control::get();
+            if (!DeviceControlsVolume(pc)) pc->set_volume(static_cast<float>(TrayVolumeDbFromPosition(value, scale)));
         } catch (...) {}
         return;
     }
@@ -825,8 +1053,14 @@ void TrayIcon::ShowContextMenu() {
     // cover auto-fill is webview-only; the native degrade fills text (title/artist) only.
     // Apply on effective zones first so flat/zones/native share one filled source.
     const bool webview = m_menuConfig.render == TrayMenuRender::WebView;
+    TrayHostRows bindings(m_menuConfig.autoNowPlaying);
+    if (webview) {
+        bindings.Capture(effective.top);
+        bindings.Capture(effective.playback);
+        bindings.Capture(effective.bottom);
+    }
     // Share one lookup and WIC conversion across all zones and submenus, including a cache miss.
-    std::optional<std::string> cover;
+    OpeningCover cover;
     AutoFillNowPlaying(effective.top, m_menuConfig, cover);
     AutoFillNowPlaying(effective.playback, m_menuConfig, cover);
     AutoFillNowPlaying(effective.bottom, m_menuConfig, cover);
@@ -836,8 +1070,6 @@ void TrayIcon::ShowContextMenu() {
     ApplyTrayHostState(effective.top, host);
     ApplyTrayHostState(effective.playback, host);
     ApplyTrayHostState(effective.bottom, host);
-
-    std::vector<TrayMenuItem> composed = FlattenEffectiveZones(effective);
 
     // render:'webview': drive the self-drawn overlay instead of
     // TrackPopupMenu. Selection routes back through tray:menuItemClicked via the
@@ -855,6 +1087,7 @@ void TrayIcon::ShowContextMenu() {
 
         MenuShowOptions opts{};
         opts.windowModel = MenuWindowModel::ContentSized;
+        opts.submenuSide = m_menuConfig.submenuSide;
         opts.overlayModel = useZones ? MenuOverlayModel::TrayZones : MenuOverlayModel::LegacyItems;
         opts.css = m_menuConfig.css;
         opts.cssReplace = m_menuConfig.cssReplace;
@@ -862,12 +1095,18 @@ void TrayIcon::ShowContextMenu() {
         opts.backdropDarkMode = m_menuConfig.backdropDarkMode;
         opts.closeAnimationMs = m_menuConfig.closeAnimationMs;
 
-        MenuOverlayHost::GetInstance().Show(
+        std::shared_ptr<TrayMenuSession> session;
+        MenuOverlayHost::DismissSink dismiss;
+        if (!bindings.rows.empty()) {
+            session = std::make_shared<TrayMenuSession>(m_menuConfig.nowPlayingCoverSize, std::move(cover.data));
+            dismiss = [session](const std::string&) { session->Stop(); };
+        }
+        const auto menuId = MenuOverlayHost::GetInstance().Show(
             payload, pt.x, pt.y,
             [this](const menu_action::ResolvedAction& action) {
                 try { RouteResolvedAction(action); } catch (...) {}
             },
-            nullptr,
+            std::move(dismiss),
             opts,
             // value sink: rich items (rating/slider/segmented) report value WITHOUT
             // closing. MenuOverlayHost resolves the opaque token to the item's
@@ -875,6 +1114,7 @@ void TrayIcon::ShowContextMenu() {
             [this](const menu_action::ResolvedAction& action, int value) {
                 try { RouteValueChanged(action, value); } catch (...) {}
             });
+        if (session) session->Start(menuId, std::move(bindings));
         return;
     }
 
@@ -885,6 +1125,7 @@ void TrayIcon::ShowContextMenu() {
     // trailing PostMessage(WM_NULL) is the documented MSDN workaround.
     m_menuIdMap.clear();
     m_menuValueMap.clear();
+    std::vector<TrayMenuItem> composed = FlattenEffectiveZones(effective);
     int cmdId = 1;
     HMENU hMenu = BuildMenu(composed, cmdId);
 

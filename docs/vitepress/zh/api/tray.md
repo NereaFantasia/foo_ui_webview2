@@ -114,13 +114,14 @@ fb2k.on('playback:trackChanged', async (track) => {
 | `items[].enabled` | `boolean` | 否 | 菜单项是否处于启用可交互状态。默认 `true`。 |
 | `items[].visible` | `boolean` | 否 | 菜单项是否可见。默认 `true`。 |
 | `items[].checked` | `boolean` | 否 | 菜单项勾选状态（传入该属性包括 false 将使菜单项转为可勾选模式，webview 后端映射为 menuitemcheckbox 并支持通过 getMenuItems 读取；缺省时表示不可勾选普通菜单项） |
+| `items[].keepOpen` | `boolean` | 否 | 自绘托盘菜单中设为 `true` 后，每次激活都执行原动作，菜单和已展开的子菜单保持打开。默认为 `false`。仅适用于 `normal` 叶子项，包括带 `checked` 的普通项。用于其他项时整次调用以 `INVALID_PARAMS` 失败。原生菜单忽略此字段 |
 | `items[].icon` | `string` | 否 | 保留字段（双后端均不绘制，图标定义请使用 iconSvg） |
 | `items[].iconSvg` | `TrayIconSvg` | 否 | 菜单项前置矢量图标（仅 webview 后端绘制；同一层级内只要有一项配置了图标，同级全部 normal 与 submenu 项均会自动对齐预留图标列宽度） |
 | `items[].iconSvg.viewBox` | `string` | 是 | SVG viewBox 视口属性 |
 | `items[].iconSvg.content` | `string` | 是 | SVG 内部矢量图形标记（例如 <path d="..."/>） |
-| `items[].cover` | `string` | 否 | nowplaying 正在播放卡片封面（支持 data: URL、http(s):// 链接或原始 Base64 JPEG；开启 config.autoNowPlaying 时缺省将自动拉取当前曲目前置封面；仅 webview 后端生效） |
-| `items[].title` | `string` | 否 | nowplaying 正在播放卡片主标题（通常为曲目名称；缺省时回退使用 label） |
-| `items[].subtitle` | `string` | 否 | nowplaying 正在播放卡片副标题（通常为艺术家或专辑信息） |
+| `items[].cover` | `string` | 否 | 自绘菜单中 `nowplaying` 行的封面。支持图片数据 URL、HTTP 或 HTTPS 链接、Base64 编码的 JPEG。启用 `config.autoNowPlaying` 且此项留空时，宿主只从内存缓存读取当前曲目的正面封面。加载期间或无图时显示占位 |
+| `items[].title` | `string` | 否 | `nowplaying` 行的主标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲名。没有标题时显示 `label` |
+| `items[].subtitle` | `string` | 否 | `nowplaying` 行的副标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲目的艺术家。没有艺术家信息时隐藏副标题 |
 | `items[].value` | `integer` | 否 | 控件当前数值（rating 支持 0 至 max 星；slider 支持 min 至 max 范围内的数值，超出范围自动夹取；segmented 为当前选中分段索引；仅在此三类控件上生效并回传） |
 | `items[].min` | `integer` | 否 | slider 滑块数值下限（若大于 max 将自动与 max 互换） |
 | `items[].max` | `integer` | 否 | slider 滑块数值上限；用于 rating 时为星的个数（1 至 10，缺省为 5，超出范围时整次调用失败） |
@@ -134,18 +135,19 @@ fb2k.on('playback:trackChanged', async (track) => {
 | `items[].segments[].enabled` | `boolean` | 否 | 分段是否可用（为 false 时置灰且不可点击）。默认 `true`。 |
 | `items[].submenu` | `TrayMenuItem[]` | 否 | submenu 子菜单包含的子菜单项列表 |
 | `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | 否 | 声明由宿主原生直接执行的播放命令（支持在主页面挂起、最小化或锁屏状态下稳定响应；配置后点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，且不能与 playbackOrder 同时出现） |
-| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 否 | 声明由宿主原生切换的播放顺序（菜单打开时宿主按当前生效的顺序勾选对应项并覆盖 checked；点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，否则整次调用失败） |
-| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 否 | 该行跟随的宿主状态（各状态下的外观由 states 给出；宿主在每次打开菜单时读取状态，页面挂起期间同样准确；仅允许用于 normal、checkbox 与 submenu 行） |
-| `items[].states` | `Record<string, TrayStateLook>` | 否 | 按 hostState 的状态给出的外观（playback 为 playing、paused、stopped；mute 为 muted、unmuted；playbackOrder 为各播放顺序名；状态缺项或当前为第三方播放顺序时沿用该行自身的 label 与 iconSvg；webview 后端还会把当前状态名写入该行的 data-state 属性；键不属于对应状态集合或未给 hostState 时整次调用失败） |
-| `items[].bind` | `"volume"` | 否 | 设为 'volume' 时把 slider 绑定到播放音量（宿主在菜单打开时填入 value，每次变更由宿主直接设置音量且不触发 tray:menuItemClicked；量程固定为 0 至 100，min 与 max 须省略或与之相同；输出设备使用自身音量控制时该行置灰） |
+| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 否 | 选中时由宿主切换播放顺序，不触发 `tray:menuItemClicked`。菜单打开时，当前播放顺序决定勾选状态，覆盖 `checked`。自绘菜单在打开期间持续更新勾选状态。使用第三方播放顺序时，内置顺序均不勾选。仅适用于 `normal` 叶子项，用于其他项时整次调用失败 |
+| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 否 | 指定该行跟随的宿主状态，各状态的外观由 `states` 定义。宿主在菜单打开时读取状态，自绘菜单在打开期间持续更新，即使主页面已挂起。仅适用于 `normal`、`checkbox` 与 `submenu` 行 |
+| `items[].states` | `Record<string, TrayStateLook>` | 否 | 为 `hostState` 指定外观。`playback` 可取 `playing`、`paused`、`stopped`，`mute` 可取 `muted`、`unmuted`，`playbackOrder` 可取内置播放顺序名。缺少对应外观时沿用该行原有的 `label` 与 `iconSvg`。自绘菜单把当前状态名写入 `data-state`。使用第三方播放顺序时，顺序行恢复原有图文并移除该属性。键名无效或未指定 `hostState` 时整次调用失败 |
+| `items[].bind` | `"volume"` | 否 | 将 `slider` 绑定到播放音量。宿主在菜单打开时填入 `value`，自绘菜单在拖动期间暂停同步，松手时按最终位置设置音量。调节音量不触发 `tray:menuItemClicked`。量程固定为 0 至 100，`min` 与 `max` 须省略或与之相同。输出设备接管音量或 `enabled` 为 `false` 时禁用滑块 |
 | `items[].volumeScale` | `"linear" \| "db" \| "perceptual"` | 否 | 已绑定音量的滑块位置 p（0 至 100）与分贝的换算方式（位置 0 始终为静音即 −100 dB；linear 为缺省值，即 20·log10(p / 100)，与 playback.setVolume 一致；db 为 p − 100；perceptual 为 50·log10(0.0099·p + 0.01)；未给 bind 时传入则整次调用失败） |
 | `config` | `TrayMenuConfig` | 否 | 待更新的托盘菜单全局配置选项 |
 | `config.showPlaybackControls` | `boolean` | 否 | 是否在 playback 分区自动注入上一首、播放/暂停、下一首与停止等原生播放控制项（缺省为 true） |
 | `config.showSystemItems` | `boolean` | 否 | 是否在 bottom 分区自动注入显示主窗口与退出等原生系统控制项（支持在页面深度挂起状态下可靠响应；缺省为 true） |
 | `config.customPosition` | `"top" \| "playback" \| "bottom"` | 否 | setContextMenu 默认写入的目标菜单分区（缺省为 top） |
 | `config.render` | `"native" \| "webview"` | 否 | 菜单渲染后端（native 为 Win32 原生菜单；webview 为基于 WebView2 的自绘现代浮层，支持富控件与自定义 CSS 样式；缺省为 native） |
-| `config.autoNowPlaying` | `boolean` | 否 | 打开菜单时用当前播放曲目填充 `nowplaying` 行留空的封面、标题和副标题。调用方提供的内容优先。只有自绘菜单填充封面，且只读内存缓存。初始关闭 |
+| `config.autoNowPlaying` | `boolean` | 否 | 按当前曲目填充 `nowplaying` 行留空的 `title`、`subtitle` 和 `cover`。自绘菜单在打开期间持续更新这些字段，停止播放时清空。已填写的非空值保持不变。原生菜单仅在打开时填充文字。初始关闭 |
 | `config.nowPlayingCoverSize` | `integer` | 否 | 自绘托盘菜单中 `autoNowPlaying` 自动填充的封面最长边，单位为物理像素，初值 64。省略时保留当前设置，小图不放大。取值 `1` 到 `256`（含端点）。 |
+| `config.submenuSide` | `"auto" \| "left" \| "right"` | 否 | 自绘托盘菜单各级子菜单共用的优先展开方向。首选侧空间不足时改向另一侧展开。初值 `auto` 由宿主决定方向，省略时保留当前设置。原生菜单忽略此项 |
 | `config.css` | `string` | 否 | 注入 webview 自绘菜单的自定义 CSS 样式代码（叠加在内置样式之上，可通过 .fb-menu、.fb-item、.fb-sep 等稳定类名定制视觉样式） |
 | `config.cssReplace` | `boolean` | 否 | 是否完全停用内置 CSS 样式（仅保留受保护的 DOM 结构层与用户自定义 css 规则；仅 webview 后端生效；缺省为 false） |
 | `config.backdrop` | `"acrylic" \| "mica" \| "mica-alt" \| "none"` | 否 | webview 自绘菜单的 Windows DWM 材质背景效果（acrylic 亚克力、mica、mica-alt 或 none；材质紧贴窗口即时切换，不支持 CSS 透明度渐变过渡；缺省为 acrylic） |
@@ -222,9 +224,9 @@ await fb2k.invoke('tray.setContextMenu', {
 });
 ```
 
-**正在播放自动填充（`autoNowPlaying`）**：启用后，若 `type: 'nowplaying'` 菜单项未显式指定 `title`、`subtitle` 或 `cover`，宿主将在弹出菜单时使用当前曲目信息自动填充；显式传入的字段优先。`title` 采用 `%title%` 模式（缺失时回退为文件名），`subtitle` 采用 `%artist%` 模式，兼容流媒体动态标题。
+启用 `config.autoNowPlaying` 后，`type: 'nowplaying'` 行中留空的 `title`、`subtitle` 和 `cover` 随当前曲目更新，已填写的非空值保持不变。宿主用 `%title%` 取得曲名（缺失时显示文件名），用 `[%artist%]` 取得艺术家。换曲、修改标签或流媒体标题变化时，自绘菜单会更新文字。停止播放时，宿主清空自动填充的字段。标题为空时显示 `label`，副标题为空时隐藏。原生菜单仅在打开时填充文字。
 
-`cover` 自动填充仅适用于 `render: 'webview'`，只读当前播放曲目的内存封面缓存。缓存无图时封面留空，也可以自行传入 `cover`（HTTP、HTTPS 或 data URL，或裸 Base64）。
+自绘菜单（`render: 'webview'`）只从内存缓存读取正面封面。打开菜单时直接显示已缓存的封面。换曲时先清除上一首的封面，待新图加载完成后再显示。加载期间或没有封面时显示占位。
 
 `config.nowPlayingCoverSize` 指定封面最长边的物理像素数，取 1–256 的整数，初值为 64。两种菜单设置方法省略该字段时均保留现值。在 200% 显示缩放下，76 CSS 像素的方形封面至少需要 152 物理像素。该设置控制图片分辨率，显示尺寸仍由 CSS 决定。
 
@@ -353,13 +355,14 @@ await fb2k.invoke('tray.setContextMenu', {
 | `top[].enabled` | `boolean` | 否 | 菜单项是否处于启用可交互状态。默认 `true`。 |
 | `top[].visible` | `boolean` | 否 | 菜单项是否可见。默认 `true`。 |
 | `top[].checked` | `boolean` | 否 | 菜单项勾选状态（传入该属性包括 false 将使菜单项转为可勾选模式，webview 后端映射为 menuitemcheckbox 并支持通过 getMenuItems 读取；缺省时表示不可勾选普通菜单项） |
+| `top[].keepOpen` | `boolean` | 否 | 自绘托盘菜单中设为 `true` 后，每次激活都执行原动作，菜单和已展开的子菜单保持打开。默认为 `false`。仅适用于 `normal` 叶子项，包括带 `checked` 的普通项。用于其他项时整次调用以 `INVALID_PARAMS` 失败。原生菜单忽略此字段 |
 | `top[].icon` | `string` | 否 | 保留字段（双后端均不绘制，图标定义请使用 iconSvg） |
 | `top[].iconSvg` | `TrayIconSvg` | 否 | 菜单项前置矢量图标（仅 webview 后端绘制；同一层级内只要有一项配置了图标，同级全部 normal 与 submenu 项均会自动对齐预留图标列宽度） |
 | `top[].iconSvg.viewBox` | `string` | 是 | SVG viewBox 视口属性 |
 | `top[].iconSvg.content` | `string` | 是 | SVG 内部矢量图形标记（例如 <path d="..."/>） |
-| `top[].cover` | `string` | 否 | nowplaying 正在播放卡片封面（支持 data: URL、http(s):// 链接或原始 Base64 JPEG；开启 config.autoNowPlaying 时缺省将自动拉取当前曲目前置封面；仅 webview 后端生效） |
-| `top[].title` | `string` | 否 | nowplaying 正在播放卡片主标题（通常为曲目名称；缺省时回退使用 label） |
-| `top[].subtitle` | `string` | 否 | nowplaying 正在播放卡片副标题（通常为艺术家或专辑信息） |
+| `top[].cover` | `string` | 否 | 自绘菜单中 `nowplaying` 行的封面。支持图片数据 URL、HTTP 或 HTTPS 链接、Base64 编码的 JPEG。启用 `config.autoNowPlaying` 且此项留空时，宿主只从内存缓存读取当前曲目的正面封面。加载期间或无图时显示占位 |
+| `top[].title` | `string` | 否 | `nowplaying` 行的主标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲名。没有标题时显示 `label` |
+| `top[].subtitle` | `string` | 否 | `nowplaying` 行的副标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲目的艺术家。没有艺术家信息时隐藏副标题 |
 | `top[].value` | `integer` | 否 | 控件当前数值（rating 支持 0 至 max 星；slider 支持 min 至 max 范围内的数值，超出范围自动夹取；segmented 为当前选中分段索引；仅在此三类控件上生效并回传） |
 | `top[].min` | `integer` | 否 | slider 滑块数值下限（若大于 max 将自动与 max 互换） |
 | `top[].max` | `integer` | 否 | slider 滑块数值上限；用于 rating 时为星的个数（1 至 10，缺省为 5，超出范围时整次调用失败） |
@@ -373,10 +376,10 @@ await fb2k.invoke('tray.setContextMenu', {
 | `top[].segments[].enabled` | `boolean` | 否 | 分段是否可用（为 false 时置灰且不可点击）。默认 `true`。 |
 | `top[].submenu` | `TrayMenuItem[]` | 否 | submenu 子菜单包含的子菜单项列表 |
 | `top[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | 否 | 声明由宿主原生直接执行的播放命令（支持在主页面挂起、最小化或锁屏状态下稳定响应；配置后点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，且不能与 playbackOrder 同时出现） |
-| `top[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 否 | 声明由宿主原生切换的播放顺序（菜单打开时宿主按当前生效的顺序勾选对应项并覆盖 checked；点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，否则整次调用失败） |
-| `top[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 否 | 该行跟随的宿主状态（各状态下的外观由 states 给出；宿主在每次打开菜单时读取状态，页面挂起期间同样准确；仅允许用于 normal、checkbox 与 submenu 行） |
-| `top[].states` | `Record<string, TrayStateLook>` | 否 | 按 hostState 的状态给出的外观（playback 为 playing、paused、stopped；mute 为 muted、unmuted；playbackOrder 为各播放顺序名；状态缺项或当前为第三方播放顺序时沿用该行自身的 label 与 iconSvg；webview 后端还会把当前状态名写入该行的 data-state 属性；键不属于对应状态集合或未给 hostState 时整次调用失败） |
-| `top[].bind` | `"volume"` | 否 | 设为 'volume' 时把 slider 绑定到播放音量（宿主在菜单打开时填入 value，每次变更由宿主直接设置音量且不触发 tray:menuItemClicked；量程固定为 0 至 100，min 与 max 须省略或与之相同；输出设备使用自身音量控制时该行置灰） |
+| `top[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 否 | 选中时由宿主切换播放顺序，不触发 `tray:menuItemClicked`。菜单打开时，当前播放顺序决定勾选状态，覆盖 `checked`。自绘菜单在打开期间持续更新勾选状态。使用第三方播放顺序时，内置顺序均不勾选。仅适用于 `normal` 叶子项，用于其他项时整次调用失败 |
+| `top[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 否 | 指定该行跟随的宿主状态，各状态的外观由 `states` 定义。宿主在菜单打开时读取状态，自绘菜单在打开期间持续更新，即使主页面已挂起。仅适用于 `normal`、`checkbox` 与 `submenu` 行 |
+| `top[].states` | `Record<string, TrayStateLook>` | 否 | 为 `hostState` 指定外观。`playback` 可取 `playing`、`paused`、`stopped`，`mute` 可取 `muted`、`unmuted`，`playbackOrder` 可取内置播放顺序名。缺少对应外观时沿用该行原有的 `label` 与 `iconSvg`。自绘菜单把当前状态名写入 `data-state`。使用第三方播放顺序时，顺序行恢复原有图文并移除该属性。键名无效或未指定 `hostState` 时整次调用失败 |
+| `top[].bind` | `"volume"` | 否 | 将 `slider` 绑定到播放音量。宿主在菜单打开时填入 `value`，自绘菜单在拖动期间暂停同步，松手时按最终位置设置音量。调节音量不触发 `tray:menuItemClicked`。量程固定为 0 至 100，`min` 与 `max` 须省略或与之相同。输出设备接管音量或 `enabled` 为 `false` 时禁用滑块 |
 | `top[].volumeScale` | `"linear" \| "db" \| "perceptual"` | 否 | 已绑定音量的滑块位置 p（0 至 100）与分贝的换算方式（位置 0 始终为静音即 −100 dB；linear 为缺省值，即 20·log10(p / 100)，与 playback.setVolume 一致；db 为 p − 100；perceptual 为 50·log10(0.0099·p + 0.01)；未给 bind 时传入则整次调用失败） |
 | `playback` | `TrayMenuItem[]` | 否 | playback 分区菜单项列表（省略时清空该分区；showPlaybackControls 注入的原生项独立维护，不受此清空影响） |
 | `playback[].id` | `string` | 否 | 菜单项唯一标识符（由 tray:menuItemClicked 事件上报；分隔线可省略；预留的 _sys_show 与 _sys_exit 将绑定原生显示主窗口与退出行为并抑制默认系统项注入） |
@@ -386,13 +389,14 @@ await fb2k.invoke('tray.setContextMenu', {
 | `playback[].enabled` | `boolean` | 否 | 菜单项是否处于启用可交互状态。默认 `true`。 |
 | `playback[].visible` | `boolean` | 否 | 菜单项是否可见。默认 `true`。 |
 | `playback[].checked` | `boolean` | 否 | 菜单项勾选状态（传入该属性包括 false 将使菜单项转为可勾选模式，webview 后端映射为 menuitemcheckbox 并支持通过 getMenuItems 读取；缺省时表示不可勾选普通菜单项） |
+| `playback[].keepOpen` | `boolean` | 否 | 自绘托盘菜单中设为 `true` 后，每次激活都执行原动作，菜单和已展开的子菜单保持打开。默认为 `false`。仅适用于 `normal` 叶子项，包括带 `checked` 的普通项。用于其他项时整次调用以 `INVALID_PARAMS` 失败。原生菜单忽略此字段 |
 | `playback[].icon` | `string` | 否 | 保留字段（双后端均不绘制，图标定义请使用 iconSvg） |
 | `playback[].iconSvg` | `TrayIconSvg` | 否 | 菜单项前置矢量图标（仅 webview 后端绘制；同一层级内只要有一项配置了图标，同级全部 normal 与 submenu 项均会自动对齐预留图标列宽度） |
 | `playback[].iconSvg.viewBox` | `string` | 是 | SVG viewBox 视口属性 |
 | `playback[].iconSvg.content` | `string` | 是 | SVG 内部矢量图形标记（例如 <path d="..."/>） |
-| `playback[].cover` | `string` | 否 | nowplaying 正在播放卡片封面（支持 data: URL、http(s):// 链接或原始 Base64 JPEG；开启 config.autoNowPlaying 时缺省将自动拉取当前曲目前置封面；仅 webview 后端生效） |
-| `playback[].title` | `string` | 否 | nowplaying 正在播放卡片主标题（通常为曲目名称；缺省时回退使用 label） |
-| `playback[].subtitle` | `string` | 否 | nowplaying 正在播放卡片副标题（通常为艺术家或专辑信息） |
+| `playback[].cover` | `string` | 否 | 自绘菜单中 `nowplaying` 行的封面。支持图片数据 URL、HTTP 或 HTTPS 链接、Base64 编码的 JPEG。启用 `config.autoNowPlaying` 且此项留空时，宿主只从内存缓存读取当前曲目的正面封面。加载期间或无图时显示占位 |
+| `playback[].title` | `string` | 否 | `nowplaying` 行的主标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲名。没有标题时显示 `label` |
+| `playback[].subtitle` | `string` | 否 | `nowplaying` 行的副标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲目的艺术家。没有艺术家信息时隐藏副标题 |
 | `playback[].value` | `integer` | 否 | 控件当前数值（rating 支持 0 至 max 星；slider 支持 min 至 max 范围内的数值，超出范围自动夹取；segmented 为当前选中分段索引；仅在此三类控件上生效并回传） |
 | `playback[].min` | `integer` | 否 | slider 滑块数值下限（若大于 max 将自动与 max 互换） |
 | `playback[].max` | `integer` | 否 | slider 滑块数值上限；用于 rating 时为星的个数（1 至 10，缺省为 5，超出范围时整次调用失败） |
@@ -406,10 +410,10 @@ await fb2k.invoke('tray.setContextMenu', {
 | `playback[].segments[].enabled` | `boolean` | 否 | 分段是否可用（为 false 时置灰且不可点击）。默认 `true`。 |
 | `playback[].submenu` | `TrayMenuItem[]` | 否 | submenu 子菜单包含的子菜单项列表 |
 | `playback[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | 否 | 声明由宿主原生直接执行的播放命令（支持在主页面挂起、最小化或锁屏状态下稳定响应；配置后点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，且不能与 playbackOrder 同时出现） |
-| `playback[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 否 | 声明由宿主原生切换的播放顺序（菜单打开时宿主按当前生效的顺序勾选对应项并覆盖 checked；点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，否则整次调用失败） |
-| `playback[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 否 | 该行跟随的宿主状态（各状态下的外观由 states 给出；宿主在每次打开菜单时读取状态，页面挂起期间同样准确；仅允许用于 normal、checkbox 与 submenu 行） |
-| `playback[].states` | `Record<string, TrayStateLook>` | 否 | 按 hostState 的状态给出的外观（playback 为 playing、paused、stopped；mute 为 muted、unmuted；playbackOrder 为各播放顺序名；状态缺项或当前为第三方播放顺序时沿用该行自身的 label 与 iconSvg；webview 后端还会把当前状态名写入该行的 data-state 属性；键不属于对应状态集合或未给 hostState 时整次调用失败） |
-| `playback[].bind` | `"volume"` | 否 | 设为 'volume' 时把 slider 绑定到播放音量（宿主在菜单打开时填入 value，每次变更由宿主直接设置音量且不触发 tray:menuItemClicked；量程固定为 0 至 100，min 与 max 须省略或与之相同；输出设备使用自身音量控制时该行置灰） |
+| `playback[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 否 | 选中时由宿主切换播放顺序，不触发 `tray:menuItemClicked`。菜单打开时，当前播放顺序决定勾选状态，覆盖 `checked`。自绘菜单在打开期间持续更新勾选状态。使用第三方播放顺序时，内置顺序均不勾选。仅适用于 `normal` 叶子项，用于其他项时整次调用失败 |
+| `playback[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 否 | 指定该行跟随的宿主状态，各状态的外观由 `states` 定义。宿主在菜单打开时读取状态，自绘菜单在打开期间持续更新，即使主页面已挂起。仅适用于 `normal`、`checkbox` 与 `submenu` 行 |
+| `playback[].states` | `Record<string, TrayStateLook>` | 否 | 为 `hostState` 指定外观。`playback` 可取 `playing`、`paused`、`stopped`，`mute` 可取 `muted`、`unmuted`，`playbackOrder` 可取内置播放顺序名。缺少对应外观时沿用该行原有的 `label` 与 `iconSvg`。自绘菜单把当前状态名写入 `data-state`。使用第三方播放顺序时，顺序行恢复原有图文并移除该属性。键名无效或未指定 `hostState` 时整次调用失败 |
+| `playback[].bind` | `"volume"` | 否 | 将 `slider` 绑定到播放音量。宿主在菜单打开时填入 `value`，自绘菜单在拖动期间暂停同步，松手时按最终位置设置音量。调节音量不触发 `tray:menuItemClicked`。量程固定为 0 至 100，`min` 与 `max` 须省略或与之相同。输出设备接管音量或 `enabled` 为 `false` 时禁用滑块 |
 | `playback[].volumeScale` | `"linear" \| "db" \| "perceptual"` | 否 | 已绑定音量的滑块位置 p（0 至 100）与分贝的换算方式（位置 0 始终为静音即 −100 dB；linear 为缺省值，即 20·log10(p / 100)，与 playback.setVolume 一致；db 为 p − 100；perceptual 为 50·log10(0.0099·p + 0.01)；未给 bind 时传入则整次调用失败） |
 | `bottom` | `TrayMenuItem[]` | 否 | bottom 分区菜单项列表（省略时清空该分区；showSystemItems 注入的原生项独立维护，不受此清空影响） |
 | `bottom[].id` | `string` | 否 | 菜单项唯一标识符（由 tray:menuItemClicked 事件上报；分隔线可省略；预留的 _sys_show 与 _sys_exit 将绑定原生显示主窗口与退出行为并抑制默认系统项注入） |
@@ -419,13 +423,14 @@ await fb2k.invoke('tray.setContextMenu', {
 | `bottom[].enabled` | `boolean` | 否 | 菜单项是否处于启用可交互状态。默认 `true`。 |
 | `bottom[].visible` | `boolean` | 否 | 菜单项是否可见。默认 `true`。 |
 | `bottom[].checked` | `boolean` | 否 | 菜单项勾选状态（传入该属性包括 false 将使菜单项转为可勾选模式，webview 后端映射为 menuitemcheckbox 并支持通过 getMenuItems 读取；缺省时表示不可勾选普通菜单项） |
+| `bottom[].keepOpen` | `boolean` | 否 | 自绘托盘菜单中设为 `true` 后，每次激活都执行原动作，菜单和已展开的子菜单保持打开。默认为 `false`。仅适用于 `normal` 叶子项，包括带 `checked` 的普通项。用于其他项时整次调用以 `INVALID_PARAMS` 失败。原生菜单忽略此字段 |
 | `bottom[].icon` | `string` | 否 | 保留字段（双后端均不绘制，图标定义请使用 iconSvg） |
 | `bottom[].iconSvg` | `TrayIconSvg` | 否 | 菜单项前置矢量图标（仅 webview 后端绘制；同一层级内只要有一项配置了图标，同级全部 normal 与 submenu 项均会自动对齐预留图标列宽度） |
 | `bottom[].iconSvg.viewBox` | `string` | 是 | SVG viewBox 视口属性 |
 | `bottom[].iconSvg.content` | `string` | 是 | SVG 内部矢量图形标记（例如 <path d="..."/>） |
-| `bottom[].cover` | `string` | 否 | nowplaying 正在播放卡片封面（支持 data: URL、http(s):// 链接或原始 Base64 JPEG；开启 config.autoNowPlaying 时缺省将自动拉取当前曲目前置封面；仅 webview 后端生效） |
-| `bottom[].title` | `string` | 否 | nowplaying 正在播放卡片主标题（通常为曲目名称；缺省时回退使用 label） |
-| `bottom[].subtitle` | `string` | 否 | nowplaying 正在播放卡片副标题（通常为艺术家或专辑信息） |
+| `bottom[].cover` | `string` | 否 | 自绘菜单中 `nowplaying` 行的封面。支持图片数据 URL、HTTP 或 HTTPS 链接、Base64 编码的 JPEG。启用 `config.autoNowPlaying` 且此项留空时，宿主只从内存缓存读取当前曲目的正面封面。加载期间或无图时显示占位 |
+| `bottom[].title` | `string` | 否 | `nowplaying` 行的主标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲名。没有标题时显示 `label` |
+| `bottom[].subtitle` | `string` | 否 | `nowplaying` 行的副标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲目的艺术家。没有艺术家信息时隐藏副标题 |
 | `bottom[].value` | `integer` | 否 | 控件当前数值（rating 支持 0 至 max 星；slider 支持 min 至 max 范围内的数值，超出范围自动夹取；segmented 为当前选中分段索引；仅在此三类控件上生效并回传） |
 | `bottom[].min` | `integer` | 否 | slider 滑块数值下限（若大于 max 将自动与 max 互换） |
 | `bottom[].max` | `integer` | 否 | slider 滑块数值上限；用于 rating 时为星的个数（1 至 10，缺省为 5，超出范围时整次调用失败） |
@@ -439,18 +444,19 @@ await fb2k.invoke('tray.setContextMenu', {
 | `bottom[].segments[].enabled` | `boolean` | 否 | 分段是否可用（为 false 时置灰且不可点击）。默认 `true`。 |
 | `bottom[].submenu` | `TrayMenuItem[]` | 否 | submenu 子菜单包含的子菜单项列表 |
 | `bottom[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | 否 | 声明由宿主原生直接执行的播放命令（支持在主页面挂起、最小化或锁屏状态下稳定响应；配置后点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，且不能与 playbackOrder 同时出现） |
-| `bottom[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 否 | 声明由宿主原生切换的播放顺序（菜单打开时宿主按当前生效的顺序勾选对应项并覆盖 checked；点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，否则整次调用失败） |
-| `bottom[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 否 | 该行跟随的宿主状态（各状态下的外观由 states 给出；宿主在每次打开菜单时读取状态，页面挂起期间同样准确；仅允许用于 normal、checkbox 与 submenu 行） |
-| `bottom[].states` | `Record<string, TrayStateLook>` | 否 | 按 hostState 的状态给出的外观（playback 为 playing、paused、stopped；mute 为 muted、unmuted；playbackOrder 为各播放顺序名；状态缺项或当前为第三方播放顺序时沿用该行自身的 label 与 iconSvg；webview 后端还会把当前状态名写入该行的 data-state 属性；键不属于对应状态集合或未给 hostState 时整次调用失败） |
-| `bottom[].bind` | `"volume"` | 否 | 设为 'volume' 时把 slider 绑定到播放音量（宿主在菜单打开时填入 value，每次变更由宿主直接设置音量且不触发 tray:menuItemClicked；量程固定为 0 至 100，min 与 max 须省略或与之相同；输出设备使用自身音量控制时该行置灰） |
+| `bottom[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 否 | 选中时由宿主切换播放顺序，不触发 `tray:menuItemClicked`。菜单打开时，当前播放顺序决定勾选状态，覆盖 `checked`。自绘菜单在打开期间持续更新勾选状态。使用第三方播放顺序时，内置顺序均不勾选。仅适用于 `normal` 叶子项，用于其他项时整次调用失败 |
+| `bottom[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 否 | 指定该行跟随的宿主状态，各状态的外观由 `states` 定义。宿主在菜单打开时读取状态，自绘菜单在打开期间持续更新，即使主页面已挂起。仅适用于 `normal`、`checkbox` 与 `submenu` 行 |
+| `bottom[].states` | `Record<string, TrayStateLook>` | 否 | 为 `hostState` 指定外观。`playback` 可取 `playing`、`paused`、`stopped`，`mute` 可取 `muted`、`unmuted`，`playbackOrder` 可取内置播放顺序名。缺少对应外观时沿用该行原有的 `label` 与 `iconSvg`。自绘菜单把当前状态名写入 `data-state`。使用第三方播放顺序时，顺序行恢复原有图文并移除该属性。键名无效或未指定 `hostState` 时整次调用失败 |
+| `bottom[].bind` | `"volume"` | 否 | 将 `slider` 绑定到播放音量。宿主在菜单打开时填入 `value`，自绘菜单在拖动期间暂停同步，松手时按最终位置设置音量。调节音量不触发 `tray:menuItemClicked`。量程固定为 0 至 100，`min` 与 `max` 须省略或与之相同。输出设备接管音量或 `enabled` 为 `false` 时禁用滑块 |
 | `bottom[].volumeScale` | `"linear" \| "db" \| "perceptual"` | 否 | 已绑定音量的滑块位置 p（0 至 100）与分贝的换算方式（位置 0 始终为静音即 −100 dB；linear 为缺省值，即 20·log10(p / 100)，与 playback.setVolume 一致；db 为 p − 100；perceptual 为 50·log10(0.0099·p + 0.01)；未给 bind 时传入则整次调用失败） |
 | `config` | `TrayMenuConfig` | 否 | 待更新的托盘菜单全局配置选项（传入的 customPosition 将保存供后续 setContextMenu 调用使用） |
 | `config.showPlaybackControls` | `boolean` | 否 | 是否在 playback 分区自动注入上一首、播放/暂停、下一首与停止等原生播放控制项（缺省为 true） |
 | `config.showSystemItems` | `boolean` | 否 | 是否在 bottom 分区自动注入显示主窗口与退出等原生系统控制项（支持在页面深度挂起状态下可靠响应；缺省为 true） |
 | `config.customPosition` | `"top" \| "playback" \| "bottom"` | 否 | setContextMenu 默认写入的目标菜单分区（缺省为 top） |
 | `config.render` | `"native" \| "webview"` | 否 | 菜单渲染后端（native 为 Win32 原生菜单；webview 为基于 WebView2 的自绘现代浮层，支持富控件与自定义 CSS 样式；缺省为 native） |
-| `config.autoNowPlaying` | `boolean` | 否 | 打开菜单时用当前播放曲目填充 `nowplaying` 行留空的封面、标题和副标题。调用方提供的内容优先。只有自绘菜单填充封面，且只读内存缓存。初始关闭 |
+| `config.autoNowPlaying` | `boolean` | 否 | 按当前曲目填充 `nowplaying` 行留空的 `title`、`subtitle` 和 `cover`。自绘菜单在打开期间持续更新这些字段，停止播放时清空。已填写的非空值保持不变。原生菜单仅在打开时填充文字。初始关闭 |
 | `config.nowPlayingCoverSize` | `integer` | 否 | 自绘托盘菜单中 `autoNowPlaying` 自动填充的封面最长边，单位为物理像素，初值 64。省略时保留当前设置，小图不放大。取值 `1` 到 `256`（含端点）。 |
+| `config.submenuSide` | `"auto" \| "left" \| "right"` | 否 | 自绘托盘菜单各级子菜单共用的优先展开方向。首选侧空间不足时改向另一侧展开。初值 `auto` 由宿主决定方向，省略时保留当前设置。原生菜单忽略此项 |
 | `config.css` | `string` | 否 | 注入 webview 自绘菜单的自定义 CSS 样式代码（叠加在内置样式之上，可通过 .fb-menu、.fb-item、.fb-sep 等稳定类名定制视觉样式） |
 | `config.cssReplace` | `boolean` | 否 | 是否完全停用内置 CSS 样式（仅保留受保护的 DOM 结构层与用户自定义 css 规则；仅 webview 后端生效；缺省为 false） |
 | `config.backdrop` | `"acrylic" \| "mica" \| "mica-alt" \| "none"` | 否 | webview 自绘菜单的 Windows DWM 材质背景效果（acrylic 亚克力、mica、mica-alt 或 none；材质紧贴窗口即时切换，不支持 CSS 透明度渐变过渡；缺省为 acrylic） |
@@ -543,13 +549,14 @@ await fb2k.invoke('tray.setMenuZones', {
 | `items[].enabled` | `boolean` | 否 | 菜单项是否处于启用可交互状态。默认 `true`。 |
 | `items[].visible` | `boolean` | 否 | 菜单项是否可见。默认 `true`。 |
 | `items[].checked` | `boolean` | 否 | 菜单项勾选状态（传入该属性包括 false 将使菜单项转为可勾选模式，webview 后端映射为 menuitemcheckbox 并支持通过 getMenuItems 读取；缺省时表示不可勾选普通菜单项） |
+| `items[].keepOpen` | `boolean` | 否 | 自绘托盘菜单中设为 `true` 后，每次激活都执行原动作，菜单和已展开的子菜单保持打开。默认为 `false`。仅适用于 `normal` 叶子项，包括带 `checked` 的普通项。用于其他项时整次调用以 `INVALID_PARAMS` 失败。原生菜单忽略此字段 |
 | `items[].icon` | `string` | 否 | 保留字段（双后端均不绘制，图标定义请使用 iconSvg） |
 | `items[].iconSvg` | `TrayIconSvg` | 否 | 菜单项前置矢量图标（仅 webview 后端绘制；同一层级内只要有一项配置了图标，同级全部 normal 与 submenu 项均会自动对齐预留图标列宽度） |
 | `items[].iconSvg.viewBox` | `string` | 是 | SVG viewBox 视口属性 |
 | `items[].iconSvg.content` | `string` | 是 | SVG 内部矢量图形标记（例如 <path d="..."/>） |
-| `items[].cover` | `string` | 否 | nowplaying 正在播放卡片封面（支持 data: URL、http(s):// 链接或原始 Base64 JPEG；开启 config.autoNowPlaying 时缺省将自动拉取当前曲目前置封面；仅 webview 后端生效） |
-| `items[].title` | `string` | 否 | nowplaying 正在播放卡片主标题（通常为曲目名称；缺省时回退使用 label） |
-| `items[].subtitle` | `string` | 否 | nowplaying 正在播放卡片副标题（通常为艺术家或专辑信息） |
+| `items[].cover` | `string` | 否 | 自绘菜单中 `nowplaying` 行的封面。支持图片数据 URL、HTTP 或 HTTPS 链接、Base64 编码的 JPEG。启用 `config.autoNowPlaying` 且此项留空时，宿主只从内存缓存读取当前曲目的正面封面。加载期间或无图时显示占位 |
+| `items[].title` | `string` | 否 | `nowplaying` 行的主标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲名。没有标题时显示 `label` |
+| `items[].subtitle` | `string` | 否 | `nowplaying` 行的副标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲目的艺术家。没有艺术家信息时隐藏副标题 |
 | `items[].value` | `integer` | 否 | 控件当前数值（rating 支持 0 至 max 星；slider 支持 min 至 max 范围内的数值，超出范围自动夹取；segmented 为当前选中分段索引；仅在此三类控件上生效并回传） |
 | `items[].min` | `integer` | 否 | slider 滑块数值下限（若大于 max 将自动与 max 互换） |
 | `items[].max` | `integer` | 否 | slider 滑块数值上限；用于 rating 时为星的个数（1 至 10，缺省为 5，超出范围时整次调用失败） |
@@ -563,10 +570,10 @@ await fb2k.invoke('tray.setMenuZones', {
 | `items[].segments[].enabled` | `boolean` | 否 | 分段是否可用（为 false 时置灰且不可点击）。默认 `true`。 |
 | `items[].submenu` | `TrayMenuItem[]` | 否 | submenu 子菜单包含的子菜单项列表 |
 | `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | 否 | 声明由宿主原生直接执行的播放命令（支持在主页面挂起、最小化或锁屏状态下稳定响应；配置后点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，且不能与 playbackOrder 同时出现） |
-| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 否 | 声明由宿主原生切换的播放顺序（菜单打开时宿主按当前生效的顺序勾选对应项并覆盖 checked；点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，否则整次调用失败） |
-| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 否 | 该行跟随的宿主状态（各状态下的外观由 states 给出；宿主在每次打开菜单时读取状态，页面挂起期间同样准确；仅允许用于 normal、checkbox 与 submenu 行） |
-| `items[].states` | `Record<string, TrayStateLook>` | 否 | 按 hostState 的状态给出的外观（playback 为 playing、paused、stopped；mute 为 muted、unmuted；playbackOrder 为各播放顺序名；状态缺项或当前为第三方播放顺序时沿用该行自身的 label 与 iconSvg；webview 后端还会把当前状态名写入该行的 data-state 属性；键不属于对应状态集合或未给 hostState 时整次调用失败） |
-| `items[].bind` | `"volume"` | 否 | 设为 'volume' 时把 slider 绑定到播放音量（宿主在菜单打开时填入 value，每次变更由宿主直接设置音量且不触发 tray:menuItemClicked；量程固定为 0 至 100，min 与 max 须省略或与之相同；输出设备使用自身音量控制时该行置灰） |
+| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 否 | 选中时由宿主切换播放顺序，不触发 `tray:menuItemClicked`。菜单打开时，当前播放顺序决定勾选状态，覆盖 `checked`。自绘菜单在打开期间持续更新勾选状态。使用第三方播放顺序时，内置顺序均不勾选。仅适用于 `normal` 叶子项，用于其他项时整次调用失败 |
+| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 否 | 指定该行跟随的宿主状态，各状态的外观由 `states` 定义。宿主在菜单打开时读取状态，自绘菜单在打开期间持续更新，即使主页面已挂起。仅适用于 `normal`、`checkbox` 与 `submenu` 行 |
+| `items[].states` | `Record<string, TrayStateLook>` | 否 | 为 `hostState` 指定外观。`playback` 可取 `playing`、`paused`、`stopped`，`mute` 可取 `muted`、`unmuted`，`playbackOrder` 可取内置播放顺序名。缺少对应外观时沿用该行原有的 `label` 与 `iconSvg`。自绘菜单把当前状态名写入 `data-state`。使用第三方播放顺序时，顺序行恢复原有图文并移除该属性。键名无效或未指定 `hostState` 时整次调用失败 |
+| `items[].bind` | `"volume"` | 否 | 将 `slider` 绑定到播放音量。宿主在菜单打开时填入 `value`，自绘菜单在拖动期间暂停同步，松手时按最终位置设置音量。调节音量不触发 `tray:menuItemClicked`。量程固定为 0 至 100，`min` 与 `max` 须省略或与之相同。输出设备接管音量或 `enabled` 为 `false` 时禁用滑块 |
 | `items[].volumeScale` | `"linear" \| "db" \| "perceptual"` | 否 | 已绑定音量的滑块位置 p（0 至 100）与分贝的换算方式（位置 0 始终为静音即 −100 dB；linear 为缺省值，即 20·log10(p / 100)，与 playback.setVolume 一致；db 为 p − 100；perceptual 为 50·log10(0.0099·p + 0.01)；未给 bind 时传入则整次调用失败） |
 | `position` | `"top" \| "playback" \| "bottom"` | 否 | 目标追加分区。默认 `"top"`。 |
 
@@ -632,13 +639,14 @@ await fb2k.invoke('tray.setMenuZones', {
 | `items[].enabled` | `boolean` | 菜单项是否处于启用可交互状态 |
 | `items[].visible` | `boolean` | 菜单项是否可见 |
 | `items[].checked` | `boolean` | 菜单项勾选状态（传入该属性包括 false 将使菜单项转为可勾选模式，webview 后端映射为 menuitemcheckbox 并支持通过 getMenuItems 读取；缺省时表示不可勾选普通菜单项） |
+| `items[].keepOpen` | `boolean` | 自绘托盘菜单中设为 `true` 后，每次激活都执行原动作，菜单和已展开的子菜单保持打开。默认为 `false`。仅适用于 `normal` 叶子项，包括带 `checked` 的普通项。用于其他项时整次调用以 `INVALID_PARAMS` 失败。原生菜单忽略此字段 |
 | `items[].icon` | `string` | 保留字段（双后端均不绘制，图标定义请使用 iconSvg） |
 | `items[].iconSvg` | `TrayIconSvg` | 菜单项前置矢量图标（仅 webview 后端绘制；同一层级内只要有一项配置了图标，同级全部 normal 与 submenu 项均会自动对齐预留图标列宽度） |
 | `items[].iconSvg.viewBox` | `string` | SVG viewBox 视口属性 |
 | `items[].iconSvg.content` | `string` | SVG 内部矢量图形标记（例如 <path d="..."/>） |
-| `items[].cover` | `string` | nowplaying 正在播放卡片封面（支持 data: URL、http(s):// 链接或原始 Base64 JPEG；开启 config.autoNowPlaying 时缺省将自动拉取当前曲目前置封面；仅 webview 后端生效） |
-| `items[].title` | `string` | nowplaying 正在播放卡片主标题（通常为曲目名称；缺省时回退使用 label） |
-| `items[].subtitle` | `string` | nowplaying 正在播放卡片副标题（通常为艺术家或专辑信息） |
+| `items[].cover` | `string` | 自绘菜单中 `nowplaying` 行的封面。支持图片数据 URL、HTTP 或 HTTPS 链接、Base64 编码的 JPEG。启用 `config.autoNowPlaying` 且此项留空时，宿主只从内存缓存读取当前曲目的正面封面。加载期间或无图时显示占位 |
+| `items[].title` | `string` | `nowplaying` 行的主标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲名。没有标题时显示 `label` |
+| `items[].subtitle` | `string` | `nowplaying` 行的副标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲目的艺术家。没有艺术家信息时隐藏副标题 |
 | `items[].value` | `integer` | 控件当前数值（rating 支持 0 至 max 星；slider 支持 min 至 max 范围内的数值，超出范围自动夹取；segmented 为当前选中分段索引；仅在此三类控件上生效并回传） |
 | `items[].min` | `integer` | slider 滑块数值下限（若大于 max 将自动与 max 互换） |
 | `items[].max` | `integer` | slider 滑块数值上限；用于 rating 时为星的个数（1 至 10，缺省为 5，超出范围时整次调用失败） |
@@ -652,10 +660,10 @@ await fb2k.invoke('tray.setMenuZones', {
 | `items[].segments[].enabled` | `boolean` | 分段是否可用（为 false 时置灰且不可点击） |
 | `items[].submenu` | `TrayMenuItem[]` | submenu 子菜单包含的子菜单项列表 |
 | `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | 声明由宿主原生直接执行的播放命令（支持在主页面挂起、最小化或锁屏状态下稳定响应；配置后点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，且不能与 playbackOrder 同时出现） |
-| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 声明由宿主原生切换的播放顺序（菜单打开时宿主按当前生效的顺序勾选对应项并覆盖 checked；点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，否则整次调用失败） |
-| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 该行跟随的宿主状态（各状态下的外观由 states 给出；宿主在每次打开菜单时读取状态，页面挂起期间同样准确；仅允许用于 normal、checkbox 与 submenu 行） |
-| `items[].states` | `Record<string, TrayStateLook>` | 按 hostState 的状态给出的外观（playback 为 playing、paused、stopped；mute 为 muted、unmuted；playbackOrder 为各播放顺序名；状态缺项或当前为第三方播放顺序时沿用该行自身的 label 与 iconSvg；webview 后端还会把当前状态名写入该行的 data-state 属性；键不属于对应状态集合或未给 hostState 时整次调用失败） |
-| `items[].bind` | `"volume"` | 设为 'volume' 时把 slider 绑定到播放音量（宿主在菜单打开时填入 value，每次变更由宿主直接设置音量且不触发 tray:menuItemClicked；量程固定为 0 至 100，min 与 max 须省略或与之相同；输出设备使用自身音量控制时该行置灰） |
+| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | 选中时由宿主切换播放顺序，不触发 `tray:menuItemClicked`。菜单打开时，当前播放顺序决定勾选状态，覆盖 `checked`。自绘菜单在打开期间持续更新勾选状态。使用第三方播放顺序时，内置顺序均不勾选。仅适用于 `normal` 叶子项，用于其他项时整次调用失败 |
+| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | 指定该行跟随的宿主状态，各状态的外观由 `states` 定义。宿主在菜单打开时读取状态，自绘菜单在打开期间持续更新，即使主页面已挂起。仅适用于 `normal`、`checkbox` 与 `submenu` 行 |
+| `items[].states` | `Record<string, TrayStateLook>` | 为 `hostState` 指定外观。`playback` 可取 `playing`、`paused`、`stopped`，`mute` 可取 `muted`、`unmuted`，`playbackOrder` 可取内置播放顺序名。缺少对应外观时沿用该行原有的 `label` 与 `iconSvg`。自绘菜单把当前状态名写入 `data-state`。使用第三方播放顺序时，顺序行恢复原有图文并移除该属性。键名无效或未指定 `hostState` 时整次调用失败 |
+| `items[].bind` | `"volume"` | 将 `slider` 绑定到播放音量。宿主在菜单打开时填入 `value`，自绘菜单在拖动期间暂停同步，松手时按最终位置设置音量。调节音量不触发 `tray:menuItemClicked`。量程固定为 0 至 100，`min` 与 `max` 须省略或与之相同。输出设备接管音量或 `enabled` 为 `false` 时禁用滑块 |
 | `items[].volumeScale` | `"linear" \| "db" \| "perceptual"` | 已绑定音量的滑块位置 p（0 至 100）与分贝的换算方式（位置 0 始终为静音即 −100 dB；linear 为缺省值，即 20·log10(p / 100)，与 playback.setVolume 一致；db 为 p − 100；perceptual 为 50·log10(0.0099·p + 0.01)；未给 bind 时传入则整次调用失败） |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
@@ -695,7 +703,7 @@ await fb2k.invoke('tray.setMenuZones', {
 | --- | --- | --- |
 | `tray:click` | `{ button: number, x: number, y: number }` | 托盘图标被单击（button: 0=左键） |
 | `tray:doubleClick` | `{ x: number, y: number }` | 托盘图标被双击 |
-| `tray:menuItemClicked` | `{ id: string, value?: number }` | 普通用户项 / 富值控件被操作。内置注入项与声明了 `playbackAction`、`playbackOrder` 或 `bind` 的项**不发**此事件 |
+| `tray:menuItemClicked` | `{ id: string, value?: number }` | 每次激活普通用户项或更改控件值时触发，设有 `keepOpen: true` 的用户项可重复触发。内置项与声明了 `playbackAction`、`playbackOrder` 或 `bind` 的项**不发**此事件 |
 | `tray:beforeContextMenu` | `{ x: number, y: number }` | 菜单即将显示的异步通知；handler 内的 append/remove/clear 只影响后续右键菜单，不阻塞本次弹出 |
 
 ---
@@ -840,14 +848,14 @@ await fb2k.invoke('tray.removeMenuItems', { ids: ['revealInExplorer', 'copyPath'
 <!-- contract-supplement:tray.playbackAction -->
 ### Contract 补充：`items[].playbackAction`
 
-`playbackAction` 声明由插件原生执行的播放动作（而非页面 JS）。取值之一：`'play-pause' | 'previous' | 'next' | 'stop'`；仅合法于 `type: 'normal'` 叶子。
+`playbackAction` 指定由宿主执行的播放命令。仅适用于 `type: 'normal'` 叶子项，可取 `'play-pause'`、`'previous'`、`'next'`、`'stop'`、`'toggle-mute'`、`'volume-up'` 或 `'volume-down'`。
 
 | 方面 | 行为 |
 | --- | --- |
 | 执行 | 组装阶段翻译为匹配的内置命令，由插件原生直接执行 |
 | 后台可靠 | 窗口最小化、关闭到托盘或会话锁屏时仍可靠执行，包括主页面深度挂起时 |
-| 事件 | 声明项**不发** `tray:menuItemClicked`，按钮状态从 `playback:*` 事件反映 |
-| 外观 | 调用方完整控制 `label`、`icon` 与 `id`，仅底层路由改变 |
+| 事件 | 执行命令时不触发 `tray:menuItemClicked` |
+| 外观 | 只有通过 `hostState` 和 `states` 指定了对应状态的外观时，宿主才替换原有的标签和图标 |
 | 校验 | 严格校验：未知 token，或写在 separator、submenu、富控件上时，整次调用返回 `INVALID_PARAMS` |
 | `'exit'` / `'show-main-window'` | 不接受：系统动作仍走精确保留标识符 `_sys_exit` 与 `_sys_show` |
 | 作用域 | 仅适用于系统托盘菜单，对通用弹出菜单 `menu.show` 无效 |
@@ -855,20 +863,25 @@ await fb2k.invoke('tray.removeMenuItems', { ids: ['revealInExplorer', 'copyPath'
 
 未声明本字段、仅靠 `tray:menuItemClicked` 再 `invoke('playback.*')` 的用户项，在主页面深挂起时不保证执行。后台可靠的托盘播放控制请用 `playbackAction`（或内置 `showPlaybackControls` 项）。这与 Electron `MenuItem.role` / Tauri `PredefinedMenuItem` 的声明式原生动作模式同构。
 
-内置 `showPlaybackControls` 注入项是**无状态**的：标签固定为「播放 / 暂停」「上一首」「下一首」「停止」（随组件语言切换，但**不随播放态**变化），也不带图标。要让标签或图标跟随播放态，关闭 `showPlaybackControls`，并按下例自行声明带 `hostState: 'playback'` 与 `states` 的 `playbackAction` 项。插件在每次打开菜单时套用当前状态，页面挂起期间同样如此。
+内置 `showPlaybackControls` 注入项是**无状态**的：标签固定为「播放 / 暂停」「上一首」「下一首」「停止」（随组件语言切换，但**不随播放态**变化），也不带图标。要让标签或图标跟随播放态，关闭 `showPlaybackControls`，并按下例自行声明带 `hostState: 'playback'` 与 `states` 的 `playbackAction` 项。
+
+自绘托盘菜单（`render: 'webview'`）的普通叶子项可设置 `keepOpen: true`。每次点击、按 Enter 或空格键都执行原动作，菜单和已展开的子菜单保持打开。普通项默认在选中后关闭菜单。原生托盘菜单忽略 `keepOpen`。`menu.show` 和 `menu.popup` 不支持此字段。
+
+自绘托盘菜单打开期间，宿主会更新已绑定的标签、图标、`data-state`、播放顺序勾选状态和音量滑块，即使主页面已挂起。启用 `autoNowPlaying` 后，`nowplaying` 行中自动填充的字段也会更新。拖动音量滑块时，菜单等到松手后再显示这些变化。更新无需设置 `keepOpen`，也不会改变焦点、子菜单展开状态或窗口的位置和大小。
 
 ```js
 // 自定义外观 + 后台可靠的原生播放：
 await fb2k.invoke('tray.setContextMenu', {
     items: [
-        { id: 'prev', label: '⏮', playbackAction: 'previous' },
+        { type: 'nowplaying', label: '已停止' },
+        { id: 'prev', label: '⏮', playbackAction: 'previous', keepOpen: true },
         {
-            id: 'pp', label: '▶', playbackAction: 'play-pause',
+            id: 'pp', label: '▶', playbackAction: 'play-pause', keepOpen: true,
             hostState: 'playback', states: { playing: { label: '⏸' } },
         },
-        { id: 'next', label: '⏭', playbackAction: 'next' },
+        { id: 'next', label: '⏭', playbackAction: 'next', keepOpen: true },
     ],
-    config: { showPlaybackControls: false, render: 'webview' },
+    config: { showPlaybackControls: false, render: 'webview', autoNowPlaying: true },
 });
 ```
 

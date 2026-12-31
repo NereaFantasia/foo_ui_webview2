@@ -1,15 +1,9 @@
-#pragma once
-// MenuTokenTable.h - per-show opaque token index for the self-drawn menu overlay
-// (DESIGN 8.3). Extracted from MenuOverlayHost as a header-only, window-free
-// component so the token state machine (assignment, collision/failure handling,
-// select/value resolution, single-use invalidation) is unit-testable against the
-// SAME production code the overlay runs — not a copy.
-//
-// The token generator is injected (default: a Windows GUID) so tests can force
-// generator failure and collisions deterministically.
+﻿#pragma once
+// 自绘菜单每次打开时重新建表。选择与改值都只按本次令牌解析
 
 #include "window/MenuActionContract.h"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <string>
@@ -23,16 +17,21 @@ public:
         menu_action::ResolvedAction action;  // publicId + trusted origin/builtin
         std::string kind;                    // item type
         bool enabled = true;
+        bool volumeBlocked = false;          // 设备接管音量不改变调用方的授权
         bool canSelect = false;              // selectable leaf (normal / nowplaying)
+        bool keepOpen = false;
         int sliderMin = 0;
         int sliderMax = 0;
         int ratingStars = menu_action::kDefaultRatingStars;
         std::vector<char> segmentEnabled;    // segmented: per-index enabled (1/0)
     };
 
-    // Returns a fresh token string, or std::nullopt on failure. Must be
-    // unpredictable and single-use in production (GUID); tests may inject a
-    // failing / colliding generator.
+    struct Selection {
+        menu_action::ResolvedAction action;
+        bool keepOpen;
+    };
+
+    // 宿主使用随机 GUID，测试可注入生成失败或令牌冲突
     using TokenGen = std::function<std::optional<std::string>()>;
 
     // Assign a token per actionable node (skips separators) and (re)build the
@@ -76,10 +75,23 @@ public:
     // selectable. Unknown / expired (cleared) token, disabled item, submenu
     // parent or value control -> nullopt.
     std::optional<menu_action::ResolvedAction> ResolveSelect(const std::string& token) const {
-        auto it = index_.find(token);
-        if (it == index_.end()) return std::nullopt;
-        if (!it->second.enabled || !it->second.canSelect) return std::nullopt;
-        return it->second.action;
+        const auto* entry = FindSelectable(token);
+        if (!entry) return std::nullopt;
+        return entry->action;
+    }
+
+    // 关闭型选择在执行动作前就使整张表失效，阻止重入和退场动画期间的重复操作
+    std::optional<Selection> AcceptSelect(const std::string& token) {
+        const auto* entry = FindSelectable(token);
+        if (!entry) return std::nullopt;
+        Selection selection{entry->action, entry->keepOpen};
+        if (!selection.keepOpen) Clear();
+        return selection;
+    }
+
+    bool HasKeepOpen() const {
+        return std::any_of(index_.begin(), index_.end(),
+                           [](const auto& pair) { return pair.second.keepOpen; });
     }
 
     // Resolve a value change: valid only for a known, enabled value control whose
@@ -89,7 +101,7 @@ public:
     std::optional<menu_action::ResolvedAction> ResolveValue(const std::string& token, int value) const {
         auto it = index_.find(token);
         if (it == index_.end()) return std::nullopt;
-        if (!it->second.enabled) return std::nullopt;
+        if (!it->second.enabled || it->second.volumeBlocked) return std::nullopt;
         if (!menu_action::RichValueInRange(it->second.kind, value, it->second.sliderMin,
                                            it->second.sliderMax, it->second.segmentEnabled,
                                            it->second.ratingStars)) {
@@ -98,8 +110,14 @@ public:
         return it->second.action;
     }
 
-    // Single-use invalidation: the first accepted select clears the whole set so
-    // a rapid repeat (e.g. during an exit animation) resolves to nothing.
+    std::optional<bool> SetVolumeBlocked(const std::string& token, bool blocked) {
+        auto it = index_.find(token);
+        if (it == index_.end() || it->second.kind != "slider" ||
+            it->second.action.builtin != menu_action::Builtin::SetVolume) return std::nullopt;
+        it->second.volumeBlocked = it->second.enabled && blocked;
+        return it->second.enabled && !blocked;
+    }
+
     void Clear() { index_.clear(); }
     bool Empty() const { return index_.empty(); }
     std::size_t Size() const { return index_.size(); }
@@ -107,11 +125,22 @@ public:
     static constexpr int kMaxTokenRetries = 8;
 
 private:
+    const Entry* FindSelectable(const std::string& token) const {
+        const auto it = index_.find(token);
+        if (it == index_.end() || !it->second.enabled || !it->second.canSelect) return nullptr;
+        return &it->second;
+    }
+
     bool BuildRecursive(nlohmann::json& items, const TokenGen& gen,
                         bool trustInternalActionFields) {
         if (!items.is_array()) return true;
         for (auto& it : items) {
             if (!it.is_object()) continue;
+            // menu.show 接受原始 JSON，页面只能看到托盘宿主核准的标志
+            const bool requested = trustInternalActionFields && it.contains("_keepOpen")
+                && it["_keepOpen"].is_boolean() && it["_keepOpen"].get<bool>();
+            it.erase("keepOpen");
+            it.erase("_keepOpen");
             std::string type = it.value("type", std::string("normal"));
             if (type == "separator") continue;   // separators carry no token
             const bool hasSub = it.contains("submenu") && it["submenu"].is_array()
@@ -140,7 +169,14 @@ private:
             // and exact reserved ids remain ordinary user actions there.
             entry.kind = type;
             entry.enabled = it.value("enabled", true);
+            if (type == "slider" && entry.action.builtin == menu_action::Builtin::SetVolume) {
+                entry.volumeBlocked = it.value("_volumeBlocked", false);
+                it["enabled"] = entry.enabled && !entry.volumeBlocked;
+            }
+            it.erase("_volumeBlocked");
             entry.canSelect = menu_action::CanSelectLeaf(type, entry.enabled, hasSub);
+            entry.keepOpen = requested && entry.canSelect && menu_action::IsNormalLeaf(type, hasSub);
+            if (entry.keepOpen) it["_keepOpen"] = true;
             if (type == "slider") {
                 int mn = it.value("min", 0);
                 int mx = it.value("max", 100);

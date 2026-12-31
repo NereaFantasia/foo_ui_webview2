@@ -11,6 +11,9 @@
 - **Record when foobar2000 counts a play.** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) includes `hostTime` in whole Unix milliseconds, so a late event keeps its original time in listening history.
 
 #### Menus
+- **Skip several tracks without reopening the tray menu.** Set [`keepOpen: true`](./api/tray.md#tray-setcontextmenu) on a normal WebView tray menu leaf. Each activation runs its action and keeps the menu and its open submenus visible.
+- **Keep the tray menu in sync with playback.** [Bound rows](./sdk/tray.md#rows-that-follow-host-state) in WebView tray menus update their labels, icons, playback order check marks and volume sliders even when the main page is suspended. With `autoNowPlaying` enabled, the title, subtitle and cover you leave empty on a `nowplaying` row follow the current track.
+- **Choose which way submenus open.** Use [`submenuSide`](./sdk/menu.md#presentation-options) to make self-drawn menus, including WebView tray menus, prefer the left or right at every level. If space runs out, the submenu opens on the other side.
 - **Show shortcut hints beside menu labels.** Set `shortcut` on [self-drawn menu rows](./sdk/menu.md#menupopupitem) or WebView tray items. The hint displays an existing binding without changing keyboard behavior.
 - **Sharper tray artwork on high-DPI displays.** Set [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) to change the longest edge of automatically supplied covers from the initial 64 physical pixels to a value from 1 to 256.
 

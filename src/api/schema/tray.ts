@@ -153,12 +153,13 @@ export interface Events {
   doubleClick: CursorPositionPayload;
 
   /**
-   * A row of the tray menu was chosen, or a rich control in it changed value. The built-in
-   * playback and system rows, and rows that declare `playbackAction`, `playbackOrder` or `bind`,
-   * run natively and send nothing. With `render: 'webview'` a rich control reports every change
-   * and the menu stays open; the default native menu closes on each pick, offers a slider as
-   * stops (see `step`) and shows a segmented row as an ordinary row, which reports no `value`.
-   * @zh 自定义托盘菜单项被点击或内嵌富控件值发生变更时广播（内置播放/系统项及声明了 playbackAction、playbackOrder 或 bind 的项由宿主原生直接执行而不派发此事件；在 render: 'webview' 模式下富控件每次变更均会实时派发且菜单保持展开，在默认 native 模式下每次点击后菜单自动关闭、滑块离散为若干档（见 step）、分段项降级为普通项且不携带 value）
+   * A custom tray item was selected or a control changed value. With `render: 'webview'`,
+   * each activation of a custom item with `keepOpen: true` reports `{ id }` and each value
+   * change reports `{ id, value }` without closing the menu. Built-in playback and system
+   * items and items with `playbackAction`, `playbackOrder` or `bind` run natively and never
+   * emit this event. Native menus close on each pick, offer slider stops (see `step`) and
+   * show a segmented control as a plain item without `value`.
+   * @zh 选择自定义托盘菜单项或更改控件值时广播。自绘菜单中，设有 `keepOpen: true` 的普通用户项每次激活都上报 `{ id }`，控件每次改值都上报 `{ id, value }`，菜单保持打开。内置播放项、系统项以及声明了 `playbackAction`、`playbackOrder` 或 `bind` 的项由宿主直接执行，不派发此事件。原生菜单每次选择后关闭，滑块按档位显示（见 `step`），分段控件按普通项显示且不带 `value`
    * @delivery broadcast
    */
   menuItemClicked: MenuItemClickedPayload;
@@ -394,6 +395,14 @@ interface TrayMenuItem {
    */
   checked?: boolean;
   /**
+   * Keep the WebView tray menu and its open submenus visible after each activation.
+   * The action still runs each time. Defaults to `false`. Only valid on a `normal` leaf,
+   * including one with `checked`. Any other placement fails the call with `INVALID_PARAMS`.
+   * Native menus ignore this field.
+   * @zh 自绘托盘菜单中设为 `true` 后，每次激活都执行原动作，菜单和已展开的子菜单保持打开。默认为 `false`。仅适用于 `normal` 叶子项，包括带 `checked` 的普通项。用于其他项时整次调用以 `INVALID_PARAMS` 失败。原生菜单忽略此字段
+   */
+  keepOpen?: boolean;
+  /**
    * Reserved; neither backend draws it. Use `iconSvg` for a row icon.
    * @zh 保留字段（双后端均不绘制，图标定义请使用 iconSvg）
    */
@@ -405,20 +414,23 @@ interface TrayMenuItem {
    */
   iconSvg?: TrayIconSvg;
   /**
-   * `nowplaying` album art: a `data:` URL, an `http(s)://` URL, or raw Base64 JPEG. With
-   * `config.autoNowPlaying` an empty value is filled from the playing track's front art
-   * (`webview` only).
-   * @zh nowplaying 正在播放卡片封面（支持 data: URL、http(s):// 链接或原始 Base64 JPEG；开启 config.autoNowPlaying 时缺省将自动拉取当前曲目前置封面；仅 webview 后端生效）
+   * Cover for a `nowplaying` row in a WebView menu. Accepts an image data URL, an HTTP or
+   * HTTPS URL, or a Base64-encoded JPEG. Leave empty with `config.autoNowPlaying` enabled
+   * to use the current track's front cover from the in-memory cache. A placeholder appears
+   * while loading or if no cover is available.
+   * @zh 自绘菜单中 `nowplaying` 行的封面。支持图片数据 URL、HTTP 或 HTTPS 链接、Base64 编码的 JPEG。启用 `config.autoNowPlaying` 且此项留空时，宿主只从内存缓存读取当前曲目的正面封面。加载期间或无图时显示占位
    */
   cover?: string;
   /**
-   * `nowplaying` first line, usually the track title; falls back to `label`.
-   * @zh nowplaying 正在播放卡片主标题（通常为曲目名称；缺省时回退使用 label）
+   * First line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to
+   * show the current track title. Falls back to `label` when no title is available.
+   * @zh `nowplaying` 行的主标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲名。没有标题时显示 `label`
    */
   title?: string;
   /**
-   * `nowplaying` second line, usually artist or album.
-   * @zh nowplaying 正在播放卡片副标题（通常为艺术家或专辑信息）
+   * Second line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled
+   * to show the current artist when available.
+   * @zh `nowplaying` 行的副标题。启用 `config.autoNowPlaying` 时，留空即可显示当前曲目的艺术家。没有艺术家信息时隐藏副标题
    */
   subtitle?: string;
   /**
@@ -472,18 +484,18 @@ interface TrayMenuItem {
    */
   playbackAction?: 'play-pause' | 'previous' | 'next' | 'stop' | 'toggle-mute' | 'volume-up' | 'volume-down';
   /**
-   * A playback order the plugin activates natively when the row is picked. When the menu opens
-   * the plugin checks the row whose order is active, overriding `checked`. Such a row does not
-   * fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the
-   * whole call.
-   * @zh 声明由宿主原生切换的播放顺序（菜单打开时宿主按当前生效的顺序勾选对应项并覆盖 checked；点击该项不触发 tray:menuItemClicked；仅允许配置在 normal 叶子节点上，否则整次调用失败）
+   * Select this playback order natively without firing `tray:menuItemClicked`. The active
+   * order overrides `checked` when the menu opens. WebView menus keep the check marks in sync
+   * while open. A third-party order leaves all built-in orders unchecked. Only valid on a
+   * `normal` leaf. Any other placement fails the whole call.
+   * @zh 选中时由宿主切换播放顺序，不触发 `tray:menuItemClicked`。菜单打开时，当前播放顺序决定勾选状态，覆盖 `checked`。自绘菜单在打开期间持续更新勾选状态。使用第三方播放顺序时，内置顺序均不勾选。仅适用于 `normal` 叶子项，用于其他项时整次调用失败
    */
   playbackOrder?: TrayPlaybackOrder;
   /**
-   * Host state the row follows; `states` gives its appearance per state. The plugin reads the
-   * state each time the menu opens, so the row is current even while the page is suspended.
-   * Allowed on `normal`, `checkbox` and `submenu` rows.
-   * @zh 该行跟随的宿主状态（各状态下的外观由 states 给出；宿主在每次打开菜单时读取状态，页面挂起期间同样准确；仅允许用于 normal、checkbox 与 submenu 行）
+   * Choose the state that determines the row's appearance in `states`. The host reads it
+   * when the menu opens and updates WebView menus while open, even when the main page is
+   * suspended. Allowed on `normal`, `checkbox` and `submenu` rows.
+   * @zh 指定该行跟随的宿主状态，各状态的外观由 `states` 定义。宿主在菜单打开时读取状态，自绘菜单在打开期间持续更新，即使主页面已挂起。仅适用于 `normal`、`checkbox` 与 `submenu` 行
    */
   hostState?: 'playback' | 'mute' | 'playbackOrder';
   /**
@@ -491,17 +503,18 @@ interface TrayMenuItem {
    * `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A
    * state without an entry, or a third-party playback order, keeps the row's own `label` and
    * `iconSvg`. The `webview` backend also writes the current state name to the row's
-   * `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails
-   * the whole call.
-   * @zh 按 hostState 的状态给出的外观（playback 为 playing、paused、stopped；mute 为 muted、unmuted；playbackOrder 为各播放顺序名；状态缺项或当前为第三方播放顺序时沿用该行自身的 label 与 iconSvg；webview 后端还会把当前状态名写入该行的 data-state 属性；键不属于对应状态集合或未给 hostState 时整次调用失败）
+   * `data-state` attribute and removes it for third-party orders. A key outside the state
+   * set, or `states` without `hostState`, fails the whole call.
+   * @zh 为 `hostState` 指定外观。`playback` 可取 `playing`、`paused`、`stopped`，`mute` 可取 `muted`、`unmuted`，`playbackOrder` 可取内置播放顺序名。缺少对应外观时沿用该行原有的 `label` 与 `iconSvg`。自绘菜单把当前状态名写入 `data-state`。使用第三方播放顺序时，顺序行恢复原有图文并移除该属性。键名无效或未指定 `hostState` 时整次调用失败
    */
   states?: Record<string, TrayStateLook>;
   /**
-   * `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu
-   * opens and sets the volume natively on every change, without `tray:menuItemClicked`. The
-   * range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is
-   * disabled while the output device uses its own volume control.
-   * @zh 设为 'volume' 时把 slider 绑定到播放音量（宿主在菜单打开时填入 value，每次变更由宿主直接设置音量且不触发 tray:menuItemClicked；量程固定为 0 至 100，min 与 max 须省略或与之相同；输出设备使用自身音量控制时该行置灰）
+   * Bind a `slider` to playback volume. The host fills `value` when the menu opens and
+   * keeps WebView sliders in sync except during a drag. Releasing the slider applies its
+   * final position. Adjustments set the volume directly
+   * without firing `tray:menuItemClicked`. Omit `min` and `max` or set them to `0` and `100`.
+   * The slider is disabled while the output device controls the volume or `enabled` is `false`.
+   * @zh 将 `slider` 绑定到播放音量。宿主在菜单打开时填入 `value`，自绘菜单在拖动期间暂停同步，松手时按最终位置设置音量。调节音量不触发 `tray:menuItemClicked`。量程固定为 0 至 100，`min` 与 `max` 须省略或与之相同。输出设备接管音量或 `enabled` 为 `false` 时禁用滑块
    */
   bind?: 'volume';
   /**
@@ -574,10 +587,10 @@ interface TrayMenuConfig {
    */
   render?: 'native' | 'webview';
   /**
-   * Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing
-   * track when the menu opens. Supplied values take precedence. Only the WebView menu
-   * fills `cover`, using the in-memory art cache. Off by default.
-   * @zh 打开菜单时用当前播放曲目填充 `nowplaying` 行留空的封面、标题和副标题。调用方提供的内容优先。只有自绘菜单填充封面，且只读内存缓存。初始关闭
+   * Fill empty `title`, `subtitle` and `cover` fields on `nowplaying` rows from the current track.
+   * WebView menus keep these fields in sync while open and clear them when playback stops.
+   * Nonempty values stay fixed. Native menus fill only the text when they open. Off by default.
+   * @zh 按当前曲目填充 `nowplaying` 行留空的 `title`、`subtitle` 和 `cover`。自绘菜单在打开期间持续更新这些字段，停止播放时清空。已填写的非空值保持不变。原生菜单仅在打开时填充文字。初始关闭
    */
   autoNowPlaying?: boolean;
   /**
@@ -588,6 +601,13 @@ interface TrayMenuConfig {
    * @maximum 256
    */
   nowPlayingCoverSize?: Int;
+  /**
+   * Preferred side for all `webview` submenus. Each submenu opens on the other side if it
+   * does not fit. Initially `auto` lets the host choose. Omit to keep the current setting.
+   * Native menus ignore this option.
+   * @zh 自绘托盘菜单各级子菜单共用的优先展开方向。首选侧空间不足时改向另一侧展开。初值 `auto` 由宿主决定方向，省略时保留当前设置。原生菜单忽略此项
+   */
+  submenuSide?: 'auto' | 'left' | 'right';
   /**
    * Stylesheet injected into the `webview` menu on every opening, on top of the built-in
    * styles; target the menu's stable class names (`.fb-menu`, `.fb-item`, `.fb-sep`, ...).

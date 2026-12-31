@@ -33,7 +33,7 @@ std::vector<uint8_t> ResizeImageWIC(
     struct ComGuard {
         bool should_uninit;
         ~ComGuard() { if (should_uninit) CoUninitialize(); }
-    } comGuard{hrCom == S_OK};
+    } comGuard{SUCCEEDED(hrCom)};
 
     HRESULT hr;
 

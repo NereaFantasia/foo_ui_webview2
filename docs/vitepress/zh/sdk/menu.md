@@ -242,6 +242,7 @@ fb.on('menu:dismiss', (e) => { if (e.menuId === menuId) console.log('dismissed',
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `windowModel` | `'fullscreen' \| 'contentSized'` | `'fullscreen'` | `'contentSized'` 把根菜单与一级子菜单分别画在按内容测量的紧凑窗里，每个面板在自己的表面上承载真实 DWM 背景材质并带系统窗口阴影，**推荐用于右键菜单**；`'fullscreen'` 是兼容默认值，即用一个全屏浮层窗口承载菜单 DOM |
+| `submenuSide` | `'auto' \| 'left' \| 'right'` | `'auto'` | 各级子菜单共用同一优先展开方向。首选侧空间不足时改向另一侧展开。设为 `'auto'` 时由宿主决定方向 |
 | `css` | `string` | — | 前端样式接管，最大 256 KiB，注入 overlay 专用样式层，每次弹出都应用 |
 | `cssReplace` | `boolean` | `false` | `true` 把 `css` 从叠加模式切换为替换模式：禁用内置样式，只保留你的 CSS 与受保护结构层，整体外观（含入场动画）完全由你定义 |
 | `backdrop` | `'acrylic' \| 'mica' \| 'mica-alt' \| 'none'` | `'acrylic'` | 菜单窗口的 DWM 系统背景。`'acrylic'` 是瞬态表面材质，对弹出菜单是正确的默认值；`'mica'` / `'mica-alt'` 面向主窗口背景设计，用在瞬态菜单上可能不协调 |

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // MenuActionContract.h - internal routing identity for tray / self-drawn menu
 // actions. Origin and built-in action are INTERNAL metadata: they are never
 // parsed from a public API field and never serialized to a public event. A
@@ -245,9 +245,11 @@ inline ResolvedAction ResolveInternalActionFields(
 // the action with these pure predicates. Extracted so the security rules are
 // unit-testable without a live overlay window.
 
-// A menu row selects-and-closes only when it is an enabled, non-submenu row that
-// is NOT a value control (rating/slider/segmented report through valueChanged,
-// submenu parents open a child menu). A disabled row is never selectable.
+inline bool IsNormalLeaf(const std::string& kind, bool hasSubmenu) {
+    return kind == "normal" && !hasSubmenu;
+}
+
+// nowplaying 也可选中，但只有普通叶子项可以在选中后保持菜单打开
 inline bool CanSelectLeaf(const std::string& kind, bool enabled, bool hasSubmenu) {
     return enabled && !hasSubmenu
         && kind != "rating" && kind != "slider" && kind != "segmented";

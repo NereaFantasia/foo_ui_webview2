@@ -1675,7 +1675,7 @@ Sent to every window.
 ### tray:menuItemClicked
 
 <!-- api-schema:begin event:tray:menuItemClicked -->
-A row of the tray menu was chosen, or a rich control in it changed value. The built-in playback and system rows, and rows that declare `playbackAction`, `playbackOrder` or `bind`, run natively and send nothing. With `render: 'webview'` a rich control reports every change and the menu stays open; the default native menu closes on each pick, offers a slider as stops (see `step`) and shows a segmented row as an ordinary row, which reports no `value`.
+A custom tray item was selected or a control changed value. With `render: 'webview'`, each activation of a custom item with `keepOpen: true` reports `{ id }` and each value change reports `{ id, value }` without closing the menu. Built-in playback and system items and items with `playbackAction`, `playbackOrder` or `bind` run natively and never emit this event. Native menus close on each pick, offer slider stops (see `step`) and show a segmented control as a plain item without `value`.
 
 Sent to every window.
 

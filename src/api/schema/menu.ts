@@ -66,9 +66,10 @@ export interface Api {
   /**
    * Show a self-drawn menu. The choice arrives as `menu:select` and a dismissal as
    * `menu:dismiss`; changing a rating, slider or segmented row reports `menu:valueChanged` and
-   * leaves the menu open. Too many rows, too deep nesting, too many segments or too much style
+   * leaves the menu open. The tray-only `keepOpen` option does not apply to `menu.show` or
+   * the SDK's `menu.popup`. Too many rows, too deep nesting, too many segments or too much style
    * text fail with `INVALID_PARAMS` and `details`.
-   * @zh 弹出自定义自绘菜单窗口；用户选中菜单项时触发 `menu:select` 事件，菜单关闭时触发 `menu:dismiss` 事件；交互调整评分、滑块或分段控件时派发 `menu:valueChanged` 事件且菜单保持打开；条目数量超出上限、嵌套层级过深、分段数量超标或自定义 CSS 文本过长时以 `INVALID_PARAMS` 失败（错误详情附带 `details`）
+   * @zh 打开自绘菜单。选中菜单项时触发 `menu:select`，关闭时触发 `menu:dismiss`。调整评分、滑块或分段控件时派发 `menu:valueChanged`，菜单保持打开。`menu.show` 和 SDK 的 `menu.popup` 均不支持托盘菜单专用的 `keepOpen`。条目数量、嵌套层级、分段数量或自定义 CSS 长度超限时以 `INVALID_PARAMS` 失败，错误详情见 `details`
    */
   show(params: ShowParams): ShowResult;
 
@@ -669,6 +670,13 @@ interface ShowParams {
    * @zh 弹窗窗口渲染模型：传入 `contentSized` 各级面板在独立自适应窗口中渲染，其他值采用全屏透明遮罩覆盖窗口
    */
   windowModel?: string;
+  /**
+   * Preferred side for all submenus. Each submenu opens on the other side if it does not fit.
+   * `auto` lets the host choose.
+   * @zh 各级子菜单共用的优先展开方向。首选侧空间不足时改向另一侧展开。`auto` 由宿主决定方向
+   * @default "auto"
+   */
+  submenuSide?: 'auto' | 'left' | 'right';
   /**
    * Style sheet applied to the menu on top of the built-in styles, at most 256 KiB.
    * @zh 叠加于内置样式之上的自定义 CSS 样式表字符串（最大限制 256 KiB）

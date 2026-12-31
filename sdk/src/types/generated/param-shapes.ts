@@ -35,6 +35,7 @@ export const PARAM_SHAPE_TYPES: { readonly [name: string]: ParamShape } = {
             "enabled": null,
             "visible": null,
             "checked": null,
+            "keepOpen": null,
             "icon": null,
             "iconSvg": {
                 "keys": {
@@ -2048,6 +2049,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "x": null,
             "y": null,
             "windowModel": null,
+            "submenuSide": null,
             "css": null,
             "cssReplace": null,
             "backdrop": null,
@@ -3313,6 +3315,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "enabled": null,
                     "visible": null,
                     "checked": null,
+                    "keepOpen": null,
                     "icon": null,
                     "iconSvg": {
                         "keys": {
@@ -3419,6 +3422,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "enabled": null,
                     "visible": null,
                     "checked": null,
+                    "keepOpen": null,
                     "icon": null,
                     "iconSvg": {
                         "keys": {
@@ -3471,6 +3475,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "render": null,
                     "autoNowPlaying": null,
                     "nowPlayingCoverSize": null,
+                    "submenuSide": null,
                     "css": null,
                     "cssReplace": null,
                     "backdrop": null,
@@ -3510,6 +3515,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "enabled": null,
                     "visible": null,
                     "checked": null,
+                    "keepOpen": null,
                     "icon": null,
                     "iconSvg": {
                         "keys": {
@@ -3563,6 +3569,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "enabled": null,
                     "visible": null,
                     "checked": null,
+                    "keepOpen": null,
                     "icon": null,
                     "iconSvg": {
                         "keys": {
@@ -3616,6 +3623,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "enabled": null,
                     "visible": null,
                     "checked": null,
+                    "keepOpen": null,
                     "icon": null,
                     "iconSvg": {
                         "keys": {
@@ -3668,6 +3676,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "render": null,
                     "autoNowPlaying": null,
                     "nowPlayingCoverSize": null,
+                    "submenuSide": null,
                     "css": null,
                     "cssReplace": null,
                     "backdrop": null,

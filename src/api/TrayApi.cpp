@@ -121,7 +121,7 @@ bool IsStateOf(const std::string& hostState, const std::string& state) {
 // a working control that silently does nothing.
 void ParseHostBoundFields(const tray::TrayMenuItem& item, TrayMenuItem& m) {
     if (item.playbackOrder) {
-        if (m.type != "normal" || !m.submenu.empty()) {
+        if (!menu_action::IsNormalLeaf(m.type, !m.submenu.empty())) {
             throw TrayMenuParseError{ "playbackOrder requires a 'normal' leaf",
                                       { {"id", m.id}, {"type", m.type} } };
         }
@@ -212,6 +212,11 @@ TrayMenuItem ToStored(const tray::TrayMenuItem& item) {
         }
     }
     if (item.submenu) m.submenu = ToStoredRows(*item.submenu);
+    if (item.keepOpen.has_value() && !menu_action::IsNormalLeaf(m.type, !m.submenu.empty())) {
+        throw TrayMenuParseError{ "keepOpen requires a 'normal' leaf",
+                                  { {"id", m.id}, {"type", m.type} } };
+    }
+    m.keepOpen = item.keepOpen;
     if (item.step) {
         if (m.type != "slider") {
             throw TrayMenuParseError{ "step requires type 'slider'", { {"id", m.id}, {"type", m.type} } };
@@ -275,6 +280,7 @@ tray::TrayMenuItem ToDeclared(const TrayMenuItem& m) {
     out.type = m.type.empty() ? "normal" : m.type;
     out.enabled = m.enabled;
     out.visible = m.visible;
+    out.keepOpen = m.keepOpen;
     // Preserve checkable field existence: report checked when the item is
     // checkable (including checked:false), not only when true.
     if (m.checkable || m.checked || m.type == "checkbox") out.checked = m.checked;
@@ -363,6 +369,7 @@ TrayMenuConfig MergeMenuConfig(TrayMenuConfig conf, const tray::TrayMenuConfig& 
     if (cfg.render.has_value()) conf.render = (*cfg.render == "webview") ? TrayMenuRender::WebView : TrayMenuRender::Native;
     if (cfg.autoNowPlaying.has_value()) conf.autoNowPlaying = *cfg.autoNowPlaying;
     if (cfg.nowPlayingCoverSize) conf.nowPlayingCoverSize = static_cast<int>(*cfg.nowPlayingCoverSize);
+    if (cfg.submenuSide) conf.submenuSide = *cfg.submenuSide;
     if (cfg.css.has_value()) conf.css = *cfg.css;
     if (cfg.cssReplace.has_value()) conf.cssReplace = *cfg.cssReplace;
     if (cfg.backdrop.has_value()) conf.backdrop = *cfg.backdrop;

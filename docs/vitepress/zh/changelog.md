@@ -11,6 +11,9 @@
 - **收听历史可记录实际计数时间。** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) 新增 `hostTime`，即 foobar2000 计入这次播放时的 Unix 整数毫秒。即使事件延迟送达，主题也能记录原来的时间。
 
 #### 菜单
+- **连续切歌无需反复打开托盘菜单。** 在自绘托盘菜单的普通叶子项上设置 [`keepOpen: true`](./api/tray.md#tray-setcontextmenu)，每次激活都执行原动作，菜单和已展开的子菜单保持打开。
+- **托盘菜单打开期间也能同步播放状态。** 在自绘托盘菜单中，[绑定宿主状态](./sdk/tray.md#跟随宿主状态的菜单项)的标签、图标、播放顺序勾选状态和音量滑块会自动更新，即使主页面已挂起。启用 `autoNowPlaying` 后，`nowplaying` 行中留空的曲名、副标题和封面也会随曲目更新。
+- **子菜单可优先向左或向右展开。** 通过 [`submenuSide`](./sdk/menu.md#presentation-options) 可以统一设置自绘菜单和自绘托盘菜单中各级子菜单的优先方向。空间不足时，子菜单会改向另一侧展开。
 - **菜单标签右侧可显示快捷键。** 在[自绘菜单](./sdk/menu.md#菜单项-menupopupitem)或自绘托盘菜单的条目上设置 `shortcut` 即可显示已有的快捷键，按键行为保持不变。
 - **高分屏上的托盘封面更清晰。** 自绘托盘菜单可以通过 [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) 设置自动填充的封面最长边，取值为 1–256 物理像素，初值 64。
 

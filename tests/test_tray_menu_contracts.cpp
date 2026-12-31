@@ -887,6 +887,282 @@ TEST(TaskbarTrayContractsTest, ApplyHostStateFillsAppearanceChecksAndVolume) {
     EXPECT_FALSE(again[2].enabled);
 }
 
+TEST(TaskbarTrayContractsTest, TrayUpdatesProjectEachStateFromTheOriginalRow) {
+    auto row = MkTrayItem("toggle");
+    row.label = "Play";
+    row.hostState = "playback";
+    row.states["playing"] = TrayStateLook{"Pause", "0 0 16 16", "<path d='M2 2'/>"};
+    row.states["paused"] = TrayStateLook{"Resume", "", ""};
+    TrayHostSnapshot host;
+    host.playback = "playing";
+    const auto playing = TrayHostRowUpdate(row, host);
+    EXPECT_EQ(playing["label"], "Pause");
+    EXPECT_EQ(playing["iconSvg"]["content"], row.states.at("playing").iconSvgContent);
+    EXPECT_FALSE(playing.contains("checked"));
+    host.playback = "paused";
+    EXPECT_EQ(TrayHostRowUpdate(row, host), (json{{"label", "Resume"}, {"state", "paused"}, {"iconSvg", nullptr}}));
+    host.playback = "stopped";
+    EXPECT_EQ(TrayHostRowUpdate(row, host), (json{{"label", "Play"}, {"state", "stopped"}, {"iconSvg", nullptr}}));
+    EXPECT_EQ(row.label, "Play");
+    EXPECT_TRUE(row.iconSvgContent.empty());
+
+    row.hostState = "playbackOrder";
+    row.playbackOrder = "random";
+    row.iconSvgViewBox = "0 0 24 24";
+    row.iconSvgContent = "<circle r='4'/>";
+    row.states["random"] = TrayStateLook{"Random", "", ""};
+    host.orderIndex = 3;
+    EXPECT_EQ(TrayHostRowUpdate(row, host)["checked"], true);
+    host.orderIndex = 7;
+    const auto thirdParty = TrayHostRowUpdate(row, host);
+    EXPECT_EQ(thirdParty["checked"], false);
+    EXPECT_TRUE(thirdParty["state"].is_null());
+    EXPECT_EQ(thirdParty["iconSvg"]["content"], row.iconSvgContent);
+    EXPECT_EQ(thirdParty["label"], "Play");
+}
+
+TEST(TaskbarTrayContractsTest, TrayUpdatesBindByTokenAcrossZonesAndRealSubmenus) {
+    auto first = MkTrayItem("");
+    first.hostState = "playback";
+    auto second = MkTrayItem("dup");
+    second.hostState = "mute";
+    auto parent = MkTrayItem("dup");
+    parent.type = "submenu";
+    parent.hostState = "playbackOrder";
+    parent.submenu = {first, second};
+    auto plain = MkTrayItem("dup");
+    plain.playbackAction = "next";
+    plain.submenu = {second};
+    auto hidden = first;
+    hidden.visible = false;
+    const auto effective = BuildEffectiveTrayZones({first, hidden, plain}, {}, {parent}, LimitsTestConfig());
+    const json top = json::array({{{"_token", "a"}}, {{"_token", "b"}}});
+    const json bottom = json::array({{{"_token", "c"}, {"submenu", json::array({
+        {{"_token", "d"}}, {{"_token", "e"}}
+    })}}});
+    for (bool zoned : {false, true}) {
+        TrayHostRows bindings;
+        bindings.Capture(effective.top);
+        bindings.Capture(effective.playback);
+        bindings.Capture(effective.bottom);
+        json model = {{"items", json::array()}, {"zones", json::array()}};
+        if (zoned) {
+            model["zones"] = json::array({{{"items", top}}, {{"items", bottom}}});
+        } else {
+            model["items"] = top;
+            model["items"].push_back(json{{"type", "separator"}});
+            model["items"].push_back(bottom[0]);
+        }
+        ASSERT_TRUE(bindings.Bind(model));
+        ASSERT_EQ(bindings.rows.size(), 4u);
+        EXPECT_EQ(bindings.fields, TrayHostSnapshot::Playback | TrayHostSnapshot::Mute | TrayHostSnapshot::Order);
+        EXPECT_EQ(bindings.rows[0].token, "a");
+        EXPECT_EQ(bindings.rows[1].token, "c");
+        EXPECT_EQ(bindings.rows[2].token, "d");
+        EXPECT_EQ(bindings.rows[3].token, "e");
+        EXPECT_EQ(bindings.rows[3].source.hostState, "mute");
+        EXPECT_TRUE(bindings.rows[1].source.submenu.empty());
+        model["items"].push_back(json{{"_token", "extra"}});
+        EXPECT_FALSE(bindings.Bind(model));
+    }
+    TrayHostRows staticOnly;
+    staticOnly.Capture({plain, hidden});
+    EXPECT_TRUE(staticOnly.rows.empty());
+    EXPECT_EQ(staticOnly.fields, 0u);
+}
+
+TEST(TaskbarTrayContractsTest, NowPlayingBindsOnlyEmptyFieldsBeforeTheFirstFill) {
+    using Host = TrayHostSnapshot;
+    auto item = MkTrayItem("dup");
+    item.type = "nowplaying";
+    auto text = item;
+    text.cover = "fixed-art";
+    auto art = item;
+    art.title = "fixed-title";
+    art.subtitle = "fixed-artist";
+    auto title = text;
+    title.subtitle = "fixed-artist";
+    auto artist = text;
+    artist.title = "fixed-title";
+    auto fixed = art;
+    fixed.cover = "fixed-art";
+    auto parent = MkTrayItem("dup");
+    parent.type = "submenu";
+    parent.submenu = {art, fixed, title, artist};
+    TrayHostRows bindings(true);
+    bindings.Capture({item, text, parent});
+    const json model = {{"items", json::array({
+        {{"type", "nowplaying"}, {"title", "A"}, {"cover", "first"}, {"_token", "all"}},
+        {{"type", "nowplaying"}, {"_token", "text"}},
+        {{"_token", "parent"}, {"submenu", json::array({
+            {{"type", "nowplaying"}, {"_token", "art"}},
+            {{"type", "nowplaying"}, {"_token", "fixed"}},
+            {{"type", "nowplaying"}, {"_token", "title"}},
+            {{"type", "nowplaying"}, {"_token", "artist"}}
+        })}}
+    })}, {"zones", json::array()}};
+    ASSERT_TRUE(bindings.Bind(model));
+    ASSERT_EQ(bindings.rows.size(), 5u);
+    EXPECT_EQ(bindings.fields, Host::NowPlaying);
+    EXPECT_EQ(bindings.rows[2].token, "art");
+    EXPECT_EQ(bindings.rows[3].token, "title");
+    Host host;
+    host.title = "B";
+    host.subtitle = "New artist";
+    host.cover = "new-art";
+    const auto update = [&](size_t i, unsigned fields = Host::NowPlaying) {
+        const auto& row = bindings.rows.at(i);
+        return TrayHostRowUpdate(row.source, host, row.fields & fields);
+    };
+    EXPECT_EQ(update(0), (json{{"title", "B"}, {"subtitle", "New artist"}, {"cover", "new-art"}}));
+    EXPECT_EQ(update(1), (json{{"title", "B"}, {"subtitle", "New artist"}}));
+    EXPECT_EQ(update(2), (json{{"cover", "new-art"}}));
+    EXPECT_EQ(update(3), (json{{"title", "B"}}));
+    EXPECT_EQ(update(4), (json{{"subtitle", "New artist"}}));
+    EXPECT_EQ(update(0, Host::Cover), update(2));
+    EXPECT_EQ(update(0, Host::Text), update(1));
+    host = {};
+    EXPECT_EQ(update(0), (json{{"title", nullptr}, {"subtitle", nullptr}, {"cover", nullptr}}));
+    EXPECT_EQ(update(2), (json{{"cover", nullptr}}));
+    EXPECT_EQ(update(4), (json{{"subtitle", nullptr}}));
+}
+
+TEST(TaskbarTrayContractsTest, NowPlayingSkipsStaticHiddenAndUnrenderedCovers) {
+    auto item = MkTrayItem("np");
+    item.type = "nowplaying";
+    TrayHostRows disabled;
+    disabled.Capture({item});
+    EXPECT_TRUE(disabled.rows.empty());
+    auto hidden = item;
+    hidden.visible = false;
+    auto plain = MkTrayItem("normal");
+    plain.submenu = {item};
+    item.title = "Title";
+    item.subtitle = "Artist";
+    item.cover = "fixed-art";
+    TrayHostRows bindings(true);
+    bindings.Capture({hidden, plain, item});
+    EXPECT_TRUE(bindings.rows.empty());
+    EXPECT_EQ(bindings.fields, 0u);
+    item.title.clear();
+    bindings.Capture({item});
+    EXPECT_EQ(bindings.fields, TrayHostSnapshot::Title);
+}
+
+TEST(TaskbarTrayContractsTest, TrayCoverEncodesOneAtATimeAndKeepsOnlyTheLatestRequest) {
+    TrayCoverRequests covers;
+    covers.Replace(true);
+    const auto a = covers.Begin();
+    ASSERT_TRUE(a);
+    covers.Replace(true);
+    EXPECT_FALSE(covers.Begin());
+    covers.Replace(true);
+    EXPECT_FALSE(covers.Begin());
+    EXPECT_FALSE(covers.Finish(*a));
+    const auto c = covers.Begin();
+    ASSERT_TRUE(c);
+    EXPECT_GT(*c, *a + 1);
+    EXPECT_FALSE(covers.Finish(*a));
+    EXPECT_FALSE(covers.Begin());
+    EXPECT_TRUE(covers.Finish(*c));
+    EXPECT_FALSE(covers.Finish(*c));
+    EXPECT_FALSE(covers.Begin());
+}
+
+TEST(TaskbarTrayContractsTest, MissingArtStopAndCloseInvalidateRunningAndPendingCovers) {
+    TrayCoverRequests covers;
+    covers.Replace(true);
+    const auto a = covers.Begin();
+    ASSERT_TRUE(a);
+    covers.Replace(true);
+    covers.Replace(false);
+    EXPECT_FALSE(covers.Finish(*a));
+    EXPECT_FALSE(covers.Begin());
+    covers.Replace(true);
+    const auto b = covers.Begin();
+    ASSERT_TRUE(b);
+    covers.Replace(false);
+    covers.Replace(true);
+    EXPECT_FALSE(covers.Finish(*b));
+    const auto c = covers.Begin();
+    ASSERT_TRUE(c);
+    covers.Replace(false);
+    EXPECT_FALSE(covers.Finish(*c));
+    EXPECT_FALSE(covers.Begin());
+}
+
+TEST(TaskbarTrayContractsTest, TrayHostRowsRequireMatchingTypesDepthAndTokens) {
+    auto control = MkTrayItem("");
+    control.type = "slider";
+    control.bind = "volume";
+    auto parent = MkTrayItem("");
+    parent.type = "submenu";
+    parent.submenu = {MkTrayItem(""), control};
+    TrayHostRows bindings;
+    bindings.Capture({parent});
+    ASSERT_EQ(bindings.fields, TrayHostSnapshot::Volume);
+    const json child = {{"_token", "child"}};
+    const json slider = {{"type", "slider"}, {"_token", "slider"}};
+    json item = {{"_token", "parent"}, {"submenu", json::array({child})}};
+    json model = {{"items", json::array({item, slider})}, {"zones", json::array()}};
+    EXPECT_FALSE(bindings.Bind(model));
+    item["submenu"].push_back({{"type", "rating"}, {"_token", "other"}});
+    model["items"] = json::array({item});
+    EXPECT_FALSE(bindings.Bind(model));
+    auto& last = model["items"][0]["submenu"][1];
+    last = slider;
+    last["_token"] = "";
+    EXPECT_FALSE(bindings.Bind(model));
+    last = slider;
+    ASSERT_TRUE(bindings.Bind(model));
+    EXPECT_EQ(bindings.rows[0].token, "slider");
+
+    auto combined = MkTrayItem("order");
+    combined.playbackOrder = "default";
+    combined.hostState = "playback";
+    EXPECT_EQ(TrayHostSnapshot::FieldsOf(combined), TrayHostSnapshot::Order | TrayHostSnapshot::Playback);
+}
+
+TEST(TaskbarTrayContractsTest, DeviceVolumeChangesNeverGrantCallerDisabledTokens) {
+    auto slider = MkTrayItem("");
+    slider.type = "slider";
+    slider.bind = "volume";
+    slider.volumeScale = "db";
+    TrayHostSnapshot host;
+    host.customVolume = true;
+    host.volumeDb = -24.0;
+    EXPECT_EQ(TrayHostRowUpdate(slider, host), (json{{"value", 76}, {"enabled", false}}));
+    host.customVolume = false;
+    EXPECT_EQ(TrayHostRowUpdate(slider, host)["enabled"], true);
+    slider.enabled = false;
+    EXPECT_EQ(TrayHostRowUpdate(slider, host)["enabled"], false);
+
+    json bound = {{"type", "slider"}, {"_origin", "builtin-playback"},
+                  {"_builtinAction", "set-volume"}, {"_volumeBlocked", true}};
+    json disabled = bound;
+    disabled["enabled"] = false;
+    json items = json::array({bound, disabled, {{"type", "slider"}}});
+    MenuTokenTable table;
+    ASSERT_TRUE(table.Rebuild(items, SeqGen(std::make_shared<int>(0)), true));
+    EXPECT_FALSE(items[0].contains("_volumeBlocked"));
+    EXPECT_EQ(items[0]["enabled"], false);
+    EXPECT_FALSE(table.ResolveValue("t0", 76));
+    EXPECT_EQ(table.SetVolumeBlocked("t0", false), true);
+    EXPECT_TRUE(table.ResolveValue("t0", 76));
+    EXPECT_EQ(table.SetVolumeBlocked("t0", true), false);
+    EXPECT_FALSE(table.ResolveValue("t0", 76));
+    EXPECT_EQ(table.SetVolumeBlocked("t1", false), false);
+    EXPECT_FALSE(table.ResolveValue("t1", 76));
+    EXPECT_FALSE(table.SetVolumeBlocked("t2", true).has_value());
+    table.Clear();
+    EXPECT_FALSE(table.SetVolumeBlocked("t0", false).has_value());
+    json publicItems = json::array({bound});
+    ASSERT_TRUE(table.Rebuild(publicItems, SeqGen(std::make_shared<int>(0))));
+    EXPECT_FALSE(table.SetVolumeBlocked("t0", false).has_value());
+    ASSERT_TRUE(table.ResolveValue("t0", 76));
+    EXPECT_EQ(table.ResolveValue("t0", 76)->origin, menu_action::Origin::User);
+}
+
 TEST(TaskbarTrayContractsTest, VolumeScaleMapsPositionAndDecibels) {
     using menu_action::VolumeScale;
     EXPECT_NEAR(TrayVolumeDbFromPosition(50, VolumeScale::Linear), -6.0206, 1e-3);

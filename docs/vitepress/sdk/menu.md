@@ -247,6 +247,7 @@ Both methods take an optional third argument of type `MenuPopupOptions`. Every f
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `windowModel` | `'fullscreen' \| 'contentSized'` | `'fullscreen'` | `'contentSized'` draws the root and its first-level submenu in separate compact windows measured to their content, so each panel carries the real DWM backdrop material across its own surface plus the system window shadow. Recommended for context menus. `'fullscreen'` is the compatibility default: one fullscreen overlay window hosting the menu DOM |
+| `submenuSide` | `'auto' \| 'left' \| 'right'` | `'auto'` | All submenu levels share this preference. Each submenu opens on the opposite side if it does not fit. With `'auto'`, the host chooses the side |
 | `css` | `string` | — | Frontend style takeover, at most 256 KiB, injected into the overlay's dedicated style layer and applied on every open |
 | `cssReplace` | `boolean` | `false` | `true` switches `css` from override/append to replace mode: the built-in styles are disabled and only your CSS plus the protected structural layer remain, so the entire look, including the entry animation, is yours |
 | `backdrop` | `'acrylic' \| 'mica' \| 'mica-alt' \| 'none'` | `'acrylic'` | DWM system backdrop for the menu window. `'acrylic'` is the transient-surface material and the correct default for a pop-up; `'mica'` and `'mica-alt'` are designed as main-window backgrounds and may look off on a transient menu |

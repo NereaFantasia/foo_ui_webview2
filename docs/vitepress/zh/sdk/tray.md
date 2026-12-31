@@ -101,6 +101,12 @@ const result = await fb.tray.setContextMenu([
 
 自绘菜单的普通项、勾选项和子菜单入口可用 `shortcut` 在标签右侧显示快捷键。该字段只显示提示，不注册按键。可通过 `.fb-shortcut` 或 `[part="item-shortcut"]` 设置样式。原生托盘菜单和富控件忽略提示。
 
+在自绘托盘菜单的普通叶子项上设置 `keepOpen: true`，就能连续操作。每次点击、按 Enter 或空格键都执行原动作，菜单和已展开的子菜单保持打开。默认值为 `false`。原生托盘菜单忽略此字段。`menu.show` 和 `menu.popup` 不支持此字段。
+
+普通项可以省略 `type` 或指定 `type: 'normal'`，也可以带 `checked`。在 `checkbox`、分隔线、子菜单入口或富控件上使用 `keepOpen`，即使值为 `false`，`setContextMenu`、`setMenuZones` 或 `appendMenuItems` 也会以 `INVALID_PARAMS` 失败，原菜单保持不变。`getMenuItems()` 保留显式传入的 `false`，省略时不返回该字段。
+
+将 `config.submenuSide` 设为 `'left'` 或 `'right'`，可统一指定自绘托盘菜单各级子菜单的优先展开方向。首选侧空间不足时改向另一侧展开。初始值为 `'auto'`，由宿主决定方向。两种菜单设置方法省略该字段时都保留上次的值。原生托盘菜单忽略此项。
+
 高分屏上可以用 `nowPlayingCoverSize` 提高封面分辨率。最长边按物理像素计，范围 1–256，初值 64。两种菜单设置方法省略该字段时都保留上次的值。只有自绘菜单会从内存缓存填充留空的封面，小图不放大。菜单类型可以从 `foo-webview-sdk` 或 `foo-webview-sdk/bridge` 导入。
 
 ```ts
@@ -236,23 +242,29 @@ await fb.tray.setContextMenu(items, {
 
 ## 跟随宿主状态的菜单项
 
-窗口隐藏到托盘期间，浏览器会降低页面定时器的频率，用户开启深度挂起时页面脚本完全停止，因此先前发送的菜单在用户右键图标时可能已经过时。使用下列字段的菜单项由插件在每次打开菜单时填写，并由插件直接执行，不发送 `tray:menuItemClicked`。
+宿主在菜单打开时读取播放状态。自绘托盘菜单和子菜单在打开期间持续更新，即使主页面已挂起。更新无需设置 `keepOpen`，焦点、子菜单展开状态和窗口的位置、大小保持不变。
 
-- `hostState` 加 `states`：该行按当前的播放状态、静音状态或播放顺序选用对应的 `label` 与 `iconSvg`。`webview` 后端还把状态名写入 `data-state`，可用 CSS 区分样式。
-- `playbackOrder`：用于叶子项，选中时切换到该播放顺序。插件勾选当前生效的顺序所对应的项。
-- 滑块上的 `bind: 'volume'`：插件填入当前音量，每次变更都直接设置音量。`volumeScale` 决定位置与分贝的换算，`step` 决定滚轮与方向键的步长。
+- 启用 `config.autoNowPlaying` 后，`nowplaying` 行中留空的 `title`、`subtitle` 和 `cover` 会随当前曲目更新，已填写的非空值保持不变。封面加载期间或无图时显示占位。停止播放时清空自动填充的字段，标题为空时显示 `label`。拖动音量滑块时，松手后再更新这一行。
+- 用 `hostState` 和 `states` 让 `label` 和 `iconSvg` 随播放状态、静音状态或播放顺序变化。缺少的字段沿用该行原值。可以用 `data-state` 为当前状态设置 CSS 样式。
+- 在叶子项上设置 `playbackOrder`，选中时即可切换到该顺序。宿主勾选当前生效的播放顺序。使用第三方顺序时，所有内置顺序均不勾选，声明了 `hostState: 'playbackOrder'` 的行也不再带有 `data-state`。
+- 在滑块上设置 `bind: 'volume'` 即可显示和调节音量。拖动期间以指针位置为准，松手时提交最终值。输出设备接管音量或 `enabled` 为 `false` 时，滑块不可用。`volumeScale` 决定位置与分贝的换算，`step` 决定滚轮与方向键的步长。
 - `playbackAction` 还接受 `'toggle-mute'`、`'volume-up'` 与 `'volume-down'`。
+
+声明 `playbackAction`、`playbackOrder` 或 `bind` 的项由宿主直接执行，不触发 `tray:menuItemClicked`。单独设置 `hostState` 不改变该行原有的动作。
 
 ```ts
 const play = { viewBox: '0 0 24 24', content: '<path d="M8 5v14l11-7z"/>' };
 const pause = { viewBox: '0 0 24 24', content: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' };
 
 await fb.tray.setMenuZones({
+  top: [{ type: 'nowplaying', label: '已停止' }],
   playback: [
+    { id: 'prev', label: '上一首', playbackAction: 'previous', keepOpen: true },
     {
-      id: 'playPause', label: '播放', iconSvg: play, playbackAction: 'play-pause',
+      id: 'playPause', label: '播放', iconSvg: play, playbackAction: 'play-pause', keepOpen: true,
       hostState: 'playback', states: { playing: { label: '暂停', iconSvg: pause } },
     },
+    { id: 'next', label: '下一首', playbackAction: 'next', keepOpen: true },
   ],
   bottom: [
     { id: 'volume', type: 'slider', label: '音量', bind: 'volume', volumeScale: 'perceptual', step: 1 },
@@ -265,7 +277,7 @@ await fb.tray.setMenuZones({
       ],
     },
   ],
-}, { render: 'webview', showPlaybackControls: false });
+}, { render: 'webview', showPlaybackControls: false, autoNowPlaying: true });
 ```
 
 旧版插件拒收这些键，整次调用以 `INVALID_PARAMS` 失败。

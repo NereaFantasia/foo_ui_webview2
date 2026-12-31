@@ -155,7 +155,9 @@ The tray icon is application-scoped and has no source window. Its events are bro
 | `tray:beforeContextMenu` | Before the context menu opens | `{ x, y }` |
 | `tray:menuItemClicked` | An ordinary tray item is selected or a rich value changes | `{ id, value? }` |
 
-Ordinary user items and now-playing cards report `{ id }`. Rich value controls report `{ id, value }`: ratings use `0..5`, sliders use an integer in `[min, max]`, and segmented controls use the selected zero-based index. With `render: 'webview'` the menu stays open while a value changes; the default native menu closes on every pick, offers a slider as five stops, and shows a segmented row as an ordinary row that reports no `value`. Built-in `showPlaybackControls` / `showSystemItems` injections and items declaring `playbackAction` execute natively and do **not** fire this event.
+Ordinary user items and now-playing cards report `{ id }`. With `render: 'webview'`, a normal user leaf with `keepOpen: true` reports `{ id }` on every activation and keeps the menu and its open submenus visible. Built-in playback and system items and items declaring `playbackAction`, `playbackOrder` or `bind` run natively and never fire this event.
+
+Value controls report `{ id, value }`. Ratings use `0..max` (five stars by default), sliders use an integer in `[min, max]`, and segmented controls use the selected zero-based index. The WebView menu stays open while a value changes. Native menus close on every pick, offer slider stops and show a segmented control as an ordinary row without `value`.
 
 ## Application, keyboard, and menu events
 

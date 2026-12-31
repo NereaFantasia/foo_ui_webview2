@@ -19,13 +19,14 @@ Append items to one menu zone using the validation rules of `setContextMenu`. Re
 | `items[].enabled` | `boolean` | No | Whether the row can be clicked. Default: `true`. |
 | `items[].visible` | `boolean` | No | Whether the row is shown. Default: `true`. |
 | `items[].checked` | `boolean` | No | Checkmark state. Giving the key, `false` included, makes the row checkable: the `webview` backend maps it to `menuitemcheckbox` and `getMenuItems` reports the key back. Omitted, the row is not checkable. |
+| `items[].keepOpen` | `boolean` | No | Keep the WebView tray menu and its open submenus visible after each activation. The action still runs each time. Defaults to `false`. Only valid on a `normal` leaf, including one with `checked`. Any other placement fails the call with `INVALID_PARAMS`. Native menus ignore this field. |
 | `items[].icon` | `string` | No | Reserved; neither backend draws it. Use `iconSvg` for a row icon. |
 | `items[].iconSvg` | `TrayIconSvg` | No | Icon drawn before the label by the `webview` backend. When any row of a menu level has a renderable icon, every `normal` and `submenu` row of that level reserves the icon column. |
 | `items[].iconSvg.viewBox` | `string` | Yes | The SVG `viewBox` attribute. |
 | `items[].iconSvg.content` | `string` | Yes | The SVG inner markup. |
-| `items[].cover` | `string` | No | `nowplaying` album art: a `data:` URL, an `http(s)://` URL, or raw Base64 JPEG. With `config.autoNowPlaying` an empty value is filled from the playing track's front art (`webview` only). |
-| `items[].title` | `string` | No | `nowplaying` first line, usually the track title; falls back to `label`. |
-| `items[].subtitle` | `string` | No | `nowplaying` second line, usually artist or album. |
+| `items[].cover` | `string` | No | Cover for a `nowplaying` row in a WebView menu. Accepts an image data URL, an HTTP or HTTPS URL, or a Base64-encoded JPEG. Leave empty with `config.autoNowPlaying` enabled to use the current track's front cover from the in-memory cache. A placeholder appears while loading or if no cover is available. |
+| `items[].title` | `string` | No | First line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current track title. Falls back to `label` when no title is available. |
+| `items[].subtitle` | `string` | No | Second line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current artist when available. |
 | `items[].value` | `integer` | No | Current value: stars `0` to `max` for `rating`, a value within `min` to `max` for `slider` (clamped), the selected index for `segmented`. Reported back only for those kinds. |
 | `items[].min` | `integer` | No | `slider` range minimum; swapped with `max` when larger. |
 | `items[].max` | `integer` | No | `slider` range maximum, or the number of `rating` stars: `1` to `10`, `5` when omitted. A star count outside that range fails the whole call. |
@@ -39,10 +40,10 @@ Append items to one menu zone using the validation rules of `setContextMenu`. Re
 | `items[].segments[].enabled` | `boolean` | No | `false` greys the segment out so it cannot be picked. Default: `true`. |
 | `items[].submenu` | `TrayMenuItem[]` | No | Child rows of a `submenu` row. |
 | `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
-| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
-| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
-| `items[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
-| `items[].bind` | `"volume"` | No | `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu opens and sets the volume natively on every change, without `tray:menuItemClicked`. The range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is disabled while the output device uses its own volume control. |
+| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | Select this playback order natively without firing `tray:menuItemClicked`. The active order overrides `checked` when the menu opens. WebView menus keep the check marks in sync while open. A third-party order leaves all built-in orders unchecked. Only valid on a `normal` leaf. Any other placement fails the whole call. |
+| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Choose the state that determines the row's appearance in `states`. The host reads it when the menu opens and updates WebView menus while open, even when the main page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
+| `items[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute and removes it for third-party orders. A key outside the state set, or `states` without `hostState`, fails the whole call. |
+| `items[].bind` | `"volume"` | No | Bind a `slider` to playback volume. The host fills `value` when the menu opens and keeps WebView sliders in sync except during a drag. Releasing the slider applies its final position. Adjustments set the volume directly without firing `tray:menuItemClicked`. Omit `min` and `max` or set them to `0` and `100`. The slider is disabled while the output device controls the volume or `enabled` is `false`. |
 | `items[].volumeScale` | `"linear" \| "db" \| "perceptual"` | No | How a bound volume slider maps its position `p` (0 to 100) to decibels; position `0` is always muted (−100 dB). `linear` (the default): 20·log10(p / 100), the scale of `playback.setVolume`. `db`: p − 100. `perceptual`: 50·log10(0.0099·p + 0.01). Giving it without `bind` fails the whole call. |
 | `position` | `"top" \| "playback" \| "bottom"` | No | Zone to append to. Default: `"top"`. |
 
@@ -139,13 +140,14 @@ This method takes no parameters.
 | `items[].enabled` | `boolean` | Whether the row can be clicked. |
 | `items[].visible` | `boolean` | Whether the row is shown. |
 | `items[].checked` | `boolean` | Checkmark state. Giving the key, `false` included, makes the row checkable: the `webview` backend maps it to `menuitemcheckbox` and `getMenuItems` reports the key back. Omitted, the row is not checkable. |
+| `items[].keepOpen` | `boolean` | Keep the WebView tray menu and its open submenus visible after each activation. The action still runs each time. Defaults to `false`. Only valid on a `normal` leaf, including one with `checked`. Any other placement fails the call with `INVALID_PARAMS`. Native menus ignore this field. |
 | `items[].icon` | `string` | Reserved; neither backend draws it. Use `iconSvg` for a row icon. |
 | `items[].iconSvg` | `TrayIconSvg` | Icon drawn before the label by the `webview` backend. When any row of a menu level has a renderable icon, every `normal` and `submenu` row of that level reserves the icon column. |
 | `items[].iconSvg.viewBox` | `string` | The SVG `viewBox` attribute. |
 | `items[].iconSvg.content` | `string` | The SVG inner markup. |
-| `items[].cover` | `string` | `nowplaying` album art: a `data:` URL, an `http(s)://` URL, or raw Base64 JPEG. With `config.autoNowPlaying` an empty value is filled from the playing track's front art (`webview` only). |
-| `items[].title` | `string` | `nowplaying` first line, usually the track title; falls back to `label`. |
-| `items[].subtitle` | `string` | `nowplaying` second line, usually artist or album. |
+| `items[].cover` | `string` | Cover for a `nowplaying` row in a WebView menu. Accepts an image data URL, an HTTP or HTTPS URL, or a Base64-encoded JPEG. Leave empty with `config.autoNowPlaying` enabled to use the current track's front cover from the in-memory cache. A placeholder appears while loading or if no cover is available. |
+| `items[].title` | `string` | First line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current track title. Falls back to `label` when no title is available. |
+| `items[].subtitle` | `string` | Second line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current artist when available. |
 | `items[].value` | `integer` | Current value: stars `0` to `max` for `rating`, a value within `min` to `max` for `slider` (clamped), the selected index for `segmented`. Reported back only for those kinds. |
 | `items[].min` | `integer` | `slider` range minimum; swapped with `max` when larger. |
 | `items[].max` | `integer` | `slider` range maximum, or the number of `rating` stars: `1` to `10`, `5` when omitted. A star count outside that range fails the whole call. |
@@ -159,10 +161,10 @@ This method takes no parameters.
 | `items[].segments[].enabled` | `boolean` | `false` greys the segment out so it cannot be picked. |
 | `items[].submenu` | `TrayMenuItem[]` | Child rows of a `submenu` row. |
 | `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
-| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
-| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
-| `items[].states` | `Record<string, TrayStateLook>` | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
-| `items[].bind` | `"volume"` | `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu opens and sets the volume natively on every change, without `tray:menuItemClicked`. The range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is disabled while the output device uses its own volume control. |
+| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | Select this playback order natively without firing `tray:menuItemClicked`. The active order overrides `checked` when the menu opens. WebView menus keep the check marks in sync while open. A third-party order leaves all built-in orders unchecked. Only valid on a `normal` leaf. Any other placement fails the whole call. |
+| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | Choose the state that determines the row's appearance in `states`. The host reads it when the menu opens and updates WebView menus while open, even when the main page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
+| `items[].states` | `Record<string, TrayStateLook>` | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute and removes it for third-party orders. A key outside the state set, or `states` without `hostState`, fails the whole call. |
+| `items[].bind` | `"volume"` | Bind a `slider` to playback volume. The host fills `value` when the menu opens and keeps WebView sliders in sync except during a drag. Releasing the slider applies its final position. Adjustments set the volume directly without firing `tray:menuItemClicked`. Omit `min` and `max` or set them to `0` and `100`. The slider is disabled while the output device controls the volume or `enabled` is `false`. |
 | `items[].volumeScale` | `"linear" \| "db" \| "perceptual"` | How a bound volume slider maps its position `p` (0 to 100) to decibels; position `0` is always muted (−100 dB). `linear` (the default): 20·log10(p / 100), the scale of `playback.setVolume`. `db`: p − 100. `perceptual`: 50·log10(0.0099·p + 0.01). Giving it without `bind` fails the whole call. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
@@ -251,13 +253,14 @@ Replace the custom items in one menu zone. `config.customPosition` defaults to `
 | `items[].enabled` | `boolean` | No | Whether the row can be clicked. Default: `true`. |
 | `items[].visible` | `boolean` | No | Whether the row is shown. Default: `true`. |
 | `items[].checked` | `boolean` | No | Checkmark state. Giving the key, `false` included, makes the row checkable: the `webview` backend maps it to `menuitemcheckbox` and `getMenuItems` reports the key back. Omitted, the row is not checkable. |
+| `items[].keepOpen` | `boolean` | No | Keep the WebView tray menu and its open submenus visible after each activation. The action still runs each time. Defaults to `false`. Only valid on a `normal` leaf, including one with `checked`. Any other placement fails the call with `INVALID_PARAMS`. Native menus ignore this field. |
 | `items[].icon` | `string` | No | Reserved; neither backend draws it. Use `iconSvg` for a row icon. |
 | `items[].iconSvg` | `TrayIconSvg` | No | Icon drawn before the label by the `webview` backend. When any row of a menu level has a renderable icon, every `normal` and `submenu` row of that level reserves the icon column. |
 | `items[].iconSvg.viewBox` | `string` | Yes | The SVG `viewBox` attribute. |
 | `items[].iconSvg.content` | `string` | Yes | The SVG inner markup. |
-| `items[].cover` | `string` | No | `nowplaying` album art: a `data:` URL, an `http(s)://` URL, or raw Base64 JPEG. With `config.autoNowPlaying` an empty value is filled from the playing track's front art (`webview` only). |
-| `items[].title` | `string` | No | `nowplaying` first line, usually the track title; falls back to `label`. |
-| `items[].subtitle` | `string` | No | `nowplaying` second line, usually artist or album. |
+| `items[].cover` | `string` | No | Cover for a `nowplaying` row in a WebView menu. Accepts an image data URL, an HTTP or HTTPS URL, or a Base64-encoded JPEG. Leave empty with `config.autoNowPlaying` enabled to use the current track's front cover from the in-memory cache. A placeholder appears while loading or if no cover is available. |
+| `items[].title` | `string` | No | First line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current track title. Falls back to `label` when no title is available. |
+| `items[].subtitle` | `string` | No | Second line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current artist when available. |
 | `items[].value` | `integer` | No | Current value: stars `0` to `max` for `rating`, a value within `min` to `max` for `slider` (clamped), the selected index for `segmented`. Reported back only for those kinds. |
 | `items[].min` | `integer` | No | `slider` range minimum; swapped with `max` when larger. |
 | `items[].max` | `integer` | No | `slider` range maximum, or the number of `rating` stars: `1` to `10`, `5` when omitted. A star count outside that range fails the whole call. |
@@ -271,18 +274,19 @@ Replace the custom items in one menu zone. `config.customPosition` defaults to `
 | `items[].segments[].enabled` | `boolean` | No | `false` greys the segment out so it cannot be picked. Default: `true`. |
 | `items[].submenu` | `TrayMenuItem[]` | No | Child rows of a `submenu` row. |
 | `items[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
-| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
-| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
-| `items[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
-| `items[].bind` | `"volume"` | No | `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu opens and sets the volume natively on every change, without `tray:menuItemClicked`. The range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is disabled while the output device uses its own volume control. |
+| `items[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | Select this playback order natively without firing `tray:menuItemClicked`. The active order overrides `checked` when the menu opens. WebView menus keep the check marks in sync while open. A third-party order leaves all built-in orders unchecked. Only valid on a `normal` leaf. Any other placement fails the whole call. |
+| `items[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Choose the state that determines the row's appearance in `states`. The host reads it when the menu opens and updates WebView menus while open, even when the main page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
+| `items[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute and removes it for third-party orders. A key outside the state set, or `states` without `hostState`, fails the whole call. |
+| `items[].bind` | `"volume"` | No | Bind a `slider` to playback volume. The host fills `value` when the menu opens and keeps WebView sliders in sync except during a drag. Releasing the slider applies its final position. Adjustments set the volume directly without firing `tray:menuItemClicked`. Omit `min` and `max` or set them to `0` and `100`. The slider is disabled while the output device controls the volume or `enabled` is `false`. |
 | `items[].volumeScale` | `"linear" \| "db" \| "perceptual"` | No | How a bound volume slider maps its position `p` (0 to 100) to decibels; position `0` is always muted (−100 dB). `linear` (the default): 20·log10(p / 100), the scale of `playback.setVolume`. `db`: p − 100. `perceptual`: 50·log10(0.0099·p + 0.01). Giving it without `bind` fails the whole call. |
 | `config` | `TrayMenuConfig` | No | Menu-wide options to change. |
 | `config.showPlaybackControls` | `boolean` | No | Inject the built-in previous, play/pause, next and stop rows into the `playback` zone. |
 | `config.showSystemItems` | `boolean` | No | Inject the native show-main-window and exit rows into the `bottom` zone; both keep working while the page is suspended. |
 | `config.customPosition` | `"top" \| "playback" \| "bottom"` | No | The zone `setContextMenu` writes its rows into. |
 | `config.render` | `"native" \| "webview"` | No | Menu backend: the Win32 menu, or the self-drawn WebView2 overlay that renders the rich row kinds and the styling options below. |
-| `config.autoNowPlaying` | `boolean` | No | Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing track when the menu opens. Supplied values take precedence. Only the WebView menu fills `cover`, using the in-memory art cache. Off by default. |
+| `config.autoNowPlaying` | `boolean` | No | Fill empty `title`, `subtitle` and `cover` fields on `nowplaying` rows from the current track. WebView menus keep these fields in sync while open and clear them when playback stops. Nonempty values stay fixed. Native menus fill only the text when they open. Off by default. |
 | `config.nowPlayingCoverSize` | `integer` | No | Longest edge in physical pixels for covers supplied by `autoNowPlaying` in the WebView menu. Initially 64. Omit to keep the current size. Smaller images are never enlarged. Between `1` and `256` inclusive. |
+| `config.submenuSide` | `"auto" \| "left" \| "right"` | No | Preferred side for all `webview` submenus. Each submenu opens on the other side if it does not fit. Initially `auto` lets the host choose. Omit to keep the current setting. Native menus ignore this option. |
 | `config.css` | `string` | No | Stylesheet injected into the `webview` menu on every opening, on top of the built-in styles; target the menu's stable class names (`.fb-menu`, `.fb-item`, `.fb-sep`, ...). |
 | `config.cssReplace` | `boolean` | No | `true` disables the built-in styles so only `css` and the protected structural layer apply (`webview` only). |
 | `config.backdrop` | `"acrylic" \| "mica" \| "mica-alt" \| "none"` | No | DWM backdrop of the `webview` menu, the same vocabulary as the windows. It snaps in and out with the window and cannot fade with CSS. |
@@ -299,12 +303,16 @@ Replace the custom items in one menu zone. `config.customPosition` defaults to `
 the native or WebView menu backend. For WebView-rendered item icons, use
 `items[].iconSvg`; the native backend is text-only.
 
-With `config.autoNowPlaying` enabled, omitted `cover`, `title`, and `subtitle`
-fields on a `type: 'nowplaying'` item are automatically populated from the active track when the
-menu opens; explicitly specified fields take precedence. `cover` auto-fill is
-`render: 'webview'` only and reads the now-playing in-memory art cache with no
-disk fallback, so it stays empty for sources foobar2000 cannot extract art from
-(you can supply `cover` in that case).
+With `config.autoNowPlaying` enabled, leave any of `title`, `subtitle` and `cover` empty on a
+`type: 'nowplaying'` row to follow the current track. Each nonempty value stays fixed.
+The host uses `%title%` (or the filename) and `[%artist%]`. WebView menus update the text
+on track changes, tag edits and streaming title changes. When playback stops, the host
+clears the automatic fields. An empty title falls back to `label`, and an empty subtitle is hidden.
+Native menus fill only the text when they open.
+
+With `render: 'webview'`, the host reads the front cover from memory only. A cached cover
+appears when the menu opens. On a track change, a placeholder replaces the previous
+cover until the new one loads. If there is no cover, the placeholder remains.
 
 `config.nowPlayingCoverSize` sets the longest edge in physical pixels (integer
 1–256, initially 64). Both menu setters keep the current size when you omit it.
@@ -391,13 +399,14 @@ Replace all three menu zones at once. Omitted zones are cleared. Items and `conf
 | `top[].enabled` | `boolean` | No | Whether the row can be clicked. Default: `true`. |
 | `top[].visible` | `boolean` | No | Whether the row is shown. Default: `true`. |
 | `top[].checked` | `boolean` | No | Checkmark state. Giving the key, `false` included, makes the row checkable: the `webview` backend maps it to `menuitemcheckbox` and `getMenuItems` reports the key back. Omitted, the row is not checkable. |
+| `top[].keepOpen` | `boolean` | No | Keep the WebView tray menu and its open submenus visible after each activation. The action still runs each time. Defaults to `false`. Only valid on a `normal` leaf, including one with `checked`. Any other placement fails the call with `INVALID_PARAMS`. Native menus ignore this field. |
 | `top[].icon` | `string` | No | Reserved; neither backend draws it. Use `iconSvg` for a row icon. |
 | `top[].iconSvg` | `TrayIconSvg` | No | Icon drawn before the label by the `webview` backend. When any row of a menu level has a renderable icon, every `normal` and `submenu` row of that level reserves the icon column. |
 | `top[].iconSvg.viewBox` | `string` | Yes | The SVG `viewBox` attribute. |
 | `top[].iconSvg.content` | `string` | Yes | The SVG inner markup. |
-| `top[].cover` | `string` | No | `nowplaying` album art: a `data:` URL, an `http(s)://` URL, or raw Base64 JPEG. With `config.autoNowPlaying` an empty value is filled from the playing track's front art (`webview` only). |
-| `top[].title` | `string` | No | `nowplaying` first line, usually the track title; falls back to `label`. |
-| `top[].subtitle` | `string` | No | `nowplaying` second line, usually artist or album. |
+| `top[].cover` | `string` | No | Cover for a `nowplaying` row in a WebView menu. Accepts an image data URL, an HTTP or HTTPS URL, or a Base64-encoded JPEG. Leave empty with `config.autoNowPlaying` enabled to use the current track's front cover from the in-memory cache. A placeholder appears while loading or if no cover is available. |
+| `top[].title` | `string` | No | First line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current track title. Falls back to `label` when no title is available. |
+| `top[].subtitle` | `string` | No | Second line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current artist when available. |
 | `top[].value` | `integer` | No | Current value: stars `0` to `max` for `rating`, a value within `min` to `max` for `slider` (clamped), the selected index for `segmented`. Reported back only for those kinds. |
 | `top[].min` | `integer` | No | `slider` range minimum; swapped with `max` when larger. |
 | `top[].max` | `integer` | No | `slider` range maximum, or the number of `rating` stars: `1` to `10`, `5` when omitted. A star count outside that range fails the whole call. |
@@ -411,10 +420,10 @@ Replace all three menu zones at once. Omitted zones are cleared. Items and `conf
 | `top[].segments[].enabled` | `boolean` | No | `false` greys the segment out so it cannot be picked. Default: `true`. |
 | `top[].submenu` | `TrayMenuItem[]` | No | Child rows of a `submenu` row. |
 | `top[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
-| `top[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
-| `top[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
-| `top[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
-| `top[].bind` | `"volume"` | No | `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu opens and sets the volume natively on every change, without `tray:menuItemClicked`. The range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is disabled while the output device uses its own volume control. |
+| `top[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | Select this playback order natively without firing `tray:menuItemClicked`. The active order overrides `checked` when the menu opens. WebView menus keep the check marks in sync while open. A third-party order leaves all built-in orders unchecked. Only valid on a `normal` leaf. Any other placement fails the whole call. |
+| `top[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Choose the state that determines the row's appearance in `states`. The host reads it when the menu opens and updates WebView menus while open, even when the main page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
+| `top[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute and removes it for third-party orders. A key outside the state set, or `states` without `hostState`, fails the whole call. |
+| `top[].bind` | `"volume"` | No | Bind a `slider` to playback volume. The host fills `value` when the menu opens and keeps WebView sliders in sync except during a drag. Releasing the slider applies its final position. Adjustments set the volume directly without firing `tray:menuItemClicked`. Omit `min` and `max` or set them to `0` and `100`. The slider is disabled while the output device controls the volume or `enabled` is `false`. |
 | `top[].volumeScale` | `"linear" \| "db" \| "perceptual"` | No | How a bound volume slider maps its position `p` (0 to 100) to decibels; position `0` is always muted (−100 dB). `linear` (the default): 20·log10(p / 100), the scale of `playback.setVolume`. `db`: p − 100. `perceptual`: 50·log10(0.0099·p + 0.01). Giving it without `bind` fails the whole call. |
 | `playback` | `TrayMenuItem[]` | No | Rows of the `playback` zone; omitted clears the zone. The rows `config.showPlaybackControls` injects are not stored in the zone, so clearing it leaves them in place. |
 | `playback[].id` | `string` | No | Identifier reported by `tray:menuItemClicked`; omit for separators. The exact ids `_sys_show` and `_sys_exit` are the native show-main-window and exit rows, which keep the caller's label and skip the matching built-in injection. |
@@ -424,13 +433,14 @@ Replace all three menu zones at once. Omitted zones are cleared. Items and `conf
 | `playback[].enabled` | `boolean` | No | Whether the row can be clicked. Default: `true`. |
 | `playback[].visible` | `boolean` | No | Whether the row is shown. Default: `true`. |
 | `playback[].checked` | `boolean` | No | Checkmark state. Giving the key, `false` included, makes the row checkable: the `webview` backend maps it to `menuitemcheckbox` and `getMenuItems` reports the key back. Omitted, the row is not checkable. |
+| `playback[].keepOpen` | `boolean` | No | Keep the WebView tray menu and its open submenus visible after each activation. The action still runs each time. Defaults to `false`. Only valid on a `normal` leaf, including one with `checked`. Any other placement fails the call with `INVALID_PARAMS`. Native menus ignore this field. |
 | `playback[].icon` | `string` | No | Reserved; neither backend draws it. Use `iconSvg` for a row icon. |
 | `playback[].iconSvg` | `TrayIconSvg` | No | Icon drawn before the label by the `webview` backend. When any row of a menu level has a renderable icon, every `normal` and `submenu` row of that level reserves the icon column. |
 | `playback[].iconSvg.viewBox` | `string` | Yes | The SVG `viewBox` attribute. |
 | `playback[].iconSvg.content` | `string` | Yes | The SVG inner markup. |
-| `playback[].cover` | `string` | No | `nowplaying` album art: a `data:` URL, an `http(s)://` URL, or raw Base64 JPEG. With `config.autoNowPlaying` an empty value is filled from the playing track's front art (`webview` only). |
-| `playback[].title` | `string` | No | `nowplaying` first line, usually the track title; falls back to `label`. |
-| `playback[].subtitle` | `string` | No | `nowplaying` second line, usually artist or album. |
+| `playback[].cover` | `string` | No | Cover for a `nowplaying` row in a WebView menu. Accepts an image data URL, an HTTP or HTTPS URL, or a Base64-encoded JPEG. Leave empty with `config.autoNowPlaying` enabled to use the current track's front cover from the in-memory cache. A placeholder appears while loading or if no cover is available. |
+| `playback[].title` | `string` | No | First line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current track title. Falls back to `label` when no title is available. |
+| `playback[].subtitle` | `string` | No | Second line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current artist when available. |
 | `playback[].value` | `integer` | No | Current value: stars `0` to `max` for `rating`, a value within `min` to `max` for `slider` (clamped), the selected index for `segmented`. Reported back only for those kinds. |
 | `playback[].min` | `integer` | No | `slider` range minimum; swapped with `max` when larger. |
 | `playback[].max` | `integer` | No | `slider` range maximum, or the number of `rating` stars: `1` to `10`, `5` when omitted. A star count outside that range fails the whole call. |
@@ -444,10 +454,10 @@ Replace all three menu zones at once. Omitted zones are cleared. Items and `conf
 | `playback[].segments[].enabled` | `boolean` | No | `false` greys the segment out so it cannot be picked. Default: `true`. |
 | `playback[].submenu` | `TrayMenuItem[]` | No | Child rows of a `submenu` row. |
 | `playback[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
-| `playback[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
-| `playback[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
-| `playback[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
-| `playback[].bind` | `"volume"` | No | `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu opens and sets the volume natively on every change, without `tray:menuItemClicked`. The range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is disabled while the output device uses its own volume control. |
+| `playback[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | Select this playback order natively without firing `tray:menuItemClicked`. The active order overrides `checked` when the menu opens. WebView menus keep the check marks in sync while open. A third-party order leaves all built-in orders unchecked. Only valid on a `normal` leaf. Any other placement fails the whole call. |
+| `playback[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Choose the state that determines the row's appearance in `states`. The host reads it when the menu opens and updates WebView menus while open, even when the main page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
+| `playback[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute and removes it for third-party orders. A key outside the state set, or `states` without `hostState`, fails the whole call. |
+| `playback[].bind` | `"volume"` | No | Bind a `slider` to playback volume. The host fills `value` when the menu opens and keeps WebView sliders in sync except during a drag. Releasing the slider applies its final position. Adjustments set the volume directly without firing `tray:menuItemClicked`. Omit `min` and `max` or set them to `0` and `100`. The slider is disabled while the output device controls the volume or `enabled` is `false`. |
 | `playback[].volumeScale` | `"linear" \| "db" \| "perceptual"` | No | How a bound volume slider maps its position `p` (0 to 100) to decibels; position `0` is always muted (−100 dB). `linear` (the default): 20·log10(p / 100), the scale of `playback.setVolume`. `db`: p − 100. `perceptual`: 50·log10(0.0099·p + 0.01). Giving it without `bind` fails the whole call. |
 | `bottom` | `TrayMenuItem[]` | No | Rows of the `bottom` zone; omitted clears the zone. The rows `config.showSystemItems` injects are not stored in the zone, so clearing it leaves them in place. |
 | `bottom[].id` | `string` | No | Identifier reported by `tray:menuItemClicked`; omit for separators. The exact ids `_sys_show` and `_sys_exit` are the native show-main-window and exit rows, which keep the caller's label and skip the matching built-in injection. |
@@ -457,13 +467,14 @@ Replace all three menu zones at once. Omitted zones are cleared. Items and `conf
 | `bottom[].enabled` | `boolean` | No | Whether the row can be clicked. Default: `true`. |
 | `bottom[].visible` | `boolean` | No | Whether the row is shown. Default: `true`. |
 | `bottom[].checked` | `boolean` | No | Checkmark state. Giving the key, `false` included, makes the row checkable: the `webview` backend maps it to `menuitemcheckbox` and `getMenuItems` reports the key back. Omitted, the row is not checkable. |
+| `bottom[].keepOpen` | `boolean` | No | Keep the WebView tray menu and its open submenus visible after each activation. The action still runs each time. Defaults to `false`. Only valid on a `normal` leaf, including one with `checked`. Any other placement fails the call with `INVALID_PARAMS`. Native menus ignore this field. |
 | `bottom[].icon` | `string` | No | Reserved; neither backend draws it. Use `iconSvg` for a row icon. |
 | `bottom[].iconSvg` | `TrayIconSvg` | No | Icon drawn before the label by the `webview` backend. When any row of a menu level has a renderable icon, every `normal` and `submenu` row of that level reserves the icon column. |
 | `bottom[].iconSvg.viewBox` | `string` | Yes | The SVG `viewBox` attribute. |
 | `bottom[].iconSvg.content` | `string` | Yes | The SVG inner markup. |
-| `bottom[].cover` | `string` | No | `nowplaying` album art: a `data:` URL, an `http(s)://` URL, or raw Base64 JPEG. With `config.autoNowPlaying` an empty value is filled from the playing track's front art (`webview` only). |
-| `bottom[].title` | `string` | No | `nowplaying` first line, usually the track title; falls back to `label`. |
-| `bottom[].subtitle` | `string` | No | `nowplaying` second line, usually artist or album. |
+| `bottom[].cover` | `string` | No | Cover for a `nowplaying` row in a WebView menu. Accepts an image data URL, an HTTP or HTTPS URL, or a Base64-encoded JPEG. Leave empty with `config.autoNowPlaying` enabled to use the current track's front cover from the in-memory cache. A placeholder appears while loading or if no cover is available. |
+| `bottom[].title` | `string` | No | First line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current track title. Falls back to `label` when no title is available. |
+| `bottom[].subtitle` | `string` | No | Second line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current artist when available. |
 | `bottom[].value` | `integer` | No | Current value: stars `0` to `max` for `rating`, a value within `min` to `max` for `slider` (clamped), the selected index for `segmented`. Reported back only for those kinds. |
 | `bottom[].min` | `integer` | No | `slider` range minimum; swapped with `max` when larger. |
 | `bottom[].max` | `integer` | No | `slider` range maximum, or the number of `rating` stars: `1` to `10`, `5` when omitted. A star count outside that range fails the whole call. |
@@ -477,18 +488,19 @@ Replace all three menu zones at once. Omitted zones are cleared. Items and `conf
 | `bottom[].segments[].enabled` | `boolean` | No | `false` greys the segment out so it cannot be picked. Default: `true`. |
 | `bottom[].submenu` | `TrayMenuItem[]` | No | Child rows of a `submenu` row. |
 | `bottom[].playbackAction` | `"play-pause" \| "previous" \| "next" \| "stop" \| "toggle-mute" \| "volume-up" \| "volume-down"` | No | A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. |
-| `bottom[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. |
-| `bottom[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
-| `bottom[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. |
-| `bottom[].bind` | `"volume"` | No | `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu opens and sets the volume natively on every change, without `tray:menuItemClicked`. The range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is disabled while the output device uses its own volume control. |
+| `bottom[].playbackOrder` | `"default" \| "repeat-playlist" \| "repeat-track" \| "random" \| "shuffle-tracks" \| "shuffle-albums" \| "shuffle-folders"` | No | Select this playback order natively without firing `tray:menuItemClicked`. The active order overrides `checked` when the menu opens. WebView menus keep the check marks in sync while open. A third-party order leaves all built-in orders unchecked. Only valid on a `normal` leaf. Any other placement fails the whole call. |
+| `bottom[].hostState` | `"playback" \| "mute" \| "playbackOrder"` | No | Choose the state that determines the row's appearance in `states`. The host reads it when the menu opens and updates WebView menus while open, even when the main page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. |
+| `bottom[].states` | `Record<string, TrayStateLook>` | No | Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute and removes it for third-party orders. A key outside the state set, or `states` without `hostState`, fails the whole call. |
+| `bottom[].bind` | `"volume"` | No | Bind a `slider` to playback volume. The host fills `value` when the menu opens and keeps WebView sliders in sync except during a drag. Releasing the slider applies its final position. Adjustments set the volume directly without firing `tray:menuItemClicked`. Omit `min` and `max` or set them to `0` and `100`. The slider is disabled while the output device controls the volume or `enabled` is `false`. |
 | `bottom[].volumeScale` | `"linear" \| "db" \| "perceptual"` | No | How a bound volume slider maps its position `p` (0 to 100) to decibels; position `0` is always muted (−100 dB). `linear` (the default): 20·log10(p / 100), the scale of `playback.setVolume`. `db`: p − 100. `perceptual`: 50·log10(0.0099·p + 0.01). Giving it without `bind` fails the whole call. |
 | `config` | `TrayMenuConfig` | No | Menu-wide options to change. `customPosition` is stored for later `setContextMenu` calls and does not affect this one. |
 | `config.showPlaybackControls` | `boolean` | No | Inject the built-in previous, play/pause, next and stop rows into the `playback` zone. |
 | `config.showSystemItems` | `boolean` | No | Inject the native show-main-window and exit rows into the `bottom` zone; both keep working while the page is suspended. |
 | `config.customPosition` | `"top" \| "playback" \| "bottom"` | No | The zone `setContextMenu` writes its rows into. |
 | `config.render` | `"native" \| "webview"` | No | Menu backend: the Win32 menu, or the self-drawn WebView2 overlay that renders the rich row kinds and the styling options below. |
-| `config.autoNowPlaying` | `boolean` | No | Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing track when the menu opens. Supplied values take precedence. Only the WebView menu fills `cover`, using the in-memory art cache. Off by default. |
+| `config.autoNowPlaying` | `boolean` | No | Fill empty `title`, `subtitle` and `cover` fields on `nowplaying` rows from the current track. WebView menus keep these fields in sync while open and clear them when playback stops. Nonempty values stay fixed. Native menus fill only the text when they open. Off by default. |
 | `config.nowPlayingCoverSize` | `integer` | No | Longest edge in physical pixels for covers supplied by `autoNowPlaying` in the WebView menu. Initially 64. Omit to keep the current size. Smaller images are never enlarged. Between `1` and `256` inclusive. |
+| `config.submenuSide` | `"auto" \| "left" \| "right"` | No | Preferred side for all `webview` submenus. Each submenu opens on the other side if it does not fit. Initially `auto` lets the host choose. Omit to keep the current setting. Native menus ignore this option. |
 | `config.css` | `string` | No | Stylesheet injected into the `webview` menu on every opening, on top of the built-in styles; target the menu's stable class names (`.fb-menu`, `.fb-item`, `.fb-sep`, ...). |
 | `config.cssReplace` | `boolean` | No | `true` disables the built-in styles so only `css` and the protected structural layer apply (`webview` only). |
 | `config.backdrop` | `"acrylic" \| "mica" \| "mica-alt" \| "none"` | No | DWM backdrop of the `webview` menu, the same vocabulary as the windows. It snaps in and out with the window and cannot fade with CSS. |
@@ -654,16 +666,16 @@ The sections below close public-contract findings from the strict parameter audi
 <!-- contract-supplement:tray.playbackAction -->
 ### Contract supplement: `items[].playbackAction`
 
-`playbackAction` declares a native playback action executed by the plugin
-instead of the page. It accepts one of `'play-pause' | 'previous' | 'next' |
-'stop'` and is valid only on a `type: 'normal'` leaf.
+`playbackAction` runs a playback command in the host. It accepts `'play-pause'`,
+`'previous'`, `'next'`, `'stop'`, `'toggle-mute'`, `'volume-up'` or `'volume-down'`
+on a `type: 'normal'` leaf.
 
 | Aspect | Behavior |
 | --- | --- |
 | Execution | Translated at composition time to the matching built-in command and run natively by the plugin. |
 | Background reliability | Works while the window is minimized, hidden to the tray, or the session is locked, including while the page is deep-suspended. |
-| Event | A declared item does **not** fire `tray:menuItemClicked`; reflect button state from `playback:*` events. |
-| Appearance | The caller keeps full control of `label` / `icon` / `id`; only routing changes. |
+| Event | The command runs without firing `tray:menuItemClicked`. |
+| Appearance | The row keeps its original label and icon unless you supply a matching appearance in `hostState` and `states`. |
 | Validation | Fail-loud: an unknown token, or a declaration on a separator / submenu / rich control, rejects the whole `setContextMenu` / `appendMenuItems` call with `INVALID_PARAMS`. |
 | `'exit'` / `'show-main-window'` | Not accepted — the system actions stay the reserved `_sys_exit` / `_sys_show` items. |
 | Scope | Tray menus only; no effect on `menu.show`. |
@@ -681,21 +693,33 @@ The built-in `showPlaybackControls` items are stateless: their labels are fixed
 plugin's UI language but never to the playback state) and they carry no icon.
 To reflect playback state in a label or icon, turn `showPlaybackControls` off
 and declare your own `playbackAction` items with `hostState: 'playback'` and
-`states`, as shown below. The plugin applies the current state each time the
-menu opens, including while the page is suspended.
+`states`, as shown below.
+
+With `render: 'webview'`, set `keepOpen: true` on a `normal` leaf to run its action
+on every click, Enter or Space press while keeping the menu and its open submenus
+visible. Other leaves still close the menu by default. Native tray menus ignore `keepOpen`.
+`menu.show` and `menu.popup` do not support it.
+
+While the WebView tray menu is open, the host updates bound labels, icons,
+`data-state`, playback order check marks and volume sliders, even when the main
+page is suspended. This works with or without `keepOpen`. Updates preserve focus,
+open submenus and window bounds. With `autoNowPlaying` enabled, the same applies
+to the automatic fields on `nowplaying` rows. While you drag a volume slider,
+the menu defers these updates until you release it.
 
 ```js
 // Custom appearance + background-reliable native playback:
 await fb2k.invoke('tray.setContextMenu', {
     items: [
-        { id: 'prev', label: '⏮', playbackAction: 'previous' },
+        { type: 'nowplaying', label: 'Stopped' },
+        { id: 'prev', label: '⏮', playbackAction: 'previous', keepOpen: true },
         {
-            id: 'pp', label: '▶', playbackAction: 'play-pause',
+            id: 'pp', label: '▶', playbackAction: 'play-pause', keepOpen: true,
             hostState: 'playback', states: { playing: { label: '⏸' } },
         },
-        { id: 'next', label: '⏭', playbackAction: 'next' },
+        { id: 'next', label: '⏭', playbackAction: 'next', keepOpen: true },
     ],
-    config: { showPlaybackControls: false, render: 'webview' },
+    config: { showPlaybackControls: false, render: 'webview', autoNowPlaying: true },
 });
 ```
 
@@ -727,7 +751,7 @@ await fb2k.invoke('tray.setClickAction', { action: 'play-pause', gesture: 'middl
 | --- | --- | --- |
 | `tray:click` | `{ button: number, x: number, y: number }` | Tray icon was clicked (`button`: 0 for left mouse button) |
 | `tray:doubleClick` | `{ x: number, y: number }` | Tray icon was double-clicked |
-| `tray:menuItemClicked` | `{ id: string, value?: number }` | Custom user item or rich control triggered. Built-in items and items with `playbackAction`, `playbackOrder` or `bind` do **not** emit this event |
+| `tray:menuItemClicked` | `{ id: string, value?: number }` | Fires on each activation of a custom item, including repeated selections with `keepOpen: true`, or when a control changes value. Built-in items and items with `playbackAction`, `playbackOrder` or `bind` do **not** emit this event |
 | `tray:beforeContextMenu` | `{ x: number, y: number }` | Asynchronous notification before context menu displays; item mutations inside the handler apply to subsequent popups |
 
 ```javascript

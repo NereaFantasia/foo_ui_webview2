@@ -1675,7 +1675,7 @@ foobar2000 默认界面（Default UI）配色或深浅色模式发生变更时�
 ### tray:menuItemClicked
 
 <!-- api-schema:begin event:tray:menuItemClicked -->
-自定义托盘菜单项被点击或内嵌富控件值发生变更时广播（内置播放/系统项及声明了 playbackAction、playbackOrder 或 bind 的项由宿主原生直接执行而不派发此事件；在 render: 'webview' 模式下富控件每次变更均会实时派发且菜单保持展开，在默认 native 模式下每次点击后菜单自动关闭、滑块离散为若干档（见 step）、分段项降级为普通项且不携带 value）
+选择自定义托盘菜单项或更改控件值时广播。自绘菜单中，设有 `keepOpen: true` 的普通用户项每次激活都上报 `{ id }`，控件每次改值都上报 `{ id, value }`，菜单保持打开。内置播放项、系统项以及声明了 `playbackAction`、`playbackOrder` 或 `bind` 的项由宿主直接执行，不派发此事件。原生菜单每次选择后关闭，滑块按档位显示（见 `step`），分段控件按普通项显示且不带 `value`
 
 发给所有窗口。
 

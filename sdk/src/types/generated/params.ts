@@ -3226,7 +3226,7 @@ export interface MenuRunMainMenuCommandParams {
 
 /**
  * Parameters for `menu.show`.
- * Show a self-drawn menu. The choice arrives as `menu:select` and a dismissal as `menu:dismiss`; changing a rating, slider or segmented row reports `menu:valueChanged` and leaves the menu open. Too many rows, too deep nesting, too many segments or too much style text fail with `INVALID_PARAMS` and `details`.
+ * Show a self-drawn menu. The choice arrives as `menu:select` and a dismissal as `menu:dismiss`; changing a rating, slider or segmented row reports `menu:valueChanged` and leaves the menu open. The tray-only `keepOpen` option does not apply to `menu.show` or the SDK's `menu.popup`. Too many rows, too deep nesting, too many segments or too much style text fail with `INVALID_PARAMS` and `details`.
  */
 export interface MenuShowParams {
     /** Rows as described by the SDK's `MenuPopupItem`. On a normal row, `shortcut` displays a text hint to the right of the label without registering a key binding. A row icon over 32 KiB is dropped. */
@@ -3237,6 +3237,11 @@ export interface MenuShowParams {
     y?: number;
     /** `contentSized` draws each panel in a window sized to its content; any other value uses one full-screen overlay window. */
     windowModel?: string;
+    /**
+     * Preferred side for all submenus. Each submenu opens on the other side if it does not fit. `auto` lets the host choose.
+     * @default "auto"
+     */
+    submenuSide?: "auto" | "left" | "right";
     /** Style sheet applied to the menu on top of the built-in styles, at most 256 KiB. */
     css?: string;
     /** Replace the built-in styles with `css` instead of adding to them. */

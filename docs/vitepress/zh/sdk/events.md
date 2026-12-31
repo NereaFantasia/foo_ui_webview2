@@ -154,7 +154,9 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 | tray:beforeContextMenu | 右键菜单弹出前（异步；处理器内修改仅影响下一次右键） | {x, y} |
 | tray:menuItemClicked | 普通用户托盘项点击 / 富控件值变更 | {id, value?} |
 
-`tray:menuItemClicked` 的 `value` 语义：普通用户项与 now-playing 卡片回报 `{id}`；富**值控件**回报 `{id, value}`——`rating` 为 `0..5`，`slider` 为 `[min, max]` 内的整数，`segmented` 为被选中分段的从 0 起索引。`render: 'webview'` 时改值期间菜单保持打开；默认的原生菜单每次选择后都会关闭，滑块只提供五档，分段行按普通行显示、上报时不带 `value`。忽略 `value` 的前端保持既有 `{id}` 行为。内置 `showPlaybackControls` / `showSystemItems` 注入项，以及声明了 `playbackAction` 的项，由插件原生执行且**不发**此事件。
+普通用户项与正在播放卡片上报 `{ id }`。自绘托盘菜单（`render: 'webview'`）中，设有 `keepOpen: true` 的普通用户叶子项每次激活都上报 `{ id }`，菜单和已展开的子菜单保持打开。内置播放项、系统项及声明了 `playbackAction`、`playbackOrder` 或 `bind` 的项由宿主直接执行，不派发此事件。
+
+控件改值时上报 `{ id, value }`。`rating` 的值为 `0..max`，默认五星。`slider` 的值为 `[min, max]` 内的整数。`segmented` 的值为选中分段的索引，从 0 起。自绘菜单在改值时保持打开。原生菜单每次选择后关闭，滑块按档位显示，分段控件按普通项显示且不带 `value`。
 
 ## 应用 / 键盘 / 菜单事件
 

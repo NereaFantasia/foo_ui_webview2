@@ -392,6 +392,7 @@ struct ShowParams {
     std::optional<std::int64_t> x{};
     std::optional<std::int64_t> y{};
     std::optional<std::string> windowModel{};
+    std::string submenuSide = "auto";
     std::optional<std::string> css{};
     std::optional<bool> cssReplace{};
     std::optional<std::string> backdrop{};
@@ -402,11 +403,13 @@ struct ShowParams {
 inline bool FromJson(const json& j, ShowParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"items", "x", "y", "windowModel", "css", "cssReplace", "backdrop", "backdropDarkMode", "closeAnimationMs"})
+        && r.OnlyKeys({"items", "x", "y", "windowModel", "submenuSide", "css", "cssReplace", "backdrop", "backdropDarkMode", "closeAnimationMs"})
         && r.Optional("items", out.items)
         && r.Optional("x", out.x)
         && r.Optional("y", out.y)
         && r.Optional("windowModel", out.windowModel)
+        && r.Optional("submenuSide", out.submenuSide)
+        && r.OneOf("submenuSide", out.submenuSide, {"auto", "left", "right"})
         && r.Optional("css", out.css)
         && r.Optional("cssReplace", out.cssReplace)
         && r.Optional("backdrop", out.backdrop)

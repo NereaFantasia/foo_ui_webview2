@@ -106,6 +106,25 @@ describe('menu.show', () => {
         });
     });
 
+    it('forwards the menu-wide submenu preference from show and popup', async () => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true, menuId: 'menu-1' });
+        vi.stubGlobal('window', { fb2k: native });
+        const { menu } = await import('./menu.js');
+        const items = [{ label: 'File', submenu: [{ id: 'open', label: 'Open' }] }];
+
+        await menu.show(items, undefined, { windowModel: 'contentSized', submenuSide: 'left' });
+        const pending = menu.popup(items, undefined, { submenuSide: 'right' });
+        await flush();
+        native.emit('menu:dismiss', { menuId: 'menu-1', reason: 'outside' });
+        await expect(pending).resolves.toBeNull();
+
+        expect(native.invoke.mock.calls).toEqual([
+            ['menu.show', { items, windowModel: 'contentSized', submenuSide: 'left' }],
+            ['menu.show', { items, submenuSide: 'right' }],
+        ]);
+    });
+
     it('forwards x/y when a position is given', async () => {
         const native = makeNative();
         native.invoke.mockResolvedValue({ success: true, menuId: 'menu-2' });

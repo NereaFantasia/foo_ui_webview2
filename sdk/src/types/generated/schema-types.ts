@@ -2009,15 +2009,17 @@ export interface TrayMenuItem {
     visible?: boolean;
     /** Checkmark state. Giving the key, `false` included, makes the row checkable: the `webview` backend maps it to `menuitemcheckbox` and `getMenuItems` reports the key back. Omitted, the row is not checkable. */
     checked?: boolean;
+    /** Keep the WebView tray menu and its open submenus visible after each activation. The action still runs each time. Defaults to `false`. Only valid on a `normal` leaf, including one with `checked`. Any other placement fails the call with `INVALID_PARAMS`. Native menus ignore this field. */
+    keepOpen?: boolean;
     /** Reserved; neither backend draws it. Use `iconSvg` for a row icon. */
     icon?: string;
     /** Icon drawn before the label by the `webview` backend. When any row of a menu level has a renderable icon, every `normal` and `submenu` row of that level reserves the icon column. */
     iconSvg?: TrayIconSvg;
-    /** `nowplaying` album art: a `data:` URL, an `http(s)://` URL, or raw Base64 JPEG. With `config.autoNowPlaying` an empty value is filled from the playing track's front art (`webview` only). */
+    /** Cover for a `nowplaying` row in a WebView menu. Accepts an image data URL, an HTTP or HTTPS URL, or a Base64-encoded JPEG. Leave empty with `config.autoNowPlaying` enabled to use the current track's front cover from the in-memory cache. A placeholder appears while loading or if no cover is available. */
     cover?: string;
-    /** `nowplaying` first line, usually the track title; falls back to `label`. */
+    /** First line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current track title. Falls back to `label` when no title is available. */
     title?: string;
-    /** `nowplaying` second line, usually artist or album. */
+    /** Second line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current artist when available. */
     subtitle?: string;
     /** Current value: stars `0` to `max` for `rating`, a value within `min` to `max` for `slider` (clamped), the selected index for `segmented`. Reported back only for those kinds. */
     value?: number;
@@ -2035,13 +2037,13 @@ export interface TrayMenuItem {
     submenu?: TrayMenuItem[];
     /** A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. */
     playbackAction?: "play-pause" | "previous" | "next" | "stop" | "toggle-mute" | "volume-up" | "volume-down";
-    /** A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. */
+    /** Select this playback order natively without firing `tray:menuItemClicked`. The active order overrides `checked` when the menu opens. WebView menus keep the check marks in sync while open. A third-party order leaves all built-in orders unchecked. Only valid on a `normal` leaf. Any other placement fails the whole call. */
     playbackOrder?: "default" | "repeat-playlist" | "repeat-track" | "random" | "shuffle-tracks" | "shuffle-albums" | "shuffle-folders";
-    /** Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. */
+    /** Choose the state that determines the row's appearance in `states`. The host reads it when the menu opens and updates WebView menus while open, even when the main page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. */
     hostState?: "playback" | "mute" | "playbackOrder";
-    /** Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. */
+    /** Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute and removes it for third-party orders. A key outside the state set, or `states` without `hostState`, fails the whole call. */
     states?: Record<string, TrayStateLook>;
-    /** `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu opens and sets the volume natively on every change, without `tray:menuItemClicked`. The range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is disabled while the output device uses its own volume control. */
+    /** Bind a `slider` to playback volume. The host fills `value` when the menu opens and keeps WebView sliders in sync except during a drag. Releasing the slider applies its final position. Adjustments set the volume directly without firing `tray:menuItemClicked`. Omit `min` and `max` or set them to `0` and `100`. The slider is disabled while the output device controls the volume or `enabled` is `false`. */
     bind?: "volume";
     /** How a bound volume slider maps its position `p` (0 to 100) to decibels; position `0` is always muted (−100 dB). `linear` (the default): 20·log10(p / 100), the scale of `playback.setVolume`. `db`: p − 100. `perceptual`: 50·log10(0.0099·p + 0.01). Giving it without `bind` fails the whole call. */
     volumeScale?: "linear" | "db" | "perceptual";
@@ -2059,10 +2061,12 @@ export interface TrayMenuConfig {
     customPosition?: "top" | "playback" | "bottom";
     /** Menu backend: the Win32 menu, or the self-drawn WebView2 overlay that renders the rich row kinds and the styling options below. */
     render?: "native" | "webview";
-    /** Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing track when the menu opens. Supplied values take precedence. Only the WebView menu fills `cover`, using the in-memory art cache. Off by default. */
+    /** Fill empty `title`, `subtitle` and `cover` fields on `nowplaying` rows from the current track. WebView menus keep these fields in sync while open and clear them when playback stops. Nonempty values stay fixed. Native menus fill only the text when they open. Off by default. */
     autoNowPlaying?: boolean;
     /** Longest edge in physical pixels for covers supplied by `autoNowPlaying` in the WebView menu. Initially 64. Omit to keep the current size. Smaller images are never enlarged. */
     nowPlayingCoverSize?: number;
+    /** Preferred side for all `webview` submenus. Each submenu opens on the other side if it does not fit. Initially `auto` lets the host choose. Omit to keep the current setting. Native menus ignore this option. */
+    submenuSide?: "auto" | "left" | "right";
     /** Stylesheet injected into the `webview` menu on every opening, on top of the built-in styles; target the menu's stable class names (`.fb-menu`, `.fb-item`, `.fb-sep`, ...). */
     css?: string;
     /** `true` disables the built-in styles so only `css` and the protected structural layer apply (`webview` only). */

@@ -107,6 +107,22 @@ TEST(ImageUtils, TrayThumbnailKeepsAspectRatioAndNeverEnlargesSmallPictures) {
     EXPECT_EQ(h, 120);
 }
 
+TEST(ImageUtils, TrayThumbnailBalancesComOnAnInitializedWorker) {
+    std::thread worker([] {
+        ASSERT_EQ(CoInitializeEx(nullptr, COINIT_MULTITHREADED), S_OK);
+        const auto input = NoiseBitmap(128, 128);
+        int w = 0, h = 0;
+        const char* mime = nullptr;
+        EXPECT_FALSE(ResizeImageWIC(input.data(), input.size(), 64, w, h, mime, 256 * 1024).empty());
+        CoUninitialize();
+
+        // 工作线程释放自己的引用后，应能切换到另一种 COM 单元模型
+        ASSERT_EQ(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED), S_OK);
+        CoUninitialize();
+    });
+    worker.join();
+}
+
 TEST(ImageUtils, ReencodeOversizedOriginalOnlyForCallersWithAByteBudget) {
     constexpr size_t cap = 256 * 1024;
     const auto input = NoiseBitmap(256, 256);

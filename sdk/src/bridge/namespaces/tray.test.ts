@@ -88,6 +88,34 @@ describe('tray.setContextMenu layoutMode', () => {
         ]);
     });
 
+    it('preserves true, false and omitted keepOpen across all tray writers and readback', async () => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true });
+        vi.stubGlobal('window', { fb2k: native });
+        const { tray } = await import('./tray.js');
+        const items: TrayMenuItem[] = [
+            { id: 'next', playbackAction: 'next', keepOpen: true },
+            { id: 'once', keepOpen: false },
+            { id: 'default' },
+            { type: 'submenu', submenu: [{ id: 'child', checked: false, keepOpen: true }] },
+        ];
+        const expected: BridgeMenuItem[] = structuredClone(items);
+        await tray.setContextMenu(items);
+        await tray.setMenuZones({ playback: items });
+        await tray.appendMenuItems(items, 'bottom');
+        expect(native.invoke.mock.calls).toStrictEqual([
+            ['tray.setContextMenu', { items: expected }],
+            ['tray.setMenuZones', { playback: expected }],
+            ['tray.appendMenuItems', { items: expected, position: 'bottom' }],
+        ]);
+        native.invoke.mockResolvedValueOnce({ success: true, items: expected });
+        const result = await tray.getMenuItems();
+        if (!result.success) throw new Error(result.error);
+        expect(result.items[1].keepOpen).toBe(false);
+        expect(result.items[2]).not.toHaveProperty('keepOpen');
+        expect(result.items[3].submenu?.[0].keepOpen).toBe(true);
+    });
+
     it('keeps shortcut hints when replacing, zoning and appending tray items', async () => {
         const native = makeNative();
         native.invoke.mockResolvedValue({ success: true });
