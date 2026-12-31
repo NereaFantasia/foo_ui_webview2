@@ -4,6 +4,8 @@
 #include "pch.h"
 #include "api/ConsoleApi.h"
 #include "api/BridgeCore.h"
+#include "api/ConsoleHistory.h"
+#include "api/EventEmit.h"
 #include "api/TypedApi.h"
 #include "api/generated/ConsoleSchema.h"
 #include "api/generated/LogSchema.h"
@@ -124,6 +126,76 @@ namespace {
 
     api::Result<void> ConsoleError(const api::console::ErrorParams& p) {
         return ConsoleWrite("ERROR", p);
+    }
+
+    // 初始化、控制台回调、读取与计时器都在主线程执行
+    class ConsoleListener : public initquit, public fb2k::console_notify {
+    public:
+        void on_init() override {
+            manager_ = fb2k::console_manager::tryGet();
+            if (manager_.is_empty()) return;
+            manager_->addNotify(this);
+            onConsoleRefresh();
+        }
+
+        void on_quit() override {
+            if (manager_.is_valid()) manager_->removeNotify(this);
+            StopTimer();
+            manager_.release();
+        }
+
+        void onConsoleRefresh() override {
+            history_.Clear();
+            const auto snapshot = manager_->getLinesTimestamped();
+            if (snapshot.is_empty()) return;
+            for (const auto& line : snapshot->softTyped<fb2k::string>()) {
+                history_.Save(api::console::ParseLine(line->c_str()));
+            }
+        }
+
+        void onConsoleLines(size_t, fb2k::arrayRef, fb2k::arrayRef newLinesTS) override {
+            // 控制台淘汰旧行时，宿主仍按自己的上限保留历史
+            if (newLinesTS.is_empty()) return;
+            for (const auto& line : newLinesTS->softTyped<fb2k::string>()) {
+                history_.Append(api::console::ParseLine(line->c_str()));
+            }
+            if (!timer_ && history_.HasPending()) timer_ = SetTimer(nullptr, 0, 100, &OnTimer);
+        }
+
+        api::Result<api::console::ReadResult> Read(const api::console::ReadParams& p) {
+            if (manager_.is_empty()) {
+                return api::Fail("The foobar2000 console is unavailable", ApiErrorCode::NOT_SUPPORTED);
+            }
+            return history_.Read(p.after.value_or(0));
+        }
+
+    private:
+        void StopTimer() {
+            if (timer_) KillTimer(nullptr, timer_);
+            timer_ = 0;
+        }
+
+        static void CALLBACK OnTimer(HWND, UINT, UINT_PTR id, DWORD);
+
+        fb2k::console_manager::ptr manager_;
+        api::console::ConsoleHistory history_;
+        UINT_PTR timer_ = 0;
+    };
+
+    initquit_factory_t<ConsoleListener> g_consoleListener;
+
+    void CALLBACK ConsoleListener::OnTimer(HWND, UINT, UINT_PTR id, DWORD) {
+        auto& listener = g_consoleListener.get_static_instance();
+        if (id != listener.timer_) return;
+        listener.StopTimer();
+        // 广播路径可能写入抽样日志，新增的行留给下一个计时器
+        for (const auto& batch : listener.history_.TakeBatches()) {
+            api::emit::Broadcast<api::console::events::Lines>(batch);
+        }
+    }
+
+    api::Result<api::console::ReadResult> ConsoleRead(const api::console::ReadParams& p) {
+        return g_consoleListener.get_static_instance().Read(p);
     }
 
     //==========================================================================
@@ -291,9 +363,10 @@ void RegisterConsoleApi() {
     api::RegisterApi("console.log", ConsoleLog);
     api::RegisterApi("console.warn", ConsoleWarn);
     api::RegisterApi("console.error", ConsoleError);
+    api::RegisterApi("console.read", ConsoleRead);
     api::RegisterApi("log.write", LogWrite);
     api::RegisterApi("log.read", LogRead);
     api::RegisterApi("log.clear", LogClear);
 
-    LOG("Console API registered (6 APIs)");
+    LOG("Console API registered (7 APIs)");
 }

@@ -632,6 +632,7 @@
     <ClInclude Include="src\api\EqualizerPreset.h" />
     <ClInclude Include="src\api\OutputApi.h" />
     <ClInclude Include="src\api\ConsoleApi.h" />
+    <ClInclude Include="src\api\ConsoleHistory.h" />
     <ClInclude Include="src\api\MiscApi.h" />
     <ClInclude Include="src\api\MenuApi.h" />
     <ClInclude Include="src\api\DndApi.h" />

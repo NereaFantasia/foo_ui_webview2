@@ -12,7 +12,7 @@ import type { JsonValue } from '../json.js';
 
 import type { ApiFailure } from '../responses.js';
 
-import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ContainerAttachment, ContainerChapter, ContainerTrack, CredentialEntry, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DndHoverCounts, DndPlaylistItem, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, HostColours, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, ResolvedItem, SpectrumDebugSubscription, SpectrumDebugTarget, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, VideoKeyframe, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
+import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ConsoleLine, ContainerAttachment, ContainerChapter, ContainerTrack, CredentialEntry, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DndHoverCounts, DndPlaylistItem, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, HostColours, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, ResolvedItem, SpectrumDebugSubscription, SpectrumDebugTarget, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, VideoKeyframe, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
 
 /**
  * Successful response from `artwork.getAvailableArtwork`.
@@ -1424,6 +1424,23 @@ export interface ConsoleLogSuccess {
  * Response from `console.log`: `ConsoleLogSuccess`, or `ApiFailure` when the call failed.
  */
 export type ConsoleLogResponse = ConsoleLogSuccess | ApiFailure;
+
+/**
+ * Successful response from `console.read`.
+ */
+export interface ConsoleReadSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Retained lines in sequence order. A first sequence number above `after + 1` indicates that earlier lines were cleared or evicted. */
+    lines: ConsoleLine[];
+    /** Last sequence number assigned in this session, or 0 before the first line. */
+    lastSeq: number;
+}
+
+/**
+ * Response from `console.read`: `ConsoleReadSuccess`, or `ApiFailure` when the call failed.
+ */
+export type ConsoleReadResponse = ConsoleReadSuccess | ApiFailure;
 
 /**
  * Successful response from `console.warn`.
@@ -9735,6 +9752,7 @@ export interface ApiResponseMap {
     "config.showLibraryPreferences": ConfigShowLibraryPreferencesResponse;
     "console.error": ConsoleErrorResponse;
     "console.log": ConsoleLogResponse;
+    "console.read": ConsoleReadResponse;
     "console.warn": ConsoleWarnResponse;
     "credential.create": CredentialCreateResponse;
     "credential.get": CredentialGetResponse;

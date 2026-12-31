@@ -3,6 +3,7 @@
 #include "api/generated/ApiSchema.h"
 #include "api/generated/AppSchema.h"
 #include "api/generated/AudioSchema.h"
+#include "api/generated/ConsoleSchema.h"
 #include "api/generated/CursorSchema.h"
 #include "api/generated/DndSchema.h"
 #include "api/generated/FileSchema.h"
@@ -46,6 +47,7 @@ using All = std::tuple<
     api::audio::events::DspPresetChanged,
     api::audio::events::ReplaygainModeChanged,
     api::audio::events::AudioStreamChanged,
+    api::console::events::Lines,
     api::cursor::events::HiddenChanged,
     api::dnd::events::ReceiveChanged,
     api::dnd::events::CopyCompleted,

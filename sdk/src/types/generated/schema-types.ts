@@ -470,6 +470,15 @@ export interface ConfigDspPreset {
     name: string;
 }
 
+export interface ConsoleLine {
+    /** Sequence number starting at 1 for each foobar2000 session. Clearing the console does not reset it. */
+    seq: number;
+    /** Write time in Unix milliseconds. Omitted if the console time cannot be converted. */
+    timestamp?: number;
+    /** Console text without the timestamp. */
+    text: string;
+}
+
 /**
  * One input in the dialog of `credential.create`.
  */

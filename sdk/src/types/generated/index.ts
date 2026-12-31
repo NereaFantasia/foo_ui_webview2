@@ -90,6 +90,7 @@ import type {
     ConfigShowLibraryPreferencesParams,
     ConsoleErrorParams,
     ConsoleLogParams,
+    ConsoleReadParams,
     ConsoleWarnParams,
     CredentialCreateParams,
     CredentialGetParams,
@@ -610,6 +611,7 @@ import type {
     ConfigShowLibraryPreferencesResponse,
     ConsoleErrorResponse,
     ConsoleLogResponse,
+    ConsoleReadResponse,
     ConsoleWarnResponse,
     CredentialCreateResponse,
     CredentialGetResponse,
@@ -1138,6 +1140,7 @@ export interface ApiMethodMap {
     "config.showLibraryPreferences": [ConfigShowLibraryPreferencesParams, ConfigShowLibraryPreferencesResponse];
     "console.error": [ConsoleErrorParams, ConsoleErrorResponse];
     "console.log": [ConsoleLogParams, ConsoleLogResponse];
+    "console.read": [ConsoleReadParams, ConsoleReadResponse];
     "console.warn": [ConsoleWarnParams, ConsoleWarnResponse];
     "credential.create": [CredentialCreateParams, CredentialCreateResponse];
     "credential.get": [CredentialGetParams, CredentialGetResponse];

@@ -49,6 +49,7 @@ const resultsDir = process.env.FB2K_E2E_RESULTS_DIR ?? join(testsDir, ".e2e-resu
 const SUITES = [
     "e2e-api-surface.mjs",
     "e2e-bridge-infra.mjs",
+    "e2e-console.mjs",
     "e2e-implicit-contract-snapshots.mjs",
     "e2e-metadata-multivalue.mjs",
     "e2e-lyrics-sidecar.mjs",

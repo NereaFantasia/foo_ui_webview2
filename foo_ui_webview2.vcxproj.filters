@@ -683,6 +683,9 @@
     <ClInclude Include="src\api\ProbeFailureClassifier.h">
       <Filter>src\api</Filter>
     </ClInclude>
+    <ClInclude Include="src\api\ConsoleHistory.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
     <ClInclude Include="src\api\QueueRebuildPlan.h">
       <Filter>src\api</Filter>
     </ClInclude>

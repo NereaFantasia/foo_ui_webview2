@@ -1654,7 +1654,7 @@ export type {
     ConfigGetLibraryFilePatternsResponse, ConfigGetLibraryStatusResponse, ConfigGetOutputConfigResponse, ConfigGetOutputDevicesResponse, ConfigGetPlaybackFollowCursorResponse, ConfigGetPreferencesPagesResponse,
     ConfigGetPreferencesStandardGuidsResponse, ConfigGetReplaygainModeResponse, ConfigGetResponse, ConfigGetVersionInfoResponse, ConfigRemoveResponse, ConfigResetAdvancedConfigResponse,
     ConfigSetActiveDspPresetResponse, ConfigSetAdvancedConfigValueResponse, ConfigSetCursorFollowPlaybackResponse, ConfigSetOutputBufferResponse, ConfigSetOutputDeviceResponse, ConfigSetPlaybackFollowCursorResponse,
-    ConfigSetReplaygainModeResponse, ConfigSetResponse, ConfigShowLibraryPreferencesResponse, ConsoleErrorResponse, ConsoleLogResponse, ConsoleWarnResponse,
+    ConfigSetReplaygainModeResponse, ConfigSetResponse, ConfigShowLibraryPreferencesResponse, ConsoleErrorResponse, ConsoleLogResponse, ConsoleReadResponse, ConsoleWarnResponse,
     CursorIsHiddenResponse, CursorSetHiddenResponse,
     DialogConfirmResponse, DialogOpenFileResponse, DialogOpenFolderResponse, DialogSaveFileResponse,
     DiscoveryExecuteContextMenuByPathResponse, DiscoveryExecuteContextMenuCommandResponse, DiscoveryExecuteMainMenuCommandResponse, DiscoveryGetAllServicesResponse,

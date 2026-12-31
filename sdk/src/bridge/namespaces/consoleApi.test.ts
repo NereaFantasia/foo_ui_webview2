@@ -20,6 +20,34 @@ describe('consoleApi args', () => {
         vi.unstubAllGlobals();
     });
 
+    it('reads from the oldest retained line or after the given sequence', async () => {
+        const native = makeNative();
+        vi.stubGlobal('window', { fb2k: native });
+        const { consoleApi } = await import('./consoleApi.js');
+        const result = { success: true, lines: [{ seq: 7, text: 'ready' }], lastSeq: 7 };
+        native.invoke.mockResolvedValueOnce(result);
+
+        expect(await consoleApi.read()).toEqual(result);
+        await consoleApi.read({ after: result.lastSeq });
+        expect(native.invoke.mock.calls).toEqual([
+            ['console.read', {}],
+            ['console.read', { after: 7 }],
+        ]);
+    });
+
+    it('subscribes without reading and detaches the same handler', async () => {
+        const native = makeNative();
+        vi.stubGlobal('window', { fb2k: native });
+        const { consoleApi } = await import('./consoleApi.js');
+        const handler = vi.fn();
+        const off = consoleApi.onLines(handler);
+
+        expect(native.invoke).not.toHaveBeenCalled();
+        expect(native.on).toHaveBeenCalledWith('console:lines', handler);
+        off();
+        expect(native.off).toHaveBeenCalledWith('console:lines', handler);
+    });
+
     it.each(['log', 'warn', 'error'] as const)(
         '%s sends a lone message as `message`',
         async (level) => {

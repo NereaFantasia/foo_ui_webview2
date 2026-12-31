@@ -228,6 +228,27 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 | `reason` | `"format-change"` | 恒为 `format-change`。 |
 <!-- api-schema:end -->
 
+## console 事件
+
+### console:lines
+
+<!-- api-schema:begin event:console:lines -->
+首次调用 `console.read` 后，宿主收集 100 毫秒内写入的新行，按写入顺序分批发送。页面从挂起状态恢复后会依次收到积压的事件
+
+发给所有窗口。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `lines` | `ConsoleLine[]` | 每批最多 200 行，格式与 `console.read` 一致 |
+| `lines[].seq` | `integer` | 序号从 1 开始，清空控制台后继续递增，重启 foobar2000 后重新编号 |
+| `lines[].timestamp` | `integer` | 写入时刻，单位为 Unix 毫秒。无法换算控制台时间时省略 |
+| `lines[].text` | `string` | 控制台原文，不含时间戳 |
+<!-- api-schema:end -->
+
+页面调用 `console.log`、`console.warn` 或 `console.error` 也会触发此事件。不要在事件处理函数中调用这些方法。需要补读时，将最后收到的序号作为 `after` 传给 [`console.read`](./console.md#console-read)。
+
 ## cursor 事件
 
 ### cursor:hiddenChanged

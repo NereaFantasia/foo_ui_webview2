@@ -228,6 +228,27 @@ Sent to the page that owns the subscription or task.
 | `reason` | `"format-change"` | Always `format-change`. |
 <!-- api-schema:end -->
 
+## console events
+
+### console:lines
+
+<!-- api-schema:begin event:console:lines -->
+After the first `console.read`, the host collects new lines for 100 ms and sends them in order. A suspended page receives queued events in order when it resumes.
+
+Sent to every window.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `lines` | `ConsoleLine[]` | Up to 200 new lines in the same format as `console.read`. |
+| `lines[].seq` | `integer` | Sequence number starting at 1 for each foobar2000 session. Clearing the console does not reset it. |
+| `lines[].timestamp` | `integer` | Write time in Unix milliseconds. Omitted if the console time cannot be converted. |
+| `lines[].text` | `string` | Console text without the timestamp. |
+<!-- api-schema:end -->
+
+Writes from `console.log`, `console.warn` and `console.error` also trigger this event. Avoid calling them in the handler. To catch up, pass the last sequence number you received to [`console.read`](./console.md#console-read) as `after`.
+
 ## cursor events
 
 ### cursor:hiddenChanged

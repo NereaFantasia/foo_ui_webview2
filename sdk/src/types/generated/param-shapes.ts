@@ -538,6 +538,11 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "args": null
         }
     },
+    "console.read": {
+        "keys": {
+            "after": null
+        }
+    },
     "console.warn": {
         "keys": {
             "message": null,

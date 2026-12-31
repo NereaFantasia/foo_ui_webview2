@@ -779,6 +779,15 @@ export interface ConsoleLogParams {
 }
 
 /**
+ * Parameters for `console.read`.
+ * Read up to 1000 recent lines from the foobar2000 console, oldest first. The first read enables `console:lines` for all windows.
+ */
+export interface ConsoleReadParams {
+    /** Return only lines with a higher sequence number. Omit this field or pass a value above `lastSeq` to start at the oldest retained line. */
+    after?: number;
+}
+
+/**
  * Parameters for `console.warn`.
  * Write a warning line to the foobar2000 console, prefixed with `[WebView][WARN]`.
  */
@@ -6566,6 +6575,7 @@ export interface ApiParamsMap {
     "config.showLibraryPreferences": ConfigShowLibraryPreferencesParams;
     "console.error": ConsoleErrorParams;
     "console.log": ConsoleLogParams;
+    "console.read": ConsoleReadParams;
     "console.warn": ConsoleWarnParams;
     "credential.create": CredentialCreateParams;
     "credential.get": CredentialGetParams;

@@ -10,7 +10,7 @@
 
 import type { JsonValue } from '../json.js';
 
-import type { FileOpResultItem, HostColourScheme, JitSessionOperation, JitSessionSnapshot, LibraryTrack, LocatedTrack, MetadataProbeResultItem, MetadbChangedTrackItem, PlayedTrack, SystemApiInfo, SystemPluginInfo, Track, WindowPopupBehaviorState } from './schema-types.js';
+import type { ConsoleLine, FileOpResultItem, HostColourScheme, JitSessionOperation, JitSessionSnapshot, LibraryTrack, LocatedTrack, MetadataProbeResultItem, MetadbChangedTrackItem, PlayedTrack, SystemApiInfo, SystemPluginInfo, Track, WindowPopupBehaviorState } from './schema-types.js';
 
 /**
  * Payload of the `api:registered` event.
@@ -204,6 +204,15 @@ export interface AudioStreamPayload {
     epoch: number;
     /** Always `format-change`. */
     reason: "format-change";
+}
+
+/**
+ * Payload of the `console:lines` event.
+ * After the first `console.read`, the host collects new lines for 100 ms and sends them in order. A suspended page receives queued events in order when it resumes.
+ */
+export interface ConsoleLinesPayload {
+    /** Up to 200 new lines in the same format as `console.read`. */
+    lines: ConsoleLine[];
 }
 
 /**
@@ -1808,6 +1817,7 @@ export type FBEventName =
     | "audio:replaygainModeChanged"
     | "audio:spectrum"
     | "audio:stream"
+    | "console:lines"
     | "cursor:hiddenChanged"
     | "dnd:capabilitiesChanged"
     | "dnd:copyCompleted"
@@ -1940,6 +1950,7 @@ export interface FBEventPayloadMap {
     "audio:replaygainModeChanged": AudioReplaygainModeChangedPayload;
     "audio:spectrum": AudioSpectrumPayload;
     "audio:stream": AudioStreamPayload;
+    "console:lines": ConsoleLinesPayload;
     "cursor:hiddenChanged": CursorHiddenChangedPayload;
     "dnd:capabilitiesChanged": DndCapabilitiesChangedPayload;
     "dnd:copyCompleted": DndCopyCompletedPayload;

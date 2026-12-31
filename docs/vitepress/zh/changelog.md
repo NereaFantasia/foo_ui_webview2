@@ -4,6 +4,9 @@
 
 ### 新功能
 
+#### 控制台
+- **主题可以显示 foobar2000 的诊断信息。** 用 [`fb.console.read()`](./sdk/console.md#read-options) 读取最近的消息，用 `fb.console.onLines()` 接收新消息，包括 foobar2000 写入控制台的播放错误。
+
 #### 首选项
 - **更改设置前可查看是否需要重启。** [高级首选项树](./api/config.md#config-getadvancedconfig)和单项读取均可返回 `needsRestart` 和 `needsPlaybackRestart`，分别提示是否需要重启 foobar2000 和重新开始播放。
 

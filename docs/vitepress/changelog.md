@@ -4,6 +4,9 @@
 
 ### New features
 
+#### Console
+- **Show foobar2000 diagnostics in your theme.** Use [`fb.console.read()`](./sdk/console.md#read-options) to read recent messages and `fb.console.onLines()` to follow new ones, including playback errors that foobar2000 writes to the console.
+
 #### Preferences
 - **Show restart requirements before changing a setting.** The [Advanced preferences tree](./api/config.md#config-getadvancedconfig) and individual entries report `needsRestart` for foobar2000 and `needsPlaybackRestart` for playback when available.
 

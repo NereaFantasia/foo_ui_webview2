@@ -172,6 +172,7 @@
     <ClCompile Include="test_artwork_instrumentation.cpp" />
     <ClCompile Include="test_subsong_utils.cpp" />
     <ClCompile Include="test_equalizer_preset.cpp" />
+    <ClCompile Include="test_console_history.cpp" />
     <ClCompile Include="test_lyrics_file_policy.cpp" />
     <ClCompile Include="test_keyboard_hotkey_rules.cpp" />
     <ClCompile Include="test_host_shortcut_relay.cpp" />
