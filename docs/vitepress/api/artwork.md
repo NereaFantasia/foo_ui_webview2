@@ -73,7 +73,7 @@ const { types } = res;
 ### artwork.getBatch
 
 <!-- api-schema:begin artwork.getBatch -->
-Read one picture type from several files with the album art extractor, one row per path in the given order; a file without the picture gets a row with `available: false`, as does a file that is only in the cloud and not yet downloaded, which is not opened.
+Read one picture type from several files with the album art extractor, one row per path in the given order; a file without the picture gets a row with `available: false`, as does a file that is only in the cloud and not yet downloaded, which is not opened. A URL uses the `artworkUrl` of its track as in `artwork.getByPath`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -105,11 +105,11 @@ const { artworks } = res;
 ### artwork.getByPath
 
 <!-- api-schema:begin artwork.getByPath -->
-Read a picture straight from the file at `path` with the album art extractor. The `|subsong:N` suffix is dropped, since pictures belong to the file; a `file-relative://` path is refused with `INVALID_PATH`, because only a playlist row can resolve it. A file that is only in the cloud and not yet downloaded is not opened and has no picture.
+Read an embedded picture from the file at `path`. The extractor ignores `|subsong:N`. If foobar2000 cannot resolve a `file-relative://` path, the call fails with `PERMISSION_DENIED`. A cloud-only file is treated as having no picture and is never opened. For a stream with an `artworkUrl` set by `metadata.setBrowseInfo`, the front cover comes from that URL. The extractor opens the stream only if the download fails.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | `string` | Yes | Track path: native, `file://`, or with a `\|subsong:N` suffix. Must not be empty. |
+| `path` | `string` | Yes | Track path, including native paths, `file://` and `file-relative://`. May include `\|subsong:N`. Must not be empty. |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | No | Picture type. Default: `"front"`. |
 
 **Returns**
@@ -134,12 +134,8 @@ if (res.success === false) throw new Error(res.error);
 const { available, dataUrl } = res;
 ```
 
-::: tip Path Contract
-
-- **Supported**: Native paths, `file://` prefixes, and `path|subsong:N` (`subsong` is stripped; extractor operates at file level)
-- **Rejected**: `file-relative://` paths return an explicit error; use `artwork.getByPlaylistItem` instead
-- Paths are normalized to canonical paths internally
-
+::: tip File paths
+Pass a native path, a `file://` path or a `file-relative://` path directly. The extractor uses the canonical file path without `|subsong:N`. The response echoes the original `path`, including the suffix.
 :::
 
 ### artwork.getByPlaylistItem
@@ -358,11 +354,11 @@ const { images } = res;
 ### artwork.getForTrack
 
 <!-- api-schema:begin artwork.getForTrack -->
-Read a picture through the album art manager, which also finds folder covers, and measure it. `width` and `height` are read from the PNG header and are `0` for other formats. A `file-relative://` path is refused with `INVALID_PATH`. A file that is only in the cloud and not yet downloaded is not opened and has no picture.
+Read embedded or folder artwork through the album art manager. The `|subsong:N` suffix selects the subsong. If foobar2000 cannot resolve a `file-relative://` path, the call fails with `PERMISSION_DENIED`. A cloud-only file is treated as having no picture and is never opened. `width` and `height` come from the PNG header and are `0` for other formats.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | `string` | Yes | Track path: native, `file://`, or with a `\|subsong:N` suffix. Must not be empty. |
+| `path` | `string` | Yes | Track path, including native paths, `file://` and `file-relative://`. May include `\|subsong:N`. Must not be empty. |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | No | Picture type. Default: `"front"`. |
 
 **Returns**
@@ -398,8 +394,8 @@ In list and grid views, pass `maxSize` (for example `200`) to `artwork.getFb2kUr
 `width` and `height` return actual dimensions only for **PNG** pictures. For JPEG, GIF, BMP, and WebP, they return `0`.
 :::
 
-::: warning Relative Path Constraint
-If the track path uses the `file-relative://` scheme, use `artwork.getByPlaylistItem` instead.
+::: tip Portable installations
+Pass the `file-relative://` path returned by foobar2000 directly. To select a CUE track, include its `|subsong:N` suffix.
 :::
 
 ### artwork.getLyrics
@@ -470,7 +466,7 @@ const { title, album, hasEmbedded } = res;
 ## Usage notes
 
 - Valid artwork `type` values are `front` (also `cover_front`), `back` (also `cover_back`), `disc`, `icon`, and `artist`. Omitted `type` means `front`; an unknown value returns `INVALID_PARAMS`.
-- `artwork.getByPath` and `artwork.getForTrack` accept native paths, `file://` paths, and `path|subsong:N`. They reject `file-relative://` because an extractor has no playlist context; use `artwork.getByPlaylistItem` for those items.
+- `artwork.getByPath` and `artwork.getForTrack` return the original `path` even when no picture is found. If foobar2000 cannot resolve a `file-relative://` path or access to the file is denied, both calls fail with `PERMISSION_DENIED`.
 - Direct artwork reads return a standard `data:image/...;base64,...` URL. `artwork.getFb2kUrl` and its path variants instead return a `fb2k://artwork/` URL in the `dataUrl` field. Despite the field name, that value is not a Data URL or image bytes: it is resolved only by this component's WebView2 resource handler and is intended for immediate `<img src>` rendering. Do not persist it, pass it to `file.write`, or treat it as a system-wide URL. `maxSize` is applied only when it is greater than `0`.
 - The WebView can keep a loaded cover for up to a day and show it again for the same URL without asking the host, so a cover replaced in that time can keep showing its old image. To load it again, add a query parameter of your own, such as `&v=2`, and change its value when the cover changes, for example after [`metadata:writeComplete`](./events.md#metadata-writecomplete). The host reads only `path`, `type` and `maxSize` and ignores other parameters.
 - Each cover response carries an `ETag`, which changes when a file the cover is read from changes size or modification time. Scripts on other origins can read it. A page that stores covers itself can send it back in `If-None-Match`; when it matches the current `ETag`, the host answers `304 Not Modified`.

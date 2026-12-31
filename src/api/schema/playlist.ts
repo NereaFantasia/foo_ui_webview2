@@ -197,8 +197,8 @@ export interface Api {
 
   /**
    * Describe a playlist's autoplaylist status and native editor availability without opening UI.
-   * Provider query failures fail with `OPERATION_FAILED`; an unknown capability is not a failure.
-   * @zh 描述播放列表的自动列表状态及原生编辑器可用性，不打开 UI。提供者查询异常以 `OPERATION_FAILED` 失败；能力未知本身不是失败。
+   * If the editor probe fails, the call returns `OPERATION_FAILED`. An unknown capability is a valid result.
+   * @zh 读取自动播放列表状态和原生编辑器的可用性，不打开界面。探测编辑器时发生异常会返回 `OPERATION_FAILED`。可用性未知时仍可成功返回。
    * @effect read
    */
   getAutoplaylistInfo(params: GetAutoplaylistInfoParams): GetAutoplaylistInfoResult;
@@ -213,6 +213,22 @@ export interface Api {
    * @zh 描述播放列表的自动列表状态（不含编辑器能力字段），并读出由 foobar2000 内置 query/sort 客户端驱动的列表的查询与排序。读取不打开界面、不改动列表，每次调用都反映客户端的当前状态。其他提供者（第三方、本组件托管、仅有锁）的列表，以及配置无法解码的列表，`query` 与 `sort` 都是 `null`，`note` 说明原因；托管列表用 `getAutoplaylistConfig` 读取。
    */
   getAutoplaylistQuery(params: GetAutoplaylistQueryParams): GetAutoplaylistQueryResult;
+
+  /**
+   * Update a built-in autoplaylist. Specify one target and at least one of `query`, `sort` and
+   * `keepSorted`. Omitted fields retain their values. Other providers and ordinary playlists
+   * fail with `NOT_SUPPORTED`. If the query or sort text differs from the expected text,
+   * `STALE_TARGET` returns the current rules in `details.current`. A change reverted to the
+   * original text goes undetected. Rules that foobar2000 rejects fail with `INVALID_PARAMS` before
+   * any change. An accepted query can still match no tracks.
+   * On `OPERATION_FAILED`, `details.state` is `unchanged` if the call left the rules as they were
+   * and `unknown` if that could not be confirmed.
+   * Success confirms the rules. Tracks rebuild asynchronously, so listen for `playlist:items*`
+   * events or read `playlist.getTracks` again.
+   * @zh 修改内置自动播放列表。须指定一个目标，并至少传入 `query`、`sort`、`keepSorted` 中的一项。省略的字段保留原值。普通列表和其他提供者的列表以 `NOT_SUPPORTED` 失败。查询或排序原文与预期不符时，返回 `STALE_TARGET`，`details.current` 包含当前规则。文本改动后又恢复原文的情况无法识别。foobar2000 拒绝规则时，在写入前返回 `INVALID_PARAMS`。通过校验的查询也可能没有匹配曲目。以 `OPERATION_FAILED` 失败时，`details.state` 为 `unchanged` 表示本次调用没有改变规则，为 `unknown` 表示无法确认当前规则。调用成功表示规则已生效。曲目异步重建，请监听 `playlist:items*` 事件或重新调用 `playlist.getTracks`。
+   * @effect destructive
+   */
+  setAutoplaylistQuery(params: SetAutoplaylistQueryParams): SetAutoplaylistQueryResult;
 
   /**
    * Accept a request to open the native editor of an explicitly named autoplaylist. Give exactly
@@ -472,15 +488,13 @@ export interface Api {
   addPathsSequential(params: AddPathsSequentialParams): AddPathsSequentialResult;
 
   /**
-   * Start appending paths to a playlist without waiting: the call returns a receipt, and
-   * `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs
-   * are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are
-   * expanded in the background. Entries that are empty or longer than 2048 characters are counted
-   * in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. Fails with
-   * `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports. The
-   * expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed
-   * meanwhile, or its lock refuses them, they are dropped.
-   * @zh 开始向播放列表追加路径，不等它完成：调用返回一张回执，完成情况由带同一 `operationId` 的 `playlist:addComplete` 报告。普通文件与 URL 在调用返回前就已加入；播放列表文件（`.pls`、`.m3u`、`.cue` 等）在后台展开。为空或超过 2048 个字符的项计入 `invalidCount`；一项都不剩时以 `INVALID_PARAMS` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）时以 `LOCKED` 失败。展开出的曲目加进同一张列表，期间它被挪动也一样；期间它被删掉，或锁拒绝加入，这些曲目就丢弃。
+   * Append stream URLs and `|subsong:N` tracks first, then files and folder contents in input
+   * order, including duplicates. foobar2000 reads chapters and subsongs as in Add Files and
+   * honors “Present chapters/subsongs as separate playlist items” (foobar2000 2.26+).
+   * The call returns a receipt after insertion. Playlist files (`.pls`, `.m3u`, `.cue`, etc.)
+   * expand in the background. Match `playlist:addComplete` by `operationId`.
+   * Fails with `LOCKED` if the playlist blocks additions or `INVALID_PARAMS` if no path qualifies.
+   * @zh 先加入流媒体直链和 `|subsong:N` 指定的曲目，再按传入顺序加入文件与文件夹中的曲目，保留重复项。章节和子曲目的处理与 foobar2000「添加文件」一致，遵循“Present chapters/subsongs as separate playlist items”设置（foobar2000 2.26 起）。加入后返回回执，再在后台展开播放列表文件（`.pls`、`.m3u`、`.cue` 等）。按 `operationId` 匹配 `playlist:addComplete`。列表禁止添加时返回 `LOCKED`，没有可受理的路径时返回 `INVALID_PARAMS`。
    */
   addPathsAsync(params: AddPathsAsyncParams): AddPathsAsyncResult;
 
@@ -685,10 +699,9 @@ export interface Events {
   defaultFormatChanged: void;
 
   /**
-   * A `playlist.addPathsAsync` call finished adding its paths. Paths that need expanding (such as
-   * `.cue` or `.m3u`) are expanded first; when every path can be added directly, this follows the
-   * call at once. A call that was answered with an error sends nothing.
-   * @zh 一次 `playlist.addPathsAsync` 调用加完了它的路径。需要展开的路径（如 `.cue`、`.m3u`）先展开；所有路径都能直接加入时，紧跟调用发出。以错误应答的调用不发。
+   * Reports the outcome of `playlist.addPathsAsync` after the receipt and any playlist file
+   * expansion. Calls that return an error emit no event.
+   * @zh `playlist.addPathsAsync` 返回回执后报告添加结果。如有播放列表文件，等展开结束后再发送。调用返回错误时不发送。
    * @delivery broadcast
    */
   addComplete: AddCompletePayload;
@@ -1015,9 +1028,9 @@ interface GetPlayingResult {
 
 interface CreateParams {
   /**
-   * Name of the new playlist.
-   * @zh 新播放列表的名称。
-   * @default "New Playlist"
+   * If omitted, the host tries `New Playlist`, `New Playlist (2)`, `New Playlist (3)` and so on
+   * until it finds an unused name, ignoring case. You can pass an empty string or reuse a name.
+   * @zh 省略时，宿主依次尝试 `New Playlist`、`New Playlist (2)`、`New Playlist (3)` 等，取第一个未使用的名称，比较时不区分大小写。可显式传入空字符串或已有名称。
    */
   name?: string;
   /**
@@ -1264,9 +1277,10 @@ interface IsAutoplaylistResult {
 
 interface CreateManagedAutoplaylistParams {
   /**
-   * Name of the new playlist; at most 65536 UTF-8 bytes, without NUL.
-   * @zh 新列表名称，最多 65536 个 UTF-8 字节，不含 NUL。
-   * @default "New Autoplaylist"
+   * If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)`
+   * and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse
+   * a name. Names are limited to 65536 UTF-8 bytes and cannot contain NUL.
+   * @zh 省略时，宿主依次尝试 `New Autoplaylist`、`New Autoplaylist (2)`、`New Autoplaylist (3)` 等，取第一个未使用的名称，比较时不区分大小写。可显式传入空字符串或已有名称。名称最多 65536 个 UTF-8 字节，不含 NUL。
    */
   name?: string;
   /**
@@ -1365,9 +1379,9 @@ interface AutoplaylistConfigChangedPayload {
 
 interface CreateAutoplaylistParams {
   /**
-   * Name of the new playlist.
-   * @zh 新播放列表的名称。
-   * @default "New Autoplaylist"
+   * If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)`
+   * and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name.
+   * @zh 省略时，宿主依次尝试 `New Autoplaylist`、`New Autoplaylist (2)`、`New Autoplaylist (3)` 等，取第一个未使用的名称，比较时不区分大小写。可显式传入空字符串或已有名称。
    */
   name?: string;
   /**
@@ -1501,6 +1515,21 @@ interface GetAutoplaylistInfoParams {
   playlistGuid?: PlaylistGuid;
 }
 
+/**
+ * `builtin` uses foobar2000's query and sort rules. `managed` uses this component's configuration.
+ * `external` covers other or unidentified clients. `lock` means only the lock name matched.
+ * Absent for ordinary playlists.
+ * @zh `builtin` 使用 foobar2000 内置查询和排序规则，`managed` 由本组件托管，`external` 表示其他或无法识别的客户端，`lock` 表示仅按锁名识别。普通播放列表没有此字段。
+ */
+type AutoplaylistProvider = 'builtin' | 'managed' | 'external' | 'lock';
+
+/**
+ * `sdk` means a manager client is present. `dui` means there is no client and the lock name
+ * contains `Auto`. This can match unrelated locks and does not identify the UI that created the playlist.
+ * @zh `sdk` 表示有管理器客户端。`dui` 表示没有客户端且锁名含 `Auto`，可能误识别其他锁，无法据此判断列表是否由默认界面创建。
+ */
+type AutoplaylistSource = 'sdk' | 'dui';
+
 type AutoplaylistEditorAvailability = 'available' | 'unavailable' | 'unknown';
 type AutoplaylistEditorAvailabilityReason =
   | 'supported'
@@ -1511,9 +1540,9 @@ type AutoplaylistEditorAvailabilityReason =
 
 interface GetAutoplaylistInfoResult {
   /**
-   * Whether the playlist is an autoplaylist. `keepSorted`, `source` and `lockName` are present
-   * only when it is; editor availability is always reported on success.
-   * @zh 播放列表是否为自动列表。`keepSorted`、`source` 与 `lockName` 仅在它是时出现；成功响应始终带编辑器可用性。
+   * Whether the playlist is an autoplaylist. Ordinary playlists omit `provider`, `keepSorted`,
+   * `source` and `lockName`. Every successful call reports editor availability.
+   * @zh 是否为自动播放列表。普通列表不带 `provider`、`keepSorted`、`source` 和 `lockName`。成功响应始终包含编辑器可用性。
    */
   isAutoplaylist: boolean;
   /**
@@ -1535,13 +1564,13 @@ interface GetAutoplaylistInfoResult {
    */
   editorAvailabilityReason: AutoplaylistEditorAvailabilityReason;
   /**
-   * Whether this component can read and edit the provider's configuration.
-   * @zh 本组件是否能读取和编辑该提供者的配置。
+   * Whether `getAutoplaylistConfig` and `setAutoplaylistConfig` are available.
+   * @zh 是否支持 `getAutoplaylistConfig` 和 `setAutoplaylistConfig`。
    */
   configAvailability: 'available' | 'unavailable';
   /**
-   * Own providers are supported; external providers and unverified locks have no configuration protocol here.
-   * @zh 支持本组件提供者；外部提供者和未经确认的锁不支持此处的配置协议。
+   * Only managed playlists report `supported`. Built-in clients also report `externalProvider` here.
+   * @zh 仅托管列表返回 `supported`。内置客户端在此字段也返回 `externalProvider`。
    */
   configAvailabilityReason: 'supported' | 'externalProvider' | 'unverifiedLock' | 'notAutoplaylist';
   /**
@@ -1550,12 +1579,8 @@ interface GetAutoplaylistInfoResult {
    * @zh manager 管理的自动列表是否保持排序。`source:'dui'` 的锁配置不可读，沿用的 `false` 是占位值。
    */
   keepSorted?: boolean;
-  /**
-   * `sdk` identifies the autoplaylist-manager path, including third-party clients; `dui` identifies
-   * the existing automatic-lock name heuristic. Neither identifies the current UI or editor support.
-   * @zh `sdk` 表示 autoplaylist manager 路径，也包括第三方 client；`dui` 表示既有锁名启发式识别。两者都不表示当前界面类型或编辑器能力。
-   */
-  source?: 'sdk' | 'dui';
+  source?: AutoplaylistSource;
+  provider?: AutoplaylistProvider;
   /**
    * Name of the playlist's lock, present when `source` is `dui`.
    * @zh 播放列表的锁的名字，`source` 为 `dui` 时出现。
@@ -1577,9 +1602,9 @@ interface GetAutoplaylistQueryParams {
 
 interface GetAutoplaylistQueryResult {
   /**
-   * Whether the playlist is an autoplaylist; `keepSorted`, `source`, `note` and `lockName` are
-   * present only when true.
-   * @zh 指示播放列表是否为自动播放列表；`keepSorted`、`source`、`note` 与 `lockName` 仅当此值为 `true` 时返回。
+   * Whether the playlist is an autoplaylist. Ordinary playlists omit `provider`, `keepSorted`,
+   * `source`, `note` and `lockName`.
+   * @zh 是否为自动播放列表。普通列表不带 `provider`、`keepSorted`、`source`、`note` 和 `lockName`。
    */
   isAutoplaylist: boolean;
   /**
@@ -1607,12 +1632,8 @@ interface GetAutoplaylistQueryResult {
    * @zh manager 管理的自动列表是否保持排序。`source:'dui'` 的 `false` 是不可读锁配置的占位值。
    */
   keepSorted?: boolean;
-  /**
-   * `sdk` identifies the autoplaylist-manager path, including third-party clients; `dui` identifies
-   * the existing automatic-lock name heuristic. Neither identifies the current UI or editor support.
-   * @zh `sdk` 表示 autoplaylist manager 路径，也包括第三方 client；`dui` 表示既有锁名启发式识别。两者都不表示当前界面类型或编辑器能力。
-   */
-  source?: 'sdk' | 'dui';
+  source?: AutoplaylistSource;
+  provider?: AutoplaylistProvider;
   /**
    * Why `query` is `null` for an autoplaylist: the provider does not support reading, the
    * configuration cannot be parsed, or the list is managed (use `getAutoplaylistConfig`).
@@ -1625,6 +1646,67 @@ interface GetAutoplaylistQueryResult {
    * @zh 播放列表的锁的名字，`source` 为 `dui` 时出现。
    */
   lockName?: string;
+}
+
+interface SetAutoplaylistQueryParams {
+  /**
+   * Playlist index. Required unless `playlistGuid` is given.
+   * @zh 播放列表序号。未传 `playlistGuid` 时必填。
+   * @minimum 0
+   */
+  playlist?: Int;
+  playlistGuid?: PlaylistGuid;
+  /**
+   * Exact `query` text last read with `getAutoplaylistQuery`, including any sort clause.
+   * @zh 最近一次调用 `getAutoplaylistQuery` 读到的 `query` 原文，含排序子句。
+   */
+  expectedQuery: string;
+  /**
+   * Exact `sort` text from the same read. Use an empty string if no independent sort was set.
+   * @zh 同次读取的 `sort` 原文。未设置独立排序时传空字符串。
+   */
+  expectedSort: string;
+  /**
+   * New library query, up to 65536 UTF-8 bytes. Blank text and NUL are invalid.
+   * For descending order, include `SORT DESCENDING BY <pattern>` and set `sort` to an empty string.
+   * @zh 新的媒体库查询，最多 65536 个 UTF-8 字节，不能全为空白或含 NUL。降序时在查询中写入 `SORT DESCENDING BY <表达式>`，并将 `sort` 设为空字符串。
+   */
+  query?: string;
+  /**
+   * Independent Title Formatting expression, up to 65536 UTF-8 bytes without NUL.
+   * An empty string clears it. A nonempty value conflicts with an explicit sort clause in `query`.
+   * @zh 独立的 Title Formatting 排序表达式，最多 65536 个 UTF-8 字节，不能含 NUL。空字符串清除独立排序，非空值不能与查询中的显式排序子句并用。
+   */
+  sort?: string;
+  /**
+   * Keep tracks sorted and prevent manual reordering.
+   * @zh 保持排序并禁止手动调整曲目顺序。
+   */
+  keepSorted?: boolean;
+}
+
+interface SetAutoplaylistQueryResult {
+  /**
+   * Current playlist index.
+   * @zh 播放列表的当前序号。
+   */
+  playlist: Int;
+  playlistGuid: ReportedPlaylistGuid;
+  /**
+   * Current query, including any sort clause.
+   * @zh 当前查询原文，含排序子句。
+   */
+  query: string;
+  /**
+   * Current independent sort expression, or an empty string if unset.
+   * @zh 当前独立排序表达式，未设置时为空字符串。
+   */
+  sort: string;
+  /**
+   * Whether the playlist keeps its tracks sorted.
+   * @zh 是否保持排序。
+   */
+  keepSorted: boolean;
 }
 
 interface ShowAutoplaylistUIParams {
@@ -2502,8 +2584,9 @@ interface AddPathsAsyncResult {
    */
   totalCount: Int;
   /**
-   * Entries refused before processing: empty or longer than 2048 characters.
-   * @zh 处理前就拒绝的条目数：为空或超过 2048 个字符。
+   * Paths over 2048 UTF-8 bytes, excluding the subsong suffix. An empty string fails the
+   * path check with `PERMISSION_DENIED`.
+   * @zh 路径超过 2048 个 UTF-8 字节的条目数，长度不含子曲目后缀。空字符串无法通过路径校验，调用返回 `PERMISSION_DENIED`。
    */
   invalidCount: Int;
 }
@@ -3091,9 +3174,8 @@ interface AddCompletePayload {
    */
   operationId: string;
   /**
-   * GUID of the playlist the call added to, as the call resolved it; still that playlist when it
-   * was moved meanwhile, and no longer anyone's when it was removed.
-   * @zh 调用加入的那张播放列表的 GUID，取调用解析出的那张；期间被挪动仍指向它，期间被删掉就不再属于任何列表。
+   * Target GUID from the receipt. Tracks still go to the same playlist if it moves.
+   * @zh 回执中的目标播放列表 GUID。列表移动后，曲目仍加入原列表。
    */
   playlistGuid: ReportedPlaylistGuid;
   /**
@@ -3102,12 +3184,9 @@ interface AddCompletePayload {
    */
   success: boolean;
   /**
-   * `completed` when every track the paths resolved to was added. `partial` or `failed` when
-   * some or all of them were dropped, for the cause in `reason`; the dropped ones are normally
-   * the tracks expanded from playlist files and cue sheets, since plain files are added before
-   * the call returns. `cancelled` when the user cancelled the expansion; tracks added before
-   * that stay in the playlist.
-   * @zh `completed` 表示路径解析出的曲目全部加入。`partial`、`failed` 表示其中部分或全部被丢弃，原因见 `reason`；被丢弃的通常是从播放列表文件与 cue 展开的曲目，因为普通文件在调用返回前已加入。`cancelled` 表示用户取消了展开，此前加入的曲目留在列表里。
+   * `completed` if all resolved tracks were added, `partial` or `failed` if some or all were
+   * dropped. Cancelling a read in the progress dialog reports `cancelled` and keeps earlier additions.
+   * @zh `completed` 表示已加入全部解析出的曲目。`partial` 和 `failed` 分别表示部分或全部曲目被丢弃。在进度框中取消读取时报告 `cancelled`，保留已加入的曲目。
    */
   status: 'completed' | 'partial' | 'failed' | 'cancelled';
   /**
@@ -3117,9 +3196,8 @@ interface AddCompletePayload {
    */
   reason?: 'targetRemoved' | 'locked';
   /**
-   * Tracks added, after expanding playlists and cue sheets. Tracks dropped because the playlist
-   * was removed, or its lock refused them, are not counted.
-   * @zh 展开播放列表与 cue 之后加入的曲目数。因列表被删掉或锁拒绝加入而丢弃的曲目不计入。
+   * Rows actually added. A single path can add several rows.
+   * @zh 实际加入的行数。一条路径可对应多行。
    */
   addedCount: Int;
   /**

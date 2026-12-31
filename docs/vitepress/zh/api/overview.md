@@ -3,15 +3,15 @@
 页面经 `fb2k.invoke('namespace.method', params)` 调用的全部方法，按命名空间列出。事件见[事件 API](./events.md)。SDK 把这些方法封装为 `fb.*`，见 [SDK 命名空间](../sdk/namespaces.md)。
 
 <!-- api-schema:begin index:namespaces -->
-共 518 个方法，分属 43 个命名空间。
+共 524 个方法，分属 43 个命名空间。
 
 | 命名空间 | 方法数 | 所在页面 |
 | --- | ---: | --- |
 | `artwork` | 13 | [Artwork API](./artwork.md) |
-| `audio` | 20 | [Audio 音频 API](./audio.md) |
+| `audio` | 24 | [Audio 音频 API](./audio.md) |
 | `clipboard` | 4 | [Clipboard 剪贴板 API](./clipboard.md) |
 | `config` | 29 | [Config API](./config.md) |
-| `console` | 3 | [Console 控制台 API](./console.md) |
+| `console` | 4 | [Console 控制台 API](./console.md) |
 | `credential` | 5 | [Credential 凭据 API](./credential.md) |
 | `cursor` | 2 | [Cursor API](./cursor.md) |
 | `dialog` | 4 | [Dialog 对话框 API](./dialog.md) |
@@ -35,7 +35,7 @@
 | `panel` | 3 | [Panel 面板 API](./panel.md) |
 | `playback` | 27 | [Playback API](./playback.md) |
 | `playcount` | 4 | [Playcount API](./playcount.md) |
-| `playlist` | 57 | [Playlist API](./playlist.md) |
+| `playlist` | 58 | [Playlist API](./playlist.md) |
 | `port` | 5 | [Port 跨窗口端口 API](./port.md) |
 | `queue` | 11 | [Queue 播放队列 API](./queue.md) |
 | `rating` | 2 | [Rating 评分 API](./rating.md) |

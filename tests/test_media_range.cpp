@@ -47,3 +47,43 @@ TEST(MediaRange, MaximumIntegerEndDoesNotOverflowLengthCalculation) {
     EXPECT_EQ(range.status, 206);
     EXPECT_EQ(range.length, media::kMediaSegmentBytes);
 }
+
+TEST(MediaRange, OnlyRangesWithoutAnEndAreOpenEnded) {
+    EXPECT_TRUE(media::SelectRange("bytes=0-", 10).openEnded);
+    for (const auto* value : {"", "bytes=0-9", "bytes=0-999", "bytes=-3", "bytes=10-"})
+        EXPECT_FALSE(media::SelectRange(value, 10).openEnded) << value;
+}
+
+TEST(SegmentPacer, SlowSequentialReadsGrowAndAFastStreakResets) {
+    using namespace std::chrono_literals;
+    constexpr auto kMin = media::kMediaSegmentBytes, kMax = media::kMaxMediaSegmentBytes;
+    media::SegmentPacer pacer;
+    std::uint64_t offset = 0;
+    const auto next = [&](std::chrono::milliseconds elapsed) {
+        const auto length = pacer.Take(offset);
+        pacer.Complete({206, offset, length, true}, elapsed);
+        offset += length;
+        return length;
+    };
+    EXPECT_EQ(next(media::kSlowMediaSegment - 1ms), kMin);
+    EXPECT_EQ(next(media::kSlowMediaSegment), kMin);
+    EXPECT_EQ(next(600ms), std::min(2 * kMin, kMax));
+    EXPECT_EQ(next(600ms), kMax);
+    for (int i = 0; i < 7; ++i) EXPECT_EQ(next(1ms), kMax);
+    EXPECT_EQ(next(600ms), kMax);
+    for (int i = 0; i < 8; ++i) EXPECT_EQ(next(1ms), kMax);
+    EXPECT_EQ(next(1ms), kMin);
+}
+
+TEST(SegmentPacer, JumpsAndRepeatedRequestsUseTheBaseLength) {
+    using namespace std::chrono_literals;
+    constexpr auto kMin = media::kMediaSegmentBytes;
+    media::SegmentPacer pacer;
+    pacer.Complete({206, 0, kMin, true}, 600ms);
+    EXPECT_EQ(pacer.Take(kMin + 1), kMin);
+    pacer.Complete({206, kMin + 1, kMin, true}, 1ms);
+    EXPECT_EQ(pacer.Take(2 * kMin + 1), kMin);
+    pacer.Complete({206, 0, kMin, true}, 600ms);
+    EXPECT_EQ(pacer.Take(kMin), std::min(2 * kMin, media::kMaxMediaSegmentBytes));
+    EXPECT_EQ(pacer.Take(kMin), kMin);
+}

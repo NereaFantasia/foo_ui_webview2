@@ -143,25 +143,34 @@ await fb.config.setOutputBuffer(1000); // 毫秒
 
 签名：`fb.config.getAdvancedConfig(parentGuid?: string): Promise<ConfigGetAdvancedConfigResponse>`
 
-获取所有高级配置项。返回 `{ entries, count }`，`entries` 为 `[{guid, name, type, value, defaultValue?, children?}, ...]`。
+成功时，`entries` 为指定分支直接包含的条目，`count` 为这些条目的数量。子分支的条目在 `children` 中。省略 `parentGuid` 时从根节点开始读取。
 
 ### getAdvancedConfigValue(guid)
 
 签名：`fb.config.getAdvancedConfigValue(guid: string): Promise<ConfigGetAdvancedConfigValueResponse>`
 
-获取指定高级配置值。返回 `{guid, value, type}`。
+按 GUID 读取单个条目。单项和树形列表都可提供两项独立的重启提示。`needsRestart` 表示改动后需要重启 foobar2000，`needsPlaybackRestart` 表示需要重新开始播放。值为 `false` 表示明确无需相应的重启。条目没有提供重启信息时，两个字段都省略。SDK 不会代替用户执行重启。
+
+```ts
+async function readRestartHints(guid: string) {
+    const entry = await fb.config.getAdvancedConfigValue(guid);
+    if (entry.success === false) throw new Error(entry.error);
+    if (entry.needsRestart === undefined) return null;
+    return { application: entry.needsRestart, playback: entry.needsPlaybackRestart };
+}
+```
 
 ### setAdvancedConfigValue(guid, value)
 
 签名：`fb.config.setAdvancedConfigValue(guid: string, value: JsonValue): Promise<ConfigSetAdvancedConfigValueResponse>`
 
-设置高级配置值。返回 `{success}`。
+设置高级首选项的值。将单选项（`radio`）设为 `true` 时，同一父节点下的其他单选项会自动取消选中。传入 `false` 只取消选中该项，组内可能没有选中项。返回 `{success}`。
 
 ### resetAdvancedConfig(guid)
 
 签名：`fb.config.resetAdvancedConfig(guid: string): Promise<ConfigResetAdvancedConfigResponse>`
 
-重置高级配置项为默认值。返回 `{success}`。
+将高级首选项恢复为默认值。重置任一单选项（`radio`）时，同一父节点下的所有单选项都恢复为各自的默认值，勾选框保持不变。返回 `{success}`。
 
 ```javascript
 const all = await fb.config.getAdvancedConfig();

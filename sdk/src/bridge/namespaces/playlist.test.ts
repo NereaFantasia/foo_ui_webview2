@@ -191,12 +191,12 @@ describe('playlist namespace — native autoplaylist editor', () => {
     it('keeps query results separate from editor capability information', async () => {
         const native = makeNative();
         const info = {
-            success: true, playlist: 0, isAutoplaylist: true, source: 'dui',
+            success: true, playlist: 0, isAutoplaylist: true, source: 'dui', provider: 'lock',
             keepSorted: false, editorAvailability: 'unknown',
             editorAvailabilityReason: 'unverifiedLock',
         };
         const query = {
-            success: true, playlist: 0, isAutoplaylist: true, source: 'dui',
+            success: true, playlist: 0, isAutoplaylist: true, source: 'dui', provider: 'lock',
             keepSorted: false, query: null, sort: null,
         };
         native.invoke.mockResolvedValueOnce(info).mockResolvedValueOnce(query);
@@ -211,6 +211,45 @@ describe('playlist namespace — native autoplaylist editor', () => {
     });
 });
 
+describe('playlist namespace — built-in autoplaylist rules', () => {
+    const guid = '{12345678-1111-2222-3031-323334353637}';
+    const expected = { expectedQuery: 'ALL', expectedSort: '' };
+
+    beforeEach(() => vi.resetModules());
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each([[2, { playlist: 2 }], [guid, { playlistGuid: guid }]] as const)(
+        'sends only the supplied changes for target %s', async (target, params) => {
+            const native = makeNative();
+            const result = { success: true, playlist: 2, playlistGuid: guid, query: 'ALL', sort: '', keepSorted: false };
+            native.invoke.mockResolvedValue(result);
+            vi.stubGlobal('window', { fb2k: native });
+            const { playlist } = await import('./playlist.js');
+
+            await expect(playlist.setAutoplaylistQuery(target, { ...expected, keepSorted: false })).resolves.toEqual(result);
+            await playlist.setAutoplaylistQuery(target, { ...expected, query: 'ALL SORT DESCENDING BY %path%', sort: '' });
+            expect(native.invoke.mock.calls).toStrictEqual([
+                ['playlist.setAutoplaylistQuery', { ...params, ...expected, keepSorted: false }],
+                ['playlist.setAutoplaylistQuery', { ...params, ...expected, query: 'ALL SORT DESCENDING BY %path%', sort: '' }],
+            ]);
+        },
+    );
+
+    it('keeps the original target and preserves conflict details', async () => {
+        const native = makeNative();
+        const current = { query: 'artist HAS Example', sort: '%path%', keepSorted: true };
+        const failure = { success: false, error: 'Rules changed', code: 'STALE_TARGET', details: { current } };
+        native.invoke.mockResolvedValue(failure);
+        vi.stubGlobal('window', { fb2k: native });
+        const { playlist } = await import('./playlist.js');
+        const options = { ...expected, sort: '%title%', playlist: 7, playlistGuid: 'other' };
+        await expect(playlist.setAutoplaylistQuery(guid, options)).resolves.toEqual(failure);
+        expect(native.invoke).toHaveBeenCalledWith('playlist.setAutoplaylistQuery', {
+            playlistGuid: guid, ...expected, sort: '%title%',
+        });
+    });
+});
+
 describe('playlist namespace — envelopes pass through', () => {
     beforeEach(() => {
         vi.resetModules();
@@ -218,6 +257,42 @@ describe('playlist namespace — envelopes pass through', () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    it('leaves omitted playlist names to the host and keeps the other arguments', async () => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true, index: 3 });
+        vi.stubGlobal('window', { fb2k: native });
+        const { playlist } = await import('./playlist.js');
+
+        await playlist.create();
+        await playlist.create(undefined, { position: 0 });
+        await playlist.createAutoplaylist(undefined, 'ALL', '%title%', true);
+        await playlist.createManagedAutoplaylist(undefined, 'ALL');
+
+        expect(native.invoke.mock.calls).toStrictEqual([
+            ['playlist.create', {}],
+            ['playlist.create', { position: 0 }],
+            ['playlist.createAutoplaylist', { query: 'ALL', sort: '%title%', keepSorted: true }],
+            ['playlist.createManagedAutoplaylist', { query: 'ALL' }],
+        ]);
+    });
+
+    it.each(['', 'New Playlist'])('passes the explicit name "%s" unchanged', async (name) => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true });
+        vi.stubGlobal('window', { fb2k: native });
+        const { playlist } = await import('./playlist.js');
+
+        await playlist.create(name);
+        await playlist.createAutoplaylist(name, 'ALL');
+        await playlist.createManagedAutoplaylist(name, 'ALL');
+
+        expect(native.invoke.mock.calls).toStrictEqual([
+            ['playlist.create', { name }],
+            ['playlist.createAutoplaylist', { name, query: 'ALL', keepSorted: false }],
+            ['playlist.createManagedAutoplaylist', { name, query: 'ALL' }],
+        ]);
     });
 
     // ── getTracks ─────────────────────────────────────────────────

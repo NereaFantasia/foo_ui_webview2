@@ -7,6 +7,9 @@
   .fb-zone-separator{height:1px;background:#555;margin:4px 0;}
   .fb-item{display:flex;align-items:center;min-width:0;padding:6px 30px 6px 26px;cursor:default;white-space:nowrap;position:relative;}
   .fb-item>[part="item-label"]{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+  /* The menu is measured before its window has a width. Cap long hints in font units. */
+  .fb-item>[part="item-label"]:has(+.fb-shortcut){flex:1 0 3em;}
+  .fb-item>.fb-shortcut{min-width:0;max-width:16em;margin-left:auto;padding-left:1.25em;overflow:hidden;text-overflow:ellipsis;opacity:.8;}
   .fb-item:hover,.fb-item.active{background:#3d6fd0;color:#fff;}
   .fb-item.disabled{color:#777;}
   .fb-item.disabled:hover,.fb-item.disabled.active{background:transparent;color:#777;}

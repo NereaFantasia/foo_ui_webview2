@@ -5,9 +5,21 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FbMetadbHandleList } from './classes/FbMetadbHandleList.js';
+import { FbMetadbHandle } from './classes/FbMetadbHandle.js';
 import { SMP_PARAM_ADAPTERS } from './eventMap.js';
 
 describe('SMP_PARAM_ADAPTERS', () => {
+    it('keeps on_item_played a single handle when the host reports the count time', () => {
+        const result = SMP_PARAM_ADAPTERS.on_item_played!({
+            path: 'D:/Music/a.cue',
+            subsong: 2,
+            hostTime: 1798297596169,
+        }) as FbMetadbHandle;
+        expect(result).toBeInstanceOf(FbMetadbHandle);
+        expect(result.Path).toBe('D:/Music/a.cue');
+        expect(result.SubSong).toBe(2);
+    });
+
     describe('on_metadb_changed', () => {
         const adapt = SMP_PARAM_ADAPTERS.on_metadb_changed!;
 

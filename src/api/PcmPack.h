@@ -2,15 +2,16 @@
 //
 /* No foobar2000 SDK or WebView2 dependency. The sample type is a template
  * parameter because foobar2000's audio_sample is double in 64-bit builds and
- * float in 32-bit ones; PcmPack.cpp instantiates both. The decode loop owns
- * the decoder and the resampler and feeds chunks through RangeClipper and
- * PlanarPacker. Nothing here allocates.
+ * float in 32-bit ones; PcmPack.cpp instantiates both. Only ResamplerInput
+ * needs scratch space, bounded independently of the track length.
  */
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <vector>
 
 namespace fb2k_pcm {
 
@@ -41,6 +42,32 @@ private:
     std::uint64_t start_;
     std::optional<std::uint64_t> end_;
     std::uint64_t position_;
+};
+
+// Some resamplers pass a single frame through unchanged and can produce
+// excess output for two frames when downsampling from 48 to 22.05 kHz.
+constexpr std::size_t kMinResamplerFrames = 3;
+
+// Keeps the last interleaved block available for a short tail. If the entire
+// range is shorter than the minimum, Finish sends it as is, without padding.
+template <class Sample>
+class ResamplerInput {
+public:
+    using Sink = std::function<bool(const Sample*, std::size_t)>;
+    ResamplerInput(std::uint32_t channels, Sink sink);
+
+    // The sink consumes frames synchronously. A false return stops all further delivery.
+    bool Append(const Sample* data, std::size_t frames);
+    bool Finish();
+
+private:
+    bool Send(std::size_t frames);
+
+    std::size_t channels_;
+    Sink sink_;
+    std::vector<Sample> pending_;
+    std::size_t buffered_ = 0;
+    bool stopped_ = false;
 };
 
 // Accumulates interleaved frames into a planar float32 data region of fixed

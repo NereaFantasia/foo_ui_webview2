@@ -68,22 +68,28 @@ export const config = {
     /**
      * foobar2000's Advanced preferences from the root, or from below
      * `parentGuid`, in `entries`; each branch has its entries nested in
-     * `children`.
+     * `children`. Where supported, entries include independent `needsRestart`
+     * and `needsPlaybackRestart` hints for changes to that preference.
      */
     getAdvancedConfig: (parentGuid?: string) =>
         call(
             'config.getAdvancedConfig',
             parentGuid ? ({ parentGuid } satisfies ConfigGetAdvancedConfigParams) : undefined,
         ),
-    /** Read one Advanced preferences entry by GUID. */
+    /**
+     * Read an Advanced preference by GUID. A missing restart hint means
+     * the entry does not report it. An explicit `false` rules out that restart.
+     */
     getAdvancedConfigValue: (guid: string) =>
         call(
             'config.getAdvancedConfigValue',
             { guid },
         ),
     /**
-     * Write one Advanced preferences entry: a boolean for a checkbox or
-     * radio entry, a string or a number for a string or integer entry.
+     * Write an Advanced preference. Pass a boolean for a checkbox or radio
+     * entry and a string or number for a string or integer entry. Setting a
+     * radio entry to `true` clears the other radio entries with the same
+     * parent. Setting it to `false` clears only that entry.
      * A value of the wrong kind resolves with an `INVALID_PARAMS` failure
      * envelope. The host's security entries, such as local network access,
      * can only be changed in Preferences and resolve with
@@ -94,7 +100,10 @@ export const config = {
             'config.setAdvancedConfigValue',
             { guid, value },
         ),
-    /** Return one Advanced preferences entry to its default value. */
+    /**
+     * Reset an Advanced preference to its default. Resetting a radio entry
+     * restores every radio entry with the same parent to its own default.
+     */
     resetAdvancedConfig: (guid: string) =>
         call(
             'config.resetAdvancedConfig',

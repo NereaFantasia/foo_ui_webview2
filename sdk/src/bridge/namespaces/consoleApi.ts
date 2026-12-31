@@ -1,7 +1,10 @@
 import { call } from '../call.js';
+import { subscribe } from '../subscribe.js';
+import type { ConsoleLinesPayload } from '../../types/events.js';
 import type {
     ConsoleErrorParams,
     ConsoleLogParams,
+    ConsoleReadParams,
     ConsoleWarnParams,
 } from '../../types/generated/params.js';
 
@@ -18,9 +21,9 @@ function lineParams(
 }
 
 /**
- * `consoleApi` — fb2k console-window logging.
+ * Read and write messages in the foobar2000 console.
  *
- * Each method writes one line. With only `message`, the line is the message
+ * With only `message`, `log`, `warn` and `error` write the message
  * as it is. With extra values, the line is the message followed by each
  * value, separated by spaces: strings as they are, any other JSON value as
  * its JSON text, like the browser console.
@@ -30,6 +33,19 @@ function lineParams(
  * the runtime aggregate object.
  */
 export const consoleApi = {
+    /**
+     * Read the last 1000 lines, optionally starting after a sequence number.
+     * The first read enables new-line events for all windows in this session.
+     * Lines may contain local paths, URLs and messages from other components.
+     */
+    read: (options: ConsoleReadParams = {}) => call('console.read', options),
+    /**
+     * Subscribe to batches of up to 200 lines and return an unsubscribe function.
+     * Call `read()` to start delivery. Writing to the console from the handler
+     * triggers another event.
+     */
+    onLines: (handler: (data: ConsoleLinesPayload) => void) =>
+        subscribe('console:lines', handler),
     /** Writes a line prefixed with `[WebView]`. */
     log: (message: string, ...args: NonNullable<ConsoleLogParams['args']>) =>
         call('console.log', lineParams(message, args)),

@@ -89,7 +89,7 @@ A handler that fails returns `api::Fail(message, code[, extra])` (`ApiResult.h`)
 
 ---
 
-## Path Security: the Six `SecurityLevel` Levels
+## Path security levels (`SecurityLevel`)
 
 The validation level of a path parameter is part of its declaration: the `@security` tag on the parameter in `schema/<ns>.ts`. A path array can add `@skipInvalid`, and an array of objects names the member that holds the path with `@pathKey` (see [schema/README.md](schema/README.md)). The generator turns this into a `PathSecuritySpec` that is handed to `BridgeCore` at registration. Before dispatch, `ValidatePathParam` intercepts uniformly and the handler is never invoked on failure; a refused path returns `PERMISSION_DENIED`, a parameter of the wrong shape or type returns `INVALID_PARAMS`.
 
@@ -99,8 +99,8 @@ The validation level of a path parameter is part of its declaration: the `@secur
 | `Read` | `ValidatePath` | Filesystem read-only (non-system drives allowed, system drives go through allow/deny lists) |
 | `Write` | `ValidateWritePath` | Strict write allowlist (profile / temp directories only) |
 | `MediaRead` | `ValidateMediaAccess` | Read + library/playlist context trust |
-| `MediaWrite` | `ValidateMediaWriteAccess` | Write + media context trust, but arbitrary paths on system drives are not allowed |
-| `FileWrite` | `ValidateFileWriteAccess` | Write whitelist -> system-drive user folders (not the folder of `foobar2000.exe`) -> watch folders -> non-system-drive pass-through -> library/playlist trust, in that order; carries the general `file.*` write endpoints and `http.download` |
+| `MediaWrite` | `ValidateMediaWriteAccess` | Checks trusted media paths. Lyrics and artwork sidecars can use the library or playlist membership of a track in the same directory. |
+| `FileWrite` | `ValidateFileWriteAccess` | File writes, downloads and audio tag edits share this check. Outside protected directories it checks the write allowlist, user folders (excluding the host folder), watch folders, non-system volumes and library or playlist membership in that order. |
 | `FileRemove` | `ValidateFileRemoveAccess` | Refuses a user folder itself or a folder that contains one (compared after canonicalization), then runs the `FileWrite` chain; carries `file.delete`, `file.deleteAsync`, `file.rename` and the source of `file.move` / `file.moveAsync` |
 
 Declaration example (from `schema/file.ts`, where each parameter specifies its own level):

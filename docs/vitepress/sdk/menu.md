@@ -196,7 +196,7 @@ Preferred convenience API. It displays a self-drawn menu and waits for a selecti
 ```javascript
 const id = await fb.menu.popup(
   [
-    { id: 'play', label: 'Play' },
+    { id: 'play', label: 'Play', shortcut: 'Space' },
     { id: 'queue', label: 'Add to queue', checked: true },
     { type: 'separator' },
     { id: 'more', label: 'More', submenu: [
@@ -247,6 +247,7 @@ Both methods take an optional third argument of type `MenuPopupOptions`. Every f
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `windowModel` | `'fullscreen' \| 'contentSized'` | `'fullscreen'` | `'contentSized'` draws the root and its first-level submenu in separate compact windows measured to their content, so each panel carries the real DWM backdrop material across its own surface plus the system window shadow. Recommended for context menus. `'fullscreen'` is the compatibility default: one fullscreen overlay window hosting the menu DOM |
+| `submenuSide` | `'auto' \| 'left' \| 'right'` | `'auto'` | All submenu levels share this preference. Each submenu opens on the opposite side if it does not fit. With `'auto'`, the host chooses the side |
 | `css` | `string` | — | Frontend style takeover, at most 256 KiB, injected into the overlay's dedicated style layer and applied on every open |
 | `cssReplace` | `boolean` | `false` | `true` switches `css` from override/append to replace mode: the built-in styles are disabled and only your CSS plus the protected structural layer remain, so the entire look, including the entry animation, is yours |
 | `backdrop` | `'acrylic' \| 'mica' \| 'mica-alt' \| 'none'` | `'acrylic'` | DWM system backdrop for the menu window. `'acrylic'` is the transient-surface material and the correct default for a pop-up; `'mica'` and `'mica-alt'` are designed as main-window backgrounds and may look off on a transient menu |
@@ -317,6 +318,7 @@ await fb.menu.close('api');
 | --- | --- | --- |
 | `id` | `string` | Stable ID echoed through `menu:select` |
 | `label` | `string` | Visible row text; omitted for separators |
+| `shortcut` | `string` | Plain text to the right of a normal row's label. Also works on checkable rows and submenu parents. Does not register a key binding. |
 | `type` | `'normal' \| 'separator' \| 'nowplaying' \| 'rating' \| 'slider' \| 'segmented'` | `'separator'` renders a divider; the rich kinds render an inline control |
 | `enabled` | `boolean` | Disabled rows cannot be selected; defaults to enabled |
 | `checked` | `boolean` | Displays a check mark |
@@ -330,6 +332,9 @@ await fb.menu.close('api');
 | `orientation` | `'horizontal' \| 'vertical'` | `'slider'` axis; defaults to horizontal |
 | `segments` | `{ label?, iconSvg?, enabled? }[]` | `'segmented'` options, rendered as one row of mutually exclusive choices |
 | `submenu` | `MenuPopupItem[]` | Nested child items rendered as a flyout |
+
+Both `show` and `popup` display the hint. Omit `shortcut` or pass an empty string to
+leave the row unchanged. To style hints, target `.fb-shortcut` or `[part="item-shortcut"]`.
 
 #### Rich items
 

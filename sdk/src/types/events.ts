@@ -22,6 +22,7 @@ export type {
     AudioReplaygainModeChangedPayload,
     AudioSpectrumPayload,
     AudioStreamPayload,
+    ConsoleLinesPayload,
     CursorHiddenChangedPayload,
     DndCapabilitiesChangedPayload,
     DndDragCompletedPayload,
@@ -132,6 +133,7 @@ export type {
 } from './generated/events.js';
 
 export type {
+    ConsoleLine,
     FileOpResultItem,
     MetadataProbeResultItem,
     MetadbChangedTrackItem,

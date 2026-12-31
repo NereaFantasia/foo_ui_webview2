@@ -71,11 +71,13 @@ export interface Api {
   write(params: WriteParams): WriteResult;
 
   /**
-   * Submit each entry to `metadata.write`. The count includes entries with nothing to write.
-   * Only dispatched writes produce a `metadata:writeComplete` event. A missing file can still
-   * count as dispatched. If any entry fails, the call fails with `OPERATION_FAILED` and includes
-   * `successCount`, `failCount` and `errors`. Other entries are processed independently.
-   * @zh 逐项提交标签写入请求。无需写入的条目也计入成功数，只有实际派发的写入才会产生 `metadata:writeComplete` 事件。文件不存在时，请求仍可能成功派发。任一条目失败时，整次调用以 `OPERATION_FAILED` 失败并返回 `successCount`、`failCount` 和 `errors`。其他条目照常处理
+   * Submit tag writes once every path passes `FileWrite`. A refused path stops the entire
+   * batch with `PERMISSION_DENIED` before any writes are queued. After validation, an entry
+   * that fails to queue does not stop other entries. The call then returns `OPERATION_FAILED`
+   * with `successCount`, `failCount` and `errors`. Entries with nothing to write count as
+   * successes. Only dispatched writes produce a `metadata:writeComplete` event, and a missing
+   * file can still count as dispatched.
+   * @zh 全部路径通过 `FileWrite` 校验后才逐项提交标签写入请求。任一路径被拒，整批返回 `PERMISSION_DENIED`，不派发写入。校验通过后，单项提交失败不影响其他条目，整批返回 `OPERATION_FAILED` 及 `successCount`、`failCount` 和 `errors`。无需写入的条目也计入成功数。只有实际派发的写入才会产生 `metadata:writeComplete` 事件。文件不存在时，请求仍可能成功派发
    * @effect destructive
    * @idempotent
    */
@@ -84,12 +86,15 @@ export interface Api {
   /**
    * Set fields of tracks that do not come from their files, such as the title and artist of a
    * stream that a web service lists. foobar2000 keeps them as browse info, apart from the files'
-   * own tags: title formatting, foobar2000's views and other components use them for fields the
-   * tags leave empty, and tags read when a file is opened do not replace them. Setting a track
-   * again replaces all of its fields. Track rows the host returns, such as those of `queue.get`,
-   * carry only the files' own information; read these fields through title formatting. Each call
-   * refreshes every view that shows the tracks, so pass all tracks in one call.
-   * @zh 为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开：标题格式化、foobar2000 的视图与其他组件在标签缺少某个字段时使用它，打开文件时读到的标签不会替换它。再次设置同一曲目时替换它的全部字段。宿主返回的曲目行（如 `queue.get` 的结果）只含文件自身的信息，这些字段要经标题格式化读取。每次调用都会刷新显示这些曲目的视图，所以全部曲目放在一次调用里传入。
+   * own tags, and across restarts. Title formatting, foobar2000's views, other components and the
+   * track rows of host methods such as `queue.get` use them for fields the tags leave empty; tags
+   * read when a file is opened do not replace them. `library.*` methods and `metadata.read` report
+   * the files' own tags only. Setting a track again replaces all of its fields and its
+   * `artworkUrl`. The information belongs to the exact path, so a URL that changes has to be set
+   * again. Each call refreshes the foobar2000 views that show the tracks, so pass all tracks
+   * in one call. To show a stream's title and artist in Windows media controls, call this method
+   * before playback starts. The controls do not reflect later changes to these fields.
+   * @zh 为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开，重启后仍然保留。标签缺少某个字段时，标题格式化、foobar2000 的视图、其他组件以及 `queue.get` 等宿主方法返回的曲目行都使用它；打开文件时读到的标签不会替换它。`library.*` 方法与 `metadata.read` 只返回文件自身的标签。再次设置同一曲目时，替换它的全部字段与 `artworkUrl`。信息按完整路径保存，URL 变化后需要重新设置。每次调用都会刷新 foobar2000 中显示这些曲目的视图，请一次传入全部曲目。若要在 Windows 系统媒体控件中显示在线曲目的标题与艺人，请在播放前调用此方法。播放期间再调用，控件不会更新这两个字段
    * @effect write
    * @idempotent
    */
@@ -569,10 +574,11 @@ interface CancelProbeResult {
 
 interface WriteParams {
   /**
-   * Track path; a `|subsong:N` suffix or a trailing `#N` selects a subsong.
-   * @zh 目标曲目路径；支持 `|subsong:N` 后缀或尾部 `#N` 指定子曲目
+   * Track path, checked under the same `FileWrite` rules as `file.write`. A `|subsong:N` suffix
+   * or a trailing `#N` selects a subsong.
+   * @zh 目标曲目路径，按与 `file.write` 相同的 `FileWrite` 规则校验。可用 `|subsong:N` 后缀或末尾的 `#N` 指定子曲目
    * @minLength 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   path: string;
   /**
@@ -651,7 +657,7 @@ interface WriteBatchParams {
    * string included, fails the whole call with `PERMISSION_DENIED`. An empty list is an empty
    * success.
    * @zh 待批量排入的写入条目列表；条目结构非法以 `INVALID_PARAMS` 失败；开始前预检全部路径，任一路径受拒整次调用以 `PERMISSION_DENIED` 失败；空列表返回空成功
-   * @security MediaWrite
+   * @security FileWrite
    * @pathKey path
    */
   items: MetadataWriteBatchItem[];
@@ -725,10 +731,11 @@ interface EmbedArtworkParams {
   /**
    * Track path; a `|subsong:N` suffix is dropped, so every track of a CUE sheet or a
    * multi-track file shares one image. The `embedded` target writes into the file, which needs
-   * a format the album art editor supports; the `file` target writes into its directory.
-   * @zh 目标曲目路径；剥离 `|subsong:N` 后缀，同一 CUE 或多曲目文件的各曲目共享一张图。`embedded` 目标写入该文件（须为专辑封面编辑器支持的格式），`file` 目标写入所在目录
+   * a format the album art editor supports. The track path requires `FileWrite`. The `file`
+   * target also checks the image path under the `MediaWrite` rules for sidecars.
+   * @zh 目标曲目路径按 `FileWrite` 校验。去掉 `|subsong:N` 后缀后，同一 CUE 或多曲目文件的各曲目共享一张图。`embedded` 写入音频文件，格式须受专辑封面编辑器支持。`file` 将图片保存到音频所在目录，另按 `MediaWrite` 校验图片路径
    * @minLength 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   path: string;
   /**
@@ -799,7 +806,7 @@ interface RemoveEmbeddedArtParams {
    * supports.
    * @zh 目标曲目路径；剥离 `|subsong:N` 后缀。音频格式须受专辑封面编辑器支持
    * @minLength 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   path: string;
   /**
@@ -837,7 +844,7 @@ interface RemoveTagParams {
    * Track path; a `|subsong:N` suffix or a trailing `#N` selects a subsong.
    * @zh 目标曲目路径；支持 `|subsong:N` 后缀或尾部 `#N` 指定子曲目
    * @minLength 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   path: string;
   /**
@@ -918,4 +925,15 @@ interface BrowseInfoEntry {
    * @minimum 0
    */
   duration?: number;
+  /**
+   * `http://` or `https://` URL of the front cover, used when foobar2000 finds no other picture
+   * for the track. The host downloads it each time the picture is read, for foobar2000's own
+   * views and its Windows media controls as well as for `artwork.*` methods and
+   * `fb2k://artwork/` URLs. The response has to be a JPEG, PNG, GIF, WebP or BMP image of at most
+   * 20 MB. A local network address is fetched only when local network access is enabled in
+   * Advanced Settings. Any other kind of URL fails the call with `INVALID_PARAMS` before any
+   * track changes.
+   * @zh 正面封面的 `http://` 或 `https://` URL，在 foobar2000 找不到该曲目的其他图片时使用。宿主在每次读取图片时下载它，foobar2000 自己的视图、Windows 媒体控件、`artwork.*` 方法与 `fb2k://artwork/` URL 都能取到。响应须为 JPEG、PNG、GIF、WebP 或 BMP 图片，不超过 20 MB。只有在高级设置里允许访问本地网络后，才会下载本地网络地址。其他形式的 URL 使整次调用以 `INVALID_PARAMS` 失败，任何曲目都不改动
+   */
+  artworkUrl?: string;
 }

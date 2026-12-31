@@ -28,6 +28,10 @@ public:
         return playlist_manager::get()->get_playing_playlist();
     }
 
+    size_t find_playlist(const std::string& name) const override {
+        return playlist_manager::get()->find_playlist(name.c_str(), name.size());
+    }
+
     size_t create_playlist(const std::string& name, size_t position) override {
         return playlist_manager::get()->create_playlist(name.c_str(), pfc::infinite_size, position);
     }
@@ -383,16 +387,15 @@ public:
         return managed_autoplaylist::IsManaged(playlist);
     }
 
+    bool is_builtin_autoplaylist(size_t playlist) const override {
+        return BuiltinClient(playlist).is_valid();
+    }
+
     AutoplaylistQueryRead read_autoplaylist_query(size_t playlist) const override {
-        core_api::ensure_main_thread();
-        // foobar2000 核心 query/sort 客户端的提供者 GUID；只认它，其他提供者的配置字节不解析。
-        constexpr GUID builtinProvider{0x51b653f4, 0xa2d7, 0x4810, {0x99, 0xbd, 0x06, 0x72, 0x47, 0x12, 0x17, 0x5a}};
         AutoplaylistQueryRead result;
-        const auto manager = autoplaylist_manager::get();
-        if (!manager->is_client_present(playlist)) return result;
         try {
-            const auto client = manager->query_client(playlist);
-            if (client.is_empty() || client->get_guid() != builtinProvider) return result;
+            const auto client = BuiltinClient(playlist);
+            if (client.is_empty()) return result;
             result.status = AutoplaylistQueryStatus::Unreadable;
             pfc::array_t<uint8_t> raw;
             client->get_configuration(raw);
@@ -407,6 +410,10 @@ public:
         return result;
     }
 
+    void validate_autoplaylist_query(const managed_autoplaylist::Config& config) const override {
+        managed_autoplaylist::ValidateQuery(config);
+    }
+
     void remove_autoplaylist_client(size_t playlist) override {
         autoplaylist_manager::get()->remove_client(playlist);
     }
@@ -415,6 +422,10 @@ public:
         auto apm2 = autoplaylist_manager_v2::tryGet();
         if (apm2.is_valid()) return apm2->get_client_flags(playlist);
         return 0;
+    }
+
+    void set_autoplaylist_flags(size_t playlist, uint32_t flags) override {
+        autoplaylist_manager_v2::get()->set_client_flags(playlist, flags);
     }
 
     // -- Playlist-level reorder ----------------------------------
@@ -431,10 +442,22 @@ public:
     AsyncAddPathsInfo start_add_paths_async(
         size_t playlist, const nlohmann::json& paths,
         const std::string& operationId,
+        std::function<void(const AsyncAddPathsInfo&)> onAdded,
         std::function<void(const AsyncAddOutcome&)> onComplete) override;
     ReplaceAllResult replace_all(size_t playlist, const nlohmann::json& paths) override;
 
 private:
+    static autoplaylist_client::ptr BuiltinClient(size_t playlist) {
+        core_api::ensure_main_thread();
+        // 只有 foobar2000 内置查询客户端使用这里识别的配置格式
+        constexpr GUID builtinProvider{0x51b653f4, 0xa2d7, 0x4810, {0x99, 0xbd, 0x06, 0x72, 0x47, 0x12, 0x17, 0x5a}};
+        const auto manager = autoplaylist_manager::get();
+        if (!manager->is_client_present(playlist)) return {};
+        const auto client = manager->query_client(playlist);
+        if (client.is_empty() || client->get_guid() != builtinProvider) return {};
+        return client;
+    }
+
     // 没有要删的行时不交给核心：SDK 没有约定空掩码的返回值，不能当作被拒
     static bool RemoveRows(size_t playlist, size_t count, const pfc::bit_array& mask) {
         if (mask.find_first(true, 0, count) >= count) return true;

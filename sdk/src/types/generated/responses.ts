@@ -12,7 +12,7 @@ import type { JsonValue } from '../json.js';
 
 import type { ApiFailure } from '../responses.js';
 
-import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ContainerAttachment, ContainerChapter, ContainerTrack, CredentialEntry, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DndHoverCounts, DndPlaylistItem, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, HostColours, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, ResolvedItem, SpectrumDebugSubscription, SpectrumDebugTarget, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, VideoKeyframe, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
+import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ConsoleLine, ContainerAttachment, ContainerChapter, ContainerTrack, CredentialEntry, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DndHoverCounts, DndPlaylistItem, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, HostColours, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmSpliceState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, ResolvedItem, SpectrumDebugSubscription, SpectrumDebugTarget, SpliceSnapshot, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, VideoKeyframe, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
 
 /**
  * Successful response from `artwork.getAvailableArtwork`.
@@ -323,6 +323,23 @@ export interface AudioAnalyzeBPMSuccess {
 export type AudioAnalyzeBPMResponse = AudioAnalyzeBPMSuccess | ApiFailure;
 
 /**
+ * Successful response from `audio.beginSplice`.
+ * @experimental
+ */
+export interface AudioBeginSpliceSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Identifies the upload and the resulting transition. */
+    id: string;
+}
+
+/**
+ * Response from `audio.beginSplice`: `AudioBeginSpliceSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioBeginSpliceResponse = AudioBeginSpliceSuccess | ApiFailure;
+
+/**
  * Successful response from `audio.cancelDecodePcm`.
  * @experimental
  */
@@ -353,6 +370,42 @@ export interface AudioCancelFullWaveformSuccess {
  * Response from `audio.cancelFullWaveform`: `AudioCancelFullWaveformSuccess`, or `ApiFailure` when the call failed.
  */
 export type AudioCancelFullWaveformResponse = AudioCancelFullWaveformSuccess | ApiFailure;
+
+/**
+ * Successful response from `audio.cancelSplice`.
+ * @experimental
+ */
+export interface AudioCancelSpliceSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** True only if this call prevented the transition from starting. */
+    cancelled: boolean;
+    /** State after the cancellation attempt. */
+    splice: SpliceSnapshot;
+}
+
+/**
+ * Response from `audio.cancelSplice`: `AudioCancelSpliceSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioCancelSpliceResponse = AudioCancelSpliceSuccess | ApiFailure;
+
+/**
+ * Successful response from `audio.commitSplice`.
+ * @experimental
+ */
+export interface AudioCommitSpliceSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Snapshot after preparation. */
+    splice: SpliceSnapshot;
+}
+
+/**
+ * Response from `audio.commitSplice`: `AudioCommitSpliceSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioCommitSpliceResponse = AudioCommitSpliceSuccess | ApiFailure;
 
 /**
  * Successful response from `audio.decodePcm`.
@@ -476,10 +529,12 @@ export interface AudioGetPcmDebugStateSuccess {
     success: true;
     /** Shared-buffer support of the calling page; both flags are `false` when the page cannot be located. */
     runtime: PcmRuntimeState;
-    /** The decodePcm task queue. */
+    /** Queue shared by offline decoding and transition preparation. */
     decode: PcmDecodeState;
     /** The stream capture callback and every stream subscription of every page. */
     stream: PcmStreamState;
+    /** Resources held by playback transitions. */
+    splice: PcmSpliceState;
 }
 
 /**
@@ -595,6 +650,23 @@ export interface AudioGetSpectrumDebugStateSuccess {
  * Response from `audio.getSpectrumDebugState`: `AudioGetSpectrumDebugStateSuccess`, or `ApiFailure` when the call failed.
  */
 export type AudioGetSpectrumDebugStateResponse = AudioGetSpectrumDebugStateSuccess | ApiFailure;
+
+/**
+ * Successful response from `audio.getSpliceState`.
+ * @experimental
+ */
+export interface AudioGetSpliceStateSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Null when no matching transition belongs to this window and origin. */
+    splice: SpliceSnapshot | null;
+}
+
+/**
+ * Response from `audio.getSpliceState`: `AudioGetSpliceStateSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioGetSpliceStateResponse = AudioGetSpliceStateSuccess | ApiFailure;
 
 /**
  * Successful response from `audio.getStreamInfo`.
@@ -949,6 +1021,10 @@ export interface ConfigGetAdvancedConfigValueSuccess {
     type: "branch" | "checkbox" | "radio" | "integer" | "string" | "unknown";
     /** Current value: a boolean on `checkbox` and `radio`, a number on `integer` (`0` when the stored text does not start with a number), a string on `string`, `null` on `branch` and `unknown`. */
     value: JsonValue;
+    /** Whether a change requires restarting foobar2000. Omitted together with `needsPlaybackRestart` when the entry does not supply restart information. */
+    needsRestart?: boolean;
+    /** Whether a change requires restarting playback. Independent of `needsRestart`. */
+    needsPlaybackRestart?: boolean;
 }
 
 /**
@@ -1420,6 +1496,23 @@ export interface ConsoleLogSuccess {
  * Response from `console.log`: `ConsoleLogSuccess`, or `ApiFailure` when the call failed.
  */
 export type ConsoleLogResponse = ConsoleLogSuccess | ApiFailure;
+
+/**
+ * Successful response from `console.read`.
+ */
+export interface ConsoleReadSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Retained lines in sequence order. A first sequence number above `after + 1` indicates that earlier lines were cleared or evicted. */
+    lines: ConsoleLine[];
+    /** Last sequence number assigned in this session, or 0 before the first line. */
+    lastSeq: number;
+}
+
+/**
+ * Response from `console.read`: `ConsoleReadSuccess`, or `ApiFailure` when the call failed.
+ */
+export type ConsoleReadResponse = ConsoleReadSuccess | ApiFailure;
 
 /**
  * Successful response from `console.warn`.
@@ -2534,7 +2627,7 @@ export type DspApplyPresetResponse = DspApplyPresetSuccess | ApiFailure;
 export interface DspGetAvailableSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Every installed processor, in service enumeration order. */
+    /** Selectable processors in service enumeration order. */
     dsps: DspAvailableEntry[];
     /** Number of entries in `dsps`. */
     count: number;
@@ -4333,7 +4426,7 @@ export type LibraryIsEnabledResponse = LibraryIsEnabledSuccess | ApiFailure;
 export interface LibraryQuerySuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** The matches, sorted by `sort` or in library order; `index` is the position in this list. Each row carries the `fields` asked for; `albumId` is omitted when unavailable. */
+    /** Matches in the requested order or, by default, in library order. `index` is the position in this list. Each row carries the requested `fields`. Unavailable `albumId` values are omitted. */
     tracks: LibraryTrackPartial[];
     /** Matches, before `limit`. */
     total: number;
@@ -5865,7 +5958,7 @@ export interface PlaylistAddPathsAsyncSuccess {
     status: "pending";
     /** Entries that were accepted for processing. */
     totalCount: number;
-    /** Entries refused before processing: empty or longer than 2048 characters. */
+    /** Paths over 2048 UTF-8 bytes, excluding the subsong suffix. An empty string fails the path check with `PERMISSION_DENIED`. */
     invalidCount: number;
 }
 
@@ -6128,7 +6221,7 @@ export type PlaylistGetAutoplaylistConfigResponse = PlaylistGetAutoplaylistConfi
 export interface PlaylistGetAutoplaylistInfoSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Whether the playlist is an autoplaylist. `keepSorted`, `source` and `lockName` are present only when it is; editor availability is always reported on success. */
+    /** Whether the playlist is an autoplaylist. Ordinary playlists omit `provider`, `keepSorted`, `source` and `lockName`. Every successful call reports editor availability. */
     isAutoplaylist: boolean;
     /** Index of the playlist. */
     playlist: number;
@@ -6138,14 +6231,16 @@ export interface PlaylistGetAutoplaylistInfoSuccess {
     editorAvailability: "available" | "unavailable" | "unknown";
     /** Why the capability is available, unavailable, or unknown. A legacy client or a compatible automatic-playlist lock has no side-effect-free editor probe. */
     editorAvailabilityReason: "supported" | "noEditor" | "legacyClient" | "unverifiedLock" | "notAutoplaylist";
-    /** Whether this component can read and edit the provider's configuration. */
+    /** Whether `getAutoplaylistConfig` and `setAutoplaylistConfig` are available. */
     configAvailability: "available" | "unavailable";
-    /** Own providers are supported; external providers and unverified locks have no configuration protocol here. */
+    /** Only managed playlists report `supported`. Built-in clients also report `externalProvider` here. */
     configAvailabilityReason: "supported" | "externalProvider" | "unverifiedLock" | "notAutoplaylist";
     /** Whether the manager-backed autoplaylist keeps its tracks sorted. For `source: 'dui'`, the existing `false` value is a placeholder because the lock's configuration is not readable. */
     keepSorted?: boolean;
-    /** `sdk` identifies the autoplaylist-manager path, including third-party clients; `dui` identifies the existing automatic-lock name heuristic. Neither identifies the current UI or editor support. */
+    /** `sdk` means a manager client is present. `dui` means there is no client and the lock name contains `Auto`. This can match unrelated locks and does not identify the UI that created the playlist. */
     source?: "sdk" | "dui";
+    /** `builtin` uses foobar2000's query and sort rules. `managed` uses this component's configuration. `external` covers other or unidentified clients. `lock` means only the lock name matched. Absent for ordinary playlists. */
+    provider?: "builtin" | "managed" | "external" | "lock";
     /** Name of the playlist's lock, present when `source` is `dui`. */
     lockName?: string;
 }
@@ -6161,7 +6256,7 @@ export type PlaylistGetAutoplaylistInfoResponse = PlaylistGetAutoplaylistInfoSuc
 export interface PlaylistGetAutoplaylistQuerySuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Whether the playlist is an autoplaylist; `keepSorted`, `source`, `note` and `lockName` are present only when true. */
+    /** Whether the playlist is an autoplaylist. Ordinary playlists omit `provider`, `keepSorted`, `source`, `note` and `lockName`. */
     isAutoplaylist: boolean;
     /** Index of the playlist. */
     playlist: number;
@@ -6173,8 +6268,10 @@ export interface PlaylistGetAutoplaylistQuerySuccess {
     sort: string | null;
     /** Whether the manager-backed autoplaylist keeps its tracks sorted. The `false` value for `source: 'dui'` is a placeholder for an unreadable lock configuration. */
     keepSorted?: boolean;
-    /** `sdk` identifies the autoplaylist-manager path, including third-party clients; `dui` identifies the existing automatic-lock name heuristic. Neither identifies the current UI or editor support. */
+    /** `sdk` means a manager client is present. `dui` means there is no client and the lock name contains `Auto`. This can match unrelated locks and does not identify the UI that created the playlist. */
     source?: "sdk" | "dui";
+    /** `builtin` uses foobar2000's query and sort rules. `managed` uses this component's configuration. `external` covers other or unidentified clients. `lock` means only the lock name matched. Absent for ordinary playlists. */
+    provider?: "builtin" | "managed" | "external" | "lock";
     /** Why `query` is `null` for an autoplaylist: the provider does not support reading, the configuration cannot be parsed, or the list is managed (use `getAutoplaylistConfig`). Absent when `query` was read. */
     note?: string;
     /** Name of the playlist's lock, present when `source` is `dui`. */
@@ -6816,6 +6913,29 @@ export interface PlaylistSetAutoplaylistConfigSuccess {
 export type PlaylistSetAutoplaylistConfigResponse = PlaylistSetAutoplaylistConfigSuccess | ApiFailure;
 
 /**
+ * Successful response from `playlist.setAutoplaylistQuery`.
+ */
+export interface PlaylistSetAutoplaylistQuerySuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Current playlist index. */
+    playlist: number;
+    /** Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. */
+    playlistGuid: string;
+    /** Current query, including any sort clause. */
+    query: string;
+    /** Current independent sort expression, or an empty string if unset. */
+    sort: string;
+    /** Whether the playlist keeps its tracks sorted. */
+    keepSorted: boolean;
+}
+
+/**
+ * Response from `playlist.setAutoplaylistQuery`: `PlaylistSetAutoplaylistQuerySuccess`, or `ApiFailure` when the call failed.
+ */
+export type PlaylistSetAutoplaylistQueryResponse = PlaylistSetAutoplaylistQuerySuccess | ApiFailure;
+
+/**
  * Successful response from `playlist.setFocusedTrack`.
  */
 export interface PlaylistSetFocusedTrackSuccess {
@@ -7274,7 +7394,7 @@ export type ReplaygainGetResponse = ReplaygainGetSuccess | ApiFailure;
 export interface ReplaygainGetModeSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Where the gain applied during playback comes from: `none` applies no gain, `track` and `album` use the respective stored value, `auto` follows the playback order (track gain in shuffle, album gain otherwise). */
+    /** `none` ignores gain tags. `track` and `album` use the corresponding tags. `auto` uses track gain for repeat track, random and shuffle tracks, and album gain for the other built-in orders. */
     sourceMode: "none" | "track" | "album" | "auto";
     /** What is applied: `gain` the gain only, `peak` peak limiting only, `gain_and_peak` both, `none` nothing. */
     processingMode: "none" | "gain" | "gain_and_peak" | "peak";
@@ -7308,7 +7428,7 @@ export type ReplaygainGetPreampResponse = ReplaygainGetPreampSuccess | ApiFailur
 export interface ReplaygainGetSettingsSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Where the gain applied during playback comes from: `none` applies no gain, `track` and `album` use the respective stored value, `auto` follows the playback order (track gain in shuffle, album gain otherwise). */
+    /** `none` ignores gain tags. `track` and `album` use the corresponding tags. `auto` uses track gain for repeat track, random and shuffle tracks, and album gain for the other built-in orders. */
     sourceMode: "none" | "track" | "album" | "auto";
     /** What is applied: `gain` the gain only, `peak` peak limiting only, `gain_and_peak` both, `none` nothing. */
     processingMode: "none" | "gain" | "gain_and_peak" | "peak";
@@ -7316,7 +7436,7 @@ export interface ReplaygainGetSettingsSuccess {
     preampWithRg: number;
     /** Preamp applied to tracks without ReplayGain, in dB. */
     preampWithoutRg: number;
-    /** Whether ReplayGain changes the output: `false` when the source mode is `none` or `auto`, or the processing mode is `none`. */
+    /** foobar2000 reports `false` when `processingMode` is `none`. It also reports `false` whenever `sourceMode` is `auto`, even when playback applies gain based on the playback order. */
     active: boolean;
 }
 
@@ -7350,7 +7470,7 @@ export type ReplaygainScanResponse = ReplaygainScanSuccess | ApiFailure;
 export interface ReplaygainSetModeSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Where the gain applied during playback comes from: `none` applies no gain, `track` and `album` use the respective stored value, `auto` follows the playback order (track gain in shuffle, album gain otherwise). */
+    /** `none` ignores gain tags. `track` and `album` use the corresponding tags. `auto` uses track gain for repeat track, random and shuffle tracks, and album gain for the other built-in orders. */
     sourceMode: "none" | "track" | "album" | "auto";
     /** What is applied: `gain` the gain only, `peak` peak limiting only, `gain_and_peak` both, `none` nothing. */
     processingMode: "none" | "gain" | "gain_and_peak" | "peak";
@@ -7886,13 +8006,13 @@ export interface TitleformatEvalBatchSuccess {
     success: true;
     /** The pattern that was evaluated. */
     pattern: string;
-    /** Number of paths received. */
+    /** Number of rows returned, including failed rows. For a list this counts only the current page. */
     total: number;
     /** Rows that evaluated. */
     successCount: number;
     /** Rows that failed. */
     errorCount: number;
-    /** One row per path, in request order. */
+    /** Rows in path or list order. Row `i` of a page corresponds to list position `offset + i`. */
     results: EvalBatchRow[];
 }
 
@@ -7926,13 +8046,13 @@ export type TitleformatEvalFieldsResponse = TitleformatEvalFieldsSuccess | ApiFa
 export interface TitleformatEvalFieldsBatchSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Number of paths received, or 0 when `fields` is empty. */
+    /** Number of rows returned, including failed rows. For a list this counts only the current page. */
     total: number;
     /** Rows that evaluated. */
     successCount: number;
     /** Rows that failed. */
     errorCount: number;
-    /** One row per path, in request order. */
+    /** Rows in path or list order. Row `i` of a page corresponds to list position `offset + i`. */
     results: Array<EvalFieldsBatchRow & Record<string, string>>;
 }
 
@@ -9670,8 +9790,14 @@ export interface ApiResponseMap {
     "artwork.getMetadata": ArtworkGetMetadataResponse;
     "audio.analyzeBPM": AudioAnalyzeBPMResponse;
     /** @experimental */
+    "audio.beginSplice": AudioBeginSpliceResponse;
+    /** @experimental */
     "audio.cancelDecodePcm": AudioCancelDecodePcmResponse;
     "audio.cancelFullWaveform": AudioCancelFullWaveformResponse;
+    /** @experimental */
+    "audio.cancelSplice": AudioCancelSpliceResponse;
+    /** @experimental */
+    "audio.commitSplice": AudioCommitSpliceResponse;
     /** @experimental */
     "audio.decodePcm": AudioDecodePcmResponse;
     "audio.generateFullWaveform": AudioGenerateFullWaveformResponse;
@@ -9684,6 +9810,8 @@ export interface ApiResponseMap {
     "audio.getPcmDebugState": AudioGetPcmDebugStateResponse;
     "audio.getSpectrum": AudioGetSpectrumResponse;
     "audio.getSpectrumDebugState": AudioGetSpectrumDebugStateResponse;
+    /** @experimental */
+    "audio.getSpliceState": AudioGetSpliceStateResponse;
     "audio.getStreamInfo": AudioGetStreamInfoResponse;
     "audio.getWaveform": AudioGetWaveformResponse;
     "audio.isVisualizationAvailable": AudioIsVisualizationAvailableResponse;
@@ -9731,6 +9859,7 @@ export interface ApiResponseMap {
     "config.showLibraryPreferences": ConfigShowLibraryPreferencesResponse;
     "console.error": ConsoleErrorResponse;
     "console.log": ConsoleLogResponse;
+    "console.read": ConsoleReadResponse;
     "console.warn": ConsoleWarnResponse;
     "credential.create": CredentialCreateResponse;
     "credential.get": CredentialGetResponse;
@@ -10049,6 +10178,7 @@ export interface ApiResponseMap {
     "playlist.selectAll": PlaylistSelectAllResponse;
     "playlist.setActive": PlaylistSetActiveResponse;
     "playlist.setAutoplaylistConfig": PlaylistSetAutoplaylistConfigResponse;
+    "playlist.setAutoplaylistQuery": PlaylistSetAutoplaylistQueryResponse;
     "playlist.setFocusedTrack": PlaylistSetFocusedTrackResponse;
     "playlist.setSelection": PlaylistSetSelectionResponse;
     "playlist.showAutoplaylistUI": PlaylistShowAutoplaylistUIResponse;

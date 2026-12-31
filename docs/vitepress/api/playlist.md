@@ -159,7 +159,7 @@ Create an empty playlist. Fails with `OPERATION_FAILED` when foobar2000 refuses 
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | `string` | No | Name of the new playlist. Default: `"New Playlist"`. |
+| `name` | `string` | No | If omitted, the host tries `New Playlist`, `New Playlist (2)`, `New Playlist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. |
 | `position` | `integer` | No | Where to insert it in the playlist list; omitted, at the end. At least `0`. |
 
 **Returns**
@@ -689,7 +689,7 @@ await fb2k.invoke('playlist.addHandles', { handles: ['C:\\Music\\song.flac'] });
 ### playlist.addPathsAsync
 
 <!-- api-schema:begin playlist.addPathsAsync -->
-Start appending paths to a playlist without waiting: the call returns a receipt, and `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are expanded in the background. Entries that are empty or longer than 2048 characters are counted in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports. The expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed meanwhile, or its lock refuses them, they are dropped.
+Append stream URLs and `|subsong:N` tracks first, then files and folder contents in input order, including duplicates. foobar2000 reads chapters and subsongs as in Add Files and honors “Present chapters/subsongs as separate playlist items” (foobar2000 2.26+). The call returns a receipt after insertion. Playlist files (`.pls`, `.m3u`, `.cue`, etc.) expand in the background. Match `playlist:addComplete` by `operationId`. Fails with `LOCKED` if the playlist blocks additions or `INVALID_PARAMS` if no path qualifies.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -705,7 +705,7 @@ Start appending paths to a playlist without waiting: the call returns a receipt,
 | `playlistGuid` | `string` | GUID of the playlist the paths go to; `playlist:addComplete` carries the same one. |
 | `status` | `"pending"` | Always `pending`. |
 | `totalCount` | `integer` | Entries that were accepted for processing. |
-| `invalidCount` | `integer` | Entries refused before processing: empty or longer than 2048 characters. |
+| `invalidCount` | `integer` | Paths over 2048 UTF-8 bytes, excluding the subsong suffix. An empty string fails the path check with `PERMISSION_DENIED`. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
@@ -777,7 +777,7 @@ Create a playlist that foobar2000 fills from a library query and keeps up to dat
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | `string` | No | Name of the new playlist. Default: `"New Autoplaylist"`. |
+| `name` | `string` | No | If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. |
 | `query` | `string` | Yes | Library query that selects the tracks, in foobar2000's query syntax. Must not be empty. |
 | `sort` | `string` | No | Title Formatting pattern to sort the results by. When set, it overrides a `SORT BY` clause in `query`. When empty, the results follow that clause, or library order if there is none. For descending order, write `SORT DESCENDING BY <pattern>` in `query` and leave this empty. Default: `""`. |
 | `keepSorted` | `boolean` | No | Keep the playlist sorted by `sort`: when set, the user cannot reorder its tracks. Default: `false`. |
@@ -844,7 +844,7 @@ await fb2k.invoke('playlist.focusTrack', { playlist: 0, index: 3 });
 ### playlist.getAutoplaylistInfo
 
 <!-- api-schema:begin playlist.getAutoplaylistInfo -->
-Describe a playlist's autoplaylist status and native editor availability without opening UI. Provider query failures fail with `OPERATION_FAILED`; an unknown capability is not a failure.
+Describe a playlist's autoplaylist status and native editor availability without opening UI. If the editor probe fails, the call returns `OPERATION_FAILED`. An unknown capability is a valid result.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -855,15 +855,16 @@ Describe a playlist's autoplaylist status and native editor availability without
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `isAutoplaylist` | `boolean` | Whether the playlist is an autoplaylist. `keepSorted`, `source` and `lockName` are present only when it is; editor availability is always reported on success. |
+| `isAutoplaylist` | `boolean` | Whether the playlist is an autoplaylist. Ordinary playlists omit `provider`, `keepSorted`, `source` and `lockName`. Every successful call reports editor availability. |
 | `playlist` | `integer` | Index of the playlist. |
 | `playlistGuid` | `string` | Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. |
 | `editorAvailability` | `"available" \| "unavailable" \| "unknown"` | `available` means the provider declares UI support; `unknown` means it cannot be probed without attempting the native call. Neither guarantees that a particular call shows a window. |
 | `editorAvailabilityReason` | `"supported" \| "noEditor" \| "legacyClient" \| "unverifiedLock" \| "notAutoplaylist"` | Why the capability is available, unavailable, or unknown. A legacy client or a compatible automatic-playlist lock has no side-effect-free editor probe. |
-| `configAvailability` | `"available" \| "unavailable"` | Whether this component can read and edit the provider's configuration. |
-| `configAvailabilityReason` | `"supported" \| "externalProvider" \| "unverifiedLock" \| "notAutoplaylist"` | Own providers are supported; external providers and unverified locks have no configuration protocol here. |
+| `configAvailability` | `"available" \| "unavailable"` | Whether `getAutoplaylistConfig` and `setAutoplaylistConfig` are available. |
+| `configAvailabilityReason` | `"supported" \| "externalProvider" \| "unverifiedLock" \| "notAutoplaylist"` | Only managed playlists report `supported`. Built-in clients also report `externalProvider` here. |
 | `keepSorted` | `boolean` | Whether the manager-backed autoplaylist keeps its tracks sorted. For `source: 'dui'`, the existing `false` value is a placeholder because the lock's configuration is not readable. |
-| `source` | `"sdk" \| "dui"` | `sdk` identifies the autoplaylist-manager path, including third-party clients; `dui` identifies the existing automatic-lock name heuristic. Neither identifies the current UI or editor support. |
+| `source` | `"sdk" \| "dui"` | `sdk` means a manager client is present. `dui` means there is no client and the lock name contains `Auto`. This can match unrelated locks and does not identify the UI that created the playlist. |
+| `provider` | `"builtin" \| "managed" \| "external" \| "lock"` | `builtin` uses foobar2000's query and sort rules. `managed` uses this component's configuration. `external` covers other or unidentified clients. `lock` means only the lock name matched. Absent for ordinary playlists. |
 | `lockName` | `string` | Name of the playlist's lock, present when `source` is `dui`. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
@@ -872,7 +873,7 @@ Describe a playlist's autoplaylist status and native editor availability without
 ```js
 const info = await fb2k.invoke('playlist.getAutoplaylistInfo', { playlist: 0 });
 if (info.success === false) throw new Error(info.error);
-if (info.isAutoplaylist) console.log(info.source, info.keepSorted);
+if (info.isAutoplaylist) console.log(info.provider, info.source, info.keepSorted);
 ```
 
 ### playlist.showAutoplaylistUI
@@ -938,13 +939,14 @@ Describe a playlist's autoplaylist status without editor capability fields, and 
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `isAutoplaylist` | `boolean` | Whether the playlist is an autoplaylist; `keepSorted`, `source`, `note` and `lockName` are present only when true. |
+| `isAutoplaylist` | `boolean` | Whether the playlist is an autoplaylist. Ordinary playlists omit `provider`, `keepSorted`, `source`, `note` and `lockName`. |
 | `playlist` | `integer` | Index of the playlist. |
 | `playlistGuid` | `string` | Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. |
 | `query` | `string \| null` | The list's query, read from foobar2000's built-in query/sort client. `null` when the provider is another one, the configuration cannot be decoded, or the playlist is not an autoplaylist; `note` says which for an autoplaylist. |
 | `sort` | `string \| null` | The independent sort expression, an empty string when none is set. `null` exactly when `query` is `null`. A host older than this field omits it, so test `query` first. |
 | `keepSorted` | `boolean` | Whether the manager-backed autoplaylist keeps its tracks sorted. The `false` value for `source: 'dui'` is a placeholder for an unreadable lock configuration. |
-| `source` | `"sdk" \| "dui"` | `sdk` identifies the autoplaylist-manager path, including third-party clients; `dui` identifies the existing automatic-lock name heuristic. Neither identifies the current UI or editor support. |
+| `source` | `"sdk" \| "dui"` | `sdk` means a manager client is present. `dui` means there is no client and the lock name contains `Auto`. This can match unrelated locks and does not identify the UI that created the playlist. |
+| `provider` | `"builtin" \| "managed" \| "external" \| "lock"` | `builtin` uses foobar2000's query and sort rules. `managed` uses this component's configuration. `external` covers other or unidentified clients. `lock` means only the lock name matched. Absent for ordinary playlists. |
 | `note` | `string` | Why `query` is `null` for an autoplaylist: the provider does not support reading, the configuration cannot be parsed, or the list is managed (use `getAutoplaylistConfig`). Absent when `query` was read. |
 | `lockName` | `string` | Name of the playlist's lock, present when `source` is `dui`. |
 
@@ -956,6 +958,46 @@ const q = await fb2k.invoke('playlist.getAutoplaylistQuery', { playlist: 0 });
 // q.query and q.sort are strings for a list driven by the built-in query/sort client,
 // otherwise null with q.note saying why
 ```
+
+### playlist.setAutoplaylistQuery
+
+<!-- api-schema:begin playlist.setAutoplaylistQuery -->
+Update a built-in autoplaylist. Specify one target and at least one of `query`, `sort` and `keepSorted`. Omitted fields retain their values. Other providers and ordinary playlists fail with `NOT_SUPPORTED`. If the query or sort text differs from the expected text, `STALE_TARGET` returns the current rules in `details.current`. A change reverted to the original text goes undetected. Rules that foobar2000 rejects fail with `INVALID_PARAMS` before any change. An accepted query can still match no tracks. On `OPERATION_FAILED`, `details.state` is `unchanged` if the call left the rules as they were and `unknown` if that could not be confirmed. Success confirms the rules. Tracks rebuild asynchronously, so listen for `playlist:items*` events or read `playlist.getTracks` again.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `playlist` | `integer` | No | Playlist index. Required unless `playlistGuid` is given. At least `0`. |
+| `playlistGuid` | `string` | No | Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. |
+| `expectedQuery` | `string` | Yes | Exact `query` text last read with `getAutoplaylistQuery`, including any sort clause. |
+| `expectedSort` | `string` | Yes | Exact `sort` text from the same read. Use an empty string if no independent sort was set. |
+| `query` | `string` | No | New library query, up to 65536 UTF-8 bytes. Blank text and NUL are invalid. For descending order, include `SORT DESCENDING BY <pattern>` and set `sort` to an empty string. |
+| `sort` | `string` | No | Independent Title Formatting expression, up to 65536 UTF-8 bytes without NUL. An empty string clears it. A nonempty value conflicts with an explicit sort clause in `query`. |
+| `keepSorted` | `boolean` | No | Keep tracks sorted and prevent manual reordering. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `playlist` | `integer` | Current playlist index. |
+| `playlistGuid` | `string` | Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. |
+| `query` | `string` | Current query, including any sort clause. |
+| `sort` | `string` | Current independent sort expression, or an empty string if unset. |
+| `keepSorted` | `boolean` | Whether the playlist keeps its tracks sorted. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+Use `provider: 'builtin'` and a readable `query` and `sort` to enable editing. A built-in client whose configuration cannot be decoded returns `OPERATION_FAILED` on update. For `NOT_SUPPORTED`, inspect `details.reason`.
+
+| `details.reason` | Target | How to proceed |
+| --- | --- | --- |
+| `notAutoplaylist` | Ordinary playlist | Choose an autoplaylist. |
+| `managedProvider` | Managed autoplaylist | Use `getAutoplaylistConfig` and `setAutoplaylistConfig`. |
+| `notBuiltinProvider` | Other client or a lock alone | Check `editorAvailability` before requesting the native editor. |
+
+Some incomplete expressions, such as `(feat.`, can match literal text. Before saving, check `total` with [`library.query`](./library.md#library-query) and `limit: 0`. For queries with a sort clause, use [`library.search`](./library.md#library-search) with `limit: 0` instead. It accepts the clause and counts matches without sorting them.
+
+To restore the previous rules, call this method again. Use the last successful update's `query` and `sort` as `expectedQuery` and `expectedSort`, and supply the saved `query`, `sort` and `keepSorted` as the new values. See the [SDK example](../sdk/playlist.md#setautoplaylistquery-playlist-options).
 
 ### playlist.getAvailableColumns
 
@@ -1590,7 +1632,7 @@ The following playlist lifecycle events are broadcast. Item-level events for the
 | `playlist:renamed` | A playlist was renamed. | `{ index, name }` |
 | `playlist:lockChanged` | A playlist's lock state changed. | `{ playlist, locked }` |
 | `playlist:defaultFormatChanged` | The default playlist format changed. | `{}` |
-| `playlist:addComplete` | An asynchronous path-add operation finished. | `{ operationId, success, addedCount, totalCount }` |
+| [`playlist:addComplete`](./events.md#playlist-addcomplete) | After the `playlist.addPathsAsync` receipt and any playlist file expansion. | `{ operationId, playlistGuid, success, status, reason?, addedCount, totalCount }` |
 
 `from`, `to`, `oldIndex`, and `newIndex` are `-1` when the corresponding index is unavailable.
 ## playlist.createManagedAutoplaylist
@@ -1600,7 +1642,7 @@ Create an autoplaylist whose query and sorting are managed by this component. Re
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | `string` | No | Name of the new playlist; at most 65536 UTF-8 bytes, without NUL. Default: `"New Autoplaylist"`. |
+| `name` | `string` | No | If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. Names are limited to 65536 UTF-8 bytes and cannot contain NUL. |
 | `query` | `string` | Yes | foobar2000 library query, at most 65536 UTF-8 bytes. Blank text and NUL are rejected. |
 | `sort` | `string` | No | Independent Title Formatting sort. Empty uses the query's sorting or the host default. A nonempty value conflicts with explicit SORT BY in the query. At most 65536 UTF-8 bytes, without NUL. Default: `""`. |
 | `keepSorted` | `boolean` | No | Keep tracks sorted and prevent manual reordering. Default: `false`. |

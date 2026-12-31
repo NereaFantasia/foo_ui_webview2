@@ -1,10 +1,8 @@
 // test_path_security_write_tiers.cpp - MediaWrite vs FileWrite admission chains
 //
-// Pins the split between PathSecurity::ValidateMediaWriteAccess and
-// ValidateFileWriteAccess. The security-relevant property is that a path is no
-// longer admitted for media writes merely because it sits on a non-system
-// drive: inheriting the read policy's non-system-drive allowance onto the write
-// side would mean any theme could rewrite arbitrary audio files on D: or E:.
+// Tag edits use FileWrite. Lyrics and artwork saved beside the track have
+// their own MediaWrite check: a non-system drive alone does not authorize
+// the derived file. test_path_validation_batch.cpp checks the API bindings.
 //
 // FileWrite keeps that allowance on purpose. file.mkdir and file.write create
 // paths that by definition are in no library and no playlist, so those two
@@ -225,16 +223,14 @@ bool IsOnNonSystemVolume(TargetKind kind, const std::wstring& path, wchar_t syst
 } // namespace
 
 // ============================================
-// The GAP_600 fix: a non-system drive is not media-write context
+// Only FileWrite accepts a non-system drive on its own
 // ============================================
 
 TEST(PathSecurityWriteTiers, MediaWriteDeniesBareNonSystemDrivePath) {
     Facts f;
     f.onNonSystemVolume = true;
 
-    // An audio file sitting on D: that the user never added to the library, a
-    // playlist or a watch folder has no media context, so tag writes to it
-    // must be refused.
+    // A sidecar still needs a trusted directory or a trusted track beside it.
     EXPECT_EQ(RunMediaWriteChain(f), Admission::Denied);
 }
 
@@ -245,12 +241,11 @@ TEST(PathSecurityWriteTiers, FileWriteStillAdmitsBareNonSystemDrivePath) {
     EXPECT_EQ(RunFileWriteChain(f), Admission::NonSystemVolume);
 }
 
-TEST(PathSecurityWriteTiers, TheTwoChainsDifferOnlyByTheNonSystemDriveStep) {
+TEST(PathSecurityWriteTiers, TagEditAndSidecarDifferOnBareNonSystemDrive) {
     Facts f;
     f.onNonSystemVolume = true;
 
-    // Same input, opposite verdicts. This asymmetry is the whole point of
-    // splitting the tiers rather than deleting the allowance outright.
+    // The caller supplies the track path, but the host derives the sidecar path.
     EXPECT_FALSE(Admitted(RunMediaWriteChain(f)));
     EXPECT_TRUE(Admitted(RunFileWriteChain(f)));
 }
@@ -283,9 +278,7 @@ TEST(PathSecurityWriteTiers, MediaWriteAdmitsWatchFolderMemberNotYetScanned) {
     // the object on the system drive.
     f.objectSpellingTrusted = true;
 
-    // A file already on disk under a configured watch folder but not yet
-    // scanned into the library is not a library member. Without this step it
-    // would be impossible to tag freshly downloaded tracks.
+    // Watch folders cover new files before the library has scanned them.
     EXPECT_EQ(RunMediaWriteChain(f), Admission::TrustedMediaRoots);
 }
 

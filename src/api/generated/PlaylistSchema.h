@@ -58,6 +58,8 @@ struct GetAutoplaylistInfoResult;
 struct GetAutoplaylistInfoParams;
 struct GetAutoplaylistQueryResult;
 struct GetAutoplaylistQueryParams;
+struct SetAutoplaylistQueryResult;
+struct SetAutoplaylistQueryParams;
 struct ShowAutoplaylistUIResult;
 struct ShowAutoplaylistUIParams;
 struct GetLockInfoResult;
@@ -179,6 +181,8 @@ inline json ToJson(const GetAutoplaylistInfoResult& v);
 inline bool FromJson(const json& j, GetAutoplaylistInfoParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const GetAutoplaylistQueryResult& v);
 inline bool FromJson(const json& j, GetAutoplaylistQueryParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const SetAutoplaylistQueryResult& v);
+inline bool FromJson(const json& j, SetAutoplaylistQueryParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const ShowAutoplaylistUIResult& v);
 inline bool FromJson(const json& j, ShowAutoplaylistUIParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const GetLockInfoResult& v);
@@ -458,7 +462,7 @@ struct CreateParams {
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
     using Result = CreateResult;
 
-    std::string name = "New Playlist";
+    std::optional<std::string> name{};
     std::optional<std::int64_t> position{};
 };
 
@@ -752,7 +756,7 @@ struct CreateAutoplaylistParams {
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
     using Result = CreateAutoplaylistResult;
 
-    std::string name = "New Autoplaylist";
+    std::optional<std::string> name{};
     std::string query{};
     std::string sort = "";
     bool keepSorted = false;
@@ -794,7 +798,7 @@ struct CreateManagedAutoplaylistParams {
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
     using Result = CreateManagedAutoplaylistResult;
 
-    std::string name = "New Autoplaylist";
+    std::optional<std::string> name{};
     std::string query{};
     std::string sort = "";
     bool keepSorted = false;
@@ -970,7 +974,7 @@ inline bool FromJson(const json& j, RemoveAutoplaylistParams& out, std::string& 
 }
 
 struct GetAutoplaylistInfoResult {
-    static constexpr std::array<std::string_view, 10> kFields{{"isAutoplaylist", "playlist", "playlistGuid", "editorAvailability", "editorAvailabilityReason", "configAvailability", "configAvailabilityReason", "keepSorted", "source", "lockName"}};
+    static constexpr std::array<std::string_view, 11> kFields{{"isAutoplaylist", "playlist", "playlistGuid", "editorAvailability", "editorAvailabilityReason", "configAvailability", "configAvailabilityReason", "keepSorted", "source", "provider", "lockName"}};
 
     bool isAutoplaylist{};
     std::int64_t playlist{};
@@ -981,6 +985,7 @@ struct GetAutoplaylistInfoResult {
     std::string configAvailabilityReason{};
     std::optional<bool> keepSorted{};
     std::optional<std::string> source{};
+    std::optional<std::string> provider{};
     std::optional<std::string> lockName{};
 };
 
@@ -995,6 +1000,7 @@ inline json ToJson(const GetAutoplaylistInfoResult& v) {
     api::results::Put(j, "configAvailabilityReason", v.configAvailabilityReason);
     api::results::Put(j, "keepSorted", v.keepSorted);
     api::results::Put(j, "source", v.source);
+    api::results::Put(j, "provider", v.provider);
     api::results::Put(j, "lockName", v.lockName);
     return j;
 }
@@ -1018,7 +1024,7 @@ inline bool FromJson(const json& j, GetAutoplaylistInfoParams& out, std::string&
 }
 
 struct GetAutoplaylistQueryResult {
-    static constexpr std::array<std::string_view, 9> kFields{{"isAutoplaylist", "playlist", "playlistGuid", "query", "sort", "keepSorted", "source", "note", "lockName"}};
+    static constexpr std::array<std::string_view, 10> kFields{{"isAutoplaylist", "playlist", "playlistGuid", "query", "sort", "keepSorted", "source", "provider", "note", "lockName"}};
 
     bool isAutoplaylist{};
     std::int64_t playlist{};
@@ -1027,6 +1033,7 @@ struct GetAutoplaylistQueryResult {
     std::optional<std::string> sort{};
     std::optional<bool> keepSorted{};
     std::optional<std::string> source{};
+    std::optional<std::string> provider{};
     std::optional<std::string> note{};
     std::optional<std::string> lockName{};
 };
@@ -1040,6 +1047,7 @@ inline json ToJson(const GetAutoplaylistQueryResult& v) {
     api::results::PutNullable(j, "sort", v.sort);
     api::results::Put(j, "keepSorted", v.keepSorted);
     api::results::Put(j, "source", v.source);
+    api::results::Put(j, "provider", v.provider);
     api::results::Put(j, "note", v.note);
     api::results::Put(j, "lockName", v.lockName);
     return j;
@@ -1061,6 +1069,54 @@ inline bool FromJson(const json& j, GetAutoplaylistQueryParams& out, std::string
         && r.Optional("playlist", out.playlist)
         && r.Range("playlist", out.playlist, std::optional<std::int64_t>(0), std::nullopt)
         && r.Optional("playlistGuid", out.playlistGuid);
+}
+
+struct SetAutoplaylistQueryResult {
+    static constexpr std::array<std::string_view, 5> kFields{{"playlist", "playlistGuid", "query", "sort", "keepSorted"}};
+
+    std::int64_t playlist{};
+    std::string playlistGuid{};
+    std::string query{};
+    std::string sort{};
+    bool keepSorted{};
+};
+
+inline json ToJson(const SetAutoplaylistQueryResult& v) {
+    json j = json::object();
+    api::results::Put(j, "playlist", v.playlist);
+    api::results::Put(j, "playlistGuid", v.playlistGuid);
+    api::results::Put(j, "query", v.query);
+    api::results::Put(j, "sort", v.sort);
+    api::results::Put(j, "keepSorted", v.keepSorted);
+    return j;
+}
+
+struct SetAutoplaylistQueryParams {
+    static constexpr const char* kMethod = "playlist.setAutoplaylistQuery";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = SetAutoplaylistQueryResult;
+
+    std::optional<std::int64_t> playlist{};
+    std::optional<std::string> playlistGuid{};
+    std::string expectedQuery{};
+    std::string expectedSort{};
+    std::optional<std::string> query{};
+    std::optional<std::string> sort{};
+    std::optional<bool> keepSorted{};
+};
+
+inline bool FromJson(const json& j, SetAutoplaylistQueryParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"playlist", "playlistGuid", "expectedQuery", "expectedSort", "query", "sort", "keepSorted"})
+        && r.Optional("playlist", out.playlist)
+        && r.Range("playlist", out.playlist, std::optional<std::int64_t>(0), std::nullopt)
+        && r.Optional("playlistGuid", out.playlistGuid)
+        && r.Required("expectedQuery", out.expectedQuery)
+        && r.Required("expectedSort", out.expectedSort)
+        && r.Optional("query", out.query)
+        && r.Optional("sort", out.sort)
+        && r.Optional("keepSorted", out.keepSorted);
 }
 
 struct ShowAutoplaylistUIResult {

@@ -11,20 +11,29 @@
     var hoverIntentTimer = 0;            // 单一 pending 层级变更计时器（高亮不走它）
     var hoverIntentTarget = null;        // pending 目标 {depth,ridx}：供本行 mouseleave 精确取消
     var hoverIntentGeneration = 0;       // render/hide/cleanup 递增：作废上一代菜单的延迟回调
+    var keepAliveTimer = 0;
+    var itemsByToken = null;
+    var sliderDrag = null;
+    var hoverAfterPaint = null;
 
-    // Clear editor/focus pending state without stealing focus. Used by dismiss/select/hide/render.
-    // 同时作废 pending 悬停意图与其代际（render / hide / select / dismiss 共用此入口）。
+    // 关闭或重建菜单时作废悬停意图并退出编辑态，不抢焦点
     function cleanupMenuInteraction(){
       invalidateHoverIntent();
+      hoverAfterPaint=null;
+      sliderDrag=null;
       exitEditor(false);
       interactionMode="navigation";
       editorCtx=null;
       pendingRootFocus=false;
     }
     function dismiss(reason){ try{ cleanupMenuInteraction(); if(window.fb2k&&fb2k.invoke) fb2k.invoke("menu.__dismiss",{menuId:(cur&&cur.menuId)||"",reason:reason}); }catch(e){} }
-    function select(token){ try{ cleanupMenuInteraction(); if(window.fb2k&&fb2k.invoke) fb2k.invoke("menu.__select",{menuId:(cur&&cur.menuId)||"",token:token}); }catch(e){} }   // 只回 opaque token；C++ 侧 token 索引解析出 publicId + 可信 origin
-    function valueChange(token, value){ try{ if(window.fb2k&&fb2k.invoke) fb2k.invoke("menu.__valueChanged",{menuId:(cur&&cur.menuId)||"",token:token,value:value}); }catch(e){} }
-    function reportSubmenuSurfaceReady(){ try{ if(window.fb2k&&fb2k.invoke) fb2k.invoke("menu.__submenuPanel",{menuId:(cur&&cur.menuId)||"",ready:true,parentToken:(cur&&cur.parentToken)||""}); }catch(e){} }
+    function select(item){
+      if(item._keepOpen===true) cancelHoverIntent();
+      else cleanupMenuInteraction();
+      try{ if(window.fb2k&&fb2k.invoke) fb2k.invoke("menu.__select",{menuId:(cur&&cur.menuId)||"",token:item._token}); }catch(e){}
+    }
+    function valueChange(token, value){ try{ if(window.fb2k&&fb2k.invoke) return fb2k.invoke("menu.__valueChanged",{menuId:(cur&&cur.menuId)||"",token:token,value:value}); }catch(e){} }
+    function reportSubmenuSurfaceReady(){ try{ if(window.fb2k&&fb2k.invoke) fb2k.invoke("menu.__submenuPanel",{menuId:cur.menuId,ready:true,parentToken:cur.parentToken,panelSequence:cur.panelSequence}); }catch(e){} }
     function clampInt(v,lo,hi){ v=Math.round((+v)||0); if(v<lo)v=lo; if(v>hi)v=hi; return v; }
     function numOr(v,d){ return (typeof v==="number"&&!isNaN(v))?v:d; }
     function attrEsc(s){ return (""+s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
@@ -130,8 +139,20 @@
         }
       }
     }
-    // Pointer/mouse hover path: update active/roving only, never real focus().
-    function setActiveFromPointer(depth, idx){ setActive(depth, idx, {focus:false}); }
+    // 副标题增删后，静止的指针也会触发 mouseenter。等真正移动后再切换高亮和子菜单
+    function setActiveFromPointer(depth, idx){
+      if(!hoverAfterPaint) setActive(depth, idx, {focus:false});
+    }
+    window.addEventListener("mousemove", function(e){
+      var hover=hoverAfterPaint;
+      if(!hover) return;
+      hoverAfterPaint=null;
+      var row=layers[hover.depth]?.rows[hover.idx];
+      if(row && interactionMode!=="editor" && row.el.contains(e.target)){
+        setActiveFromPointer(hover.depth,hover.idx);
+        applyHoverIntent(hover.depth,hover.idx,!!(row.navigable && row.hasSub));
+      }
+    },true);
     function firstNav(depth){ var L=layers[depth]; if(!L) return -1; for(var i=0;i<L.rows.length;i++) if(L.rows[i].navigable) return i; return -1; }
     function lastNav(depth){ var L=layers[depth]; if(!L) return -1; for(var i=L.rows.length-1;i>=0;i--) if(L.rows[i].navigable) return i; return -1; }
     function moveActive(depth, dir){
@@ -172,6 +193,7 @@
       if(hasSub) openSub(depth, ridx);
     }
     function applyHoverIntent(depth, ridx, hasSub){
+      if(hoverAfterPaint){ hoverAfterPaint={depth:depth,idx:ridx}; return; }
       var child=layers[depth+1];
       var openParent=(child&&child.parentRowIdx!=null)?child.parentRowIdx:-1;
       var plan=evaluateHoverIntent({openParentRowIdx:openParent, hoverRowIdx:ridx, hoverHasSub:!!hasSub, delayMs:hoverIntentDelayMs()});
@@ -249,22 +271,38 @@
       d.setAttribute("tabindex","-1");
       applyDisabledAria(d, en);
       var cv=document.createElement("div"); cv.className="fb-np-cover"; cv.setAttribute("part","nowplaying-cover"); cv.setAttribute("aria-hidden","true");
-      if(it.cover){ var cvv=""+it.cover, u=null;
-        if(/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+\/=]+$/i.test(cvv) || /^https?:\/\/[^\s"')]+$/i.test(cvv)){ u=cvv; }   // data: 或 http(s) 白名单（排除引号/括号/空白，杜绝 url() 注入/坏图）
-        else if(/^[A-Za-z0-9+\/=]+$/.test(cvv)){ u="data:image/jpeg;base64,"+cvv; }   // 裸 base64 兼容
-        if(u){ cv.style.backgroundImage='url("'+u+'")'; } }
       d.appendChild(cv);
       var tx=document.createElement("div"); tx.className="fb-np-text";
-      var t=document.createElement("div"); t.className="fb-np-title"; t.setAttribute("part","nowplaying-title"); t.textContent=(it.title||it.label||""); tx.appendChild(t);
-      if(it.subtitle){ var sb=document.createElement("div"); sb.className="fb-np-sub"; sb.setAttribute("part","nowplaying-subtitle"); sb.textContent=it.subtitle; tx.appendChild(sb); }
+      var t=document.createElement("div"); t.className="fb-np-title"; t.setAttribute("part","nowplaying-title"); tx.appendChild(t);
+      var sb=null;
+      function paint(change){
+        if(change && !hoverAfterPaint) hoverAfterPaint={};
+        if(!change || "title" in change) t.textContent=it.title||it.label||"";
+        if(!change || "subtitle" in change){
+          if(it.subtitle){
+            if(!sb){ sb=document.createElement("div"); sb.className="fb-np-sub"; sb.setAttribute("part","nowplaying-subtitle"); tx.appendChild(sb); }
+            sb.textContent=it.subtitle;
+          }else if(sb){ sb.remove(); sb=null; }
+        }
+        if(!change || "cover" in change){
+          var url=nowPlayingCoverUrl(it.cover);
+          if(url) cv.style.backgroundImage='url("'+url+'")';
+          else{
+            cv.style.removeProperty("background-image");
+            // 读取属性使 WebView 同步样式，避免空的 style 仍匹配主题的 [style] 选择器
+            if(cv.getAttribute("style")==="") cv.removeAttribute("style");
+          }
+        }
+      }
+      paint();
       d.appendChild(tx);
       menuEl.appendChild(d);
       var ridx=L.rows.length;
-      var row={el:d, item:it, navigable:en, hasSub:false, kind:"nowplaying", zone:zone};
+      var row={el:d, item:it, navigable:en, hasSub:false, kind:"nowplaying", zone:zone, applyHostValue:paint};
       L.rows.push(row);
       d.addEventListener("mouseenter", function(){ if(interactionMode==="editor") return; setActiveFromPointer(depth, ridx); applyHoverIntent(depth, ridx, false); });
       d.addEventListener("mouseleave", function(){ cancelHoverIntentFor(depth, ridx); });
-      d.addEventListener("click", function(){ if(row.navigable) select(it._token); });   // 点击=普通项：回传 {id} + 关闭
+      d.addEventListener("click", function(){ if(row.navigable) select(it); });
     }
 
     function buildRating(menuEl, L, it, en, depth, zone){
@@ -365,9 +403,17 @@
         thumb.style.left=st.thumb.left; thumb.style.top=st.thumb.top; thumb.style.bottom=st.thumb.bottom;
         out.textContent=""+v;
         focusEl.setAttribute("aria-valuenow", String(v));
-        if(interactionMode==="navigation") applyNavAria();
+        if(!editorCtx || editorCtx.row!==row) updateNavLabel();
       }
-      var lastSent=0, dragging=false;
+      var lastSent=0, pendingValue=null;
+      function sendValue(v){
+        var request=valueChange(it._token,v);
+        if(!request || !request.then) return;
+        pendingValue=request;
+        // 较早一次改值的应答不能解除最后一次提交的保护
+        function done(){ if(pendingValue===request) pendingValue=null; }
+        request.then(done,done);
+      }
       function emit(v, force){
         if(constant) return;
         if(!shouldEmitSliderValue({min:mn,max:mx,value:v,previous:NaN}) && !force) return;
@@ -378,47 +424,83 @@
           lastSent=now;
           if(!force && v===ctl._lastEmitted) return;
           ctl._lastEmitted=v;
-          valueChange(it._token, v);
+          sendValue(v);
         }
       }
       function setFromEvent(e, force){
         if(!en || constant) return;
-        var r=track.getBoundingClientRect();
+        var r=sliderDrag.rect;
         var nv=sliderValueFromPointer({orientation:orient, min:mn, max:mx, clientX:e.clientX, clientY:e.clientY, rect:r});
         if(nv!==ctl.v){ ctl.v=nv; applyPaintStyles(nv); emit(nv, force); }
         else if(force){ emit(nv, true); }
       }
-      track.addEventListener("pointerdown", function(e){ if(!en||constant) return; e.stopPropagation(); dragging=true; try{ track.setPointerCapture(e.pointerId); }catch(x){} setFromEvent(e, false); });
-      track.addEventListener("pointermove", function(e){ if(dragging) setFromEvent(e, false); });
-      track.addEventListener("pointerup", function(e){ if(dragging){ dragging=false; try{ track.releasePointerCapture(e.pointerId); }catch(x){} setFromEvent(e, true); } });
-      track.addEventListener("pointercancel", function(){ if(dragging){ dragging=false; emit(ctl.v, true); } });
+      function ownsDrag(e){ return sliderDrag && sliderDrag.track===track && sliderDrag.pointer===e.pointerId; }
+      function finishDrag(e){
+        if(!ownsDrag(e)) return;
+        var queued=sliderDrag.rows;
+        if(e.type==="pointerup") setFromEvent(e,true);
+        else emit(ctl.v,true);
+        sliderDrag=null;
+        try{ track.releasePointerCapture(e.pointerId); }catch(x){}
+        if(queued.size) applyTrayRows(queued);
+      }
+      track.addEventListener("pointerdown", function(e){
+        if(!en || constant || sliderDrag) return;
+        e.stopPropagation();
+        sliderDrag={track:track,pointer:e.pointerId,rect:track.getBoundingClientRect(),rows:new Map()};
+        try{ track.setPointerCapture(e.pointerId); }catch(x){}
+        setFromEvent(e,false);
+      });
+      track.addEventListener("pointermove", function(e){ if(ownsDrag(e)) setFromEvent(e,false); });
+      track.addEventListener("pointerup", finishDrag);
+      track.addEventListener("pointercancel", finishDrag);
+      track.addEventListener("lostpointercapture", finishDrag);
       track.addEventListener("click", function(ev){ ev.stopPropagation(); });   // 阻止冒泡到 row（不应选中/关闭）
       applyPaintStyles(ctl.v);
       menuEl.appendChild(d);
       var ridx=L.rows.length;
       var step=sliderStep({min:mn, max:mx, step:it.step});
+      function updateNavLabel(){
+        d.setAttribute("aria-label", buildRichNavAriaLabel({kind:"slider", label:it.label, value:ctl.v, min:mn, max:mx, locale:uiLocale}));
+      }
       function applyNavAria(){
         d.setAttribute("role","menuitem");
         d.setAttribute("tabindex","-1");
-        d.setAttribute("aria-label", buildRichNavAriaLabel({kind:"slider", label:it.label, value:ctl.v, min:mn, max:mx, locale:uiLocale}));
+        updateNavLabel();
         setSubtreeInert(track, true);
       }
       applyNavAria();
       var row={el:d, item:it, navigable:en, hasSub:false, kind:"slider", zone:zone, controlRoot:track, applyNavAria:applyNavAria,
+        applyHostValue:function(){
+          var enabled=it.enabled!==false;
+          if(en!==enabled){
+            en=row.navigable=enabled;
+            d.classList.toggle("disabled",!en);
+            applyDisabledAria(d,en);
+            applyDisabledAria(focusEl,en);
+            syncRovingTabindex(depth);
+          }
+          if(pendingValue){ it.value=ctl.v; return; }
+          var next=clampInt(it.value,mn,mx);
+          if(next===ctl.v) return;
+          ctl.v=next;
+          ctl._lastEmitted=undefined;
+          applyPaintStyles(ctl.v);
+        },
         adjust:function(delta){
           if(!en||constant) return;
           var nv=clampInt(ctl.v+delta*step,mn,mx);
-          if(nv!==ctl.v){ ctl.v=nv; applyPaintStyles(nv); valueChange(it._token, nv); }
+          if(nv!==ctl.v){ ctl.v=nv; applyPaintStyles(nv); sendValue(nv); }
         },
         enterEditor:function(){ d.setAttribute("role","none"); d.removeAttribute("aria-label"); setSubtreeInert(track,false); focusEl.setAttribute("tabindex","0"); return focusEl; },
         exitEditor:function(){ focusEl.setAttribute("tabindex","-1"); applyNavAria(); },
         editorKey:function(e){
           if(e.key==="Escape"||e.key==="Enter"){ exitEditor(true); return true; }
-          if(constant) return (e.key==="ArrowUp"||e.key==="ArrowDown"||e.key==="ArrowLeft"||e.key==="ArrowRight"||e.key==="Home"||e.key==="End");
+          if(!en||constant) return (e.key==="ArrowUp"||e.key==="ArrowDown"||e.key==="ArrowLeft"||e.key==="ArrowRight"||e.key==="Home"||e.key==="End");
           var next=applySliderKey({key:e.key, orientation:orient, min:mn, max:mx, value:ctl.v, step:step});
           if(next===ctl.v && e.key!=="Home" && e.key!=="End" && e.key!=="ArrowUp" && e.key!=="ArrowDown" && e.key!=="ArrowLeft" && e.key!=="ArrowRight") return false;
           if(sliderKeyAction(e.key, orient)){
-            if(next!==ctl.v){ ctl.v=next; applyPaintStyles(next); valueChange(it._token, next); }
+            if(next!==ctl.v){ ctl.v=next; applyPaintStyles(next); sendValue(next); }
             return true;
           }
           return false;
@@ -527,6 +609,21 @@
       d.addEventListener("mouseleave", function(){ cancelHoverIntentFor(depth, ridx); });
     }
 
+    function syncItemIcon(el, it, hasIcons){
+      var icon=el.querySelector(".fb-item-ico");
+      if(!hasIcons){ if(icon) icon.remove(); return; }
+      if(!icon){
+        icon=document.createElement("span");
+        icon.className="fb-item-ico";
+        icon.setAttribute("part","item-icon");
+        icon.setAttribute("aria-hidden","true");
+        el.prepend(icon);
+      }
+      icon.textContent="";
+      var svg=it&&it.iconSvg;
+      if(svg&&svg.content) mountSanitizedSvgIcon(icon,svg.viewBox||"0 0 24 24",svg.content);
+    }
+
     function appendItems(menuEl, L, items, depth, zone, layerHasIcon){
       for(var i=0;i<items.length;i++){
         var it=items[i];
@@ -554,16 +651,18 @@
         applyDisabledAria(d, en);
         if(checkable) d.setAttribute("aria-checked", it&&it.checked?"true":"false");
         if(hasSub){ d.setAttribute("aria-haspopup","menu"); d.setAttribute("aria-expanded","false"); }
-        if(layerHasIcon){
-          var ic=document.createElement("span"); ic.className="fb-item-ico"; ic.setAttribute("part","item-icon"); ic.setAttribute("aria-hidden","true");
-          var iv=it&&it.iconSvg;
-          if(iv&&iv.content){ mountSanitizedSvgIcon(ic, iv.viewBox||"0 0 24 24", iv.content); }
-          d.appendChild(ic);
-        }
+        if(layerHasIcon) syncItemIcon(d,it,true);
         var lab=document.createElement("span"); lab.setAttribute("part","item-label"); lab.textContent=(it&&it.label)||""; d.appendChild(lab);
+        if(it && typeof it.shortcut==="string" && it.shortcut.trim()){
+          var hint=document.createElement("span");
+          hint.className="fb-shortcut";
+          hint.setAttribute("part","item-shortcut");
+          hint.textContent=it.shortcut;
+          d.appendChild(hint);
+        }
         if(hasSub){ var ar=document.createElement("span"); ar.className="fb-arrow"; ar.setAttribute("part","submenu-arrow"); ar.setAttribute("aria-hidden","true"); ar.textContent="\u25B6"; d.appendChild(ar); }
         menuEl.appendChild(d);
-        var row={el:d, item:it, navigable:(en&&(hasSub||(it&&it._token))), hasSub:hasSub, zone:z, checkable:checkable};
+        var row={el:d, item:it, labelEl:lab, navigable:(en&&(hasSub||(it&&it._token))), hasSub:hasSub, zone:z, checkable:checkable};
         var idx=L.rows.length; L.rows.push(row);
         (function(r, ridx){
           r.el.addEventListener("mouseenter", function(){
@@ -574,14 +673,14 @@
           r.el.addEventListener("mouseleave", function(){ cancelHoverIntentFor(depth, ridx); });
           r.el.addEventListener("click", function(){
             if(!r.navigable) return;
-            cancelHoverIntent();   // 点击路径立即执行，作废 pending 悬停意图
             if(r.hasSub){
+              cancelHoverIntent();
               // 幂等：本项子菜单已开 → 仅移焦点，不 close→open 拆重建（重复点击
               // 曾致独立子菜单窗闪烁透底，且拆开窗口期的陈旧状态拉取会渲染空窗）。
               if(layers[depth+1] && layers[depth+1].parentRowIdx===ridx){ setActive(depth+1, firstNav(depth+1)); }
               else { closeLayersFrom(depth+1); openSub(depth, ridx); setActive(depth+1, firstNav(depth+1)); }
             }
-            else select(r.item._token);
+            else select(r.item);
           });
         })(row, idx);
       }
@@ -673,9 +772,11 @@
         var subStyle=visibleSubmenuStyle({rootSlotW:geom.rootSlotW,subSlotW:geom.subSlotW,viewportH:geom.viewportH,parentTop:pr.top,submenuHeight:sh});
         applyContentSizedGeometry(sub,subStyle);
       } else {
-        var x=pr.right-2; if(x+sw>window.innerWidth) x=Math.max(0, pr.left-sw+2);
-        var y=pr.top-4; if(y+sh>window.innerHeight) y=Math.max(0, window.innerHeight-sh);
-        sub.style.left=x+"px"; sub.style.top=y+"px";
+        var position=fullscreenSubmenuPlacement({
+          parent:pr, submenuWidth:sw, submenuHeight:sh, submenuSide:cur.submenuSide,
+          viewportWidth:window.innerWidth, viewportHeight:window.innerHeight
+        });
+        sub.style.left=position.x+"px"; sub.style.top=position.y+"px";
       }
       sub.style.removeProperty("display");
       sub.style.removeProperty("visibility");
@@ -703,10 +804,12 @@
     }
 
     function render(st){
+      stopKeepAlive();
+      itemsByToken=null;
       cur=st;
       cleanupMenuInteraction();
       closeLayersFrom(0); layers.length=0;
-      var root=document.getElementById("menu"); root.innerHTML=""; root.classList.remove("in"); root.classList.remove("out");
+      var root=document.getElementById("menu"); root.innerHTML=""; root.classList.remove("in","out","has-icons");
       root.classList.toggle("fb-submenu", !!(st && st.windowModel==="submenu"));
       clearContentSizedGeometry(root);
       placedGeometry=null;
@@ -849,13 +952,81 @@
       }catch(e){ begin(); }
     }
 
+    function stopKeepAlive(){
+      if(keepAliveTimer) clearInterval(keepAliveTimer);
+      keepAliveTimer=0;
+    }
+
+    function startKeepAlive(menuId){
+      stopKeepAlive();
+      // 旧请求的失败回报不能停掉下一份菜单的计时器
+      function rejected(){ if(keepAliveTimer===timer) stopKeepAlive(); }
+      var timer=setInterval(function(){
+        if(keepAliveTimer!==timer) return;
+        try{
+          fb2k.invoke("menu.__getMenuState",{menuId:menuId,alive:true}).then(function(result){
+            if(!result || !result.success) rejected();
+          },rejected);
+        }catch(e){ rejected(); }
+      },10000);
+      keepAliveTimer=timer;
+    }
+
+    function applyTrayRows(changes){
+      if(!itemsByToken) itemsByToken=indexMenuItems(cur);
+      // 尚未展开的子菜单也引用这份模型
+      changes.forEach(function(change,token){
+        var item=itemsByToken.get(token);
+        if(!item) return;
+        for(var key of ["label","state","iconSvg","checked","enabled","value","title","subtitle","cover"]){
+          if(change[key]===null) delete item[key];
+          else if(change[key]!==undefined) item[key]=change[key];
+        }
+      });
+      for(var layer of layers){
+        var iconsChanged=false;
+        for(var row of layer.rows){
+          var item=row.item, change=changes.get(item._token);
+          if(!change) continue;
+          if(row.applyHostValue){ row.applyHostValue(change); continue; }
+          if(!row.labelEl) continue;
+          if("label" in change) row.labelEl.textContent=item.label;
+          if("state" in change){
+            if(item.state) row.el.setAttribute("data-state",item.state);
+            else row.el.removeAttribute("data-state");
+          }
+          if("checked" in change){
+            row.el.classList.toggle("checked",item.checked);
+            row.el.setAttribute("aria-checked",String(item.checked));
+          }
+          if("iconSvg" in change) iconsChanged=true;
+        }
+        if(!iconsChanged) continue;
+        var hasIcons=layer.rows.some(function(r){ return r.labelEl && r.item.iconSvg && r.item.iconSvg.content; });
+        var columnChanged=hasIcons!==layer.el.classList.contains("has-icons");
+        layer.el.classList.toggle("has-icons",hasIcons);
+        for(var r of layer.rows){
+          if(r.labelEl && (columnChanged || changes.has(r.item._token))) syncItemIcon(r.el,r.item,hasIcons);
+        }
+      }
+    }
+
     function onPlaced(ev){
+      if(ev && ev.first===false && Array.isArray(ev.rows) && matchesMenuSurface(cur,ev)){
+        // 拖动时冻结布局。曲名和封面可分批到达，逐字段保留最新值
+        var changes=sliderDrag ? sliderDrag.rows : new Map();
+        for(var row of ev.rows) changes.set(row.token,Object.assign(changes.get(row.token)||{},row));
+        if(!sliderDrag) applyTrayRows(changes);
+        return;
+      }
       // 固定窗设计：窗口不 resize，子菜单无需隐藏淡入；仅首次定位触发入场动画。
-      if(ev && ev.first){
+      if(ev && ev.first && cur && cur.visible && ev.menuId===cur.menuId){
         applyPlacedGeometry(ev);
         var root=document.getElementById("menu");
         requestAnimationFrame(function(){
+          if(!cur || !cur.visible || ev.menuId!==cur.menuId) return;
           root.classList.add("in");
+          if(ev.keepAlive===true && cur.surface==="root") startKeepAlive(ev.menuId);
           // ContentSized: real focus only after first visible place.
           if(pendingRootFocus){
             pendingRootFocus=false;
@@ -905,7 +1076,7 @@
           if(r&&r.navigable){
             if(r.hasSub){ openSub(depth,L.active); setActive(depth+1, firstNav(depth+1)); }
             else if(isRichKind(r.kind)){ enterEditor(depth, L.active); }
-            else select(r.item._token);
+            else select(r.item);
           }
           e.preventDefault(); break;
         }
@@ -925,5 +1096,21 @@
     window.addEventListener("mousedown", function(e){ if(!inMenu(e.target)) dismiss("outside"); }, true);
     window.addEventListener("contextmenu", function(e){ e.preventDefault(); if(!inMenu(e.target)) dismiss("outside"); }, true);
     window.addEventListener("keydown", onKey, true);
-    if(window.fb2k && fb2k.on){ fb2k.on("menu:show", pull); fb2k.on("menu:__placed", onPlaced); fb2k.on("menu:__submenuOpened", function(){ submenuPanelOpen=true; }); fb2k.on("menu:__submenuVisible", function(){ setActive(0,firstNav(0),{focus:true}); }); fb2k.on("menu:__submenuClosed", function(){ submenuPanelOpen=false; var parentIdx=(layers[1]&&layers[1].parentRowIdx!=null)?layers[1].parentRowIdx:-1; closeLayersFrom(1); if(parentIdx>=0) setActive(0,parentIdx,{focus:true}); }); fb2k.on("menu:__hide", function(){ cleanupMenuInteraction(); var root=document.getElementById("menu"); if(root){ root.classList.remove("in"); root.classList.add("out"); } }); }
+    if(window.fb2k && fb2k.on){
+      fb2k.on("menu:show", pull);
+      fb2k.on("menu:__placed", onPlaced);
+      fb2k.on("menu:__submenuOpened", function(){ submenuPanelOpen=true; });
+      fb2k.on("menu:__submenuVisible", function(){ setActive(0,firstNav(0),{focus:true}); });
+      fb2k.on("menu:__submenuClosed", function(){ submenuPanelOpen=false; var parentIdx=(layers[1]&&layers[1].parentRowIdx!=null)?layers[1].parentRowIdx:-1; closeLayersFrom(1); if(parentIdx>=0) setActive(0,parentIdx,{focus:true}); });
+      fb2k.on("menu:__hide", function(ev){
+        if(!matchesMenuSurface(cur,ev)) return;
+        cur.visible=false;
+        itemsByToken=null;
+        stopKeepAlive();
+        cleanupMenuInteraction();
+        if(ev.immediate) return;
+        var root=document.getElementById("menu");
+        if(root){ root.classList.remove("in"); root.classList.add("out"); }
+      });
+    }
     pull();

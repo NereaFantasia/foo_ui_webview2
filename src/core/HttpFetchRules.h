@@ -40,6 +40,9 @@ std::string Origin(std::string_view url);
 // 两个绝对地址的来源相同时返回 true
 bool SameOrigin(std::string_view a, std::string_view b);
 
+// 带主机的 http 或 https 绝对地址
+bool IsHttpUrl(std::string_view text);
+
 // 页面申请访问的本机端点：http 或 https，主机为 localhost、127.0.0.0/8 的地址或 [::1]，
 // 不带用户信息、查询串与片段，路径只能为空或 "/"。合规时返回它的 Origin，否则返回 nullopt
 std::optional<std::string> LoopbackOrigin(std::string_view text);

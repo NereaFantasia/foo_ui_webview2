@@ -4,8 +4,10 @@
  *
  * - Fields reach title formatting without the URL being requested.
  * - A path with `|subsong:0` is queued without a request; a plain path is opened.
- * - Host track rows carry the file's own information only.
+ * - Host track rows of the queue and of playlists carry the fields too; metadata.readByPath does not.
  * - Once the file is opened, its own tags win and browse info fills the fields they lack.
+ * - `artworkUrl` answers every way to read the front cover without the stream being opened. With
+ *   local network access off in Advanced Settings the local server must not be asked for it.
  * - Setting a track again replaces all of its fields; an invalid field name changes nothing.
  *
  * Usage: node mcp/tests/e2e-browse-info.mjs
@@ -18,7 +20,7 @@ import { closeClient, connectBridgePage, createBridge, createRecorder, envInt, r
 const recorder = createRecorder();
 const runId = `browse-info-${Date.now()}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let client, bridge, server, fatalError;
+let client, bridge, server, list, fatalError;
 let port = 0;
 
 /** One second of 16-bit mono silence, with a RIFF INFO title when `title` is given. */
@@ -48,20 +50,25 @@ function wav(title) {
     return Buffer.concat([head, body]);
 }
 
-const files = new Map([["/plain.wav", wav(null)], ["/tagged.wav", wav("File title")]]);
+const PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const files = new Map([["/plain.wav", wav(null)], ["/tagged.wav", wav("File title")], ["/cover.png", PNG],
+    ["/page.png", Buffer.from("<!doctype html><title>Sign in</title>")]]);
 const hits = new Map();
 const url = (name) => `http://127.0.0.1:${port}/${runId}/${name}.wav`;
 const requests = (name) => hits.get(`/${name}.wav`) ?? 0;
+const picture = (name) => `http://127.0.0.1:${port}/${runId}/${name}.png`;
+const pictureRequests = (name) => hits.get(`/${name}.png`) ?? 0;
 
 try {
     server = http.createServer((req, res) => {
         const name = `/${req.url.split("?")[0].split("/").pop()}`;
         hits.set(name, (hits.get(name) ?? 0) + 1);
-        const body = files.get(name.startsWith("/tagged") ? "/tagged.wav" : "/plain.wav");
+        const body = files.get(name) ?? files.get(name.startsWith("/tagged") ? "/tagged.wav" : "/plain.wav");
         const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "");
         const start = range ? Number(range[1]) : 0;
         const end = range && range[2] ? Number(range[2]) : body.length - 1;
-        const headers = { "Content-Type": "audio/wav", "Accept-Ranges": "bytes", "Content-Length": end - start + 1 };
+        const headers = { "Content-Type": name.endsWith(".png") ? "image/png" : "audio/wav", "Accept-Ranges": "bytes", "Content-Length": end - start + 1 };
         if (range) headers["Content-Range"] = `bytes ${start}-${end}/${body.length}`;
         res.writeHead(range ? 206 : 200, headers);
         res.end(req.method === "HEAD" ? undefined : body.subarray(start, end + 1));
@@ -83,14 +90,24 @@ try {
         set.success && shown === "Browse title|Browse artist|215" && requests("plain-a") === 0,
         { set, shown, requests: requests("plain-a") }, { shown: "Browse title|Browse artist|215", requests: 0 });
 
+    const known = await bridge.invoke("titleformat.evalBatch", {
+        paths: [url("plain-a"), url("plain-unknown")], pattern: "%title%",
+    });
+    recorder.assertCase("BI-01b infoAvailable is true for a URL with browse info and false for an unknown one",
+        known.success && known.results?.[0]?.infoAvailable === true && known.results?.[1]?.infoAvailable === false &&
+        requests("plain-a") === 0 && requests("plain-unknown") === 0,
+        known, { infoAvailable: [true, false], requests: 0 });
+
     const before = await bridge.invoke("queue.get", {});
     await bridge.invoke("queue.insertNext", { paths: [`${url("plain-a")}|subsong:0`], position: before.count });
     await sleep(3000);
     const queued = await bridge.invoke("queue.get", {});
     const row = queued.items?.find((item) => String(item.path).includes(`/${runId}/plain-a.wav`));
-    recorder.assertCase("BI-02 a |subsong:0 path is queued unopened, and the host row has no browse fields",
-        Boolean(row) && row.title === "" && requests("plain-a") === 0,
-        { row, requests: requests("plain-a") }, { title: "", requests: 0 });
+    recorder.assertCase("BI-02 a |subsong:0 path is queued unopened, and the host row has the browse fields",
+        row?.title === "Browse title" && row.artist === "Browse artist" && row.artists.length === 1 &&
+        row.duration === 215 && requests("plain-a") === 0,
+        { row, requests: requests("plain-a") },
+        { title: "Browse title", artist: "Browse artist", duration: 215, requests: 0 });
 
     await bridge.invoke("metadata.setBrowseInfo", {
         tracks: [{ path: url("tagged-b"), fields: { title: "Browse title", artist: "Browse artist" }, duration: 215 }],
@@ -98,9 +115,13 @@ try {
     await bridge.invoke("queue.insertNext", { paths: [url("tagged-b")], position: queued.count });
     await sleep(3000);
     const opened = await format("tagged-b");
+    const openedRow = (await bridge.invoke("queue.get", {})).items
+        ?.find((item) => String(item.path).includes(`/${runId}/tagged-b.wav`));
     recorder.assertCase("BI-03 a plain path is opened; the file's tags win and browse info fills the rest",
-        requests("tagged-b") > 0 && opened === "File title|Browse artist|1",
-        { opened, requests: requests("tagged-b") }, { opened: "File title|Browse artist|1", opened_requests: ">0" });
+        requests("tagged-b") > 0 && opened === "File title|Browse artist|1" &&
+        openedRow?.title === "File title" && openedRow.artist === "Browse artist" && openedRow.duration === 1,
+        { opened, openedRow, requests: requests("tagged-b") },
+        { opened: "File title|Browse artist|1", row: "the same three values", opened_requests: ">0" });
 
     await bridge.invoke("metadata.setBrowseInfo", { tracks: [{ path: url("plain-a"), fields: { title: "Second" } }] });
     const replaced = await format("plain-a");
@@ -115,6 +136,63 @@ try {
         invalid.success === false && invalid.code === "INVALID_PARAMS" &&
         invalid.details?.param === "tracks[1].fields" && unchanged.startsWith("Second|"),
         { invalid, unchanged }, { code: "INVALID_PARAMS", param: "tracks[1].fields", title: "Second" });
+
+    list = await bridge.invoke("playlist.create", { name: runId });
+    await bridge.invoke("metadata.setBrowseInfo", { tracks: [
+        { path: url("plain-d"), fields: { title: "Fourth", artist: "Someone" }, duration: 100, artworkUrl: picture("cover") },
+        { path: url("plain-e"), fields: { title: "Fifth" }, artworkUrl: picture("page") },
+        { path: url("plain-f"), fields: { title: "Sixth" } },
+    ] });
+    await bridge.invoke("playlist.insertTracks", {
+        playlistGuid: list.guid, handles: [`${url("plain-d")}|subsong:0`, `${url("plain-e")}|subsong:0`],
+    });
+    const full = (await bridge.invoke("playlist.getTracks", { playlistGuid: list.guid })).tracks;
+    const projected = (await bridge.invoke("playlist.getTracks", { playlistGuid: list.guid, fields: ["title", "duration"] })).tracks;
+    const rowRequests = requests("plain-d");
+    // Opens the stream, unlike the rows above.
+    const read = await bridge.invoke("metadata.readByPath", { path: url("plain-f") });
+    recorder.assertCase("BI-06 playlist rows have the browse fields, metadata.readByPath does not",
+        full?.[0]?.title === "Fourth" && full[0].artist === "Someone" && full[0].duration === 100 &&
+        projected?.[0]?.title === "Fourth" && projected[0].duration === 100 &&
+        read.success && !JSON.stringify(read).includes("Sixth") && rowRequests === 0,
+        { full: full?.[0], projected: projected?.[0], read, requests: rowRequests }, { title: "Fourth", artist: "Someone", duration: 100, requests: 0 });
+
+    // "Allow HTTP access to local network"; a page can read it but not write it.
+    const setting = await bridge.invoke("config.getAdvancedConfigValue", { guid: "{A1B2C3D6-E5F6-7890-1234-56789ABCDEF2}" });
+    const reachable = setting.value === true;
+    const byPath = await bridge.invoke("artwork.getByPath", { path: `${url("plain-d")}|subsong:0` });
+    const forTrack = await bridge.invoke("artwork.getForTrack", { path: url("plain-d") });
+    const batch = await bridge.invoke("artwork.getBatch", { paths: [url("plain-d")] });
+    const byRow = await bridge.invoke("artwork.getByPlaylistItem", { playlistGuid: list.guid, index: 0 });
+    const image = (await client.Runtime.evaluate({
+        expression: `new Promise((done) => { const image = new Image();
+            image.onload = () => done(image.naturalWidth); image.onerror = () => done(0);
+            image.src = ${JSON.stringify((await bridge.invoke("artwork.getFb2kUrlByPath", { path: url("plain-d") })).dataUrl)}; })`,
+        awaitPromise: true, returnByValue: true,
+    })).result.value;
+    const answers = [byPath.available, forTrack.available, batch.artworks?.[0]?.available, byRow.available, image > 0];
+    const back = await bridge.invoke("artwork.getForTrack", { path: url("plain-d"), type: "back" });
+    // Without a reachable cover the extractor opens the stream, as it does for any URL.
+    recorder.assertCase(`BI-07 artworkUrl is the front cover (local network access ${reachable ? "on" : "off"})`,
+        answers.every((answer) => answer === reachable) && back.available === false &&
+        (reachable ? pictureRequests("cover") > 0 && requests("plain-d") === 0 && forTrack.size === PNG.length
+            : pictureRequests("cover") === 0),
+        { answers, back: back.available, size: forTrack.size, picture: pictureRequests("cover"), stream: requests("plain-d") },
+        reachable ? { answers: "all true", size: PNG.length, stream: 0 } : { answers: "all false", picture: 0 });
+
+    const page = await bridge.invoke("artwork.getForTrack", { path: url("plain-e") });
+    recorder.assertCase("BI-08 a response that is not a picture is no cover",
+        page.success && page.available === false && (pictureRequests("page") > 0) === reachable,
+        { page, requests: pictureRequests("page") }, { available: false });
+
+    const badUrl = await bridge.invoke("metadata.setBrowseInfo", {
+        tracks: [{ path: url("plain-a"), fields: { title: "Changed" }, artworkUrl: "file:///C:/cover.jpg" }],
+    });
+    const kept = await format("plain-a");
+    recorder.assertCase("BI-09 an artworkUrl that is not a web address fails the call before any track changes",
+        badUrl.success === false && badUrl.code === "INVALID_PARAMS" &&
+        badUrl.details?.param === "tracks[0].artworkUrl" && kept.startsWith("Second|"),
+        { badUrl, kept }, { code: "INVALID_PARAMS", param: "tracks[0].artworkUrl", title: "Second" });
 } catch (error) {
     fatalError = error;
 } finally {
@@ -123,6 +201,7 @@ try {
             const queue = await bridge.invoke("queue.get", {});
             const mine = (queue.items ?? []).filter((item) => String(item.path).includes(`/${runId}/`)).map((item) => item.queueIndex);
             if (mine.length) await bridge.invoke("queue.remove", { indices: mine });
+            if (list?.guid) await bridge.invoke("playlist.remove", { playlistGuid: list.guid });
         }
     } catch (error) {
         fatalError ??= error;

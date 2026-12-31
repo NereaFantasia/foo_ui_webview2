@@ -111,21 +111,25 @@ function readDoc(ts, node, where) {
 // tags must still be rejected. Inspect each node's own docs, not inherited JSDoc.
 function checkLifecyclePositions(ts, sourceFile, rel) {
   const checked = new Set();
-  const checkDoc = (doc, method, docSource = sourceFile, offset = 0) => {
+  const checkDoc = (doc, member, docSource = sourceFile, offset = 0) => {
     for (const tag of doc.tags ?? []) {
-      if (LIFECYCLE_TAGS.includes(tag.tagName.text) && !method) {
-        const { line } = sourceFile.getLineAndCharacterOfPosition(offset + tag.getStart(docSource));
-        fail(`${rel}:${line + 1}`, `@${tag.tagName.text} applies to an exported Api method only`);
-      }
+      const name = tag.tagName.text;
+      if (!LIFECYCLE_TAGS.includes(name) || member === 'method') continue;
+      if (member === 'event' && name === 'experimental') continue;
+      const { line } = sourceFile.getLineAndCharacterOfPosition(offset + tag.getStart(docSource));
+      const target = name === 'experimental' ? 'an exported Api method or Events member' : 'an exported Api method only';
+      fail(`${rel}:${line + 1}`, `@${name} applies to ${target}`);
     }
   };
   const visit = (node, parent) => {
-    const method = ts.isMethodSignature(node) && parent && ts.isInterfaceDeclaration(parent)
-      && parent.name.text === 'Api' && parent.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+    const exported = parent && ts.isInterfaceDeclaration(parent)
+      && parent.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
       && parent.parent === sourceFile && path.basename(rel) !== COMMON_FILE;
+    const method = exported && parent.name.text === 'Api' && ts.isMethodSignature(node);
+    const event = exported && parent.name.text === 'Events' && ts.isPropertySignature(node);
     for (const doc of node.jsDoc ?? []) {
       checked.add(doc.pos);
-      checkDoc(doc, method);
+      checkDoc(doc, method ? 'method' : event ? 'event' : null);
     }
     ts.forEachChild(node, (child) => visit(child, node));
   };
@@ -149,7 +153,7 @@ function checkLifecyclePositions(ts, sourceFile, rel) {
       const comment = sourceFile.text.slice(range.pos, range.end);
       if (!comment.startsWith('/**')) continue;
       const parsed = ts.createSourceFile(rel, `${comment}\ninterface Doc {}`, ts.ScriptTarget.Latest, true);
-      for (const doc of parsed.statements[0].jsDoc ?? []) checkDoc(doc, false, parsed, range.pos);
+      for (const doc of parsed.statements[0].jsDoc ?? []) checkDoc(doc, null, parsed, range.pos);
     }
   };
   visitTrivia(sourceFile);
@@ -554,14 +558,15 @@ function createConverter(ts, program, repoRoot) {
       const key = e.name.getText();
       const where = `${rel}#Events.${key}`;
       const doc = readDoc(ts, e, where);
-      for (const tag of Object.keys(doc.tags)) if (!['zh', 'delivery', 'customName'].includes(tag)) fail(where, `@${tag} does not apply to an event`);
+      for (const tag of Object.keys(doc.tags)) if (!['zh', 'delivery', 'customName', 'experimental'].includes(tag)) fail(where, `@${tag} does not apply to an event`);
       const event = {};
       if (doc.text) event.description = doc.text;
       if (doc.tags.zh) event['x-description-zh'] = doc.tags.zh;
       if (doc.tags.delivery !== undefined) event['x-delivery'] = doc.tags.delivery;
-      if (doc.tags.customName !== undefined) {
-        if (doc.tags.customName) fail(where, '@customName takes no value');
-        event['x-custom-name'] = true;
+      for (const flag of ['customName', 'experimental']) {
+        if (doc.tags[flag] === undefined) continue;
+        if (doc.tags[flag]) fail(where, `@${flag} takes no value`);
+        event[TAG_KEYS[flag]] = true;
       }
       if (e.questionToken) fail(where, 'an event cannot be optional');
       if (!e.type) fail(where, 'needs a payload type (void when the event carries no fields)');

@@ -9,11 +9,9 @@
  * namespaced by run id and removed in the finally block.
  *
  * The oracles are mostly the endpoints' own read side (set/get, connect/getPorts,
- * write/read), plus the events each mutation is documented to broadcast. Where an
- * endpoint has no read side at all the case says so rather than pretending:
- * console.log/warn/error write to the foobar2000 console, and nothing in the
- * bridge can read that sink back - log.read reads a different file - so those
- * three are pinned at their envelope and their validation branch only.
+ * write/read), plus the events each mutation is documented to broadcast.
+ * Console writes are checked here for their arguments and
+ * envelope only; e2e-console.mjs checks the text and the new-line event.
  *
  * Several cases record asymmetries rather than wishes. state.get omits the key
  * field when the key is absent but includes it when present; log.read drops its
@@ -501,9 +499,7 @@ async function runConsoleCases(bridge, recorder) {
     ]);
     const fromArgs = await invoke("console.log", { args: ["e2e", "args", runId] });
     const structured = await invoke("console.log", { message: { nested: runId } });
-    // Nothing in the bridge reads the foobar2000 console back - log.read reads a
-    // different file - so what reached the sink is not assertable here, only that
-    // the call shapes were accepted. The text landing is in the manual checklist.
+    // log.read reads the component log file; e2e-console.mjs checks what reaches the console.
     recorder.assertCase(
         "BI-19 the three console levels accept a message, an args array, or a structure to dump",
         [log, warn, error, fromArgs, structured].every((res) => res?.success === true),

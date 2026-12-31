@@ -18,7 +18,8 @@ export const media = {
      * Navigation, file changes and token eviction invalidate the URL; do not persist it.
      * Requires a trusted HTTP(S) page and a host with WebView2 media routing support.
      * Set an element's crossOrigin to 'anonymous' before assigning src. For fetch,
-     * files larger than 2 MiB require Range; each response contains at most 2 MiB.
+     * files larger than 2 MiB require Range; a range with an end returns at most 2 MiB
+     * per response, one without an end at most 8 MiB. Continue from the received length.
      * Resolves with a success or failure envelope; bridge transport errors may reject.
      * @experimental
      */

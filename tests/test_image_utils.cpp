@@ -7,8 +7,30 @@
 #include <filesystem>
 #include <atomic>
 #include <thread>
+#include <cstring>
 
 namespace {
+
+std::vector<uint8_t> NoiseBitmap(int width, int height) {
+    BITMAPINFOHEADER info{};
+    info.biSize = sizeof(info);
+    info.biWidth = width;
+    info.biHeight = height;
+    info.biPlanes = 1;
+    info.biBitCount = 32;
+    info.biCompression = BI_RGB;
+    info.biSizeImage = static_cast<DWORD>(width * height * 4);
+    BITMAPFILEHEADER file{};
+    file.bfType = 0x4d42;
+    file.bfOffBits = sizeof(file) + sizeof(info);
+    file.bfSize = file.bfOffBits + info.biSizeImage;
+    std::vector<uint8_t> bytes(file.bfSize);
+    std::memcpy(bytes.data(), &file, sizeof(file));
+    std::memcpy(bytes.data() + sizeof(file), &info, sizeof(info));
+    std::mt19937 rng(42);
+    for (size_t i = file.bfOffBits; i < bytes.size(); ++i) bytes[i] = static_cast<uint8_t>(rng());
+    return bytes;
+}
 
 std::vector<uint8_t> ReadAllBytes(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
@@ -65,6 +87,56 @@ std::vector<std::string> CollectJpegMarkers(const std::vector<uint8_t>& data) {
 }
 
 } // namespace
+
+TEST(ImageUtils, TrayThumbnailKeepsAspectRatioAndNeverEnlargesSmallPictures) {
+    constexpr size_t cap = 256 * 1024;
+    const auto large = NoiseBitmap(1000, 500);
+    int w = 0, h = 0;
+    const char* mime = nullptr;
+    for (const int edge : {1, 64, 160, 256}) {
+        const auto thumb = ResizeImageWIC(large.data(), large.size(), edge, w, h, mime, cap);
+        ASSERT_FALSE(thumb.empty());
+        EXPECT_LE(thumb.size(), cap);
+        EXPECT_STREQ(mime, "image/jpeg");
+        EXPECT_EQ(w, edge);
+        EXPECT_EQ(h, std::max(1, edge / 2));
+    }
+    const auto original = NoiseBitmap(120, 120);
+    EXPECT_TRUE(ResizeImageWIC(original.data(), original.size(), 160, w, h, mime, cap).empty());
+    EXPECT_EQ(w, 120);
+    EXPECT_EQ(h, 120);
+}
+
+TEST(ImageUtils, TrayThumbnailBalancesComOnAnInitializedWorker) {
+    std::thread worker([] {
+        ASSERT_EQ(CoInitializeEx(nullptr, COINIT_MULTITHREADED), S_OK);
+        const auto input = NoiseBitmap(128, 128);
+        int w = 0, h = 0;
+        const char* mime = nullptr;
+        EXPECT_FALSE(ResizeImageWIC(input.data(), input.size(), 64, w, h, mime, 256 * 1024).empty());
+        CoUninitialize();
+
+        // 工作线程释放自己的引用后，应能切换到另一种 COM 单元模型
+        ASSERT_EQ(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED), S_OK);
+        CoUninitialize();
+    });
+    worker.join();
+}
+
+TEST(ImageUtils, ReencodeOversizedOriginalOnlyForCallersWithAByteBudget) {
+    constexpr size_t cap = 256 * 1024;
+    const auto input = NoiseBitmap(256, 256);
+    ASSERT_GT(input.size(), cap);
+    int w = 0, h = 0;
+    const char* mime = nullptr;
+    EXPECT_TRUE(ResizeImageWIC(input.data(), input.size(), 256, w, h, mime).empty());
+    const auto thumb = ResizeImageWIC(input.data(), input.size(), 256, w, h, mime, cap);
+    ASSERT_FALSE(thumb.empty());
+    EXPECT_LE(thumb.size(), cap);
+    EXPECT_STREQ(mime, "image/jpeg");
+    EXPECT_EQ(w, 256);
+    EXPECT_EQ(h, 256);
+}
 
 TEST(ImageUtils, ResizeProblematicProgressiveJpegProducesCleanBaselineJpeg) {
     const std::filesystem::path inputPath =

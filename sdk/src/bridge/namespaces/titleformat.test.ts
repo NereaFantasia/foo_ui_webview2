@@ -44,6 +44,41 @@ describe('titleformat namespace — §5.4 fields contract', () => {
         vi.unstubAllGlobals();
     });
 
+    it('sends only paths for arrays, including an empty array', async () => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true, results: [] });
+        vi.stubGlobal('window', { fb2k: native });
+        const { titleformat } = await import('./titleformat.js');
+
+        await titleformat.evalBatch('%title%', ['track.flac|subsong:2']);
+        await titleformat.evalBatch('%title%', []);
+        await titleformat.evalFieldsBatch([], {});
+
+        expect(native.invoke.mock.calls).toStrictEqual([
+            ['titleformat.evalBatch', { pattern: '%title%', paths: ['track.flac|subsong:2'] }],
+            ['titleformat.evalBatch', { pattern: '%title%', paths: [] }],
+            ['titleformat.evalFieldsBatch', { fields: {}, paths: [] }],
+        ]);
+    });
+
+    it('nests a page under list without filling defaults or dropping zeroes', async () => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true, results: [] });
+        vi.stubGlobal('window', { fb2k: native });
+        const { titleformat } = await import('./titleformat.js');
+
+        await titleformat.evalBatch('%title%', { listId: 'a' });
+        await titleformat.evalFieldsBatch({ listId: 'b', offset: 5000, limit: 0 }, { plays: '%play_count%' });
+
+        expect(native.invoke.mock.calls).toStrictEqual([
+            ['titleformat.evalBatch', { pattern: '%title%', list: { listId: 'a' } }],
+            ['titleformat.evalFieldsBatch', {
+                list: { listId: 'b', offset: 5000, limit: 0 },
+                fields: { plays: '%play_count%' },
+            }],
+        ]);
+    });
+
     it('evalFields sends fields as a `{ name: pattern }` map', async () => {
         const native = makeNative();
         native.invoke.mockResolvedValue({

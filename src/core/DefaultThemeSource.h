@@ -93,6 +93,7 @@ std::string PackageFileName(std::string_view version);
 std::string Sha256Hex(std::string_view bytes);
 // 只比较 X.Y.Z 形式的正式版。任一侧不是这种形式，或数字超出 2^53 - 1 时返回 nullopt
 std::optional<int> CompareVersions(std::string_view a, std::string_view b);
+// version 是组件自报的版本号，可以带 -nightly.N 这类后缀，只比较后缀之前的 X.Y.Z。
 // range 只认 ">=X.Y.Z"，写法不对或版本无法比较时返回 false
 bool Satisfies(std::string_view version, std::string_view range);
 // 带补齐的标准 Base64，不合规时返回 nullopt

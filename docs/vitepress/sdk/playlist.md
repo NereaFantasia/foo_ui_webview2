@@ -201,17 +201,17 @@ console.log(r.count);
 
 ## create(name?)
 
-Signature: `fb.playlist.create(name: string, options?: Omit<PlaylistCreateParams, 'name'>): Promise<PlaylistCreateResponse>`
+Signature: `fb.playlist.create(name?: string, options?: Omit<PlaylistCreateParams, 'name'>): Promise<PlaylistCreateResponse>`
 
-Creates a playlist and returns `{ index }`. The SDK requires a name; optional native creation fields may be passed as the second argument.
+Creates an empty playlist and returns its `index` and `guid`. With no name, the host tries `New Playlist`, `New Playlist (2)`, `New Playlist (3)` and so on until it finds an unused name, ignoring case. If you delete `New Playlist (2)`, the next call can reuse it.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | Playlist name |
-| `options` | `Omit<PlaylistCreateParams, 'name'>?` | Optional native creation fields |
+| `name` | `string?` | Omit or pass `undefined` for automatic naming. An empty string or an existing name is used as given. |
+| `options` | `Omit<PlaylistCreateParams, 'name'>?` | Set `position` to insert the playlist at a specific index. By default it goes at the end. |
 
 ```javascript
-const r = await fb.playlist.create('Rock');
+const r = await fb.playlist.create();
 if (r.success === false) throw new Error(r.error);
 console.log(`New playlist index: ${r.index}`);
 ```
@@ -257,16 +257,18 @@ Signature: `fb.playlist.addAsync(index: PlaylistRef, paths: string[]): Promise<P
 
 Signature: `fb.playlist.addSequential(index: PlaylistRef, paths: string[]): Promise<PlaylistAddPathsSequentialResponse>`
 
-Adds paths asynchronously or sequentially. The asynchronous form has operation metadata; the sequential form preserves one-by-one insertion order. The 2048-character path/URL limit also applies.
+[`addAsync`](../api/playlist.md#playlist-addpathsasync) returns a receipt after adding direct URLs, selected subsongs, files and folder contents. Playlist files expand afterwards. Match [`playlist:addComplete`](../api/events.md#playlist-addcomplete) by the receipt's `operationId` and read the number of rows added from the event's `addedCount`.
+
+[`addSequential`](../api/playlist.md#playlist-addpathssequential) preserves the input order across all paths and returns the row of each track added.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `index` | `number` | Playlist index |
-| `paths` | `string[]` | Paths or URLs |
+| `index` | `PlaylistRef` | Playlist index or GUID |
+| `paths` | `string[]` | Files, folders or URLs |
 
 ```javascript
-await fb.playlist.addAsync(0, ['E:\\Music\\*.flac']);
-await fb.playlist.addSequential(0, paths); // Preserve insertion order
+await fb.playlist.addAsync(0, ['E:\\Music\\Album']);
+await fb.playlist.addSequential(0, paths);
 ```
 
 ## addHandles(index, handles)
@@ -465,20 +467,20 @@ if (r.isAutoplaylist) console.log('This is an autoplaylist');
 
 ### createAutoplaylist(name, query, sort?, keepSorted?)
 
-Signature: `fb.playlist.createAutoplaylist(name: string, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistCreateAutoplaylistResponse>`
+Signature: `fb.playlist.createAutoplaylist(name: string | undefined, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistCreateAutoplaylistResponse>`
 
-Creates an autoplaylist and returns `{ index }`. A query that foobar2000 cannot parse gives an empty playlist, and the call still succeeds.
+Creates an autoplaylist and returns its `index`, `guid` and actual `name` along with `playlist` and `query`. A query that foobar2000 cannot parse gives an empty playlist, and the call still succeeds.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `name` | `string` | Playlist name |
+| `name` | `string \| undefined` | Pass `undefined` for the first unused name among `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)` and so on, ignoring case. An empty string or an existing name is used as given. |
 | `query` | `string` | foobar2000 query expression |
 | `sort` | `string?` | Optional Title Formatting sort expression. When set, it overrides a `SORT BY` clause in `query`. For descending order, write `SORT DESCENDING BY` in `query` and omit `sort` |
 | `keepSorted` | `boolean?` | Keep the list sorted; defaults to `false` |
 
 ```javascript
 await fb.playlist.createAutoplaylist(
-    'Recent',
+    undefined,
     '%added% DURING LAST 2 WEEKS',
     '%added%',
     true
@@ -501,13 +503,22 @@ Reads autoplaylist metadata and editor capability without opening UI. Every succ
 
 `available` does not guarantee a dialog window will open. `unknown` permits an invocation attempt but cannot predict the result. An internal exception during provider query fails with `OPERATION_FAILED` rather than being classified as `unavailable`.
 
-`source: 'sdk'` identifies an autoplaylist-manager client, including third-party clients. `source: 'dui'` means a lock recognized by the existing `Auto` name rule; it identifies neither the current UI mode nor editor support. Its `keepSorted: false` is a placeholder because the lock's setting cannot be read. Ordinary playlists report `isAutoplaylist: false` without `source` or `keepSorted`.
+Use `provider` from either `getAutoplaylistInfo` or `getAutoplaylistQuery` to choose the editing method. Ordinary playlists report `isAutoplaylist: false` and omit `provider`, `source` and `keepSorted`.
+
+| `provider` | `source` | Rules |
+| --- | --- | --- |
+| `builtin` | `sdk` | Read with `getAutoplaylistQuery` and edit with `setAutoplaylistQuery`. |
+| `managed` | `sdk` | Read with `getAutoplaylistConfig` and edit with `setAutoplaylistConfig`. |
+| `external` | `sdk` | Another or unidentified client owns the rules. Check native editor availability. |
+| `lock` | `dui` | The lock's rules are unreadable. `keepSorted: false` is a placeholder. |
+
+`source: 'dui'` means the playlist has no manager client and the lock name contains `Auto`. The name can match unrelated locks. It cannot tell you whether the Default UI created the playlist.
 
 ```javascript
 const info = await fb.playlist.getAutoplaylistInfo(0);
 if (info.success === false) throw new Error(info.error);
 if (info.isAutoplaylist) {
-    console.log(info.source, info.keepSorted);
+    console.log(info.provider, info.source, info.keepSorted);
 }
 ```
 
@@ -515,11 +526,50 @@ if (info.isAutoplaylist) {
 
 Signature: `fb.playlist.getAutoplaylistQuery(index: PlaylistRef): Promise<PlaylistGetAutoplaylistQueryResponse>`
 
-Reads autoplaylist configuration, returning both `query` and `sort`. For playlists managed by foobar2000's built-in query/sort client, both values reflect current client parameters re-read on every call; `sort` returns an empty string when unsorted. For third-party providers, component-managed autoplaylists (retrieved via `getAutoplaylistConfig()`), or unparseable configurations, both fields return `null` with explanatory details in `note`. Legacy hosts may omit the `sort` field entirely, so verify `query` before accessing `sort`. The `source` and unreadable `keepSorted` rules apply as described above; this method excludes editor capability fields, which should be queried via `getAutoplaylistInfo()`.
+Read the current `query` and `sort` from a built-in autoplaylist. Sorting embedded in the query stays in `query`. With no independent sort, `sort` is an empty string. Other providers and unreadable configurations return `null` for both fields and explain why in `note`. Older hosts may omit `sort`. Check both values before editing. Use `getAutoplaylistInfo` for editor availability.
 
 ```javascript
 const res = await fb.playlist.getAutoplaylistQuery(0);
 ```
+
+### setAutoplaylistQuery(playlist, options)
+
+Signature: `fb.playlist.setAutoplaylistQuery(playlist: PlaylistRef, options: Omit<PlaylistSetAutoplaylistQueryParams, 'playlist' | 'playlistGuid'>): Promise<PlaylistSetAutoplaylistQueryResponse>`
+
+Update a built-in autoplaylist using the exact texts from `getAutoplaylistQuery`. A mismatch returns `STALE_TARGET` with the current rules in `details.current`. The host compares text, so it cannot detect an edit that restored the original text.
+
+| Option | Type | Meaning |
+| --- | --- | --- |
+| `expectedQuery` | `string` | Required. The previous query, including any sort clause. |
+| `expectedSort` | `string` | Required. The previous independent sort, including an empty string. |
+| `query` | `string` | New query. For descending order, include `SORT DESCENDING BY <pattern>` and set `sort` to `''`. |
+| `sort` | `string` | Independent Title Formatting expression. Pass `''` to clear it. An explicit query sort conflicts with a nonempty `sort`. |
+| `keepSorted` | `boolean` | Set to `true` to keep tracks sorted and prevent manual reordering. |
+
+Supply at least one change. Omitted fields keep their values. A valid query can match no tracks. To preview the count, read `total` from `fb.library.query(query, undefined, 0)`. With a sort clause, use `fb.library.search(query, 0)` as in this example, which skips empty results.
+
+```javascript
+const before = await fb.playlist.getAutoplaylistQuery(0);
+if (before.success && before.provider === 'builtin' &&
+    typeof before.query === 'string' && typeof before.sort === 'string') {
+    const query = '%genre% IS Rock SORT DESCENDING BY %date%';
+    const preview = await fb.library.search(query, 0);
+    if (preview.success && preview.total > 0) {
+        const saved = await fb.playlist.setAutoplaylistQuery(before.playlistGuid, {
+            expectedQuery: before.query,
+            expectedSort: before.sort,
+            query,
+            sort: '',
+            keepSorted: true,
+        });
+        if (saved.success === false) console.error(saved.code, saved.details);
+    }
+}
+```
+
+Success confirms the rules. Tracks rebuild asynchronously. Call `getTracks` again or listen for `playlist:itemsAdded`, `playlist:itemsRemoved`, `playlist:itemsReordered` and `playlist:itemsReplaced`.
+
+To restore the previous rules, call `setAutoplaylistQuery` with `saved.query` and `saved.sort` as the expected texts and the previous `query`, `sort` and `keepSorted` from `before` as the new values.
 
 ### showAutoplaylistUI(playlist)
 
@@ -618,7 +668,7 @@ Use actual `playlist:itemsAdded`, `playlist:itemsRemoved`, `playlist:itemsReorde
 
 Signature: `fb.playlist.convertToAutoplaylist(index: PlaylistRef, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistConvertToAutoplaylistResponse>`
 
-Converts a normal playlist to an autoplaylist. Parameters mirror `createAutoplaylist()` plus the playlist index.
+Converts an existing playlist to an autoplaylist and keeps its name. Pass the playlist index or GUID followed by the query and optional sort settings.
 
 ```javascript
 await fb.playlist.convertToAutoplaylist(0, '%rating% GREATER 3', '%rating%', true);
@@ -754,9 +804,11 @@ const { count } = res;
 
 ## createManagedAutoplaylist(name, query, sort?, keepSorted?)
 
-Signature: `fb.playlist.createManagedAutoplaylist(name: string, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistCreateManagedAutoplaylistResponse>`
+Signature: `fb.playlist.createManagedAutoplaylist(name: string | undefined, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistCreateManagedAutoplaylistResponse>`
 
-Creates an autoplaylist whose rules this component owns and exposes for editing. It **requires foo_ui_webview2 to remain installed**. Existing `createAutoplaylist` and `convertToAutoplaylist` still use foobar2000's provider; their rules cannot be read with the new configuration methods.
+Create an autoplaylist whose rules this component manages. It **requires foo_ui_webview2 to remain installed**. For built-in playlists created with `createAutoplaylist` or `convertToAutoplaylist`, use `getAutoplaylistQuery` and `setAutoplaylistQuery`.
+
+Pass `undefined` for `name` to use the same `New Autoplaylist`, `New Autoplaylist (2)`, … sequence as `createAutoplaylist`. Both methods check names against all playlists.
 
 ```javascript
 const created = await fb.playlist.createManagedAutoplaylist(
@@ -770,7 +822,7 @@ console.log(created.playlistGuid, created.revision);
 
 Signature: `fb.playlist.getAutoplaylistConfig(playlist: PlaylistRef): Promise<PlaylistGetAutoplaylistConfigResponse>`
 
-Reads the provider's original query, independent sort, current keep-sorted flag and opaque configuration revision. Pass a playlist GUID to keep addressing the same playlist after reordering. `getAutoplaylistInfo().configAvailability` tells a theme whether it can offer its own configuration form; native editor availability is a separate capability. Other providers return `NOT_SUPPORTED`; for a list driven by the built-in query/sort client, `getAutoplaylistQuery` reads its query and sort.
+Read the managed provider's original query, independent sort, keep-sorted flag and configuration revision. Pass a GUID to address the same playlist after reordering. `getAutoplaylistInfo().configAvailability` reports support for the managed configuration methods. Other providers return `NOT_SUPPORTED` here. For `provider: 'builtin'`, use `getAutoplaylistQuery` and `setAutoplaylistQuery`.
 
 ## setAutoplaylistConfig(playlist, options)
 

@@ -1,14 +1,8 @@
 /**
- * CanonicalHandle.h - "先规范化路径、再建 metadb handle" 的调用契约（SDK-free）
+ * CanonicalHandle.h - 媒体库路径候选与未命中时的规范化规则
  *
- * metadb::handle_create 不做路径规范化，SDK 的约定是调用方自己做
- * （metadb.cpp 的 handle_create_replace_path 先 g_get_canonical_path 再转
- * canonical 版本）。跳过这一步的站点会与经 process_locations 解析出的同一
- * 文件产生两种 metadb 身份，去重与存在性判定随之失效。
- *
- * 本头只放不依赖 SDK 的模板，供单测用 fake 证明契约；生产代码用
- * SubsongUtils::CreateCanonicalHandle 与 SubsongUtils::CreateTrackHandle
- * （注入真实 SDK 调用）。
+ * metadb::handle_create 按传入的路径和子曲目序号确定身份。候选命中媒体库时，
+ * 该身份就是媒体库持有的身份。未命中时仍须规范化，以免同一文件产生不同的身份
  */
 #pragma once
 #include <cstdint>
@@ -18,6 +12,20 @@
 #include "utils/SubsongPath.h"
 
 namespace fb2k_paths {
+
+    // 输入已拆掉子曲目后缀。便携版的相对路径由核心决定，不能从盘符路径推算
+    inline std::string StoredPathCandidate(std::string_view path) {
+        if (path.find("://") != std::string_view::npos) return std::string(path);
+
+        const bool drive = path.size() >= 3 && path[1] == ':' && path[2] == '\\' &&
+                           ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'));
+        if (!drive) {
+            if (!path.starts_with(R"(\\)") || path.starts_with(R"(\\?\)") || path.starts_with(R"(\\.\)")) return {};
+            const auto sep = path.find('\\', 2);
+            if (sep == std::string_view::npos || sep == 2 || sep + 1 >= path.size() || path[sep + 1] == '\\') return {};
+        }
+        return std::string("file://").append(path);
+    }
 
     // canonicalize: (const char* path) -> std::string
     // handleCreate: (const char* canonicalPath, uint32_t subsong) -> R

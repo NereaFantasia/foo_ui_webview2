@@ -12,6 +12,7 @@
 #include "api/CallerContext.h"
 #include "api/ErrorEnvelope.h"
 #include "api/EventEmit.h"
+#include "api/FileMovePaths.h"
 #include "api/MediaReadQueue.h"
 #include "api/TypedApi.h"
 #include "api/generated/FileSchema.h"
@@ -29,6 +30,9 @@
 #include <sstream>
 #include <filesystem>
 #include <format>
+#include <iterator>
+#include <map>
+#include <set>
 #include <string_view>
 #include <system_error>
 #include <variant>
@@ -568,6 +572,12 @@ namespace {
     //==========================================================================
     // file.move - Move file or directory
     //==========================================================================
+    using file_moves::FileMoves;
+    class FileOpAbortToken;
+    FileMoves CollectFileMoves(const std::wstring& source, const std::wstring& destination,
+                               const FileOpAbortToken* token = nullptr) noexcept;
+    void NotifyFilesMoved(const FileMoves& moves) noexcept;
+
     api::Result<fileapi::MoveResult> FileMove(const fileapi::MoveParams& p) {
         try {
             std::wstring srcPath = ExpandPathVariables(p.source);
@@ -579,7 +589,9 @@ namespace {
                 return api::Fail("Source does not exist", ApiErrorCode::NOT_FOUND);
             }
 
+            const auto moves = CollectFileMoves(srcPath, destPath);
             fs::rename(srcPath, destPath);
+            NotifyFilesMoved(moves);
 
             fileapi::MoveResult result;
             result.source = p.source;
@@ -630,9 +642,7 @@ namespace {
             // 被放行的用户文件夹本身改名后落在它的上一级目录。对话框授权同样适用于新位置
             auto& security = PathSecurity::Instance();
             std::wstring pathError;
-            if (!security.ValidateFileWriteAccess(dest.wstring(), pathError) &&
-                !security.IsGranted(caller.callerHwnd, caller.origin, dest.wstring(),
-                                    PathSecurity::GrantNeed::Write)) {
+            if (!security.ValidateFileWriteForPage(dest.wstring(), caller.callerHwnd, caller.origin, pathError)) {
                 return api::Fail(WideToUtf8(pathError), ApiErrorCode::PERMISSION_DENIED);
             }
 
@@ -640,7 +650,9 @@ namespace {
                 return api::Fail("A file with the new name already exists", ApiErrorCode::OPERATION_FAILED);
             }
 
+            const auto moves = CollectFileMoves(src.native(), dest.native());
             fs::rename(src, dest);
+            NotifyFilesMoved(moves);
 
             fileapi::RenameResult result;
             result.oldPath = p.path;
@@ -770,6 +782,7 @@ namespace {
         std::string destination;       // delete 分支为空, 不进 payload
         FileOpStatus status = FileOpStatus::Ok;
         const char* reason = nullptr;  // nullptr = 不带 reason 字段
+        FileMoves moves;               // 原生路径，可能与回显的目标目录不同
     };
 
     struct FileOpTally {
@@ -975,18 +988,122 @@ namespace {
 
     bool FileOpShuttingDown() { return g_fileOpShuttingDown.load(); }
 
+    // 移动后源目录已不存在，必须事先记下每个文件的位置。
+    // 列表按字符串匹配旧路径，正斜杠和多余的分隔符要先统一
+    FileMoves CollectFileMoves(const std::wstring& source, const std::wstring& destination,
+                               const FileOpAbortToken* token) noexcept {
+        try {
+            const fs::path from = fs::path(source).lexically_normal();
+            const fs::path to = fs::path(destination).lexically_normal();
+            std::error_code ec;
+            const auto status = fs::status(from, ec);
+            if (fs::is_regular_file(status)) return {{from, to}};
+            if (!fs::is_directory(status)) return {};
+
+            std::vector<fs::path> files;
+            const auto options = fs::directory_options::skip_permission_denied;
+            for (fs::recursive_directory_iterator it(from, options, ec), end;
+                 !ec && it != end; it.increment(ec)) {
+                if (token && token->is_aborting()) return {};
+                std::error_code entryError;
+                if (it->is_regular_file(entryError)) files.push_back(it->path());
+            }
+            return file_moves::MapDirectoryMoves(from, to, std::move(files));
+        } catch (...) {
+            // 通知所需的清单收集失败不影响文件操作
+            return {};
+        }
+    }
+
+    // SDK 替换行时只沿用子曲目号，新 handle 没有旧路径缓存的标题等信息
+    // 只接收本次移动引起的替换，同一曲目在多张列表中出现也只传递一次
+    class MovedTrackInfo final : public playlist_callback_impl_base {
+    public:
+        MovedTrackInfo(const pfc::string_list_impl& from, const pfc::string_list_impl& to)
+            : playlist_callback_impl_base(flag_on_items_replaced) {
+            for (size_t i = 0; i < from.get_count(); ++i) destinations_.emplace(from[i], to[i]);
+        }
+
+        void on_items_replaced(t_size, const bit_array&,
+                               const pfc::list_base_const_t<t_on_items_replaced_entry>& entries) noexcept override {
+            try {
+                for (size_t i = 0; i < entries.get_count(); ++i) {
+                    const auto entry = entries[i];
+                    if (entry.m_old.is_empty() || entry.m_new.is_empty()) continue;
+                    const auto target = destinations_.find(entry.m_old->get_path());
+                    if (target == destinations_.end() ||
+                        metadb::path_compare(target->second, entry.m_new->get_path()) != 0 ||
+                        entry.m_old->get_subsong_index() != entry.m_new->get_subsong_index() ||
+                        !seen_.insert(entry.m_new).second) continue;
+
+                    metadb_info_container::ptr info, browse;
+                    entry.m_old->get_browse_info_ref(info, browse);
+                    if (info.is_empty() && browse.is_empty()) continue;
+                    if (hints_.is_empty()) hints_ = metadb_hint_list_v3::create();
+                    if (info.is_valid()) hints_->add_hint_forced_v3(entry.m_new, info, false);
+                    if (browse.is_valid()) hints_->add_hint_browse_v3(entry.m_new, browse);
+                }
+            } catch (...) {
+                // 缓存更新失败不能中断宿主替换其余列表行
+            }
+        }
+
+        void Apply() {
+            if (hints_.is_empty()) return;
+            // on_done 会触发数据库和播放列表回调，须等替换完成再提交
+            set_callback_flags(0);
+            hints_->on_done();
+        }
+
+    private:
+        struct PathLess {
+            bool operator()(const char* a, const char* b) const { return metadb::path_compare(a, b) < 0; }
+        };
+        std::map<const char*, const char*, PathLess> destinations_;
+        std::set<metadb_handle_ptr> seen_;
+        metadb_hint_list_v3::ptr hints_;
+    };
+
+    // 仅在主线程调用。SDK 按列表行的原始路径匹配，便携版同卷路径可能是 file-relative://
+    void NotifyFilesMoved(const FileMoves& moves) noexcept {
+        if (moves.empty() || FileOpShuttingDown()) return;
+        try {
+            pfc::string_list_impl from, to;
+            for (const auto& [source, destination] : moves) {
+                pfc::string8 oldPath, newPath;
+                try {
+                    filesystem::g_get_canonical_path(WideToUtf8(source.native()).c_str(), oldPath);
+                    filesystem::g_get_canonical_path(WideToUtf8(destination.native()).c_str(), newPath);
+                } catch (...) {
+                    continue;
+                }
+                if (oldPath.is_empty() || newPath.is_empty() || oldPath == newPath) continue;
+                from.add_item(oldPath.c_str());
+                to.add_item(newPath.c_str());
+            }
+            if (!from.get_count()) return;
+            MovedTrackInfo tracks(from, to);
+            file_operation_callback::g_on_files_moved(from, to);
+            tracks.Apply();
+        } catch (...) {
+            // 文件已经移动，通知失败不能改变操作结果或阻断进度事件
+        }
+    }
+
     //==========================================================================
     // 事件发射
     //==========================================================================
 
     // 每次发射都必须包 fb2k::inMainThread: EmitEvent 最终落到 WebView2 COM
     // 对象 (STA / UI 线程绑定), 从 worker 直接调是跨 apartment 调用。
-    void EmitFileOpProgress(const json& callerSeed, fileapi::OpProgressPayload payload) noexcept {
+    void EmitFileOpProgress(const json& callerSeed, fileapi::OpProgressPayload payload,
+                            FileMoves moves) noexcept {
         if (FileOpShuttingDown()) {
             return;
         }
         try {
-            fb2k::inMainThread([callerSeed, payload = std::move(payload)]() noexcept {
+            fb2k::inMainThread([callerSeed, payload = std::move(payload), moves = std::move(moves)]() noexcept {
+                NotifyFilesMoved(moves);
                 try {
                     auto caller = CallerContext::FromParams(callerSeed);
                     api::emit::EmitTo<fileapi::events::OpProgress>(caller, payload);
@@ -1196,6 +1313,11 @@ namespace {
             ApplyReason(out, reason);
             return out;
         }
+        out.moves = CollectFileMoves(item.source, target, &token);
+        if (token.is_aborting()) {
+            ApplyReason(out, kReasonCancelled);
+            return out;
+        }
         const DWORD flags = overwrite ? static_cast<DWORD>(MOVEFILE_REPLACE_EXISTING) : 0u;
         if (MoveFileExW(item.source.c_str(), target.c_str(), flags)) {
             ApplyReason(out, nullptr);
@@ -1359,8 +1481,17 @@ namespace {
             scheduler_.Start(FileOpNowMillis());
         }
 
-        void Add(const FileOpItemResult& result) {
+        void Add(FileOpItemResult result) {
             pending_.push_back(FileOpResultItemOf(result));
+            if (result.status == FileOpStatus::Ok && !result.moves.empty()) {
+                try {
+                    pendingMoves_.insert(pendingMoves_.end(),
+                                         std::make_move_iterator(result.moves.begin()),
+                                         std::make_move_iterator(result.moves.end()));
+                } catch (...) {
+                    // 通知清单分配失败时仍按原结果上报本批
+                }
+            }
             ++done_;
             const int64_t now = FileOpNowMillis();
             if (scheduler_.ShouldFlush(pending_.size(), now)) {
@@ -1378,14 +1509,17 @@ namespace {
             EmitFileOpProgress(request_.callerSeed,
                                BuildFileOpProgressPayload(request_.operationId,
                                                           FileOpKindName(request_.kind), done_,
-                                                          request_.items.size(), std::move(pending_)));
+                                                          request_.items.size(), std::move(pending_)),
+                               std::move(pendingMoves_));
             pending_.clear();
+            pendingMoves_.clear();
         }
 
     private:
         const FileOpRequest& request_;
         fb2k_api::BatchEmitScheduler scheduler_;
         std::vector<fileapi::FileOpResultItem> pending_;
+        FileMoves pendingMoves_;
         size_t done_ = 0;
     };
 
@@ -1428,7 +1562,7 @@ namespace {
                 out = RunOneItem(request, item, *token);
             }
             TallyResult(tally, out);
-            emitter.Add(out);
+            emitter.Add(std::move(out));
         }
     }
 
@@ -1755,7 +1889,7 @@ namespace {
     // file.read、exists、list、getInfo 连同路径校验在这条队列上执行。放在主线程上时，
     // 离线 NAS 或断开的映射盘一次就让整个 foobar2000 卡二十多秒。
     // ponytail: 单线程 FIFO，一个慢路径会让排在后面的这几个调用跟着等；真成问题再给它加并发。
-    void RunOnFileRead(std::function<void()> work) {
+    void RunOnFileRead(std::function<void()> work, std::vector<std::string>&& /*paths*/) {
         static api::MediaReadQueue queue;
         queue.Add(std::move(work));
     }
@@ -1788,10 +1922,8 @@ void RegisterFileApi() {
     
     // file.write - Write content to file
     //
-    // 以下六个写端点在声明里用 FileWrite 而非 MediaWrite: 它们操作的是任意文件,
-    // 不是媒体上下文中的文件, "非系统盘直通"这一通用文件写策略不应混进媒体写入语义。
-    // 目标态是归入 Write (profile/temp) 严格写白名单; 那会拒绝非系统盘任意路径的写入,
-    // 属破坏性变更, 须单独决策。
+    // 新文件还没有媒体库或播放列表记录。FileWrite 允许在用户目录和非系统卷创建它们，
+    // 编辑现有音频文件的标签也遵循相同的路径规则
     api::RegisterApi("file.write", FileWrite);
     
     // file.exists - Check if file/directory exists

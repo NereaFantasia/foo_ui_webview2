@@ -45,6 +45,7 @@ struct PathSecuritySpec {
     // 嵌套模式: 元素也可以直接是路径字符串（handles[] 收 "path" 或 { path, subsong }）；
     // 既不是字符串、也不带字符串 nestedKey 的元素不带路径，不校验，交给 handler 计入无效项
     bool stringElements = false;
+    std::string validationReason;  // 形状或路径校验失败时，方法约定的 details.reason
 };
 
 // 路径校验结果
@@ -93,6 +94,9 @@ public:
     void SendError(std::string message, const char* errorCode = "",
                    std::string method = "") const;
 
+    // 在主线程为长时间读取启用等待通知。完成和取消都必须回包，页面才会停止等待
+    void KeepPageWaiting() const;
+
 private:
     friend class BridgeCore;
 
@@ -106,6 +110,7 @@ private:
         std::string method;
         std::string pathArgument;
         std::chrono::steady_clock::time_point dispatchedAt{};
+        UINT_PTR pendingTimer = 0;  // 仅在主线程读写
     };
 
     DeferredResponder(BridgeCore* bridge, std::string id, WebViewHost* target);
@@ -125,8 +130,8 @@ private:
 // Deferred API handler：不返回结果，通过 responder 回包（可跨线程、可延迟）
 using DeferredApiHandler = std::function<void(const json& params, DeferredResponder responder)>;
 
-// 把一段工作交给某条后台队列执行。注册 deferred 方法时给了它，路径校验就连同 handler 一起离开主线程。
-using BackgroundRunner = void (*)(std::function<void()> work);
+// 路径值供队列区分普通读取与慢速读取，此时尚未校验
+using BackgroundRunner = void (*)(std::function<void()> work, std::vector<std::string>&& paths);
 
 // ============================================
 // Bridge Core - C++ <-> JavaScript communication
@@ -210,7 +215,7 @@ private:
     // 注册延迟响应 API：handler 收 responder 而非返回 json，回包时机由 handler 决定。
     // 与 RegisterApi 分表存放（互不覆盖），但在 HasApi / GetRegisteredApiNames /
     // UnregisterApi 三个查询面与同步注册等价可见 —— 见实现处注释。
-    // runOn 为空时路径校验在主线程进行；给了就在 runOn 的队列上校验并调用 handler。
+    // 有 runOn 且本次传入了路径参数时，在该队列上校验并调用 handler
     void RegisterApiDeferred(const std::string& method, DeferredApiHandler handler,
                              std::vector<PathSecuritySpec> specs, BackgroundRunner runOn = nullptr);
 
@@ -233,13 +238,16 @@ private:
                                         const std::string& pathArgument,
                                         const DeferredResponder& responder);
 
-    // 同步 handler 跑消息循环（模态对话框、菜单）时，计时器定期通知页面这次调用仍在等待，
-    // 页面据此重置 invoke 的 30 秒超时。键是计时器 id，只在主线程读写
+    // 模态对话框、菜单与主动请求等待的延迟调用共用计时器，页面收到通知后重置 30 秒超时
+    friend class DeferredResponder;
     struct PendingCall {
         std::string id;
         WebViewHost* target = nullptr;
+        std::function<bool()> isCurrentDocument;
     };
     std::unordered_map<UINT_PTR, PendingCall> pendingCalls_;
+    static UINT_PTR StartPendingNotices(PendingCall call);
+    static void StopPendingNotices(UINT_PTR timer);
     static void CALLBACK OnPendingTimer(HWND hwnd, UINT message, UINT_PTR timerId, DWORD time);
     void SendPending(const std::string& id, WebViewHost* target);
 

@@ -144,7 +144,7 @@ Signature: `fb.metadata.writeBatch(items: MetadataWriteBatchItem[]): Promise<Met
 | --- | --- | --- | --- |
 | `items` | `MetadataWriteBatchItem[]` | Yes | Per-track tag updates: `path`, `tags`, and an optional `cueIndex` |
 
-Invokes `metadata.writeBatch` and returns `successCount`, `failCount`, and per-path `errors`. When any entry fails, the call resolves as a failure envelope that still carries all three, and the other entries are dispatched all the same. It does not call either artwork endpoint.
+The host checks each `path` under the same [FileWrite](../reference/permissions.md#filewrite) rules as `write()`. A refused path stops the batch with `PERMISSION_DENIED` before any writes are queued. Once all paths pass, the host submits each tag edit and returns `successCount`, `failCount`, and per-path `errors`. This method leaves artwork unchanged.
 
 Tag values follow the same rules as `write()`. An invalid array prevents all tag changes for that entry, while valid entries are still queued; the batch failure uses `OPERATION_FAILED` and lists the affected paths in `errors`.
 
@@ -161,15 +161,20 @@ Signature: `fb.metadata.setBrowseInfo(tracks: BrowseInfoEntry[]): Promise<Metada
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `tracks` | `BrowseInfoEntry[]` | Yes | Per-track `path`, `fields` and an optional `duration` in seconds |
+| `tracks` | `BrowseInfoEntry[]` | Yes | Per-track `path`, `fields` and the optional `duration` (seconds) and `artworkUrl` |
 
-Invokes [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo). foobar2000 uses the fields wherever the files' own tags leave a field empty, including its own views and title formatting; rows returned by host methods such as `queue.get` do not include them. Pass all tracks in one call.
+Invokes [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo). foobar2000 uses the fields wherever the files' own tags leave a field empty: in its own views, title formatting, its Windows media controls and the rows of host methods such as `queue.get`. `artworkUrl` gives the front cover, which the host downloads when a picture is read. Pass all tracks in one call, before queueing them.
 
 For tracks served by a web service, set the fields first and queue each URL with a `|subsong:0` suffix, so foobar2000 adds it without requesting it from the server:
 
 ```javascript
 const tracks = [
-	{ path: 'http://127.0.0.1:3000/stream/1.mp3', fields: { title: 'Song', artist: 'Artist' }, duration: 215 },
+	{
+		path: 'http://127.0.0.1:3000/stream/1.mp3',
+		fields: { title: 'Song', artist: 'Artist', album: 'Album' },
+		duration: 215,
+		artworkUrl: 'https://img.example.com/album-1.jpg',
+	},
 ];
 await fb.metadata.setBrowseInfo(tracks);
 await fb.queue.insertNext(tracks.map(track => `${track.path}|subsong:0`), 0);

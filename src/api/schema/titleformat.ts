@@ -9,8 +9,8 @@ export interface Api {
   eval(params: EvalParams): EvalResult;
 
   /**
-   * Evaluate one pattern against many tracks. The pattern is compiled once.
-   * @zh 批量对多首曲目求值同一个 Titleformat 表达式（表达式在底层仅编译一次）
+   * Compile one pattern once and evaluate it for each track. Supply exactly one of `paths` and `list`.
+   * @zh 只编译一次表达式，逐曲求值。`paths` 和 `list` 必须且只能传入一个
    */
   evalBatch(params: EvalBatchParams): EvalBatchResult;
 
@@ -24,8 +24,9 @@ export interface Api {
   evalFields(params: EvalFieldsParams): EvalFieldsResult;
 
   /**
-   * Evaluate several named patterns against many tracks. The merged pattern is compiled once.
-   * @zh 批量对多首曲目求值多个具名 Titleformat 表达式（合并后的表达式仅编译一次）
+   * Compile the named patterns together and evaluate them for each track. Supply exactly one of
+   * `paths` and `list`. An empty `fields` map returns no rows after the host checks the source.
+   * @zh 将各具名表达式合并编译一次，逐曲求值。`paths` 和 `list` 必须且只能传入一个。`fields` 为空时，宿主校验曲目来源后返回零行
    */
   evalFieldsBatch(params: EvalFieldsBatchParams): EvalFieldsBatchResult;
 
@@ -85,16 +86,49 @@ interface EvalResult {
 
 // ---- evalBatch ----
 
+/**
+ * A page of a list created by the calling document. The host uses cached track information only.
+ * @zh 当前文档创建的列表中的一页。宿主只使用缓存的曲目信息
+ */
+interface TitleformatListPage {
+  /**
+   * List ID returned by `library.createList`. A released list or one owned by another document
+   * fails with `NOT_FOUND` and `details.param` set to `listId`.
+   * @zh `library.createList` 返回的列表标识。列表已失效或属于其他文档时返回 `NOT_FOUND`，`details.param` 为 `listId`
+   */
+  listId: string;
+  /**
+   * Number of tracks to skip. Starting at or past the end returns an empty page.
+   * @zh 跳过的曲目数。起点达到或超过列表长度时返回空页
+   * @default 0
+   * @minimum 0
+   */
+  offset?: Int;
+  /**
+   * Maximum number of rows to return. Zero returns an empty page.
+   * @zh 本页最多返回的行数。传入 0 时返回空页
+   * @default 100
+   * @minimum 0
+   * @maximum 5000
+   */
+  limit?: Int;
+}
+
 interface EvalBatchParams {
   /**
    * Paths of the tracks to evaluate against; a `|subsong:N` suffix selects a subsong.
    * @zh 待求值的曲目路径列表（支持 |subsong:N 后缀指定子曲目）
    * @security MediaRead
    */
-  paths: string[];
+  paths?: string[];
   /**
-   * Title formatting pattern applied to every path.
-   * @zh 应用于列表中每个路径的 Titleformat 表达式
+   * Evaluate a page of a host-held list using only cached track information.
+   * @zh 按宿主列表分页求值，只使用缓存的曲目信息
+   */
+  list?: TitleformatListPage;
+  /**
+   * Title formatting pattern applied to every track.
+   * @zh 应用于每首曲目的 Titleformat 表达式
    * @minLength 1
    */
   pattern: string;
@@ -107,8 +141,8 @@ interface EvalBatchResult {
    */
   pattern: string;
   /**
-   * Number of paths received.
-   * @zh 传入待求值的曲目路径总数
+   * Number of rows returned, including failed rows. For a list this counts only the current page.
+   * @zh 返回的行数，包含失败的行。按列表求值时只计当前页
    */
   total: Int;
   /**
@@ -122,16 +156,16 @@ interface EvalBatchResult {
    */
   errorCount: Int;
   /**
-   * One row per path, in request order.
-   * @zh 逐路径求值结果列表（保持与请求路径列表相同的顺序）
+   * Rows in path or list order. Row `i` of a page corresponds to list position `offset + i`.
+   * @zh 结果按路径或列表顺序排列。当前页第 `i` 行对应列表位置 `offset + i`
    */
   results: EvalBatchRow[];
 }
 
 interface EvalBatchRow {
   /**
-   * The path of this row.
-   * @zh 当前行对应的曲目路径
+   * The input path, or the stored path with a `|subsong:N` suffix for nonzero subsongs in a list.
+   * @zh 传入的路径。按列表求值时返回存储路径，子曲目序号非零时附加 `|subsong:N`
    */
   path: string;
   /**
@@ -145,8 +179,8 @@ interface EvalBatchRow {
    */
   result?: string;
   /**
-   * Same meaning as in `titleformat.eval`; present when `success` is `true`.
-   * @zh 曲目元数据是否可用（语义同 titleformat.eval；仅在 success 为 true 时提供）
+   * Present on success. As in `titleformat.eval` for paths. For lists, `false` when cached information is missing or incomplete.
+   * @zh 成功时提供。按路径求值时含义同 `titleformat.eval`。按列表求值时，缓存信息缺失或不完整则为 `false`
    */
   infoAvailable?: boolean;
   /**
@@ -206,7 +240,12 @@ interface EvalFieldsBatchParams {
    * @zh 待求值的曲目路径列表（支持 |subsong:N 后缀指定子曲目）
    * @security MediaRead
    */
-  paths: string[];
+  paths?: string[];
+  /**
+   * Evaluate a page of a host-held list using only cached track information.
+   * @zh 按宿主列表分页求值，只使用缓存的曲目信息
+   */
+  list?: TitleformatListPage;
   /**
    * Map from output key to title formatting pattern. An empty pattern produces an empty string for its key.
    * @zh 各输出字段对应的 Titleformat 表达式。空表达式对应的字段值为空字符串
@@ -216,8 +255,8 @@ interface EvalFieldsBatchParams {
 
 interface EvalFieldsBatchResult {
   /**
-   * Number of paths received, or 0 when `fields` is empty.
-   * @zh 传入待求值的曲目路径总数（fields 为空时固定为 0）
+   * Number of rows returned, including failed rows. For a list this counts only the current page.
+   * @zh 返回的行数，包含失败的行。按列表求值时只计当前页
    */
   total: Int;
   /**
@@ -231,16 +270,16 @@ interface EvalFieldsBatchResult {
    */
   errorCount: Int;
   /**
-   * One row per path, in request order.
-   * @zh 逐路径批量求值结果列表（保持与请求路径列表相同的顺序）
+   * Rows in path or list order. Row `i` of a page corresponds to list position `offset + i`.
+   * @zh 结果按路径或列表顺序排列。当前页第 `i` 行对应列表位置 `offset + i`
    */
   results: (EvalFieldsBatchRow & Record<string, RowFieldText>)[];
 }
 
 interface EvalFieldsBatchRow {
   /**
-   * The path of this row.
-   * @zh 当前行对应的曲目路径
+   * The input path, or the stored path with a `|subsong:N` suffix for nonzero subsongs in a list.
+   * @zh 传入的路径。按列表求值时返回存储路径，子曲目序号非零时附加 `|subsong:N`
    */
   path: string;
   /**
@@ -249,8 +288,8 @@ interface EvalFieldsBatchRow {
    */
   success: boolean;
   /**
-   * Same meaning as in `titleformat.evalFields`; present when `success` is `true`.
-   * @zh 曲目元数据是否可用（语义同 titleformat.evalFields；仅在 success 为 true 时提供）
+   * Present on success. As in `titleformat.evalFields` for paths. For lists, `false` when cached information is missing or incomplete.
+   * @zh 成功时提供。按路径求值时含义同 `titleformat.evalFields`。按列表求值时，缓存信息缺失或不完整则为 `false`
    */
   infoAvailable?: boolean;
   /**

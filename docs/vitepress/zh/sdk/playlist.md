@@ -204,16 +204,17 @@ console.log(r.count);
 
 ## create(name?)
 
-签名：`fb.playlist.create(name: string, options?: Omit<PlaylistCreateParams, 'name'>): Promise<PlaylistCreateResponse>`
+签名：`fb.playlist.create(name?: string, options?: Omit<PlaylistCreateParams, 'name'>): Promise<PlaylistCreateResponse>`
 
-创建新播放列表。返回 `{success, index}`。
+新建空播放列表，成功时返回 `index` 和 `guid`。省略名称时，宿主依次尝试 `New Playlist`、`New Playlist (2)`、`New Playlist (3)` 等，取第一个未使用的名称，比较时不区分大小写。删除 `New Playlist (2)` 后，下次创建时可再次使用这个名称。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
-| name | string | 播放列表名称（默认 "New Playlist"） |
+| `name` | `string?` | 省略或传入 `undefined` 时自动取名。显式传入空字符串或已有名称时按原值创建。 |
+| `options` | `Omit<PlaylistCreateParams, 'name'>?` | 用 `position` 指定插入位置，默认追加到末尾。 |
 
 ```javascript
-const r = await fb.playlist.create('Rock');
+const r = await fb.playlist.create();
 if (r.success === false) throw new Error(r.error);
 console.log(`新播放列表索引: ${r.index}`);
 ```
@@ -259,16 +260,18 @@ console.log(`复制到索引 ${r.newPlaylist}`);
 
 签名：`fb.playlist.addSequential(index: PlaylistRef, paths: string[]): Promise<PlaylistAddPathsSequentialResponse>`
 
-异步添加文件（不阻塞 UI）/ 顺序添加（保证文件顺序）。返回 `{success, addedCount}`。
+[`addAsync`](../api/playlist.md#playlist-addpathsasync) 在加入直链、指定的子曲目、文件和文件夹中的曲目后返回回执。播放列表文件随后在后台展开。按回执的 `operationId` 匹配 [`playlist:addComplete`](../api/events.md#playlist-addcomplete)，从事件的 `addedCount` 读取实际加入的行数。
+
+[`addSequential`](../api/playlist.md#playlist-addpathssequential) 按传入顺序加入所有路径，返回每首曲目所在的行。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
-| index | number | 播放列表索引 |
-| paths | string[] | 文件路径数组 |
+| `index` | `PlaylistRef` | 播放列表索引或 GUID |
+| `paths` | `string[]` | 文件、文件夹或 URL |
 
 ```javascript
-await fb.playlist.addAsync(0, ['E:\\Music\\*.flac']);
-await fb.playlist.addSequential(0, paths); // 保证文件顺序
+await fb.playlist.addAsync(0, ['E:\\Music\\Album']);
+await fb.playlist.addSequential(0, paths);
 ```
 
 ## addHandles(index, handles)
@@ -467,20 +470,20 @@ if (r.isAutoplaylist) console.log('这是智能播放列表');
 
 ### createAutoplaylist(name, query, sort?, keepSorted?)
 
-签名：`fb.playlist.createAutoplaylist(name: string, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistCreateAutoplaylistResponse>`
+签名：`fb.playlist.createAutoplaylist(name: string | undefined, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistCreateAutoplaylistResponse>`
 
-创建智能播放列表。返回 `{success, index, playlist, name, query}`。foobar2000 无法解析的查询会得到空列表，调用仍然成功。
+新建自动播放列表，成功时返回 `index`、`guid`、实际使用的 `name`、`playlist` 和 `query`。foobar2000 无法解析的查询会得到空列表，调用仍然成功。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
-| name | string | 播放列表名称 |
+| `name` | `string \| undefined` | 传入 `undefined` 时，宿主依次尝试 `New Autoplaylist`、`New Autoplaylist (2)`、`New Autoplaylist (3)` 等，取第一个未使用的名称，比较时不区分大小写。显式传入空字符串或已有名称时按原值创建。 |
 | query | string | 搜索查询表达式 |
 | sort | string | 排序模式（可选）。非空时取代 `query` 里的 `SORT BY` 子句。要降序，在 `query` 里写 `SORT DESCENDING BY`，并省略 `sort` |
 | keepSorted | boolean | 是否保持排序（默认 false） |
 
 ```javascript
 await fb.playlist.createAutoplaylist(
-    'Recent',
+    undefined,
     '%added% DURING LAST 2 WEEKS',
     '%added%',
     true
@@ -503,13 +506,22 @@ await fb.playlist.createAutoplaylist(
 
 `available` 不保证调用后必定弹出窗口；`unknown` 允许发起调用尝试，但无法提前预判结果。查询提供者发生内部异常时，以 `OPERATION_FAILED` 失败，不归类为 `unavailable`。
 
-`source:'sdk'` 表示 autoplaylist manager 管理的 client，也包括第三方 client。`source:'dui'` 表示按既有 `Auto` 锁名规则识别的列表，不代表当前 UI 模式或编辑器能力。这条锁路径的 `keepSorted:false` 是配置不可读时的占位值，不能当作实际设置。普通列表返回 `isAutoplaylist:false`，不带 `source` 或 `keepSorted`。
+可根据 `getAutoplaylistInfo` 或 `getAutoplaylistQuery` 返回的 `provider` 选择编辑方法。普通播放列表返回 `isAutoplaylist: false`，不带 `provider`、`source` 和 `keepSorted`。
+
+| `provider` | `source` | 规则 |
+| --- | --- | --- |
+| `builtin` | `sdk` | 用 `getAutoplaylistQuery` 读取，`setAutoplaylistQuery` 修改。 |
+| `managed` | `sdk` | 用 `getAutoplaylistConfig` 读取，`setAutoplaylistConfig` 修改。 |
+| `external` | `sdk` | 由其他或无法识别的客户端管理，可检查原生编辑器是否可用。 |
+| `lock` | `dui` | 无法读取锁的规则，`keepSorted: false` 是占位值。 |
+
+`source: 'dui'` 表示列表没有管理器客户端，且锁名含 `Auto`。这条规则可能误识别其他锁，无法据此判断列表是否由默认界面创建。
 
 ```javascript
 const info = await fb.playlist.getAutoplaylistInfo(0);
 if (info.success === false) throw new Error(info.error);
 if (info.isAutoplaylist) {
-    console.log(info.source, info.keepSorted);
+    console.log(info.provider, info.source, info.keepSorted);
 }
 ```
 
@@ -517,11 +529,50 @@ if (info.isAutoplaylist) {
 
 签名：`fb.playlist.getAutoplaylistQuery(index: PlaylistRef): Promise<PlaylistGetAutoplaylistQueryResponse>`
 
-读取智能播放列表配置，同时返回 `query` 与 `sort`。由 foobar2000 内置 query/sort 客户端驱动的列表，两者均为客户端当前生效的参数，每次调用重新读取；未配置排序模式时 `sort` 为空字符串。第三方提供者、本组件托管的列表（使用 `getAutoplaylistConfig()` 读取）或配置无法解析时，两者返回 `null`，并通过 `note` 描述原因。早期宿主版本可能不包含 `sort` 字段，读取时应先校验 `query` 再访问 `sort`。`source` 与不可读 `keepSorted` 的语义同前文所述；该方法不包含编辑器能力字段，需检测编辑器可用性时请使用 `getAutoplaylistInfo()`。
+读取内置自动播放列表当前的 `query` 和 `sort`。查询内的排序子句保留在 `query` 中。未设置独立排序时，`sort` 为空字符串。其他提供者的列表或配置无法解码的列表，这两个字段均为 `null`，原因见 `note`。早期宿主可能省略 `sort`，编辑前应检查两个字段。编辑器可用性见 `getAutoplaylistInfo`。
 
 ```javascript
 const res = await fb.playlist.getAutoplaylistQuery(0);
 ```
+
+### setAutoplaylistQuery(playlist, options)
+
+签名：`fb.playlist.setAutoplaylistQuery(playlist: PlaylistRef, options: Omit<PlaylistSetAutoplaylistQueryParams, 'playlist' | 'playlistGuid'>): Promise<PlaylistSetAutoplaylistQueryResponse>`
+
+修改内置自动播放列表。须传入 `getAutoplaylistQuery` 读到的查询和排序原文。原文不符时返回 `STALE_TARGET`，`details.current` 包含当前规则。宿主按文本比较，无法识别改动后又恢复原文的情况。
+
+| 选项 | 类型 | 说明 |
+| --- | --- | --- |
+| `expectedQuery` | `string` | 必填。原查询，含排序子句。 |
+| `expectedSort` | `string` | 必填。原独立排序，未设置时传空字符串。 |
+| `query` | `string` | 新查询。降序时在查询中写入 `SORT DESCENDING BY <表达式>`，并将 `sort` 设为 `''`。 |
+| `sort` | `string` | 独立的 Title Formatting 排序表达式。传入 `''` 可清除。非空值不能与查询中的显式排序子句并用。 |
+| `keepSorted` | `boolean` | 设为 `true` 可保持排序，禁止手动调整曲目顺序。 |
+
+至少传入一个修改项，省略的字段保留原值。通过校验的查询也可能没有匹配曲目。保存前可通过 `fb.library.query(query, undefined, 0)` 返回的 `total` 查看匹配数。查询含排序子句时改用 `fb.library.search(query, 0)`。下例只在匹配数大于零时写入。
+
+```javascript
+const before = await fb.playlist.getAutoplaylistQuery(0);
+if (before.success && before.provider === 'builtin' &&
+    typeof before.query === 'string' && typeof before.sort === 'string') {
+    const query = '%genre% IS Rock SORT DESCENDING BY %date%';
+    const preview = await fb.library.search(query, 0);
+    if (preview.success && preview.total > 0) {
+        const saved = await fb.playlist.setAutoplaylistQuery(before.playlistGuid, {
+            expectedQuery: before.query,
+            expectedSort: before.sort,
+            query,
+            sort: '',
+            keepSorted: true,
+        });
+        if (saved.success === false) console.error(saved.code, saved.details);
+    }
+}
+```
+
+调用成功表示规则已生效。曲目异步重建，可重新调用 `getTracks`，或监听 `playlist:itemsAdded`、`playlist:itemsRemoved`、`playlist:itemsReordered` 和 `playlist:itemsReplaced`。
+
+要恢复原规则，可再次调用 `setAutoplaylistQuery`，以 `saved.query` 和 `saved.sort` 作为预期原文，将 `before` 中的 `query`、`sort` 和 `keepSorted` 作为新值写入。
 
 ### showAutoplaylistUI(playlist)
 
@@ -620,7 +671,7 @@ void openEditor('{12345678-1111-2222-3031-323334353637}').catch(console.error);
 
 签名：`fb.playlist.convertToAutoplaylist(index: PlaylistRef, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistConvertToAutoplaylistResponse>`
 
-将普通播放列表转换为智能播放列表。参数同 `createAutoplaylist`。返回 `{success}`。
+将已有播放列表转换为自动播放列表，保留原名。第一个参数为播放列表索引或 GUID，后面依次传入查询和可选的排序设置。
 
 ```javascript
 await fb.playlist.convertToAutoplaylist(0, '%rating% GREATER 3', '%rating%', true);
@@ -756,9 +807,11 @@ const { count } = res;
 
 ## createManagedAutoplaylist(name, query, sort?, keepSorted?)
 
-签名：`fb.playlist.createManagedAutoplaylist(name: string, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistCreateManagedAutoplaylistResponse>`
+签名：`fb.playlist.createManagedAutoplaylist(name: string | undefined, query: string, sort?: string, keepSorted?: boolean): Promise<PlaylistCreateManagedAutoplaylistResponse>`
 
-创建由本组件持有规则并支持编辑的智能列表，**需要持续安装 foo_ui_webview2**。已有 `createAutoplaylist` 和 `convertToAutoplaylist` 仍使用 foobar2000 自身的提供者，不能用新配置方法读取它们的规则。
+创建由本组件托管规则的自动播放列表，**需要持续安装 foo_ui_webview2**。通过 `createAutoplaylist` 或 `convertToAutoplaylist` 创建的内置自动播放列表，使用 `getAutoplaylistQuery` 和 `setAutoplaylistQuery` 读写规则。
+
+`name` 传入 `undefined` 时，与 `createAutoplaylist` 共用 `New Autoplaylist`、`New Autoplaylist (2)` 等名称。两个方法都会在所有播放列表中查重。
 
 ```javascript
 const created = await fb.playlist.createManagedAutoplaylist(
@@ -772,7 +825,7 @@ console.log(created.playlistGuid, created.revision);
 
 签名：`fb.playlist.getAutoplaylistConfig(playlist: PlaylistRef): Promise<PlaylistGetAutoplaylistConfigResponse>`
 
-读取提供者的查询原文、独立排序、当前保持排序标志和不透明配置版本。传入 GUID 可以在列表重排后继续指向同一列表。`getAutoplaylistInfo().configAvailability` 表示主题是否能提供自绘配置表单；原生编辑器可用性是另一个维度。其他提供者返回 `NOT_SUPPORTED`；由内置 query/sort 客户端驱动的列表，用 `getAutoplaylistQuery` 读取其查询与排序。
+读取托管列表的查询原文、独立排序、保持排序标志和配置版本。传入 GUID 可以在列表重排后继续指向同一列表。`getAutoplaylistInfo().configAvailability` 表示是否支持托管配置方法。其他提供者的列表调用此方法时返回 `NOT_SUPPORTED`。当 `provider` 为 `builtin` 时，使用 `getAutoplaylistQuery` 和 `setAutoplaylistQuery`。
 
 ## setAutoplaylistConfig(playlist, options)
 

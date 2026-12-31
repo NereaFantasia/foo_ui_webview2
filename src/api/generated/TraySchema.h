@@ -227,14 +227,16 @@ inline json ToJson(const TrayStateLook& v) {
 }
 
 struct TrayMenuItem {
-    static constexpr std::array<std::string_view, 24> kFields{{"id", "label", "type", "enabled", "visible", "checked", "icon", "iconSvg", "cover", "title", "subtitle", "value", "min", "max", "step", "orientation", "segments", "submenu", "playbackAction", "playbackOrder", "hostState", "states", "bind", "volumeScale"}};
+    static constexpr std::array<std::string_view, 26> kFields{{"id", "label", "shortcut", "type", "enabled", "visible", "checked", "keepOpen", "icon", "iconSvg", "cover", "title", "subtitle", "value", "min", "max", "step", "orientation", "segments", "submenu", "playbackAction", "playbackOrder", "hostState", "states", "bind", "volumeScale"}};
 
     std::optional<std::string> id{};
     std::optional<std::string> label{};
+    std::optional<std::string> shortcut{};
     std::string type = "normal";
     bool enabled = true;
     bool visible = true;
     std::optional<bool> checked{};
+    std::optional<bool> keepOpen{};
     std::optional<std::string> icon{};
     std::optional<TrayIconSvg> iconSvg{};
     std::optional<std::string> cover{};
@@ -258,14 +260,16 @@ struct TrayMenuItem {
 inline bool FromJson(const json& j, TrayMenuItem& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"id", "label", "type", "enabled", "visible", "checked", "icon", "iconSvg", "cover", "title", "subtitle", "value", "min", "max", "step", "orientation", "segments", "submenu", "playbackAction", "playbackOrder", "hostState", "states", "bind", "volumeScale"})
+        && r.OnlyKeys({"id", "label", "shortcut", "type", "enabled", "visible", "checked", "keepOpen", "icon", "iconSvg", "cover", "title", "subtitle", "value", "min", "max", "step", "orientation", "segments", "submenu", "playbackAction", "playbackOrder", "hostState", "states", "bind", "volumeScale"})
         && r.Optional("id", out.id)
         && r.Optional("label", out.label)
+        && r.Optional("shortcut", out.shortcut)
         && r.Optional("type", out.type)
         && r.OneOf("type", out.type, {"normal", "separator", "checkbox", "submenu", "nowplaying", "rating", "slider", "segmented"})
         && r.Optional("enabled", out.enabled)
         && r.Optional("visible", out.visible)
         && r.Optional("checked", out.checked)
+        && r.Optional("keepOpen", out.keepOpen)
         && r.Optional("icon", out.icon)
         && r.Optional("iconSvg", out.iconSvg)
         && r.Optional("cover", out.cover)
@@ -297,10 +301,12 @@ inline json ToJson(const TrayMenuItem& v) {
     json j = json::object();
     api::results::Put(j, "id", v.id);
     api::results::Put(j, "label", v.label);
+    api::results::Put(j, "shortcut", v.shortcut);
     api::results::Put(j, "type", v.type);
     api::results::Put(j, "enabled", v.enabled);
     api::results::Put(j, "visible", v.visible);
     api::results::Put(j, "checked", v.checked);
+    api::results::Put(j, "keepOpen", v.keepOpen);
     api::results::Put(j, "icon", v.icon);
     api::results::Put(j, "iconSvg", v.iconSvg);
     api::results::Put(j, "cover", v.cover);
@@ -328,6 +334,8 @@ struct TrayMenuConfig {
     std::optional<std::string> customPosition{};
     std::optional<std::string> render{};
     std::optional<bool> autoNowPlaying{};
+    std::optional<std::int64_t> nowPlayingCoverSize{};
+    std::optional<std::string> submenuSide{};
     std::optional<std::string> css{};
     std::optional<bool> cssReplace{};
     std::optional<std::string> backdrop{};
@@ -339,7 +347,7 @@ struct TrayMenuConfig {
 inline bool FromJson(const json& j, TrayMenuConfig& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"showPlaybackControls", "showSystemItems", "customPosition", "render", "autoNowPlaying", "css", "cssReplace", "backdrop", "backdropDarkMode", "closeAnimationMs", "layoutMode"})
+        && r.OnlyKeys({"showPlaybackControls", "showSystemItems", "customPosition", "render", "autoNowPlaying", "nowPlayingCoverSize", "submenuSide", "css", "cssReplace", "backdrop", "backdropDarkMode", "closeAnimationMs", "layoutMode"})
         && r.Optional("showPlaybackControls", out.showPlaybackControls)
         && r.Optional("showSystemItems", out.showSystemItems)
         && r.Optional("customPosition", out.customPosition)
@@ -347,6 +355,10 @@ inline bool FromJson(const json& j, TrayMenuConfig& out, std::string& error, con
         && r.Optional("render", out.render)
         && r.OneOf("render", out.render, {"native", "webview"})
         && r.Optional("autoNowPlaying", out.autoNowPlaying)
+        && r.Optional("nowPlayingCoverSize", out.nowPlayingCoverSize)
+        && r.Range("nowPlayingCoverSize", out.nowPlayingCoverSize, std::optional<std::int64_t>(1), std::optional<std::int64_t>(256))
+        && r.Optional("submenuSide", out.submenuSide)
+        && r.OneOf("submenuSide", out.submenuSide, {"auto", "left", "right"})
         && r.Optional("css", out.css)
         && r.Optional("cssReplace", out.cssReplace)
         && r.Optional("backdrop", out.backdrop)

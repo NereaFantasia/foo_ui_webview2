@@ -52,10 +52,22 @@ fb.off('playback:time', handler);
 | `playback:edited` | Current-track metadata changes | `PlaybackEditedPayload` |
 | `playback:dynamicInfo` | Stream information changes | `{ bitrate, streamTitle? }` |
 | `playback:dynamicInfoTrack` | Dynamic stream-track metadata changes | `{ artist?, title? }` |
-| `playback:itemPlayed` | A track finishes playing | `PlaybackItemPlayedPayload` |
+| `playback:itemPlayed` | foobar2000 counts a play | [`PlayedTrack`](../reference/types.md#playedtrack) including `hostTime` |
 | `playback:stopAfterCurrentChanged` | Stop-after-current changes | `{ enabled }` |
 | `playback:followCursorChanged` | Playback-follow-cursor changes | `{ enabled }` |
 | `playback:cursorFollowChanged` | Cursor-follow-playback changes | `{ enabled }` |
+
+### Recording a play
+
+foobar2000 counts a play after 60 seconds of listening, or at the end of a track
+if at least a third of it played. Use `hostTime` for the history entry. It is the
+time of the count in whole Unix milliseconds, even if the page receives the event later.
+
+```ts
+const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
+    console.log(handle, new Date(hostTime).toISOString());
+});
+```
 
 ## Playlist events
 
@@ -103,7 +115,7 @@ fb.off('playback:time', handler);
 | `audio:fullWaveformReady` | Full-waveform generation completes | `AudioFullWaveformReadyPayload` |
 | `audio:fullWaveformFailed` | Full-waveform generation fails or is cancelled (`code: "CANCELLED"`) | `{ taskId, path, error, code }` |
 | `audio:pcmReady` | An `audio.decodePcm` task finishes; its samples arrive as a shared buffer with the same `taskId` | `AudioPcmReadyPayload` |
-| `audio:pcmFailed` | An `audio.decodePcm` task fails or is cancelled (`code: "CANCELLED"`) | `{ taskId, path, error, code }` |
+| `audio:pcmFailed` | An `audio.decodePcm` task fails or is cancelled (`code: "CANCELLED"`). [`reason`](../api/events.md#audio-pcmfailed) identifies source errors when known. | `{ taskId, path, error, code, reason? }` |
 
 ## Window, panel, UI, and desktop events
 
@@ -143,7 +155,9 @@ The tray icon is application-scoped and has no source window. Its events are bro
 | `tray:beforeContextMenu` | Before the context menu opens | `{ x, y }` |
 | `tray:menuItemClicked` | An ordinary tray item is selected or a rich value changes | `{ id, value? }` |
 
-Ordinary user items and now-playing cards report `{ id }`. Rich value controls report `{ id, value }`: ratings use `0..5`, sliders use an integer in `[min, max]`, and segmented controls use the selected zero-based index. With `render: 'webview'` the menu stays open while a value changes; the default native menu closes on every pick, offers a slider as five stops, and shows a segmented row as an ordinary row that reports no `value`. Built-in `showPlaybackControls` / `showSystemItems` injections and items declaring `playbackAction` execute natively and do **not** fire this event.
+Ordinary user items and now-playing cards report `{ id }`. With `render: 'webview'`, a normal user leaf with `keepOpen: true` reports `{ id }` on every activation and keeps the menu and its open submenus visible. Built-in playback and system items and items declaring `playbackAction`, `playbackOrder` or `bind` run natively and never fire this event.
+
+Value controls report `{ id, value }`. Ratings use `0..max` (five stars by default), sliders use an integer in `[min, max]`, and segmented controls use the selected zero-based index. The WebView menu stays open while a value changes. Native menus close on every pick, offer slider stops and show a segmented control as an ordinary row without `value`.
 
 ## Application, keyboard, and menu events
 

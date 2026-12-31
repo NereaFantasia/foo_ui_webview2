@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "core/QueueManager.h"
 #include "core/QueueSessionInternal.h"
+#include "api/TrackRow.h"
 #include "utils/GuidUtils.h"
 #include "utils/StringUtils.h"
 
@@ -41,10 +42,8 @@ std::string ListGuid(size_t index) {
 }
 
 std::string TitleOf(const metadb_handle_ptr& handle) {
-    metadb_info_container::ptr info;
-    if (handle->get_info_ref(info)) {
-        if (const char* title = info->info().meta_get("title", 0); title && *title) return StringUtils::SafeUtf8(title);
-    }
+    const metadb_info_container::ptr info = TrackInfoOf(handle);
+    if (const char* title = info->info().meta_get("title", 0); title && *title) return StringUtils::SafeUtf8(title);
     const pfc::string8 name = pfc::string_filename_ext(handle->get_path());
     return StringUtils::SafeUtf8(name.get_ptr());
 }

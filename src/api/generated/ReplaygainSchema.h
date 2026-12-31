@@ -281,7 +281,7 @@ inline json ToJson(const ClearResult& v) {
 
 struct ClearParams {
     static constexpr const char* kMethod = "replaygain.clear";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"paths", api::params::PathAccess::MediaWrite, true, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"paths", api::params::PathAccess::FileWrite, true, false, nullptr}}};
     using Result = ClearResult;
 
     std::vector<std::string> paths{};

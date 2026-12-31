@@ -196,11 +196,11 @@ export interface Api {
   browseDirectory(params: BrowseDirectoryParams): BrowseDirectoryResult;
 
   /**
-   * Tracks matching a foobar2000 query, optionally sorted by `sort`, up to `limit`. A query the
-   * parser rejects fails with `INVALID_PARAMS` and `details.param` `query`, and so does one
-   * carrying `SORT BY`; many malformed queries are not rejected but simply match nothing. The rows
-   * are written off the main thread. Fails with `LIBRARY_DISABLED` when the library is disabled.
-   * @zh 检索符合 foobar2000 查询表达式的曲目列表，支持通过 `sort` 排序并限制返回最多 `limit` 行；查询解析失败或包含 `SORT BY` 子句时以 `INVALID_PARAMS` 失败（`details.param` 为 `query`）；部分畸形语法不会报错但将匹配不到任何结果；数据在后台线程序列化写出；媒体库未启用时以 `LIBRARY_DISABLED` 失败
+   * Return up to `limit` tracks matching a foobar2000 query. Sorting by `sort` or `sortKeys`
+   * precedes the limit. A query the parser rejects or one containing `SORT BY` fails with
+   * `INVALID_PARAMS` and `details.param` set to `query`. Some malformed queries simply match
+   * nothing. Rows are serialized off the main thread. A disabled library returns `LIBRARY_DISABLED`.
+   * @zh 检索符合 foobar2000 查询表达式的曲目。指定 `sort` 或 `sortKeys` 时先排序，再返回前 `limit` 行。查询解析失败或包含 `SORT BY` 子句时返回 `INVALID_PARAMS`，`details.param` 为 `query`。部分格式有误的查询只会返回空结果。曲目行在后台线程序列化。媒体库未启用时返回 `LIBRARY_DISABLED`
    */
   query(params: QueryParams): QueryResult;
 
@@ -238,14 +238,15 @@ export interface Api {
   getTracks(params: GetTracksParams): GetTracksResult;
 
   /**
-   * Keep the tracks matching a foobar2000 query as a list in the host and return its `listId`.
-   * `query` and `sort` follow `library.query`. Read the list with `library.getListTracks` and add
+   * Keep tracks from a query or a library folder in the host and return the list's `listId`.
+   * Supply exactly one of `query` and `directory`. Supplying both or neither fails with
+   * `INVALID_PARAMS`. Read the list with `library.getListTracks` and add
    * it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host.
    * The list is a snapshot: later library changes do not alter it. It belongs to the calling
    * document, which loses all its lists when it starts navigating, even if that navigation is
    * then cancelled. A document holds at most 16 lists; creating another releases the one used
    * least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
-   * @zh 把符合 foobar2000 查询的曲目存为宿主持有的列表，返回 `listId`。`query` 与 `sort` 的规则同 `library.query`。用 `library.getListTracks` 读取列表，用 `library.addListToPlaylist` 把它加入播放列表，路径无需再传回宿主。列表是创建时的快照，之后媒体库的变化不改变它。列表归发起调用的文档所有；文档开始导航时失去全部列表，导航随后被取消也是如此。每个文档至多持有 16 份列表，再创建时释放最久未用的一份。媒体库未启用时以 `LIBRARY_DISABLED` 失败
+   * @zh 按查询或媒体库目录创建由宿主持有的曲目列表，返回 `listId`。`query` 和 `directory` 必须且只能传入一个，否则返回 `INVALID_PARAMS`。用 `library.getListTracks` 读取列表，用 `library.addListToPlaylist` 把它加入播放列表，路径无需再传回宿主。列表是创建时的快照，之后媒体库的变化不改变它。列表归发起调用的文档所有。文档开始导航时失去全部列表，导航随后被取消也是如此。每个文档至多持有 16 份列表，再创建时释放最久未用的一份。媒体库未启用时以 `LIBRARY_DISABLED` 失败
    * @experimental
    * @effect write
    */
@@ -526,9 +527,9 @@ interface AlbumInfo {
    */
   firstTrackPath: string;
   /**
-   * `firstTrackPath` as a native file path, the form to pass to `artwork.getForTrack`; absent
-   * when there is no first track path.
-   * @zh `firstTrackPath` 对应的规范化本地物理文件路径，可直接传给 `artwork.getForTrack`；首曲无物理路径时缺省
+   * Native form of `firstTrackPath`, omitted when `firstTrackPath` is empty.
+   * `artwork.getForTrack` accepts either field.
+   * @zh `firstTrackPath` 对应的原生路径。`firstTrackPath` 为空时省略此字段。两个字段均可传给 `artwork.getForTrack`
    */
   firstTrackAbsolutePath?: string;
   /**
@@ -1728,6 +1729,31 @@ interface BrowseDirectoryResult {
 
 // ---- query ----
 
+/** Compare tracks by a Title Formatting expression, in ascending order by default. */
+interface LibrarySortKey {
+  /**
+   * Title Formatting expression whose value is compared.
+   * @zh 用于比较的 Title Formatting 表达式
+   * @minLength 1
+   */
+  pattern: string;
+  /**
+   * Sort this key in descending order.
+   * @zh 此键按降序排列
+   * @default false
+   */
+  descending?: boolean;
+}
+
+/**
+ * One to four sort keys, in priority order. Tracks equal on every key keep their source order.
+ * Cannot be combined with a non-empty `sort`.
+ * @zh 1 至 4 个排序键，按优先级排列。所有键都相等的曲目保持来源次序。不能与非空的 `sort` 同时传入
+ * @minItems 1
+ * @maxItems 4
+ */
+type LibrarySortKeys = LibrarySortKey[];
+
 interface QueryParams {
   /**
    * foobar2000 query expression.
@@ -1736,12 +1762,13 @@ interface QueryParams {
    */
   query: string;
   /**
-   * Title Formatting expression to sort the matches by before `limit` applies; empty keeps library
-   * order, and an expression that fails to compile is ignored.
-   * @zh 用于在应用 `limit` 截断前进行排序的 Title Formatting 表达式；为空字符串时保持媒体库顺序，语法编译失败时忽略该项
+   * Title Formatting expression for ascending order. An empty expression or one that fails to
+   * compile is ignored.
+   * @zh 按此 Title Formatting 表达式升序排列。表达式为空或编译失败时忽略此参数
    * @default ""
    */
   sort?: string;
+  sortKeys?: LibrarySortKeys;
   /**
    * Most rows to return; `total` still counts every match.
    * @zh 最多返回的曲目行数上限；`total` 依然统计全部匹配数
@@ -1765,9 +1792,9 @@ interface QueryParams {
 
 interface QueryResult {
   /**
-   * The matches, sorted by `sort` or in library order; `index` is the position in this list. Each
-   * row carries the `fields` asked for; `albumId` is omitted when unavailable.
-   * @zh 匹配的曲目列表，按 `sort` 或媒体库顺序排列；`index` 为在当前结果列表中的位置；各行仅包含 `fields` 要求的字段
+   * Matches in the requested order or, by default, in library order. `index` is the position in
+   * this list. Each row carries the requested `fields`. Unavailable `albumId` values are omitted.
+   * @zh 匹配的曲目按指定次序排列，默认采用媒体库次序。`index` 为曲目在结果列表中的位置。各行仅包含 `fields` 指定的字段，缺少 `albumId` 时省略该键
    */
   tracks: Partial<LibraryTrack>[];
   /**
@@ -1921,20 +1948,53 @@ interface GetTracksResult {
 
 // ---- createList ----
 
+/**
+ * A folder in the current library tree, optionally including its subfolders.
+ * @zh 当前媒体库目录树中的文件夹，可选择包含子目录
+ */
+interface LibraryListDirectory {
+  /**
+   * Root `id` from `library.getRoots`, matched case-insensitively.
+   * @zh `library.getRoots` 返回的根目录 `id`，匹配时忽略大小写
+   * @minLength 1
+   */
+  rootId: string;
+  /**
+   * Exact `pathId` from `library.browseTree`, with folders separated by `/`. Empty selects the root.
+   * @zh `library.browseTree` 返回的 `pathId`，以 `/` 分隔各级目录，须精确匹配。空字符串表示根目录
+   * @default ""
+   */
+  pathId?: string;
+  /**
+   * Append tracks from all subfolders in no fixed folder order. By default, a folder with no
+   * tracks of its own yields an empty list.
+   * @zh 在直属曲目之后追加各级子目录的曲目，子目录之间的次序不固定。默认只列出直属曲目，没有直属曲目时返回空列表
+   * @default false
+   */
+  recursiveFiles?: boolean;
+}
+
 interface CreateListParams {
   /**
    * foobar2000 query expression, as for `library.query`.
    * @zh foobar2000 查询表达式，规则同 `library.query`
    * @minLength 1
    */
-  query: string;
+  query?: string;
   /**
-   * Title Formatting expression that orders the list, as for `library.query`; empty keeps
-   * library order.
-   * @zh 决定列表次序的 Title Formatting 表达式，规则同 `library.query`；为空时保持媒体库顺序
+   * Without sorting, the list matches `files` from `library.browseTree` in order, with a separate
+   * row for each CUE subsong. An unknown root or folder fails with `NOT_FOUND`. If the host
+   * cannot build the tree, the call fails with `OPERATION_FAILED`.
+   * @zh 未指定排序时，曲目及其次序与 `library.browseTree` 的 `files` 一致，CUE 子曲目分别列出。根目录或文件夹不存在时返回 `NOT_FOUND`，目录树建立失败时返回 `OPERATION_FAILED`
+   */
+  directory?: LibraryListDirectory;
+  /**
+   * Title Formatting expression for ascending order with either source, as in `library.query`.
+   * @zh 两种来源均可按此 Title Formatting 表达式升序排列，规则同 `library.query`
    * @default ""
    */
   sort?: string;
+  sortKeys?: LibrarySortKeys;
 }
 
 interface CreateListResult {

@@ -9,6 +9,8 @@ import { SharedBufferReceiver, stringField, type SharedBufferHost } from './Shar
 export const DECODE_PCM_PURPOSE = 'audio.decodePcm';
 /** `additionalData.purpose` of the ring buffers `audio.subscribeStream` posts. */
 export const STREAM_PURPOSE = 'audio.subscribeStream';
+/** Match the writable buffer to the upload id returned by `audio.beginSplice`. */
+export const SPLICE_PURPOSE = 'audio.beginSplice';
 
 let receiver: SharedBufferReceiver | null = null;
 
@@ -41,5 +43,6 @@ export function getPageReceiver(): SharedBufferReceiver | null {
     receiver = new SharedBufferReceiver(webview);
     receiver.definePurpose(DECODE_PCM_PURPOSE, (data) => stringField(data, 'taskId'));
     receiver.definePurpose(STREAM_PURPOSE, (data) => stringField(data, 'subscriptionId'));
+    receiver.definePurpose(SPLICE_PURPOSE, (data) => stringField(data, 'id'));
     return receiver;
 }

@@ -39,13 +39,22 @@ export class PcmDecodeError extends Error {
     readonly code: string;
     /** Set once the host has accepted the request. */
     readonly taskId?: string;
+    /** Why the source could not be opened or read, when the host can identify the cause. */
+    readonly reason?: AudioPcmFailedPayload['reason'];
 
-    constructor(code: string, message: string, taskId?: string) {
+    constructor(code: string, message: string, taskId?: string, reason?: AudioPcmFailedPayload['reason']) {
         super(message);
         this.name = 'PcmDecodeError';
         this.code = code;
         this.taskId = taskId;
+        this.reason = reason;
     }
+}
+
+function sourceFailureReason(details: unknown): AudioPcmFailedPayload['reason'] {
+    if (!details || typeof details !== 'object' || !('reason' in details)) return undefined;
+    const { reason } = details;
+    return reason === 'not-found' || reason === 'unsupported-format' || reason === 'read-error' ? reason : undefined;
 }
 
 function abortError(): DOMException {
@@ -100,7 +109,9 @@ export async function decodePcm(path: string, options: DecodePcmOptions = {}): P
     if (answer.success !== true || typeof answer.taskId !== 'string') {
         offReady();
         offFailed();
-        if (answer.success === false) throw new PcmDecodeError(answer.code, answer.error);
+        if (answer.success === false) {
+            throw new PcmDecodeError(answer.code, answer.error, undefined, sourceFailureReason(answer.details));
+        }
         throw new PcmDecodeError('UNKNOWN_ERROR', 'audio.decodePcm returned no taskId');
     }
     const taskId = answer.taskId;
@@ -179,7 +190,7 @@ export async function decodePcm(path: string, options: DecodePcmOptions = {}): P
         };
         onFailed = (payload) => {
             if (!hasTaskId(payload, taskId)) return;
-            fail(new PcmDecodeError(payload.code, payload.error, taskId));
+            fail(new PcmDecodeError(payload.code, payload.error, taskId, payload.reason));
         };
         stopListening = receiver.listen(DECODE_PCM_PURPOSE, taskId, (incoming) => {
             if (delivery || settled) {

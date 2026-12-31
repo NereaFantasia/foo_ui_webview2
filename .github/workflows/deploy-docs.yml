@@ -1,12 +1,17 @@
 name: Deploy VitePress to GitHub Pages
 
+# The site describes the released component. main also carries interfaces that are
+# not released yet, so a push does not deploy.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'docs/vitepress/**'
-      - '.github/workflows/deploy-docs.yml'
+  release:
+    types: [published]
+  # Run on main to publish a documentation fix between releases: branch from the
+  # latest tag, commit the fix there and pass that commit.
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag or commit whose documentation is published
+        required: true
 
 permissions:
   contents: read
@@ -19,9 +24,12 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - uses: actions/setup-node@v6
         with:

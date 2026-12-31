@@ -87,7 +87,7 @@ await fb2k.invoke('dsp.applyPreset', { index: 0 });
 ### dsp.getAvailable
 
 <!-- api-schema:begin dsp.getAvailable -->
-列出宿主中已安装的所有 DSP 音效处理器及其配置支持状态
+列出 foobar2000 DSP 管理器中可选的处理器及其配置支持状态
 
 无参数。
 
@@ -95,11 +95,11 @@ await fb2k.invoke('dsp.applyPreset', { index: 0 });
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `dsps` | `DspAvailableEntry[]` | 宿主中已安装的所有处理器列表（按服务枚举顺序排列） |
+| `dsps` | `DspAvailableEntry[]` | 按服务枚举顺序排列的可选处理器 |
 | `dsps[].guid` | `string` | 处理器的 GUID 标识符（格式形如 `{...}`，作为 `addDsp` 与 `setChain` 的参数） |
 | `dsps[].name` | `string` | 效果器处理器的显示名称 |
 | `dsps[].hasConfig` | `boolean` | 该处理器是否提供专属参数配置对话框 |
-| `count` | `integer` | 已安装的处理器总数 |
+| `count` | `integer` | `dsps` 中的条目数 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->

@@ -58,7 +58,7 @@ const L = {
     perm: {
       countHeader: '| Level | Spec count | Meaning |',
       total: (specs, apis) => `| **Total** | **${specs}** | **${apis} unique APIs** |`,
-      meaning: { Read: 'Ordinary filesystem read checks', Write: 'Strict write destinations (config/temp style policy)', MediaRead: 'Media-context read checks', MediaWrite: 'Media-context write checks', FileWrite: 'General file writes (`file.*`)', FileRemove: 'Deleting or moving away (`FileWrite`, except a user folder itself or a folder that contains one)' },
+      meaning: { Read: 'Ordinary filesystem read checks', Write: 'Strict write destinations (config/temp style policy)', MediaRead: 'Media-context read checks', MediaWrite: 'Media-context write checks', FileWrite: 'File writes, downloads and tag edits', FileRemove: 'Deleting or moving away (`FileWrite`, except a user folder itself or a folder that contains one)' },
       label: { Read: 'filesystem read', Write: 'strict write destinations', MediaRead: 'media reads', MediaWrite: 'media mutation', FileWrite: 'general file writes', FileRemove: 'deleting or moving away' },
       heading: (level, label, n) => `### ${level} — ${label} (${n} ${n === 1 ? 'spec' : 'specs'})`,
       tableHeader: '| API | Parameter | Array | Nested key |',
@@ -84,7 +84,7 @@ const L = {
     perm: {
       countHeader: '| 级别 | spec 条数 | 含义 |',
       total: (specs, apis) => `| **合计** | **${specs}** | **${apis} 个唯一 API** |`,
-      meaning: { Read: '普通文件系统只读校验', Write: '严格写入目标（配置/临时目录策略）', MediaRead: '媒体上下文只读校验', MediaWrite: '媒体上下文写校验', FileWrite: '通用文件写入（`file.*`）', FileRemove: '删除或移走（`FileWrite`，用户文件夹本身及包含它的文件夹除外）' },
+      meaning: { Read: '普通文件系统只读校验', Write: '严格写入目标（配置/临时目录策略）', MediaRead: '媒体上下文只读校验', MediaWrite: '媒体上下文写校验', FileWrite: '文件写入、下载与标签编辑', FileRemove: '删除或移走（`FileWrite`，用户文件夹本身及包含它的文件夹除外）' },
       label: { Read: '只读文件系统', Write: '严格写入目标', MediaRead: '读取媒体文件', MediaWrite: '修改媒体文件', FileWrite: '通用文件写入', FileRemove: '删除或移走' },
       heading: (level, label, n) => `### ${level} — ${label}（${n} 条）`,
       tableHeader: '| API | 参数 | 数组 | 嵌套键 |',
@@ -277,6 +277,7 @@ export function renderEventRegion(event, lang, ctx = NO_CTX) {
   const t = L[lang];
   const receives = [t.delivery[event.delivery], event.customName ? t.customName : ''].filter(Boolean).join(lang === 'zh' ? '' : ' ');
   const out = [describe(event, lang), '', receives, '', t.payload, ''];
+  if (event.experimental) out.unshift(lang === 'zh' ? '实验性事件，后续版本可能发生变化。' : 'Experimental event. It may change in future releases.', '');
   // A shared type is documented once, on the types page; the region links to it.
   if (event.sharedPayload) {
     out.push(t.sharedPayload(ctx.link(event.sharedPayload)));

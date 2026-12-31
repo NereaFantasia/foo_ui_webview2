@@ -21,14 +21,14 @@ console.log(r.result); // 'Artist - Title'
 
 ## evalBatch(pattern, paths)
 
-签名：`fb.titleformat.evalBatch(pattern: string, paths: string[]): Promise<TitleformatEvalBatchResponse>`
+签名：`fb.titleformat.evalBatch(pattern: string, paths: string[] | TitleformatListPage): Promise<TitleformatEvalBatchResponse>`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| pattern | string | 是 | 对每个路径应用的 Title Formatting 表达式 |
-| paths | string[] | 是 | 曲目路径；带 `\|subsong:N` 后缀时选子曲目 |
+| pattern | string | 是 | 对每首曲目应用的 Title Formatting 表达式 |
+| paths | string[] \| TitleformatListPage | 是 | 曲目路径数组（可加 `\|subsong:N` 后缀指定子曲目）或[列表分页参数](#按列表分页求值) |
 
-对多首曲目求值同一个表达式，表达式只编译一次。返回 `pattern`、计数 `total`、`successCount` 和 `errorCount`，以及 `results`：每个路径一行，顺序与请求一致，含 `path`、`success`，成功时另有 `result` 和 `infoAvailable`，失败时另有 `error`。打不开的路径那一行失败，不会让整次调用失败；表达式无效时整次调用以 `INVALID_PARAMS` 失败。
+宿主只编译一次表达式。返回值包含 `pattern`、`total`、`successCount`、`errorCount` 和按曲目顺序排列的 `results`。每行含 `path` 和 `success`，成功时另有 `result` 和 `infoAvailable`，失败时另有 `error`。表达式无效时整次调用以 `INVALID_PARAMS` 失败。
 
 ```javascript
 const batch = await fb.titleformat.evalBatch('%artist% - %title%', [
@@ -63,20 +63,45 @@ console.log(tags.artist, tags.year);
 
 ## evalFieldsBatch(paths, fields)
 
-签名：`fb.titleformat.evalFieldsBatch(paths: string[], fields: TitleformatFieldMap): Promise<TitleformatEvalFieldsBatchResponse>`
+签名：`fb.titleformat.evalFieldsBatch(paths: string[] | TitleformatListPage, fields: TitleformatFieldMap): Promise<TitleformatEvalFieldsBatchResponse>`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| paths | string[] | 是 | 要求值的曲目路径 |
+| paths | string[] \| TitleformatListPage | 是 | 曲目路径数组或[列表分页参数](#按列表分页求值) |
 | fields | Record<string, string> | 是 | 输出键到 Title Formatting 表达式的映射 |
 
-返回汇总计数和每个路径一行结果。宿主把各表达式合并后只编译一次，再应用到整批路径。每行含 `path`、`success`；成功时另有 `fields` 每个键对应的字段和 `infoAvailable`，路径打不开时另有 `error`。合并后的表达式编译失败时，整次调用以 `INVALID_PARAMS` 失败。
+宿主将各表达式合并编译，返回汇总计数和每首曲目的结果。每行含 `path` 和 `success`，成功时另有各具名字段和 `infoAvailable`，失败时另有 `error`。合并后的表达式编译失败时，整次调用以 `INVALID_PARAMS` 失败。`fields` 为空时，宿主校验曲目来源后返回零行。
 
 ```javascript
 const result = await fb.titleformat.evalFieldsBatch(
 	['E:\\Music\\one.flac', 'E:\\Music\\two.flac'],
 	{ artist: '%artist%', title: '%title%' }
 );
+```
+
+## 按列表分页求值
+
+两个批量方法都可以在路径数组的位置传入 `{ listId, offset, limit }`。[`fb.library.createList()`](./library.md#createlist-query-sort) 返回列表标识和曲目总数，批量求值返回的 `total` 只计当前页。`offset` 是起始位置，默认值为 0。`limit` 是每页行数上限，可取 0 到 5000，默认值为 100。上限为 0 或起始位置达到或超过列表长度时返回空页。
+
+每行的 `path` 为存储路径，子曲目序号非零时附加 `|subsong:N`。只有创建列表的文档可以使用它。列表已释放、页面已导航或列表属于其他文档时，调用返回 `NOT_FOUND`，`details.param` 为 `listId`。
+
+```javascript
+const libraryList = await fb.library.createList('ALL');
+if (libraryList.success === false) throw new Error(libraryList.error);
+const { listId, total } = libraryList;
+try {
+	const limit = 5000;
+	const fields = { title: '%title%', plays: '$if2(%play_count%,0)' };
+	for (let offset = 0; offset < total; offset += limit) {
+		const page = await fb.titleformat.evalFieldsBatch({ listId, offset, limit }, fields);
+		if (page.success === false) throw new Error(page.error);
+		for (const row of page.results) {
+			if (row.success) console.log(row.path, row.title, row.plays);
+		}
+	}
+} finally {
+	await fb.library.releaseList(listId);
+}
 ```
 
 ## getBuiltinFields()
@@ -93,7 +118,7 @@ const year = await fb.titleformat.eval(builtin.fields.year, 'E:\\Music\\song.fla
 
 ## 对正在播放的曲目求值
 
-`eval()` 不给路径（或给空串）时，经 foobar2000 的播放格式化器对正在播放的曲目求值。`%playback_time%`、`%isplaying%`、网络流的动态标题等字段也会填上，按路径求值时它们是空的。此时应答里的 `path` 是正在播放曲目的路径；没有曲目在播放时返回 `success: false` 与 `code: 'NO_ACTIVE_ITEM'`。另外三个方法始终要传路径。
+`eval()` 不给路径（或给空串）时，经 foobar2000 的播放格式化器对正在播放的曲目求值。`%playback_time%`、`%isplaying%`、网络流的动态标题等字段也会填上，按路径求值时它们是空的。此时应答里的 `path` 是正在播放曲目的路径；没有曲目在播放时返回 `success: false` 与 `code: 'NO_ACTIVE_ITEM'`。另外三个方法须明确指定曲目来源。
 
 ```javascript
 const now = await fb.titleformat.eval('%artist% - %title% [%playback_time%]');
@@ -104,12 +129,12 @@ if (now.success) {
 
 ## Info 可用性信号
 
-每次成功求值都会返回 `infoAvailable`。foobar2000 按 metadb 缓存格式化曲目，而它没载入过的本地文件（不在任何播放列表或媒体库里）在缓存里只有占位信息，所以宿主会先从磁盘读这类文件。读盘在 foobar2000 主线程上同步进行，每个没载入的文件读一次，一大批这样的文件会让界面停顿到读完为止。
+按列表求值时，宿主在工作线程上只使用缓存的曲目信息。缓存信息缺失或不完整时，`infoAvailable` 为 `false`。按路径求值时，宿主会在主线程上从磁盘同步读取 foobar2000 尚未载入的本地文件。一次读取大量此类文件可能使界面暂时停顿。
 
 | 取值 | 含义 |
 | --- | --- |
 | `true` | 宿主拿到了该曲目的信息（来自 foobar2000 缓存或读自文件），标签类取值可信 |
-| `false` | 宿主拿不到该曲目的信息：远程路径且没有缓存，或文件读不了。渲染时用的是占位 `file_info`，因此 `%bitrate%`、`%codec%` 等标签类取值不可信 |
+| `false` | 宿主未取得完整的曲目信息，`%bitrate%`、`%codec%` 等标签类取值可能不可靠 |
 | 缺省 | 该字段未被写入。具体情形逐方法不同 —— 见下方「什么时候没有这个字段」 |
 
 ```javascript

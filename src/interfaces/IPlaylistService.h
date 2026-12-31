@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 #include <functional>
@@ -13,6 +14,7 @@
 // 前向声明让本头不把 ErrorEnvelope 链带进每个消费方；要读成员的定义方
 // （PlaylistApi.cpp、MockPlaylistService.h）自己含 TrackWireSnapshot.h。
 struct TrackFieldSelection;
+namespace managed_autoplaylist { struct Config; }
 
 // Abstract interface for PlaylistApi handler operations.
 // Production: Fb2kPlaylistService (delegates to playlist_manager / autoplaylist_manager).
@@ -31,6 +33,19 @@ public:
     virtual void set_active_playlist(size_t index) = 0;
     /** @brief Index of the playlist that owns the now-playing item. */
     virtual size_t get_playing_playlist() const = 0;
+
+    /** @brief Find a playlist by name, ignoring case. Returns SIZE_MAX if absent. */
+    virtual size_t find_playlist(const std::string& name) const = 0;
+
+    // 只有省略名称时才按 playlist_manager::create_playlist_autoname 的规则取名
+    std::string resolve_new_playlist_name(const std::optional<std::string>& name, const std::string& base) const {
+        if (name) return *name;
+        std::string candidate = base;
+        for (size_t suffix = 2; find_playlist(candidate) != SIZE_MAX; ++suffix) {
+            candidate = base + " (" + std::to_string(suffix) + ")";
+        }
+        return candidate;
+    }
 
     /** @brief Create a playlist with the given name at position; returns its index. */
     virtual size_t create_playlist(const std::string& name, size_t position) = 0;
@@ -213,6 +228,8 @@ public:
     virtual api::autoplaylist_editor::Probe probe_autoplaylist_editor(size_t playlist) const = 0;
     /** @brief Whether the provider implements this component's editable configuration protocol. */
     virtual bool is_managed_autoplaylist(size_t) const { return false; }
+    /** @brief Identify foobar2000's query/sort client without decoding its configuration. */
+    virtual bool is_builtin_autoplaylist(size_t playlist) const = 0;
 
     enum class AutoplaylistQueryStatus {
         Unsupported,  // not a client whose configuration this service reads
@@ -226,12 +243,16 @@ public:
     };
     /** @brief Read the current query and sort of a foobar2000 built-in autoplaylist client. Main thread only. */
     virtual AutoplaylistQueryRead read_autoplaylist_query(size_t) const { return {}; }
+    /** @brief Compile both expressions before detaching the current client. */
+    virtual void validate_autoplaylist_query(const managed_autoplaylist::Config& config) const = 0;
     /** @brief Convert the playlist into an autoplaylist driven by a query/sort. */
     virtual void add_autoplaylist_client(size_t playlist, const char* query, const char* sort, uint32_t flags) = 0;
     /** @brief Detach the autoplaylist client, leaving a normal playlist. */
     virtual void remove_autoplaylist_client(size_t playlist) = 0;
     /** @brief Current autoplaylist flag bits for the playlist. */
     virtual uint32_t get_autoplaylist_flags(size_t playlist) const = 0;
+    /** @brief Update the manager flags without replacing the client. */
+    virtual void set_autoplaylist_flags(size_t playlist, uint32_t flags) = 0;
 
     // -- Playlist-level reorder ---------------------------------
 
@@ -275,7 +296,7 @@ public:
     /** @brief Resolve and append paths one by one, preserving insertion order. */
     virtual AddPathsSequentialResult add_paths_sequential(size_t playlist, const nlohmann::json& paths) = 0;
 
-    // Async path add: resolve in background, call onComplete when done.
+    // The receipt counts accepted paths, the completion counts inserted rows.
     struct AsyncAddPathsInfo {
         size_t validPathCount = 0;
         size_t invalidCount = 0;
@@ -283,7 +304,7 @@ public:
     struct AsyncAddOutcome {
         size_t addedCount = 0;
         size_t totalCount = 0;
-        // The user cancelled the expansion; tracks added before it stay.
+        // Cancelling a read keeps tracks that were already inserted.
         bool cancelled = false;
         // Set when resolved tracks were not inserted: "targetRemoved" or "locked".
         const char* dropReason = nullptr;
@@ -295,12 +316,13 @@ public:
             return "completed";
         }
     };
-    /** @brief Resolve paths in the background; invoke onComplete once when finished, also when
-        the user cancels. Tracks expanded after the target was removed or locked are not inserted
-        and not counted in addedCount. */
+    /** @brief Call onAdded after adding direct tracks and reading files and folders, then
+        onComplete after expanding playlist files. Cancellation preserves callback order.
+        Both callbacks may run inline. Neither runs if no path was accepted. */
     virtual AsyncAddPathsInfo start_add_paths_async(
         size_t playlist, const nlohmann::json& paths,
         const std::string& operationId,
+        std::function<void(const AsyncAddPathsInfo&)> onAdded,
         std::function<void(const AsyncAddOutcome&)> onComplete) = 0;
 
     // Clear playlist and re-add from paths.

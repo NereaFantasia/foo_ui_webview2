@@ -7,9 +7,13 @@
 #include "pch.h"
 #include "compat/fb2k_types.h"  // console:: stub: the generated headers include ErrorEnvelope.h
 #include "api/generated/DialogSchema.h"
+#include "api/generated/LibrarySchema.h"
 #include "api/generated/PlaylistSchema.h"
 #include "api/generated/TaskbarSchema.h"
 #include "api/generated/TitleformatSchema.h"
+#include "api/TitleformatApi.h"
+#include "domain/library/LibraryLists.h"
+#include <stdexcept>
 
 using nlohmann::json;
 namespace tf = api::titleformat;
@@ -27,6 +31,48 @@ std::string ParseError(const json& j) {
 }
 
 }  // namespace
+
+TEST(ApiSchemaLibrary, CreateListRequiresExactlyOneSource) {
+    api::library::CreateListParams p;
+    std::string error;
+    ASSERT_TRUE(FromJson(json::object(), p, error)) << error;
+    EXPECT_FALSE(library_lists::HasOneSource(p));
+
+    const json directory{{"rootId", "Music"}};
+    ASSERT_TRUE(FromJson(json{{"query", "ALL"}, {"directory", directory}}, p, error)) << error;
+    EXPECT_FALSE(library_lists::HasOneSource(p));
+
+    ASSERT_TRUE(FromJson(json{{"query", "ALL"}}, p, error)) << error;
+    EXPECT_TRUE(library_lists::HasOneSource(p));
+    EXPECT_EQ(p.query, "ALL");
+    EXPECT_FALSE(p.directory);
+    EXPECT_TRUE(p.sort.empty());
+
+    ASSERT_TRUE(FromJson(json{{"directory", directory}}, p, error)) << error;
+    EXPECT_TRUE(library_lists::HasOneSource(p));
+    ASSERT_TRUE(p.directory);
+    EXPECT_EQ(p.directory->rootId, "Music");
+    EXPECT_TRUE(p.directory->pathId.empty());
+    EXPECT_FALSE(p.directory->recursiveFiles);
+
+    const json folder{{"rootId", "Music"}, {"pathId", "A/B"}, {"recursiveFiles", true}};
+    ASSERT_TRUE(FromJson(json{{"directory", folder}, {"sort", "%title%"}}, p, error)) << error;
+    EXPECT_EQ(p.directory->pathId, "A/B");
+    EXPECT_TRUE(p.directory->recursiveFiles);
+    EXPECT_EQ(p.sort, "%title%");
+}
+
+TEST(ApiSchemaLibrary, CreateListRejectsEmptyQueryAndInvalidDirectories) {
+    using Params = api::library::CreateListParams;
+    EXPECT_EQ(ParseError<Params>({{"query", ""}}), "query is required");
+    EXPECT_EQ(ParseError<Params>({{"query", 42}}), "query must be a string");
+    EXPECT_EQ(ParseError<Params>({{"directory", json::object()}}), "directory.rootId is required");
+    EXPECT_EQ(ParseError<Params>({{"directory", {{"rootId", ""}}}}), "directory.rootId is required");
+    EXPECT_EQ(ParseError<Params>({{"directory", {{"rootId", "Music"}, {"includeFiles", true}}}}),
+              "unknown parameter 'directory.includeFiles'");
+    EXPECT_EQ(ParseError<Params>({{"directory", {{"rootId", "Music"}, {"recursiveFiles", 1}}}}),
+              "directory.recursiveFiles must be a boolean");
+}
 
 TEST(ApiSchemaTitleformat, EvalAcceptsBothRequiredStrings) {
     tf::EvalParams p;
@@ -84,6 +130,114 @@ TEST(ApiSchemaTitleformat, FieldsMapKeepsEveryEntry) {
     // 空映射是合法输入，handler 对它返回零行。
     ASSERT_TRUE(FromJson(json{{"paths", json::array()}, {"fields", json::object()}}, p, error)) << error;
     EXPECT_TRUE(p.fields.empty());
+}
+
+namespace {
+
+template <class Params>
+void CheckBatchSource(const json& args) {
+    Params p;
+    std::string error;
+    ASSERT_TRUE(FromJson(args, p, error)) << error;
+    EXPECT_FALSE(tf::HasOneBatchSource(p));
+
+    json request = args;
+    request["paths"] = json::array();
+    ASSERT_TRUE(FromJson(request, p, error)) << error;
+    EXPECT_TRUE(tf::HasOneBatchSource(p));
+    ASSERT_TRUE(p.paths.has_value());
+    EXPECT_TRUE(p.paths->empty());
+
+    request["list"] = {{"listId", "owned"}};
+    ASSERT_TRUE(FromJson(request, p, error)) << error;
+    EXPECT_FALSE(tf::HasOneBatchSource(p));
+
+    request.erase("paths");
+    ASSERT_TRUE(FromJson(request, p, error)) << error;
+    EXPECT_TRUE(tf::HasOneBatchSource(p));
+    ASSERT_TRUE(p.list.has_value());
+    EXPECT_EQ(p.list->listId, "owned");
+    EXPECT_EQ(p.list->offset, 0);
+    EXPECT_EQ(p.list->limit, 100);
+
+    request["list"]["limit"] = 5000;
+    ASSERT_TRUE(FromJson(request, p, error)) << error;
+    EXPECT_EQ(p.list->limit, 5000);
+    for (const int limit : {-1, 5001}) {
+        request["list"]["limit"] = limit;
+        EXPECT_EQ(ParseError<Params>(request), "list.limit is out of range");
+    }
+    request["list"] = {{"listId", "owned"}, {"offset", -1}};
+    EXPECT_EQ(ParseError<Params>(request), "list.offset is out of range");
+    request["list"] = {{"limit", 1}};
+    EXPECT_EQ(ParseError<Params>(request), "list.listId is required");
+
+    request.erase("list");
+    request["paths"] = {"", "song.flac|subsong:2", "song.flac|subsong:abc"};
+    ASSERT_TRUE(FromJson(request, p, error)) << error;
+    ASSERT_TRUE(p.paths.has_value());
+    EXPECT_EQ(*p.paths, (std::vector<std::string>{"", "song.flac|subsong:2", "song.flac|subsong:abc"}));
+    EXPECT_FALSE(p.list.has_value());
+    ASSERT_EQ(Params::kPathParams.size(), 1u);
+    EXPECT_STREQ(Params::kPathParams[0].key, "paths");
+    EXPECT_EQ(Params::kPathParams[0].access, api::params::PathAccess::MediaRead);
+    EXPECT_TRUE(Params::kPathParams[0].isArray);
+}
+
+}  // namespace
+
+TEST(ApiSchemaTitleformat, BatchAcceptsExactlyOneSource) {
+    CheckBatchSource<tf::EvalBatchParams>({{"pattern", "%title%"}});
+    CheckBatchSource<tf::EvalFieldsBatchParams>({{"fields", json::object()}});
+}
+
+TEST(ApiSchemaTitleformat, PageIsClippedToTheListBeforeNarrowingTheOffset) {
+    EXPECT_EQ(tf::ListPageSize(250, 0, 100), 100u);
+    EXPECT_EQ(tf::ListPageSize(250, 200, 100), 50u);
+    EXPECT_EQ(tf::ListPageSize(250, 250, 100), 0u);
+    EXPECT_EQ(tf::ListPageSize(250, 251, 100), 0u);
+    EXPECT_EQ(tf::ListPageSize(250, 0, 0), 0u);
+    EXPECT_EQ(tf::ListPageSize(0, 0, 10), 0u);
+    EXPECT_EQ(tf::ListPageSize(250, INT64_MAX, 5000), 0u);
+}
+
+TEST(ApiSchemaTitleformat, MissingOrPartialInfoStillFormatsAndExceptionsStayOnTheirRow) {
+    struct Info {
+        bool partial;
+        bool isInfoPartial() const { return partial; }
+    };
+    Info complete{false}, partial{true};
+    Info* missing = nullptr;
+    tf::EvalBatchResult out;
+    const auto format = [](auto& row) { row.result = "0"; };
+    tf::AppendListRow(out, "missing", missing, format);
+    tf::AppendListRow(out, "broken", &complete, [](auto&) { throw std::runtime_error("failed"); });
+    tf::AppendListRow(out, "partial", &partial, format);
+    tf::AppendListRow(out, "complete", &complete, format);
+
+    ASSERT_EQ(out.results.size(), 4u);
+    EXPECT_EQ(out.total, 4);
+    EXPECT_EQ(out.successCount, 3);
+    EXPECT_EQ(out.errorCount, 1);
+    EXPECT_EQ(out.results[0].infoAvailable, false);
+    EXPECT_EQ(out.results[0].result, "0");
+    EXPECT_EQ(out.results[1].path, "broken");
+    EXPECT_FALSE(out.results[1].success);
+    EXPECT_EQ(out.results[1].error, "failed");
+    EXPECT_FALSE(out.results[1].infoAvailable.has_value());
+    EXPECT_FALSE(out.results[1].result.has_value());
+    EXPECT_EQ(out.results[2].infoAvailable, false);
+    EXPECT_EQ(out.results[2].result, "0");
+    EXPECT_EQ(out.results[3].infoAvailable, true);
+
+    tf::EvalFieldsBatchResult fields;
+    tf::AppendListRow(fields, "broken", &complete, [](auto&) { throw 1; });
+    tf::AppendListRow(fields, "complete", &complete, [](auto& row) { row.additional["plays"] = "1"; });
+    ASSERT_EQ(fields.results.size(), 2u);
+    EXPECT_FALSE(fields.results[0].success);
+    EXPECT_TRUE(fields.results[0].error.has_value());
+    EXPECT_TRUE(fields.results[1].success);
+    EXPECT_EQ(fields.results[1].additional.at("plays"), "1");
 }
 
 TEST(ApiSchemaTitleformat, PathParamsCarryTheDeclaredLevels) {

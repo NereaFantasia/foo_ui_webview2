@@ -65,7 +65,7 @@ Supply either `index` or `name`. At least one is required, and `index` takes pre
 ### dsp.getAvailable
 
 <!-- api-schema:begin dsp.getAvailable -->
-List every installed DSP processor.
+List the processors available for selection in foobar2000's DSP Manager.
 
 This method takes no parameters.
 
@@ -73,7 +73,7 @@ This method takes no parameters.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `dsps` | `DspAvailableEntry[]` | Every installed processor, in service enumeration order. |
+| `dsps` | `DspAvailableEntry[]` | Selectable processors in service enumeration order. |
 | `dsps[].guid` | `string` | GUID of the processor, rendered as `{...}`; what `addDsp` and `setChain` take. |
 | `dsps[].name` | `string` | Display name of the processor. |
 | `dsps[].hasConfig` | `boolean` | Whether the processor has a configuration dialog. |

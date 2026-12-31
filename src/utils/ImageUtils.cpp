@@ -15,7 +15,8 @@ std::vector<uint8_t> ResizeImageWIC(
     int maxSize,
     int& outWidth,
     int& outHeight,
-    const char*& outMimeType)
+    const char*& outMimeType,
+    size_t maxOriginalBytes)
 {
     std::vector<uint8_t> result;
     outWidth = 0;
@@ -32,7 +33,7 @@ std::vector<uint8_t> ResizeImageWIC(
     struct ComGuard {
         bool should_uninit;
         ~ComGuard() { if (should_uninit) CoUninitialize(); }
-    } comGuard{hrCom == S_OK};
+    } comGuard{SUCCEEDED(hrCom)};
 
     HRESULT hr;
 
@@ -84,13 +85,15 @@ std::vector<uint8_t> ResizeImageWIC(
     // Calculate new dimensions (maintain aspect ratio)
     UINT newWidth, newHeight;
     if (origWidth <= (UINT)maxSize && origHeight <= (UINT)maxSize) {
-        // No resize needed
-        outWidth = (int)origWidth;
-        outHeight = (int)origHeight;
-        return result;  // empty = no resize needed
-    }
-
-    if (origWidth > origHeight) {
+        if (srcLen <= maxOriginalBytes) {
+            outWidth = (int)origWidth;
+            outHeight = (int)origHeight;
+            return result;
+        }
+        // A small bitmap or an image with large metadata can exceed the caller's byte budget.
+        newWidth = origWidth;
+        newHeight = origHeight;
+    } else if (origWidth > origHeight) {
         newWidth = (UINT)maxSize;
         newHeight = (UINT)((float)origHeight / (float)origWidth * (float)maxSize);
     } else {

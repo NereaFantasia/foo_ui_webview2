@@ -190,6 +190,19 @@ export interface Track {
 export type TrackPartial = Partial<Track>;
 
 /**
+ * A track counted as played by foobar2000, delivered through `playback:itemPlayed`.
+ * @zh foobar2000 计为已播放的曲目，由 `playback:itemPlayed` 事件发送
+ */
+export interface PlayedTrack extends Track {
+  /**
+   * Time foobar2000 counted this play, in whole Unix milliseconds on the same clock as
+   * `Date.now()`. This is independent of when playback started or the page received the event.
+   * @zh 宿主计入这次播放时的 Unix 整数毫秒，与 `Date.now()` 使用同一时钟。起播时刻和页面接收事件的时刻可能与此不同
+   */
+  hostTime: Int;
+}
+
+/**
  * A track row with the location of the playlist row the track started playing from.
  * @zh 曲目行，并附带曲目起播行在播放列表中的位置。
  */

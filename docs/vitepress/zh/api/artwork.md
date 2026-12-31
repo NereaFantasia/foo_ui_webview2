@@ -193,11 +193,11 @@ const { available, dataUrl, source } = res;
 ### artwork.getByPath
 
 <!-- api-schema:begin artwork.getByPath -->
-使用专辑封面提取器直接从指定文件路径中读取内嵌图片；自动剥离 `|subsong:N` 子曲目后缀（图片归属于物理文件本身）；`file-relative://` 相对路径以 `INVALID_PATH` 拒绝（仅播放列表行可解析该协议）；仅在云端、尚未下载的文件不会被打开，按无图片处理
+从指定文件读取内嵌图片。提取器忽略 `|subsong:N` 后缀。若 foobar2000 无法解析 `file-relative://` 路径，调用以 `PERMISSION_DENIED` 失败。仅在云端的文件按无图片处理，不会打开。若已通过 `metadata.setBrowseInfo` 为流媒体曲目设置 `artworkUrl`，则从该地址下载正面封面，下载失败时才打开流读取内嵌图片
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径（支持本地路径、`file://` 或附带 `\|subsong:N` 后缀）。不能为空。 |
+| `path` | `string` | 是 | 曲目路径，支持原生路径、`file://` 和 `file-relative://`，可带 `\|subsong:N` 后缀。不能为空。 |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型。默认 `"front"`。 |
 
 **返回值**
@@ -214,22 +214,18 @@ const { available, dataUrl, source } = res;
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
 
-::: tip 路径 Contract
-
-- **支持**: 原生路径、`file://` 前缀、`path|subsong:N`（subsong 会被剥离，提取器以文件级别操作）
-- **拒绝**: `file-relative://` 路径会返回显式错误，请改用 `artwork.getByPlaylistItem`
-- 路径会在内部自动规范化（canonical path）
-
+::: tip 文件路径
+可直接传入原生路径、`file://` 或 `file-relative://` 路径。提取器使用去掉 `|subsong:N` 后缀的规范化文件路径。应答中的 `path` 保留原始路径及后缀。
 :::
 
 ### artwork.getForTrack
 
 <!-- api-schema:begin artwork.getForTrack -->
-通过专辑封面管理器读取曲目封面（包含内嵌封面及所在目录的外置封面文件）并获取尺寸；从 PNG 头信息解析 `width` 与 `height`（其他格式返回 `0`）；`file-relative://` 路径以 `INVALID_PATH` 拒绝；仅在云端、尚未下载的文件不会被打开，按无图片处理
+通过专辑封面管理器读取内嵌封面或曲目所在目录的封面。可用 `|subsong:N` 后缀指定子曲目。若 foobar2000 无法解析 `file-relative://` 路径，调用以 `PERMISSION_DENIED` 失败。仅在云端的文件按无图片处理，不会打开。`width` 与 `height` 取自 PNG 文件头，其他格式均返回 `0`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径（支持本地路径、`file://` 或附带 `\|subsong:N` 后缀）。不能为空。 |
+| `path` | `string` | 是 | 曲目路径，支持原生路径、`file://` 和 `file-relative://`，可带 `\|subsong:N` 后缀。不能为空。 |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待读取的图片类型。默认 `"front"`。 |
 
 **返回值**
@@ -256,8 +252,8 @@ const { available, dataUrl, source } = res;
 `width` 和 `height` 仅对 **PNG** 格式封面返回实际尺寸。JPEG、GIF、BMP、WebP 格式返回值为 `0`。
 :::
 
-::: warning 相对路径约束
-如果曲目路径是 `file-relative://` 格式，请使用 `artwork.getByPlaylistItem`。
+::: tip 便携安装
+可直接传入 foobar2000 返回的 `file-relative://` 路径。要指定 CUE 子曲目，请附上 `|subsong:N` 后缀。
 :::
 
 ### artwork.getByPlaylistItem
@@ -407,7 +403,7 @@ const { available, dataUrl, source } = res;
 ### artwork.getBatch
 
 <!-- api-schema:begin artwork.getBatch -->
-使用专辑封面提取器批量读取多个音频文件的同一种封面图片；按输入路径顺序逐行返回，目标文件未包含该图片类型时对应行返回 `available: false`，文件仅在云端、尚未下载时同样如此，且不会被打开
+使用专辑封面提取器批量读取多个音频文件的同一种封面图片；按输入路径顺序逐行返回，目标文件未包含该图片类型时对应行返回 `available: false`，文件仅在云端、尚未下载时同样如此，且不会被打开；URL 与 `artwork.getByPath` 一样使用曲目的 `artworkUrl`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -449,7 +445,7 @@ const result = await fb2k.invoke('artwork.getFb2kUrlByPathBatch', { paths, type:
 ## 使用说明
 
 - 有效的 artwork `type` 为 `front`（也可用 `cover_front`）、`back`（也可用 `cover_back`）、`disc`、`icon` 和 `artist`。省略 `type` 时使用 `front`；未知值会返回 `INVALID_PARAMS`。
-- `artwork.getByPath` 和 `artwork.getForTrack` 接受原生路径、`file://` 路径和 `path|subsong:N`。它们拒绝 `file-relative://`，因为 extractor 没有播放列表上下文；此类条目请用 `artwork.getByPlaylistItem`。
+- `artwork.getByPath` 和 `artwork.getForTrack` 在未找到图片时也会原样返回 `path`。若 foobar2000 无法解析 `file-relative://` 路径，或无权访问目标文件，两个方法均以 `PERMISSION_DENIED` 失败。
 - 直接读取封面会返回 `data:image/...` URL。`artwork.getFb2kUrl` 及其路径变体则在 `dataUrl` 字段返回 `fb2k://artwork/` URL。仅当 `maxSize` 大于 `0` 时才应用缩放。
 - WebView 可能把已加载的封面保留最多一天，同一地址再次使用时不经宿主直接显示，所以这期间被替换的封面可能仍显示旧图。要重新加载，给地址加一个自己的查询参数，如 `&v=2`，并在封面改变时更换参数值，例如收到 [`metadata:writeComplete`](./events.md#metadata-writecomplete) 之后。宿主只读取 `path`、`type` 与 `maxSize`，忽略其他参数。
 - 封面响应带有 `ETag`。读取封面所用的文件改变大小或修改时间时，`ETag` 随之改变。其他源的脚本也能读取它。自行存储封面的页面可以把它放进 `If-None-Match` 发回；与当前 `ETag` 相同时，宿主返回 `304 Not Modified`。

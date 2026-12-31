@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "media/MediaRange.h"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -31,6 +32,7 @@ struct MediaToken {
     std::string mimeType;
     std::uint64_t lastUsed = 0;
     std::uint64_t ordinal = 0;
+    SegmentPacer pacer;
 };
 
 // 仅在主线程访问，worker 只取副本。令牌不按时间过期；文档失效、文件变化或 LRU 淘汰时撤销。
@@ -80,6 +82,16 @@ public:
             found->second.lastUsed = clock_();
             found->second.ordinal = ++ordinal_;
         }
+    }
+    // 开放式请求按读取进度取分段长度；其他请求保持 SelectRange 给出的长度
+    void PaceRange(const std::string& token, ByteRange& range) {
+        const auto found = entries_.find(token);
+        if (found == entries_.end() || !range.openEnded) return;
+        range.length = std::min(found->second.identity.size - range.offset, found->second.pacer.Take(range.offset));
+    }
+    void RangeServed(const std::string& token, const ByteRange& range, std::chrono::steady_clock::duration elapsed) {
+        const auto found = entries_.find(token);
+        if (found != entries_.end() && range.openEnded) found->second.pacer.Complete(range, elapsed);
     }
     void Revoke(const std::string& token) { entries_.erase(token); }
     void InvalidateOwner(DocumentOwner owner) {

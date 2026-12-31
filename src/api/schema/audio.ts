@@ -119,9 +119,12 @@ export interface Api {
 
   /**
    * Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer.
-   * Answers with a task id right away; the samples arrive as a `sharedbufferreceived` event on
-   * `chrome.webview` together with `audio:pcmReady`, or the task ends with `audio:pcmFailed`.
-   * @zh 把曲目或其中一段解成 float32 平面 PCM，经共享缓冲交给页面。先回任务 id；样本随 `chrome.webview` 的 `sharedbufferreceived` 事件与 `audio:pcmReady` 一起到达，失败时收到 `audio:pcmFailed`。
+   * Returns a task id immediately. For a recognized remote URL with subsong 0, the host reads
+   * missing technical information in the background. For streams of unknown duration, specify a
+   * finite `end`. If the stream ends early, the host returns the frames decoded so far. The task
+   * fails if the range contains no frames. Samples arrive in a `sharedbufferreceived` event on
+   * `chrome.webview` along with `audio:pcmReady`. Task failures arrive as `audio:pcmFailed`.
+   * @zh 将整首曲目或指定区间解码为 float32 平面 PCM，经共享缓冲交给页面。受理后立即返回任务 ID。远程地址可识别、子曲目序号为 0 且缓存的技术信息不全时，宿主在后台读取信息。网络流时长未知时须指定有限的 `end`。若流提前结束，宿主返回已解出的帧。区间内没有解出任何帧时，任务失败。样本随 `chrome.webview` 的 `sharedbufferreceived` 事件与 `audio:pcmReady` 一起到达。任务失败时，页面收到 `audio:pcmFailed`
    * @experimental
    */
   decodePcm(params: DecodePcmParams): DecodePcmResult;
@@ -132,6 +135,37 @@ export interface Api {
    * @experimental
    */
   cancelDecodePcm(params: CancelDecodePcmParams): CancelDecodePcmResult;
+
+  /**
+   * Request a writable buffer for interleaved stereo float32 PCM. The `sharedbufferreceived`
+   * event carries the upload id in `additionalData.id`. Commit within 15 seconds of delivery.
+   * @zh 申请可写的双声道 float32 共享缓冲，左右声道交错排列。`sharedbufferreceived` 事件通过 `additionalData.id` 标识上传。请在缓冲送达后 15 秒内提交
+   * @experimental
+   */
+  beginSplice(params: BeginSpliceParams): BeginSpliceResult;
+
+  /**
+   * Prepare a transition from the playing track to its known successor. Both tracks must be
+   * local, seekable and match the uploaded format. If either decoded sample rate differs from
+   * the track information, as with DSD, `details.reason` is `unsupported-source`.
+   * @zh 异步准备当前曲目与确定的下一首之间的过渡。两首曲目须在本地、可跳转且格式与上传片段一致。任一曲目的解码采样率与曲目信息不符时（如 DSD），`details.reason` 为 `unsupported-source`
+   * @experimental
+   */
+  commitSplice(params: CommitSpliceParams): CommitSpliceResult;
+
+  /**
+   * Cancel an upload or pending transition. Once the DSP starts replacing samples, playback continues.
+   * @zh 取消上传或尚未开始的过渡。DSP 开始替换样本后，过渡继续播放
+   * @experimental
+   */
+  cancelSplice(params: CancelSpliceParams): CancelSpliceResult;
+
+  /**
+   * Read the transition in the calling window. A page from the same origin can resume observation after reloading.
+   * @zh 查询当前窗口的过渡。同一来源的页面重载后可继续接收状态变化
+   * @experimental
+   */
+  getSpliceState(params: GetSpliceStateParams): GetSpliceStateResult;
 
   /**
    * Subscribe to live playback PCM audio. Audio chunks played by foobar2000 are copied into
@@ -205,13 +239,22 @@ export interface Events {
   pcmReady: PcmReadyPayload;
 
   /**
-   * An `audio.decodePcm` task ended without samples: decoding failed, the page origin stopped
-   * being trusted, the buffer could not be allocated or posted, or the task was cancelled with
-   * `audio.cancelDecodePcm`. Delivered like `audio:pcmReady`.
-   * @zh `audio.decodePcm` 任务没有得到样本就结束了：解码失败、页面来源不再可信、缓冲分配或投递失败，或被 `audio.cancelDecodePcm` 取消。投递范围同 `audio:pcmReady`。
+   * An `audio.decodePcm` task ended without samples. This includes failures to read uncached
+   * information for a remote track in the background, a buffer estimate over the limit, decoding
+   * errors, loss of trust in the page origin, buffer allocation or delivery errors, and cancellation
+   * by `audio.cancelDecodePcm`. Delivered like `audio:pcmReady`.
+   * @zh `audio.decodePcm` 任务结束且未交付样本。原因包括在线曲目的技术信息未缓存且后台读取失败、估算的缓冲大小超限、解码失败、页面来源不再可信、缓冲分配或投递失败，以及被 `audio.cancelDecodePcm` 取消。投递范围同 `audio:pcmReady`
    * @delivery owner
    */
   pcmFailed: PcmFailedPayload;
+
+  /**
+   * The transition changed state. Only the submitting window receives updates, including after a same-origin reload.
+   * @zh 过渡状态发生变化。事件只发给提交过渡的窗口，同一来源的页面重载后仍可接收
+   * @delivery owner
+   * @experimental
+   */
+  spliceStateChanged: SpliceSnapshot;
 
   /**
    * The host stopped writing one epoch of an `audio.subscribeStream` buffer because the sample
@@ -1340,9 +1383,9 @@ interface DecodePcmParams {
    */
   start?: number;
   /**
-   * End of the range, in seconds; defaults to the end of the track and is cut to the track length.
-   * Must be greater than `start`.
-   * @zh 终点，秒；缺省到曲目末尾，超过曲目长度时按末尾截。必须大于 start。
+   * End of the range in seconds. Must be finite and greater than `start`. Required for streams
+   * of unknown duration. Otherwise defaults to the end of the track and is capped at its length.
+   * @zh 区间终点，单位为秒，须为大于 `start` 的有限数值。网络流时长未知时必填。时长已知时缺省到曲目末尾，超过曲目长度时按末尾截取
    * @minimum 0
    */
   end?: number;
@@ -1358,6 +1401,12 @@ interface DecodePcmParams {
    * @zh 各声道等权平均成单声道。
    */
   mono?: boolean;
+  /**
+   * Apply foobar2000's ReplayGain settings as of the request, before resampling or mixing down to mono.
+   * @zh 在重采样和混合为单声道之前，按提交请求时的 foobar2000 设置应用回放增益
+   * @default false
+   */
+  replayGain?: boolean;
 }
 
 interface DecodePcmResult {
@@ -1392,6 +1441,178 @@ interface CancelDecodePcmResult {
    * @zh 为 `false` 表示任务已结束、不存在或属于别的页面，三者不区分。被取消的任务收到一次 `code: 'CANCELLED'` 的 `audio:pcmFailed`。
    */
   cancelled: boolean;
+}
+
+interface BeginSpliceParams {
+  /**
+   * Number of stereo frames, up to 64 MiB of samples.
+   * @zh 双声道帧数，样本总量上限为 64 MiB
+   * @minimum 1
+   * @maximum 8388608
+   */
+  frames: Int;
+  /**
+   * The buffer must have two channels.
+   * @zh 声道数须为 2
+   * @minimum 2
+   * @maximum 2
+   */
+  channels: Int;
+  /**
+   * Sample rate of the decoded PCM from both tracks, in Hz.
+   * @zh 两首曲目解码后的 PCM 采样率，单位为 Hz
+   * @minimum 3000
+   * @maximum 768000
+   */
+  sampleRate: Int;
+}
+
+interface BeginSpliceResult {
+  /**
+   * Identifies the upload and the resulting transition.
+   * @zh 上传与过渡共用的标识
+   */
+  id: string;
+}
+
+interface SpliceFrom {
+  /**
+   * The playing track. Use `track.handle` to include the subsong index for a cue sheet.
+   * @zh 正在播放的曲目。CUE 子曲目须传入带序号的 `track.handle`
+   * @minLength 1
+   */
+  path: string;
+  /**
+   * Position in seconds where the mix starts. The current track must last through `leaveAt + switchAt`.
+   * @zh 从当前曲目的第几秒开始替换原声。`leaveAt + switchAt` 不能超过当前曲目的时长
+   * @minimum 0
+   */
+  leaveAt: number;
+}
+
+interface SpliceTo {
+  /**
+   * The next track. Use `track.handle` to include the subsong index for a cue sheet.
+   * @zh 下一首曲目。CUE 子曲目须传入带序号的 `track.handle`
+   * @minLength 1
+   */
+  path: string;
+  /**
+   * Position in seconds where the next track resumes. Allow at least the duration of the mix after `switchAt`.
+   * @zh 片段结束后，从下一首的第几秒接回原声。`enterAt` 不能小于片段在 `switchAt` 之后的时长
+   * @minimum 0
+   */
+  enterAt: number;
+}
+
+interface CommitSpliceParams {
+  /**
+   * Upload id returned by `audio.beginSplice` in this document.
+   * @zh 当前文档调用 `audio.beginSplice` 得到的上传标识
+   * @minLength 1
+   */
+  id: string;
+  /**
+   * Current track and cut position.
+   * @zh 当前曲目与切入位置
+   * @security MediaRead
+   * @pathKey path
+   */
+  from: SpliceFrom;
+  /**
+   * Next track and return position.
+   * @zh 下一首曲目与接回位置
+   * @security MediaRead
+   * @pathKey path
+   */
+  to: SpliceTo;
+  /**
+   * Time in the segment, in seconds, when the player switches tracks. Defaults to the midpoint.
+   * @zh 播放器从片段的第几秒起显示下一首，默认取片段中点
+   * @minimum 0
+   */
+  switchAt?: number;
+}
+
+type SpliceReason =
+  | 'invalid-params' | 'format-mismatch' | 'unsupported-source' | 'source-mismatch' | 'next-mismatch'
+  | 'too-late' | 'busy' | 'jit-active' | 'incompatible-chain' | 'unsupported' | 'prepare-failed'
+  | 'cancelled' | 'next-changed' | 'playback-changed' | 'stopped' | 'seek' | 'chain-changed'
+  | 'position-unknown' | 'source-ended';
+
+interface SpliceSnapshot {
+  /**
+   * Upload id returned by `audio.beginSplice`.
+   * @zh `audio.beginSplice` 返回的上传标识
+   */
+  id: string;
+  /**
+   * Preparation and the wait for the first replacement frame both count as `pending`.
+   * @zh 后台准备和等待切入都属于 `pending`
+   */
+  state: 'pending' | 'playing' | 'finished' | 'aborted';
+  /**
+   * Non-fatal differences between the uploaded audio and either join.
+   * @zh 片段两端与原声的偏差提示，不影响播放
+   */
+  warnings: string[];
+  /**
+   * Machine-readable cause of an aborted transition.
+   * @zh 过渡中止时可供程序判断的原因
+   */
+  reason?: SpliceReason;
+  /**
+   * Explanation of the interruption, present only when aborted.
+   * @zh 中止原因的详细说明，仅在中止时提供
+   */
+  message?: string;
+}
+
+interface CommitSpliceResult {
+  /**
+   * Snapshot after preparation.
+   * @zh 准备完成时的状态快照
+   */
+  splice: SpliceSnapshot;
+}
+
+interface CancelSpliceParams {
+  /**
+   * Upload or transition to cancel.
+   * @zh 要取消的上传或过渡标识
+   * @minLength 1
+   */
+  id: string;
+}
+
+interface CancelSpliceResult {
+  /**
+   * True only if this call prevented the transition from starting.
+   * @zh 仅当本次取消阻止了过渡开始时为真
+   */
+  cancelled: boolean;
+  /**
+   * State after the cancellation attempt.
+   * @zh 尝试取消后的状态快照
+   */
+  splice: SpliceSnapshot;
+}
+
+interface GetSpliceStateParams {
+  /**
+   * Include the last terminal state when its id matches. Omit to query only the active transition.
+   * @zh 指定标识时也可查询最近一次结束的过渡。省略时只查询当前过渡
+   * @minLength 1
+   */
+  id?: string;
+}
+
+interface GetSpliceStateResult {
+  /**
+   * Null when no matching transition belongs to this window and origin.
+   * @zh 当前窗口和来源没有匹配的过渡时为 null
+   */
+  splice: SpliceSnapshot | null;
 }
 
 // ---- subscribeStream ----
@@ -1471,8 +1692,8 @@ interface GetPcmDebugStateResult {
    */
   runtime: PcmRuntimeState;
   /**
-   * The decodePcm task queue.
-   * @zh decodePcm 任务队列。
+   * Queue shared by offline decoding and transition preparation.
+   * @zh 离线解码与过渡准备共用的任务队列
    */
   decode: PcmDecodeState;
   /**
@@ -1480,6 +1701,34 @@ interface GetPcmDebugStateResult {
    * @zh 流捕获回调与所有页面的全部流订阅。
    */
   stream: PcmStreamState;
+  /**
+   * Resources held by playback transitions.
+   * @zh 播放过渡占用的资源
+   */
+  splice: PcmSpliceState;
+}
+
+interface PcmSpliceState {
+  /**
+   * Plans being prepared, playing, or awaiting release after the last reader exits.
+   * @zh 正在准备、播放或等待读者退出后回收的计划数
+   */
+  plans: Int;
+  /**
+   * Writable upload buffers still open on the host.
+   * @zh 宿主尚未关闭的可写上传缓冲数
+   */
+  uploads: Int;
+  /**
+   * In-flight readers that can delay plan reclamation.
+   * @zh 可能推迟计划回收的读者数
+   */
+  readers: Int;
+  /**
+   * Whether the transition DSP is installed in the playback chain.
+   * @zh 播放链中是否存在过渡 DSP
+   */
+  inChain: boolean;
 }
 
 interface PcmStreamState {
@@ -1737,10 +1986,11 @@ interface PcmFailedPayload {
    */
   error: string;
   /**
-   * `CANCELLED` after `audio.cancelDecodePcm`; `ORIGIN_DENIED` when the page origin stopped being
-   * trusted; `OPERATION_FAILED` when the buffer could not be allocated or posted; otherwise why
-   * decoding failed. `INVALID_PARAMS` means `start` is at or beyond the end of the track.
-   * @zh 被 `audio.cancelDecodePcm` 取消时为 `CANCELLED`；页面来源不再可信时为 `ORIGIN_DENIED`；缓冲分配或投递失败时为 `OPERATION_FAILED`；否则是解码失败的原因。`INVALID_PARAMS` 表示 `start` 到了或越过了曲目末尾。
+   * `CANCELLED` after `audio.cancelDecodePcm`, `ORIGIN_DENIED` if the page origin lost trust, or
+   * `OPERATION_FAILED` if buffer allocation or delivery failed. `INVALID_PARAMS` means `start` is at
+   * or beyond the end of the track or the buffer estimate exceeded the limit after the background
+   * read. Other codes describe why opening or decoding the track failed.
+   * @zh 取消任务时为 `CANCELLED`，页面来源不再可信时为 `ORIGIN_DENIED`，缓冲分配或投递失败时为 `OPERATION_FAILED`。`INVALID_PARAMS` 表示 `start` 到达或越过曲目末尾，或后台读取信息后估算的缓冲大小超限。其他错误码说明打开曲目或解码失败的原因
    */
   code:
     | 'CANCELLED'
@@ -1751,6 +2001,13 @@ interface PcmFailedPayload {
     | 'DECODE_FAILED'
     | 'NOT_SUPPORTED'
     | 'UNKNOWN_ERROR';
+  /**
+   * `not-found` means the source was not found, `unsupported-format` means foobar2000 could not
+   * recognize the format, and `read-error` covers other I/O errors. Omitted for unknown causes,
+   * cancellation and failures unrelated to opening or reading the source.
+   * @zh `not-found` 表示找不到音频源，`unsupported-format` 表示 foobar2000 无法识别格式，`read-error` 表示其他 I/O 错误。无法确定原因、任务取消或失败与打开、读取音频源无关时省略
+   */
+  reason?: 'not-found' | 'unsupported-format' | 'read-error';
 }
 
 interface StreamPayload {

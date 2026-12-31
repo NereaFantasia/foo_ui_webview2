@@ -71,6 +71,7 @@ struct BrowseDirectoryResult;
 struct BrowseDirectoryParams;
 struct LibraryTrackPartial;
 struct QueryResult;
+struct LibrarySortKey;
 struct QueryParams;
 struct SearchResult;
 struct SearchParams;
@@ -79,6 +80,7 @@ struct GetChangesParams;
 struct GetTracksResult;
 struct GetTracksParams;
 struct CreateListResult;
+struct LibraryListDirectory;
 struct CreateListParams;
 struct GetListTracksResult;
 struct GetListTracksParams;
@@ -145,6 +147,7 @@ inline json ToJson(const BrowseDirectoryResult& v);
 inline bool FromJson(const json& j, BrowseDirectoryParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const LibraryTrackPartial& v);
 inline json ToJson(const QueryResult& v);
+inline bool FromJson(const json& j, LibrarySortKey& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, QueryParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const SearchResult& v);
 inline bool FromJson(const json& j, SearchParams& out, std::string& error, const std::string& where = {});
@@ -153,6 +156,7 @@ inline bool FromJson(const json& j, GetChangesParams& out, std::string& error, c
 inline json ToJson(const GetTracksResult& v);
 inline bool FromJson(const json& j, GetTracksParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const CreateListResult& v);
+inline bool FromJson(const json& j, LibraryListDirectory& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, CreateListParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const GetListTracksResult& v);
 inline bool FromJson(const json& j, GetListTracksParams& out, std::string& error, const std::string& where = {});
@@ -1277,6 +1281,20 @@ inline json ToJson(const QueryResult& v) {
     return j;
 }
 
+struct LibrarySortKey {
+    std::string pattern{};
+    bool descending = false;
+};
+
+inline bool FromJson(const json& j, LibrarySortKey& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"pattern", "descending"})
+        && r.Required("pattern", out.pattern)
+        && r.MinLength("pattern", out.pattern, 1)
+        && r.Optional("descending", out.descending);
+}
+
 struct QueryParams {
     static constexpr const char* kMethod = "library.query";
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
@@ -1284,6 +1302,7 @@ struct QueryParams {
 
     std::string query{};
     std::string sort = "";
+    std::optional<std::vector<LibrarySortKey>> sortKeys{};
     std::int64_t limit = 100;
     std::optional<std::vector<std::string>> fields{};
 };
@@ -1291,10 +1310,12 @@ struct QueryParams {
 inline bool FromJson(const json& j, QueryParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"query", "sort", "limit", "fields"})
+        && r.OnlyKeys({"query", "sort", "sortKeys", "limit", "fields"})
         && r.Required("query", out.query)
         && r.MinLength("query", out.query, 1)
         && r.Optional("sort", out.sort)
+        && r.Optional("sortKeys", out.sortKeys)
+        && r.MinItems("sortKeys", out.sortKeys, 1)
         && r.Optional("limit", out.limit)
         && r.Range("limit", out.limit, std::optional<std::int64_t>(0), std::nullopt)
         && r.Optional("fields", out.fields)
@@ -1431,22 +1452,43 @@ inline json ToJson(const CreateListResult& v) {
     return j;
 }
 
+struct LibraryListDirectory {
+    std::string rootId{};
+    std::string pathId = "";
+    bool recursiveFiles = false;
+};
+
+inline bool FromJson(const json& j, LibraryListDirectory& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"rootId", "pathId", "recursiveFiles"})
+        && r.Required("rootId", out.rootId)
+        && r.MinLength("rootId", out.rootId, 1)
+        && r.Optional("pathId", out.pathId)
+        && r.Optional("recursiveFiles", out.recursiveFiles);
+}
+
 struct CreateListParams {
     static constexpr const char* kMethod = "library.createList";
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
     using Result = CreateListResult;
 
-    std::string query{};
+    std::optional<std::string> query{};
+    std::optional<LibraryListDirectory> directory{};
     std::string sort = "";
+    std::optional<std::vector<LibrarySortKey>> sortKeys{};
 };
 
 inline bool FromJson(const json& j, CreateListParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"query", "sort"})
-        && r.Required("query", out.query)
+        && r.OnlyKeys({"query", "directory", "sort", "sortKeys"})
+        && r.Optional("query", out.query)
         && r.MinLength("query", out.query, 1)
-        && r.Optional("sort", out.sort);
+        && r.Optional("directory", out.directory)
+        && r.Optional("sort", out.sort)
+        && r.Optional("sortKeys", out.sortKeys)
+        && r.MinItems("sortKeys", out.sortKeys, 1);
 }
 
 struct GetListTracksResult {

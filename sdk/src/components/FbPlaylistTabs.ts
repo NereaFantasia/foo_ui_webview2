@@ -55,8 +55,8 @@ interface ResizeState {
  *   loses the saved width (intentional).
  * - **Wheel (vertical or horizontal)** → horizontal scroll when the
  *   tabs container overflows.
- * - **`+` button** → `fb.playlist.create('New Playlist')`, emits
- *   `fb-playlist-add`.
+ * - **`+` button** → `fb.playlist.create()` lets the host choose an unused
+ *   name, then the component emits `fb-playlist-add`.
  *
  * Reflects host attributes: `active-index`, `count`, `dragging`,
  * `overflow`.
@@ -290,7 +290,7 @@ export class FbPlaylistTabs extends FbBaseElement {
         this._listen(this._addBtn, 'click', () => {
             void (async () => {
                 try {
-                    await getFb().playlist.create('New Playlist');
+                    await getFb().playlist.create();
                     this._emit<FbPlaylistAddDetail>('fb-playlist-add', {});
                 } catch {
                     /* fb-playlist-tabs create error — silent */

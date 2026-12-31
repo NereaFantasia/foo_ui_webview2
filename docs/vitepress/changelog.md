@@ -1,5 +1,79 @@
 # Changelog
 
+## v2.5.0 (Unreleased)
+
+### New features
+
+#### Console
+- **Show foobar2000 diagnostics in your theme.** Use [`fb.console.read()`](./sdk/console.md#read-options) to read recent messages and `fb.console.onLines()` to follow new ones, including playback errors that foobar2000 writes to the console.
+
+#### Preferences
+- **Show restart requirements before changing a setting.** The [Advanced preferences tree](./api/config.md#config-getadvancedconfig) and individual entries report `needsRestart` for foobar2000 and `needsPlaybackRestart` for playback when available.
+
+#### Playback
+- **Blend one track into the next (experimental).** Themes can [mix the end of one song with the start of the next](./how-to/blend-tracks.md) throughout a playlist without replaying the opening of each song.
+- **Record when foobar2000 counts a play.** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) includes `hostTime` in whole Unix milliseconds, so a late event keeps its original time in listening history.
+
+#### Playlists
+- **Edit a built-in autoplaylist in place.** [`playlist.setAutoplaylistQuery`](./api/playlist.md#playlist-setautoplaylistquery) checks the previous query and sort before changing the rules. Use `provider` in `getAutoplaylistInfo` or `getAutoplaylistQuery` to choose the editing method.
+
+#### Menus
+- **Skip several tracks without reopening the tray menu.** Set [`keepOpen: true`](./api/tray.md#tray-setcontextmenu) on a normal WebView tray menu leaf. Each activation runs its action and keeps the menu and its open submenus visible.
+- **Keep the tray menu in sync with playback.** [Bound rows](./sdk/tray.md#rows-that-follow-host-state) in WebView tray menus update their labels, icons, playback order check marks and volume sliders even when the main page is suspended. With `autoNowPlaying` enabled, the title, subtitle and cover you leave empty on a `nowplaying` row follow the current track.
+- **Choose which way submenus open.** Use [`submenuSide`](./sdk/menu.md#presentation-options) to make self-drawn menus, including WebView tray menus, prefer the left or right at every level. If space runs out, the submenu opens on the other side.
+- **Show shortcut hints beside menu labels.** Set `shortcut` on [self-drawn menu rows](./sdk/menu.md#menupopupitem) or WebView tray items. The hint displays an existing binding without changing keyboard behavior.
+- **Sharper tray artwork on high-DPI displays.** Set [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) to change the longest edge of automatically supplied covers from the initial 64 physical pixels to a value from 1 to 256.
+
+#### Media library
+- **Choose a direction for each sort key.** [`library.query`](./api/library.md#library-query) and [`library.createList`](./api/library.md#library-createlist) accept up to four keys in `sortKeys`. You can put the highest-rated tracks first within each album while preserving album order and the original order of tied tracks.
+- **Add an entire folder to a playlist.** Pass `{ rootId, pathId, recursiveFiles: true }` to [`fb.library.createList()`](./sdk/library.md#createlist-query-sort), then pass the returned `listId` to `fb.library.addListToPlaylist()`. Your theme can include every subfolder without loading the tracks into the page.
+
+#### Metadata
+- **Read playback statistics a page at a time.** Pass a list from `library.createList` to [`titleformat.evalBatch` or `titleformat.evalFieldsBatch`](./sdk/titleformat.md#paging-through-a-list) to evaluate up to 5,000 tracks per call without sending their paths back to the host.
+- **Stream tracks can have a cover**: [`metadata.setBrowseInfo`](./api/metadata.md#metadata-setbrowseinfo) accepts an `artworkUrl` for each track. When a track has no other picture, foobar2000 downloads the front cover from there for its own views, its Windows media controls, the `artwork.*` methods and `fb2k://artwork/` URLs.
+
+### Changes
+
+#### Playlists
+- **New playlists get distinct names by default.** If you omit `name`, [`playlist.create`](./api/playlist.md#playlist-create) picks the first unused name starting with `New Playlist`, `New Playlist (2)`, `New Playlist (3)` and so on. Both autoplaylist creation methods start with `New Autoplaylist`. You can still specify a duplicate or empty name.
+
+#### Audio
+- **Match foobar2000's ReplayGain when playing decoded samples.** Pass `{ replayGain: true }` to [`fb.audio.decodePcm()`](./sdk/audio.md#decodepcm-path-options). The default keeps the original levels for analysis and waveforms.
+- **Analyze on-demand tracks without queueing or playing them first.** [`audio.decodePcm`](./api/audio.md#audio-decodepcm) reads missing track information in the background. Pages that call the bridge directly should listen for [`audio:pcmFailed`](./api/events.md#audio-pcmfailed) to catch errors after the request returns `pending`.
+- **[Check a URL before playback](./sdk/audio.md#check-url-before-playback).** Set a finite `end` to decode part of a stream of unknown duration. When the cause is known, `audio:pcmFailed.reason` and `PcmDecodeError.reason` distinguish unsupported formats from missing sources and read errors.
+
+#### Metadata
+- **Track rows include the fields set by `metadata.setBrowseInfo`**: rows returned by playback, playlist, queue and selection methods and events, and the titles in `metadb:changed`, use them for fields the file's tags leave empty, as foobar2000's own views do. Before, a stream without tags had an empty title in these rows. Titles that foobar2000 takes from internet playlists are included as well. `library.*` methods and `metadata.read` still report the files' own tags only.
+
+### Fixed
+
+#### Media library
+- [`library.query`](./api/library.md#library-query) with `limit: 0` now returns an empty `tracks` array even when sorting is enabled and exactly one track matches. `total` remains 1.
+- Reading many tracks by path no longer freezes the window when the music is on a NAS. The [`titleformat.*`](./api/titleformat.md) evaluation methods, [`library.getTracks`](./api/library.md#library-gettracks), and [`playcount.get` and `playcount.getBatch`](./api/playcount.md) now access files in the background. If the NAS is offline, the window stays usable and tracks in the media library still return results.
+
+#### Playlists
+- [`playlist.addPathsAsync`](./api/playlist.md#playlist-addpathsasync) now adds the tracks inside folders and follows foobar2000's settings for chapters and subsongs. Previously, folders appeared as unplayable entries. Files with chapters or embedded cue sheets could appear as a single track with zero duration, and seeking could restart playback from the beginning.
+
+#### Preferences
+- Selecting a radio entry in Advanced preferences with [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) left the previous option in its group selected. Setting an entry to `true` now clears the others in the group. [`config.resetAdvancedConfig`](./api/config.md#config-resetadvancedconfig) on any radio entry restores the whole group to its defaults.
+
+#### Audio
+- With some third-party resamplers, [`audio.decodePcm`](./api/audio.md#audio-decodepcm) could fail with `NOT_SUPPORTED` for certain ranges or entire tracks when you specified `sampleRate`. You no longer need to adjust the range boundaries to avoid this error.
+
+#### Files
+- When a theme moves or renames a file or folder, every playlist entry for the affected tracks now points to the new location. The tracks stay in place and play without being added again.
+
+#### Media
+- [`artwork.getByPath`](./api/artwork.md#artwork-getbypath) and [`artwork.getForTrack`](./api/artwork.md#artwork-getfortrack) now read covers from `file-relative://` paths that foobar2000 can resolve. Both return the original `path`.
+- High-bitrate videos play more smoothly from sources that respond slowly, such as a NAS. Each response of a [`media.getStreamUrl`](./api/media.md#media-getstreamurl) address was limited to 2 MiB, so a source that took 0.6 seconds per response delivered about 3.5 MB/s at most, whatever its bandwidth. Consecutive responses now grow to 8 MiB while the source is slow. 32-bit foobar2000 keeps the 2 MiB limit.
+
+#### Windows
+- After a theme restores the main window from the tray with [`window.focus`](./api/window.md#window-focus), the page now goes to the background the next time the window is hidden. Before, it kept running as if visible and kept using the CPU and GPU.
+
+#### SDK and components
+- While an online track is loading or buffering, [`PlaybackClock`](./sdk/player.md#playbackclock) holds the reported position so progress bars and word-timed lyrics no longer jump back repeatedly. [`MediaElementFollower`](./sdk/media.md#following-playback) holds the current video frame and resumes when playback advances.
+- The genre view of `<fb-library-tree>` lists only the tracks of the genre itself, and all of them. A genre whose name contains `"` showed no tracks. One whose name contains `*` or `?`, or matches another genre except for case, could include tracks of other genres. Adding a whole genre to a playlist was affected in the same way.
+
 ## v2.4.0 (2026-12-25)
 
 ### New features

@@ -17,6 +17,7 @@ using json = nlohmann::json;
 
 struct Track;
 struct TrackPartial;
+struct PlayedTrack;
 struct LocatedTrack;
 struct HostColours;
 struct HostColourScheme;
@@ -24,6 +25,7 @@ struct SystemApiInfo;
 struct SystemPluginInfo;
 inline json ToJson(const Track& v);
 inline json ToJson(const TrackPartial& v);
+inline json ToJson(const PlayedTrack& v);
 inline json ToJson(const LocatedTrack& v);
 inline json ToJson(const HostColours& v);
 inline json ToJson(const HostColourScheme& v);
@@ -135,6 +137,40 @@ inline json ToJson(const TrackPartial& v) {
     api::results::Put(j, "channels", v.channels);
     api::results::Put(j, "codec", v.codec);
     api::results::Put(j, "rating", v.rating);
+    return j;
+}
+
+struct PlayedTrack : Track {
+    static constexpr std::array<std::string_view, 23> kFields{{"handle", "path", "absolutePath", "subsong", "title", "artist", "artists", "album", "albumId", "albumArtist", "albumArtists", "genre", "date", "trackNumber", "discNumber", "duration", "fileSize", "bitrate", "sampleRate", "channels", "codec", "rating", "hostTime"}};
+
+    std::int64_t hostTime{};
+};
+
+inline json ToJson(const PlayedTrack& v) {
+    json j = json::object();
+    api::results::Put(j, "handle", v.handle);
+    api::results::Put(j, "path", v.path);
+    api::results::Put(j, "absolutePath", v.absolutePath);
+    api::results::Put(j, "subsong", v.subsong);
+    api::results::Put(j, "title", v.title);
+    api::results::Put(j, "artist", v.artist);
+    api::results::Put(j, "artists", v.artists);
+    api::results::Put(j, "album", v.album);
+    api::results::Put(j, "albumId", v.albumId);
+    api::results::Put(j, "albumArtist", v.albumArtist);
+    api::results::Put(j, "albumArtists", v.albumArtists);
+    api::results::Put(j, "genre", v.genre);
+    api::results::Put(j, "date", v.date);
+    api::results::Put(j, "trackNumber", v.trackNumber);
+    api::results::Put(j, "discNumber", v.discNumber);
+    api::results::Put(j, "duration", v.duration);
+    api::results::Put(j, "fileSize", v.fileSize);
+    api::results::Put(j, "bitrate", v.bitrate);
+    api::results::Put(j, "sampleRate", v.sampleRate);
+    api::results::Put(j, "channels", v.channels);
+    api::results::Put(j, "codec", v.codec);
+    api::results::Put(j, "rating", v.rating);
+    api::results::Put(j, "hostTime", v.hostTime);
     return j;
 }
 

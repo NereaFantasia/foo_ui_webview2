@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LibrarySortKey } from '../../types/index.js';
 
 interface MockNative {
     invoke: ReturnType<typeof vi.fn>;
@@ -17,6 +18,69 @@ function makeNative(): MockNative {
         },
     };
 }
+
+const sortKeys: LibrarySortKey[] = [{ pattern: '%album%' }, { pattern: '%date%', descending: true }];
+
+describe('library.query', () => {
+    beforeEach(() => vi.resetModules());
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('sends only the selected sort parameter and preserves limit and fields', async () => {
+        const native = makeNative();
+        vi.stubGlobal('window', { fb2k: native });
+        const { library } = await import('./library.js');
+
+        await library.query('ALL');
+        await library.query('ALL', '%title%');
+        await library.query('ALL', sortKeys, 0, ['handle']);
+        await library.query('ALL', undefined, 3);
+
+        expect(native.invoke.mock.calls).toStrictEqual([
+            ['library.query', { query: 'ALL' }],
+            ['library.query', { query: 'ALL', sort: '%title%' }],
+            ['library.query', { query: 'ALL', sortKeys, limit: 0, fields: ['handle'] }],
+            ['library.query', { query: 'ALL', limit: 3 }],
+        ]);
+    });
+});
+
+describe('library.createList', () => {
+    beforeEach(() => vi.resetModules());
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('keeps the query and optional sort keys for a string source', async () => {
+        const native = makeNative();
+        vi.stubGlobal('window', { fb2k: native });
+        const { library } = await import('./library.js');
+
+        await library.createList('ALL');
+        await library.createList('genre HAS rock', '%title%');
+        await library.createList('ALL', sortKeys);
+
+        expect(native.invoke.mock.calls).toStrictEqual([
+            ['library.createList', { query: 'ALL' }],
+            ['library.createList', { query: 'genre HAS rock', sort: '%title%' }],
+            ['library.createList', { query: 'ALL', sortKeys }],
+        ]);
+    });
+
+    it('passes the folder under directory and keeps sort at the top level', async () => {
+        const native = makeNative();
+        vi.stubGlobal('window', { fb2k: native });
+        const { library } = await import('./library.js');
+        const directory = { rootId: 'Music', pathId: 'A/B', recursiveFiles: true };
+
+        await library.createList({ rootId: 'Music' });
+        await library.createList(directory, '%path%');
+        await library.createList(directory, sortKeys);
+
+        expect(native.invoke.mock.calls).toStrictEqual([
+            ['library.createList', { directory: { rootId: 'Music' } }],
+            ['library.createList', { directory, sort: '%path%' }],
+            ['library.createList', { directory, sortKeys }],
+        ]);
+    });
+});
 
 describe('library.getAlbumTracks identity', () => {
     beforeEach(() => vi.resetModules());

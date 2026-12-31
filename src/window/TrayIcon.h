@@ -3,6 +3,7 @@
 #include "window/MenuActionContract.h"
 #include "window/TrayClickPolicy.h"
 #include "window/MenuResourceLimits.h"
+#include "window/TaskbarTrayContracts.h"
 #include "utils/I18n.h"
 #include <string>
 #include <vector>
@@ -13,6 +14,7 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 // One segment of a "segmented" rich item (webview backend only): an inline
 // single-select control. Each segment shows its inline SVG icon when present,
@@ -34,6 +36,7 @@ struct TrayStateLook {
 struct TrayMenuItem {
     std::string id;
     std::string label;
+    std::optional<std::string> shortcut;  // Display text for the WebView menu only.
     // "normal" | "separator" | "checkbox" | "submenu" plus the webview-only rich
     // kinds "nowplaying" | "rating" | "slider" | "segmented" (degraded on the
     // native backend; segmented degrades to a plain text item).
@@ -45,6 +48,7 @@ struct TrayMenuItem {
     // type to "checkbox", or later called setMenuItemState with checked. Preserves
     // checkable identity so checked:false is not lost as "not a checkbox".
     bool checkable = false;
+    std::optional<bool> keepOpen;  // 回读时区分省略与显式 false
     std::string icon;   // base64 or empty
 
     // Inline monochrome SVG icon (webview backend only): viewBox + inner markup
@@ -87,9 +91,9 @@ struct TrayMenuItem {
     std::string bind;            // slider: "volume" or ""
     std::string volumeScale;     // with bind: "linear" (also when empty), "db" or "perceptual"
 
-    // Host state name applied when the menu opened (internal; sent to the
-    // webview renderer as `state`, never to the public API).
+    // 仅供菜单渲染。设备临时接管音量时保留调用方原有的操作权限
     std::string activeState;
+    bool volumeBlocked = false;
 
     // segmented: the inline single-select options (webview backend only).
     std::vector<TraySegment> segments;
@@ -150,11 +154,10 @@ struct TrayMenuConfig {
     bool showSystemItems = true;
     TrayMenuPosition customPosition = TrayMenuPosition::Top;
     TrayMenuRender render = TrayMenuRender::Native;
-    // When true, nowplaying items get any empty field (cover/title/subtitle)
-    // auto-filled from the current track at right-click time (frontend-first,
-    // backend-fallback). cover auto-fill is webview-only; the native degrade
-    // fills text (title/artist) only.
+    // 自绘菜单持续更新留空的字段，原生菜单仅在打开时填充文字
     bool autoNowPlaying = false;
+    int nowPlayingCoverSize = 64;  // Longest edge in physical pixels, independent of menu DPI.
+    std::string submenuSide = "auto";
 
     // Frontend style takeover for the self-drawn (webview) tray menu only
     // css is injected into the overlay's
@@ -466,49 +469,202 @@ inline void PromoteDeclaredPlaybackItems(std::vector<TrayMenuItem>& items) {
     }
 }
 
-// Host state read when the tray menu opens.
+// 一次刷新中的所有行共用同一份播放状态
 struct TrayHostSnapshot {
     std::string playback = "stopped";   // "playing", "paused" or "stopped"
     bool muted = false;
     int orderIndex = -1;                // active playback order; >= kPlaybackOrderCount for third-party orders
     double volumeDb = 0.0;
     bool customVolume = false;          // output device controls its own volume
+
+    std::string title, subtitle, cover;
+
+    enum Field : unsigned {
+        Playback = 1, Order = 2, Mute = 4, Volume = 8,
+        Title = 16, Subtitle = 32, Cover = 64,
+        Text = Title | Subtitle, NowPlaying = Text | Cover
+    };
+
+    static unsigned FieldsOf(const TrayMenuItem& item, bool autoNowPlaying = false) {
+        unsigned fields = 0;
+        if (item.type == "nowplaying") {
+            using taskbar_tray_contracts::TrayShouldAutoFillField;
+            if (TrayShouldAutoFillField(autoNowPlaying, !item.title.empty())) fields |= Title;
+            if (TrayShouldAutoFillField(autoNowPlaying, !item.subtitle.empty())) fields |= Subtitle;
+            if (TrayShouldAutoFillField(autoNowPlaying, !item.cover.empty())) fields |= Cover;
+            return fields;
+        }
+        if (item.hostState == "playback") fields |= Playback;
+        if (item.hostState == "mute") fields |= Mute;
+        if (item.hostState == "playbackOrder" || !item.playbackOrder.empty()) fields |= Order;
+        if (item.type == "slider" && item.bind == "volume") fields |= Volume;
+        return fields;
+    }
 };
 
-// Fill host-bound rows from `host`, recursively: the appearance of `hostState`
-// rows, the check of `playbackOrder` leaves, and the value of volume-bound
-// sliders. Host values override what the caller stored; the stored zones are
-// untouched because the caller passes the effective copy.
-inline void ApplyTrayHostState(std::vector<TrayMenuItem>& items, const TrayHostSnapshot& host) {
+// 每次从原始行计算，缺少对应状态时沿用调用方的图文
+inline TrayMenuItem ProjectTrayHostRow(TrayMenuItem item, const TrayHostSnapshot& host) {
     const char* activeOrder = TrayPlaybackOrderName(host.orderIndex);
-    for (auto& item : items) {
-        if (!item.hostState.empty()) {
-            std::string state;
-            if (item.hostState == "playback") state = host.playback;
-            else if (item.hostState == "mute") state = host.muted ? "muted" : "unmuted";
-            else if (item.hostState == "playbackOrder" && activeOrder) state = activeOrder;
-            item.activeState = state;
-            if (auto look = item.states.find(state); look != item.states.end()) {
-                if (look->second.label) item.label = *look->second.label;
-                if (!look->second.iconSvgContent.empty()) {
-                    item.iconSvgViewBox = look->second.iconSvgViewBox;
-                    item.iconSvgContent = look->second.iconSvgContent;
-                }
+    if (!item.hostState.empty()) {
+        std::string state;
+        if (item.hostState == "playback") state = host.playback;
+        else if (item.hostState == "mute") state = host.muted ? "muted" : "unmuted";
+        else if (item.hostState == "playbackOrder" && activeOrder) state = activeOrder;
+        item.activeState = state;
+        if (auto look = item.states.find(state); look != item.states.end()) {
+            if (look->second.label) item.label = *look->second.label;
+            if (!look->second.iconSvgContent.empty()) {
+                item.iconSvgViewBox = look->second.iconSvgViewBox;
+                item.iconSvgContent = look->second.iconSvgContent;
             }
         }
-        if (!item.playbackOrder.empty()) {
-            item.checkable = true;
-            item.checked = activeOrder != nullptr && item.playbackOrder == activeOrder;
-        }
-        if (item.type == "slider" && item.bind == "volume") {
-            item.minValue = 0;
-            item.maxValue = 100;
-            item.value = TrayVolumePositionFromDb(host.volumeDb, TrayVolumeScaleFromString(item.volumeScale));
-            if (host.customVolume) item.enabled = false;
-        }
+    }
+    if (!item.playbackOrder.empty()) {
+        item.checkable = true;
+        item.checked = activeOrder != nullptr && item.playbackOrder == activeOrder;
+    }
+    if (item.type == "slider" && item.bind == "volume") {
+        item.minValue = 0;
+        item.maxValue = 100;
+        item.value = TrayVolumePositionFromDb(host.volumeDb, TrayVolumeScaleFromString(item.volumeScale));
+        item.volumeBlocked = item.enabled && host.customVolume;
+        if (host.customVolume) item.enabled = false;
+    }
+    return item;
+}
+
+inline void ApplyTrayHostState(std::vector<TrayMenuItem>& items, const TrayHostSnapshot& host) {
+    for (auto& item : items) {
+        if (TrayHostSnapshot::FieldsOf(item)) item = ProjectTrayHostRow(std::move(item), host);
         if (!item.submenu.empty()) ApplyTrayHostState(item.submenu, host);
     }
 }
+
+inline nlohmann::json TrayHostRowUpdate(const TrayMenuItem& source, const TrayHostSnapshot& host,
+                                        unsigned fields = 0) {
+    using Json = nlohmann::json;
+    Json update = Json::object();
+    if (source.type == "nowplaying") {
+        // 字段缺省表示保留，null 表示清空。封面可晚于文字到达
+        const auto value = [](const std::string& s) { return s.empty() ? Json(nullptr) : Json(s); };
+        if (fields & TrayHostSnapshot::Title) update["title"] = value(host.title);
+        if (fields & TrayHostSnapshot::Subtitle) update["subtitle"] = value(host.subtitle);
+        if (fields & TrayHostSnapshot::Cover) update["cover"] = value(host.cover);
+        return update;
+    }
+    const auto row = ProjectTrayHostRow(source, host);
+    if (!row.hostState.empty()) {
+        update["label"] = row.label;
+        update["state"] = row.activeState.empty() ? Json(nullptr) : Json(row.activeState);
+        update["iconSvg"] = taskbar_tray_contracts::TrayItemHasRenderableIconSvg(
+            row.iconSvgViewBox, row.iconSvgContent)
+            ? Json{{"viewBox", row.iconSvgViewBox}, {"content", row.iconSvgContent}} : Json(nullptr);
+    }
+    if (!row.playbackOrder.empty()) update["checked"] = row.checked;
+    if (row.bind == "volume") {
+        update["value"] = row.value;
+        update["enabled"] = row.enabled;
+    }
+    return update;
+}
+
+// 建表前只知道行序。按实际输出的层级核对一次令牌，之后不再依赖行序或公开 ID
+struct TrayHostRows {
+    explicit TrayHostRows(bool autoFill = false) : autoNowPlaying(autoFill) {}
+
+    struct Row {
+        size_t ordinal;
+        unsigned fields;
+        std::string token;
+        TrayMenuItem source;
+    };
+    bool autoNowPlaying;
+    unsigned fields = 0;
+    std::vector<Row> rows;
+    std::vector<std::pair<size_t, std::string>> layout;
+
+    void Capture(const std::vector<TrayMenuItem>& items, size_t depth = 0) {
+        for (const auto& item : items) {
+            if (!item.visible || item.type == "separator") continue;
+            const bool parent = item.type == "submenu" && !item.submenu.empty();
+            const bool rich = taskbar_tray_contracts::IsRichTrayItemType(item.type);
+            layout.emplace_back(depth, rich ? item.type : (parent ? "submenu" : "normal"));
+            if (const unsigned watched = TrayHostSnapshot::FieldsOf(item, autoNowPlaying)) {
+                auto& row = rows.emplace_back();
+                row.ordinal = layout.size() - 1;
+                row.fields = watched;
+                fields |= watched;
+                // 自动字段只保存填充前的掩码，无需复制封面或子树
+                auto& source = row.source;
+                source.type = item.type;
+                source.hostState = item.hostState;
+                source.states = item.states;
+                source.label = item.label;
+                source.iconSvgViewBox = item.iconSvgViewBox;
+                source.iconSvgContent = item.iconSvgContent;
+                source.playbackOrder = item.playbackOrder;
+                source.bind = item.bind;
+                source.volumeScale = item.volumeScale;
+                source.enabled = item.enabled;
+            }
+            if (parent) Capture(item.submenu, depth + 1);
+        }
+    }
+
+    bool Bind(const nlohmann::json& model) {
+        size_t ordinal = 0, next = 0;
+        const auto visit = [&](auto&& self, const nlohmann::json& items, size_t depth) -> bool {
+            for (const auto& item : items) {
+                auto kind = item.value("type", std::string("normal"));
+                if (kind == "separator") continue;
+                const bool parent = item.contains("submenu") && !item["submenu"].empty();
+                if (parent) kind = "submenu";
+                if (ordinal >= layout.size() || layout[ordinal].first != depth ||
+                    layout[ordinal].second != kind) return false;
+                if (next < rows.size() && rows[next].ordinal == ordinal) {
+                    auto& row = rows[next++];
+                    row.token = item.value("_token", std::string());
+                    if (row.token.empty()) return false;
+                }
+                ++ordinal;
+                if (parent && !self(self, item["submenu"], depth + 1)) return false;
+            }
+            return true;
+        };
+        if (!visit(visit, model.at("items"), 0)) return false;
+        for (const auto& zone : model.at("zones")) {
+            if (!visit(visit, zone.at("items"), 0)) return false;
+        }
+        return ordinal == layout.size() && next == rows.size();
+    }
+};
+
+// 换曲、换图和清空共用一个序号。编码期间只保留最新请求，原图由菜单会话持有
+class TrayCoverRequests {
+public:
+    void Replace(bool hasCover) {
+        ++generation_;
+        pending_ = hasCover;
+    }
+
+    std::optional<uint64_t> Begin() {
+        if (running_ || !pending_) return std::nullopt;
+        pending_ = false;
+        running_ = generation_;
+        return running_;
+    }
+
+    bool Finish(uint64_t request) {
+        if (running_ != request) return false;
+        running_.reset();
+        return generation_ == request;
+    }
+
+private:
+    uint64_t generation_ = 0;
+    std::optional<uint64_t> running_;
+    bool pending_ = false;
+};
 
 inline bool TrayMenuContainsPublicId(const std::vector<TrayMenuItem>& items,
                                      const std::string& publicId) {

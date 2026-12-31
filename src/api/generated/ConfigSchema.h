@@ -407,7 +407,7 @@ inline bool FromJson(const json& j, SetOutputBufferParams& out, std::string& err
 }
 
 struct AdvancedConfigItem {
-    static constexpr std::array<std::string_view, 10> kFields{{"name", "guid", "sortPriority", "type", "value", "defaultValue", "isSigned", "isFilePath", "isFolderPath", "children"}};
+    static constexpr std::array<std::string_view, 12> kFields{{"name", "guid", "sortPriority", "type", "value", "defaultValue", "needsRestart", "needsPlaybackRestart", "isSigned", "isFilePath", "isFolderPath", "children"}};
 
     std::string name{};
     std::string guid{};
@@ -415,6 +415,8 @@ struct AdvancedConfigItem {
     std::optional<std::string> type{};
     std::optional<json> value{};
     std::optional<json> defaultValue{};
+    std::optional<bool> needsRestart{};
+    std::optional<bool> needsPlaybackRestart{};
     std::optional<bool> isSigned{};
     std::optional<bool> isFilePath{};
     std::optional<bool> isFolderPath{};
@@ -429,6 +431,8 @@ inline json ToJson(const AdvancedConfigItem& v) {
     api::results::Put(j, "type", v.type);
     api::results::Put(j, "value", v.value);
     api::results::Put(j, "defaultValue", v.defaultValue);
+    api::results::Put(j, "needsRestart", v.needsRestart);
+    api::results::Put(j, "needsPlaybackRestart", v.needsPlaybackRestart);
     api::results::Put(j, "isSigned", v.isSigned);
     api::results::Put(j, "isFilePath", v.isFilePath);
     api::results::Put(j, "isFolderPath", v.isFolderPath);
@@ -466,12 +470,14 @@ inline bool FromJson(const json& j, GetAdvancedConfigParams& out, std::string& e
 }
 
 struct GetAdvancedConfigValueResult {
-    static constexpr std::array<std::string_view, 4> kFields{{"name", "guid", "type", "value"}};
+    static constexpr std::array<std::string_view, 6> kFields{{"name", "guid", "type", "value", "needsRestart", "needsPlaybackRestart"}};
 
     std::string name{};
     std::string guid{};
     std::string type{};
     json value{};
+    std::optional<bool> needsRestart{};
+    std::optional<bool> needsPlaybackRestart{};
 };
 
 inline json ToJson(const GetAdvancedConfigValueResult& v) {
@@ -480,6 +486,8 @@ inline json ToJson(const GetAdvancedConfigValueResult& v) {
     api::results::Put(j, "guid", v.guid);
     api::results::Put(j, "type", v.type);
     api::results::Put(j, "value", v.value);
+    api::results::Put(j, "needsRestart", v.needsRestart);
+    api::results::Put(j, "needsPlaybackRestart", v.needsPlaybackRestart);
     return j;
 }
 

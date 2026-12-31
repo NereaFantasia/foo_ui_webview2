@@ -115,7 +115,34 @@ Signature: `fb.tray.setContextMenu(items: TrayMenuItem[], config?: TrayMenuConfi
 Replaces items in the configured zone; the other zones remain intact.
 
 ```javascript
-const result = await fb.tray.setContextMenu([{ id: 'settings', label: 'Settings' }]);
+const result = await fb.tray.setContextMenu([
+    { id: 'settings', label: 'Settings', shortcut: 'Ctrl+P' },
+], { render: 'webview' });
+```
+
+On normal rows, including checkable rows and submenu parents, `shortcut` displays a hint
+to the right of the label. It does not register the key. Style it with `.fb-shortcut` or
+`[part="item-shortcut"]`. Native tray menus and rich controls ignore the hint.
+
+Set `keepOpen: true` on a normal leaf to repeat its action without reopening the WebView tray menu. Each click, Enter or Space press runs the action and keeps the menu and its open submenus visible. The default is `false`. Native tray menus ignore this field. `menu.show` and `menu.popup` do not support it.
+
+You can omit `type` or use `type: 'normal'`, including with `checked`. On a `checkbox`, separator, submenu parent or rich control, even `keepOpen: false` makes `setContextMenu`, `setMenuZones` or `appendMenuItems` fail with `INVALID_PARAMS` and leaves the existing menu unchanged. `getMenuItems()` preserves an explicit `false` and omits the field if you left it out.
+
+Set `config.submenuSide` to `'left'` or `'right'` to prefer that side at every level of a WebView tray menu. Each submenu opens on the opposite side if it does not fit. The initial value `'auto'` lets the host choose. Both menu setters keep the current preference when you omit it. Native tray menus ignore it.
+
+For sharper artwork on high-DPI displays, set `nowPlayingCoverSize` in physical pixels
+(1–256, initially 64). Both menu setters keep the last size when you omit it.
+Only the WebView menu fills an empty cover from the in-memory cache. It never enlarges a small image.
+Import the menu types from `foo-webview-sdk` or `foo-webview-sdk/bridge`.
+
+```ts
+import type { TrayMenuConfig, TrayMenuItem } from 'foo-webview-sdk';
+
+const items: TrayMenuItem[] = [{ type: 'nowplaying' }];
+const config: TrayMenuConfig = {
+    render: 'webview', autoNowPlaying: true, nowPlayingCoverSize: 160,
+};
+await fb.tray.setContextMenu(items, config);
 ```
 
 ## setIcon(icon?)
@@ -266,23 +293,29 @@ await fb.tray.setContextMenu(items, {
 
 ## Rows that follow host state
 
-While the window is hidden to the tray, the browser throttles the page's timers, and page scripts stop entirely if the user has turned on deep suspend, so a menu sent earlier can be out of date when the user right-clicks the icon. Rows that use the fields below are filled by the plugin each time the menu opens and run natively; they do not send `tray:menuItemClicked`.
+The host reads playback state when the menu opens. WebView tray menus and their submenus keep updating while open, even when the main page is suspended. You don't need `keepOpen` to receive updates. Focus, open submenus, window size and position stay unchanged.
 
-- `hostState` with `states`: the row takes the `label` and `iconSvg` of the current playback, mute or playback-order state. The `webview` backend also writes the state name to `data-state`, so CSS can style it.
-- `playbackOrder`: a leaf that activates that order; the plugin checks the leaf of the active order.
-- `bind: 'volume'` on a slider: the plugin fills the current volume and sets it on every change. `volumeScale` picks the position-to-decibel mapping, and `step` the wheel and arrow-key step.
+- Enable `config.autoNowPlaying` to keep empty `title`, `subtitle` and `cover` fields on a `nowplaying` row in sync with the current track. Nonempty values stay fixed. A placeholder appears while the cover loads or if the track has no cover. When playback stops, the automatic fields clear and an empty title falls back to `label`. While you drag a volume slider, the row updates only after you release it.
+- Use `hostState` and `states` to change `label` and `iconSvg` with playback, mute or playback order. Omitted fields fall back to the row's original values. Use `data-state` to style the current state in CSS.
+- Set `playbackOrder` on a leaf to switch to that order. The host checks the active order. For third-party orders, it clears all built-in check marks and removes `data-state` from rows following the order.
+- Set `bind: 'volume'` on a slider to follow and adjust the volume. Dragging takes precedence until release. The slider is disabled while the output device controls the volume or `enabled` is `false`. Use `volumeScale` for the decibel mapping and `step` for the wheel and arrow keys.
 - `playbackAction` also accepts `'toggle-mute'`, `'volume-up'` and `'volume-down'`.
+
+Rows with `playbackAction`, `playbackOrder` or `bind` run natively and do not fire `tray:menuItemClicked`. Adding `hostState` alone leaves the row's action unchanged.
 
 ```ts
 const play = { viewBox: '0 0 24 24', content: '<path d="M8 5v14l11-7z"/>' };
 const pause = { viewBox: '0 0 24 24', content: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' };
 
 await fb.tray.setMenuZones({
+  top: [{ type: 'nowplaying', label: 'Stopped' }],
   playback: [
+    { id: 'prev', label: 'Previous', playbackAction: 'previous', keepOpen: true },
     {
-      id: 'playPause', label: 'Play', iconSvg: play, playbackAction: 'play-pause',
+      id: 'playPause', label: 'Play', iconSvg: play, playbackAction: 'play-pause', keepOpen: true,
       hostState: 'playback', states: { playing: { label: 'Pause', iconSvg: pause } },
     },
+    { id: 'next', label: 'Next', playbackAction: 'next', keepOpen: true },
   ],
   bottom: [
     { id: 'volume', type: 'slider', label: 'Volume', bind: 'volume', volumeScale: 'perceptual', step: 1 },
@@ -295,7 +328,7 @@ await fb.tray.setMenuZones({
       ],
     },
   ],
-}, { render: 'webview', showPlaybackControls: false });
+}, { render: 'webview', showPlaybackControls: false, autoNowPlaying: true });
 ```
 
 Older plugin versions reject these keys, and the whole call fails with `INVALID_PARAMS`.

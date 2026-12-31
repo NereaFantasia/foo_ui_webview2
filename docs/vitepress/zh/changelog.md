@@ -1,5 +1,79 @@
 # 更新日志
 
+## v2.5.0（未发布）
+
+### 新功能
+
+#### 控制台
+- **主题可以显示 foobar2000 的诊断信息。** 用 [`fb.console.read()`](./sdk/console.md#read-options) 读取最近的消息，用 `fb.console.onLines()` 接收新消息，包括 foobar2000 写入控制台的播放错误。
+
+#### 首选项
+- **更改设置前可查看是否需要重启。** [高级首选项树](./api/config.md#config-getadvancedconfig)和单项读取均可返回 `needsRestart` 和 `needsPlaybackRestart`，分别提示是否需要重启 foobar2000 和重新开始播放。
+
+#### 播放
+- **歌单里的歌曲可以逐首混合过渡（实验性）。** 主题可以[把上一首的结尾与下一首的开头混在一起](./how-to/blend-tracks.md)，过渡后直接接回下一首，已经听过的开头不会重播。
+- **收听历史可记录实际计数时间。** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) 新增 `hostTime`，即 foobar2000 计入这次播放时的 Unix 整数毫秒。即使事件延迟送达，主题也能记录原来的时间。
+
+#### 播放列表
+- **主题可以直接修改内置自动播放列表。** [`playlist.setAutoplaylistQuery`](./api/playlist.md#playlist-setautoplaylistquery) 在修改规则前核对原查询和排序。主题可根据 `getAutoplaylistInfo` 或 `getAutoplaylistQuery` 返回的 `provider` 选择编辑方法。
+
+#### 菜单
+- **连续切歌无需反复打开托盘菜单。** 在自绘托盘菜单的普通叶子项上设置 [`keepOpen: true`](./api/tray.md#tray-setcontextmenu)，每次激活都执行原动作，菜单和已展开的子菜单保持打开。
+- **托盘菜单打开期间也能同步播放状态。** 在自绘托盘菜单中，[绑定宿主状态](./sdk/tray.md#跟随宿主状态的菜单项)的标签、图标、播放顺序勾选状态和音量滑块会自动更新，即使主页面已挂起。启用 `autoNowPlaying` 后，`nowplaying` 行中留空的曲名、副标题和封面也会随曲目更新。
+- **子菜单可优先向左或向右展开。** 通过 [`submenuSide`](./sdk/menu.md#presentation-options) 可以统一设置自绘菜单和自绘托盘菜单中各级子菜单的优先方向。空间不足时，子菜单会改向另一侧展开。
+- **菜单标签右侧可显示快捷键。** 在[自绘菜单](./sdk/menu.md#菜单项-menupopupitem)或自绘托盘菜单的条目上设置 `shortcut` 即可显示已有的快捷键，按键行为保持不变。
+- **高分屏上的托盘封面更清晰。** 自绘托盘菜单可以通过 [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) 设置自动填充的封面最长边，取值为 1–256 物理像素，初值 64。
+
+#### 媒体库
+- **每个排序键可单独指定升降序。** [`library.query`](./api/library.md#library-query) 和 [`library.createList`](./api/library.md#library-createlist) 的 `sortKeys` 最多接受 4 个键。例如，可在每张专辑内按评分降序排列，保留专辑次序和同分曲目的原有次序。
+- **主题可以把整个目录加入播放列表。** 将 `{ rootId, pathId, recursiveFiles: true }` 传给 [`fb.library.createList()`](./sdk/library.md#createlist-query-sort)，再把返回的 `listId` 传给 `fb.library.addListToPlaylist()`，即可加入目录及其所有子目录中的曲目，无需先把曲目读回页面。
+
+#### 元数据
+- **主题可以按列表分页读取播放统计。** 将 `library.createList` 返回的列表标识传给 [`titleformat.evalBatch` 或 `titleformat.evalFieldsBatch`](./sdk/titleformat.md#按列表分页求值)，每次最多求值 5000 首曲目，无需把路径逐一传回宿主。
+- **流媒体曲目可以有封面**：[`metadata.setBrowseInfo`](./api/metadata.md#metadata-setbrowseinfo) 的每首曲目可以带 `artworkUrl`。曲目没有其他图片时，foobar2000 从这个地址下载正面封面，用于它自己的视图、Windows 媒体控件、`artwork.*` 方法与 `fb2k://artwork/` URL。
+
+### 变更
+
+#### 播放列表
+- **新建播放列表时默认避开已有名称。** 省略 `name` 时，[`playlist.create`](./api/playlist.md#playlist-create) 从 `New Playlist`、`New Playlist (2)`、`New Playlist (3)` 等名称中依次选取第一个未使用的名称。两种自动播放列表都从 `New Autoplaylist` 开始。显式指定的名称仍可重复或为空。
+
+#### 音频
+- **主题播放解码后的样本时可沿用 foobar2000 的回放增益。** 调用 [`fb.audio.decodePcm()`](./sdk/audio.md#decodepcm-path-options) 时传入 `{ replayGain: true }` 即可。默认保留原始电平，便于分析音频和绘制波形。
+- **在线点播曲目无需先入队或播放即可分析。** [`audio.decodePcm`](./api/audio.md#audio-decodepcm) 会在后台读取尚未缓存的曲目技术信息。直接调用桥接接口的页面应监听 [`audio:pcmFailed`](./api/events.md#audio-pcmfailed)，以便处理返回 `pending` 后发生的错误。
+- **[播放前可判断地址能否打开](./sdk/audio.md#check-url-before-playback)。** 指定有限的 `end` 即可解码时长未知的网络流片段。若能确定失败原因，`audio:pcmFailed` 事件和 `PcmDecodeError` 的 `reason` 字段可区分格式不受支持、找不到音频源和读取失败。
+
+#### 元数据
+- **曲目行包含 `metadata.setBrowseInfo` 设置的字段**：播放、播放列表、队列与选择的方法和事件返回的曲目行，以及 `metadb:changed` 里的标题，在文件标签缺少某个字段时使用它们，与 foobar2000 自己的视图一致。此前没有标签的流在这些行里标题为空。foobar2000 从网络播放列表文件读到的标题同样包含在内。`library.*` 方法与 `metadata.read` 仍然只返回文件自身的标签。
+
+### 修复
+
+#### 媒体库
+- [`library.query`](./api/library.md#library-query) 指定 `limit: 0` 时，即使启用排序且恰好匹配一首曲目，`tracks` 也会返回空数组，`total` 仍为 1。
+- 曲库在 NAS 上时，主题按路径批量读取不再让窗口停止响应。[`titleformat.*`](./api/titleformat.md) 的求值方法、[`library.getTracks`](./api/library.md#library-gettracks)、[`playcount.get` 与 `playcount.getBatch`](./api/playcount.md) 现在于后台访问文件。NAS 离线时窗口仍可操作，媒体库里的曲目照常返回结果。
+
+#### 播放列表
+- [`playlist.addPathsAsync`](./api/playlist.md#playlist-addpathsasync) 现在加入文件夹中的曲目，并按 foobar2000 的设置展开章节和子曲目。此前文件夹会成为无法播放的条目，含章节或内嵌 CUE 的文件可能显示为时长为零的整轨，跳转时从头播放。
+
+#### 首选项
+- 用 [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) 选中高级首选项里的单选项时，同组原来的选项仍保持选中。现在将一项设为 `true` 会取消选中同组其他项。用 [`config.resetAdvancedConfig`](./api/config.md#config-resetadvancedconfig) 重置任一单选项，整组都恢复默认值。
+
+#### 音频
+- 使用某些第三方重采样器时，给 [`audio.decodePcm`](./api/audio.md#audio-decodepcm) 指定 `sampleRate` 后，解码某些片段或整首曲目可能会报 `NOT_SUPPORTED`。现在无需调整区间起止位置来避开这个错误。
+
+#### 文件
+- 在主题中移动或重命名文件或文件夹后，各播放列表中的相关曲目会在原位置指向新路径，无需重新添加即可播放。
+
+#### 媒体
+- [`artwork.getByPath`](./api/artwork.md#artwork-getbypath) 和 [`artwork.getForTrack`](./api/artwork.md#artwork-getfortrack) 现可通过 foobar2000 能解析的 `file-relative://` 路径读取封面。两个方法均原样返回 `path`。
+- 从 NAS 等响应较慢的位置播放高码率视频更流畅。[`media.getStreamUrl`](./api/media.md#media-getstreamurl) 的地址此前每次响应最多 2 MiB，如果来源每次响应耗时 0.6 秒，无论带宽多高，读取速度最多约 3.5 MB/s。现在连续读取较慢时，每次响应会逐步加大到 8 MiB。32 位 foobar2000 仍为 2 MiB。
+
+#### 窗口
+- 主题用 [`window.focus`](./api/window.md#window-focus) 把主窗口从托盘恢复后，再次隐藏时页面会照常进入后台。此前页面仍按可见状态运行，继续占用处理器和显卡。
+
+#### SDK 与组件
+- 在线曲目起播等待或缓冲时，[`PlaybackClock`](./sdk/player.md#playbackclock) 会停在宿主报告的位置，进度条和逐词歌词不再反复回跳。[`MediaElementFollower`](./sdk/media.md#跟随播放) 会让视频停在当前帧，待音频恢复播放后自动跟随。
+- `<fb-library-tree>` 的流派视图完整列出该流派的曲目，不混入其他流派。此前流派名含 `"` 时列不出曲目；流派名含 `*` 或 `?`，或与另一流派只有大小写不同时，可能混入其他流派的曲目。把整个流派加入播放列表时同样如此。
+
 ## v2.4.0 (2026-12-25)
 
 ### 新功能

@@ -48,6 +48,27 @@ std::string CreateVia(CallLog& log, const char* path, uint32_t subsong) {
 
 } // namespace
 
+TEST(CanonicalHandle, StoredCandidateKeepsProtocolsVerbatim) {
+    for (const auto* path : {R"(file://D:\song.flac)", R"(file-relative://..\song.flac)",
+                             R"(unpack://zip|9|file://x|song.flac)", "http://host/song.mp3"}) {
+        EXPECT_EQ(fb2k_paths::StoredPathCandidate(path), path);
+    }
+}
+
+TEST(CanonicalHandle, StoredCandidatePrefixesAbsoluteDriveAndSharePaths) {
+    EXPECT_EQ(fb2k_paths::StoredPathCandidate(R"(X:\dir\song.flac)"), R"(file://X:\dir\song.flac)");
+    EXPECT_EQ(fb2k_paths::StoredPathCandidate(R"(d:\a.flac)"), R"(file://d:\a.flac)");
+    EXPECT_EQ(fb2k_paths::StoredPathCandidate(R"(\\host\E$\a.flac)"), R"(file://\\host\E$\a.flac)");
+}
+
+TEST(CanonicalHandle, StoredCandidateRejectsAmbiguousPathsAndDevices) {
+    for (const auto* path : {"", "track.flac", R"(..\track.flac)", "X:foo", "X:/dir/song.flac",
+                             R"(\\?\D:\song.flac)", R"(\\.\D:\song.flac)", R"(\\?\UNC\host\share\a)",
+                             R"(\\host)", R"(\\host\)", R"(\\host\\a)", R"(\dir\a)", R"(1:\a)"}) {
+        EXPECT_TRUE(fb2k_paths::StoredPathCandidate(path).empty()) << path;
+    }
+}
+
 TEST(CanonicalHandle, CanonicalizeRunsBeforeHandleCreate) {
     CallLog log;
     CreateVia(log, "D:\\Music\\a.flac", 0);

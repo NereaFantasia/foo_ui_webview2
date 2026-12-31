@@ -49,11 +49,12 @@ struct FakeProbe : ISystemProbe {
     int resolveCalls = 0;
     int mappedCalls = 0;
 
-    std::optional<ObjectIdentity> QueryShareRootIdentity(std::wstring_view shareRoot) override {
+    DWORD openError = ERROR_SUCCESS;
+    fb2k_utils::ShareRootResult QueryShareRootIdentity(std::wstring_view shareRoot) override {
         ++identityCalls;
         auto it = identities.find(std::wstring(shareRoot));
-        if (it == identities.end()) return std::nullopt;
-        return it->second;
+        if (it == identities.end()) return {std::nullopt, openError};
+        return {it->second};
     }
     std::vector<LocalVolume> EnumerateLocalVolumes() override { ++volumeCalls; return volumes; }
     std::optional<std::wstring> ResolveLocalPathById(wchar_t letter, const ObjectIdentity& id) override {
@@ -125,6 +126,46 @@ TEST(NetworkShareResolver, UnresolvedWhenEquivalenceRecheckFails) {
 // ============================================
 // Caching
 // ============================================
+
+TEST(NetworkShareResolver, NetworkOpenFailuresMarkTheShareUnreachable) {
+    for (const DWORD error : {ERROR_BAD_NETPATH, ERROR_BAD_NET_RESP, ERROR_BAD_NET_NAME, ERROR_NETNAME_DELETED, ERROR_SEM_TIMEOUT,
+                              ERROR_NETWORK_UNREACHABLE, ERROR_HOST_UNREACHABLE, ERROR_CONNECTION_REFUSED,
+                              ERROR_NO_NET_OR_BAD_PATH, ERROR_UNEXP_NET_ERR, ERROR_REM_NOT_LIST,
+                              ERROR_NO_NETWORK, ERROR_CONNECTION_UNAVAIL}) {
+        auto probe = TypicalMachine();
+        probe->openError = error;
+        NetworkShareResolver resolver(std::move(probe));
+        const auto info = resolver.Classify(LR"(\\offline\share)");
+        EXPECT_EQ(info.kind, ShareKind::Remote);
+        EXPECT_TRUE(info.unreachable) << error;
+    }
+}
+
+TEST(NetworkShareResolver, AccessDeniedAndUnknownIdentityDoNotMeanOffline) {
+    for (const DWORD error : {ERROR_ACCESS_DENIED, ERROR_NETWORK_ACCESS_DENIED, ERROR_SUCCESS}) {
+        auto probe = TypicalMachine();
+        probe->openError = error;
+        NetworkShareResolver resolver(std::move(probe));
+        const auto info = resolver.Classify(LR"(\\nas\restricted)");
+        EXPECT_EQ(info.kind, ShareKind::Remote);
+        EXPECT_FALSE(info.unreachable) << error;
+    }
+}
+
+TEST(NetworkShareResolver, UnreachableFlagExpiresWithTheClassification) {
+    auto probe = TypicalMachine();
+    FakeProbe* raw = probe.get();
+    raw->openError = ERROR_BAD_NETPATH;
+    NetworkShareResolver resolver(std::move(probe));
+    EXPECT_TRUE(resolver.Classify(LR"(\\offline\share)").unreachable);
+    raw->now += 59'999;
+    raw->openError = ERROR_ACCESS_DENIED;
+    EXPECT_TRUE(resolver.Classify(LR"(\\OFFLINE\SHARE\)").unreachable);
+    EXPECT_EQ(raw->identityCalls, 1);
+    ++raw->now;
+    EXPECT_FALSE(resolver.Classify(LR"(\\offline\share)").unreachable);
+    EXPECT_EQ(raw->identityCalls, 2);
+}
 
 TEST(NetworkShareResolver, FailureClassificationIsCached) {
     auto probe = TypicalMachine();

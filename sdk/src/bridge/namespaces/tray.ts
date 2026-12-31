@@ -9,11 +9,11 @@ import type {
     TrayMenuConfig,
     TrayMenuItem,
     TraySegment,
+    TrayStateLook,
 } from '../../types/generated/schema-types.js';
 
-// The shapes come from the declarations in src/api/schema/tray.ts; these are the module's
-// public names for them.
-export type { TrayIconSvg, TrayMenuConfig, TrayMenuItem, TraySegment };
+/** Types shared by the tray menu setters and the stored menu rows. */
+export type { TrayIconSvg, TrayMenuConfig, TrayMenuItem, TraySegment, TrayStateLook };
 
 /** Menu zone identifier. See {@link TrayMenuConfig.customPosition}. */
 export type TrayMenuPosition = NonNullable<TrayMenuConfig['customPosition']>;

@@ -2,6 +2,7 @@
 #include "../compat/fb2k_types.h"  // console:: stub：TrackWireSnapshot.h 链上的 FailureHook 引用它
 #include "../src/interfaces/IPlaylistService.h"
 #include "../src/api/TrackWireSnapshot.h"  // get_tracks 的 TrackFieldSelection 形参要读成员
+#include <cstring>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -354,6 +355,13 @@ public:
         return playingPlaylist;
     }
 
+    size_t find_playlist(const std::string& name) const override {
+        for (size_t i = 0; i < playlists.size(); ++i) {
+            if (_stricmp(playlists[i].name.c_str(), name.c_str()) == 0) return i;
+        }
+        return SIZE_MAX;
+    }
+
     size_t create_playlist(const std::string& name, size_t position) override {
         createPlaylistCallCount++;
         lastCreateName = name;
@@ -675,8 +683,18 @@ public:
         lastAddAutoFlags = flags;
     }
 
+    bool is_builtin_autoplaylist(size_t) const override {
+        return autoplaylistQueryReadResult.status != AutoplaylistQueryStatus::Unsupported;
+    }
+
     AutoplaylistQueryRead read_autoplaylist_query(size_t) const override {
         return autoplaylistQueryReadResult;
+    }
+
+    void validate_autoplaylist_query(const managed_autoplaylist::Config&) const override {}
+
+    void set_autoplaylist_flags(size_t, uint32_t flags) override {
+        autoplaylistFlagsResult = flags;
     }
 
     void remove_autoplaylist_client(size_t playlist) override {
@@ -729,15 +747,15 @@ public:
     }
 
     AsyncAddPathsInfo start_add_paths_async(size_t playlist, const nlohmann::json& paths,
-        const std::string& operationId, std::function<void(const AsyncAddOutcome&)> callback) override {
+        const std::string& operationId, std::function<void(const AsyncAddPathsInfo&)> onAdded,
+        std::function<void(const AsyncAddOutcome&)> onComplete) override {
         startAddPathsAsyncCallCount++;
         lastAsyncPlaylist = playlist;
         lastAsyncPaths = paths;
         lastAsyncOperationId = operationId;
-        // Optionally invoke callback synchronously for testing
-        if (callback && asyncAddPathsInfo.validPathCount > 0) {
-            callback({asyncAddPathsInfo.validPathCount,
-                      asyncAddPathsInfo.validPathCount + asyncAddPathsInfo.invalidCount});
+        if (asyncAddPathsInfo.validPathCount > 0) {
+            if (onAdded) onAdded(asyncAddPathsInfo);
+            if (onComplete) onComplete({asyncAddPathsInfo.validPathCount, asyncAddPathsInfo.validPathCount});
         }
         return asyncAddPathsInfo;
     }

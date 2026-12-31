@@ -95,11 +95,11 @@ When the host refuses the request itself (no `method`, an unknown method, or a h
 
 ## Operation results {#operation-results}
 
-Calls that take a while, such as expanding playlist files, copying files, probing tags or resolving a drop, answer at once with a receipt and report the end in an event. The receipt holds an operation id (`operationId`, or `copyId` for drag-and-drop copies), and the end event carries the same id.
+Operations such as expanding playlist files, copying files, probing tags and resolving drops return a receipt and report the outcome in an event. Both carry the same operation ID (`operationId`, or `copyId` for drag-and-drop copies).
 
 - **A receipt is not a result.** `status: 'pending'` in a receipt only means the host accepted the call.
 - **How it ended.** End events and state queries use these values where they apply: `completed`, `partial` (some of it was done), `cancelled`, `failed` (none of it was done) and `unknown` (the host cannot tell). Each method lists the values it reports.
-- **Subscribe first.** The end event can arrive before your code handles the receipt. Subscribe before calling, and keep the events whose id you have not seen yet:
+- **Subscribe first.** `playlist:addComplete` can arrive immediately after the receipt. Subscribe before calling and keep events until you can match their operation IDs.
 
 ```javascript
 async function addPathsAndWait(paths) {
@@ -122,7 +122,7 @@ async function addPathsAndWait(paths) {
 
 - **Missed events.** Where a method offers a state query (`dnd.getResolveState`, `dnd.getCopyState`, `jitSession.getOperation`), use it after a reload, or when the event may have arrived before subscription.
 - **Commands do not report completion.** Menu command responses include `completion: 'unknown'`: foobar2000 does not report whether a command completed execution or whether a dialog it opened was cancelled.
-- **A timeout is not a failure.** `fb2k.invoke()` waits 30 seconds for a response, then rejects with `code: 'TIMEOUT'`. The host may still be executing the operation or may have already completed it; late responses are dropped, so callers should treat the outcome as unknown. A call that opens a modal dialog or a menu, such as `dialog.openFile` or a menu command that renames a playlist, waits until the dialog or menu closes and does not time out while it is open (2.3.0+).
+- **A timeout leaves the outcome unknown.** By default, `fb2k.invoke()` waits 30 seconds, then rejects with `code: 'TIMEOUT'` and discards late responses. The operation may still be running. The page restarts the timer on periodic notifications from the host while a modal dialog or menu is open (2.3.0+) and while [`playlist.addPathsAsync`](../api/playlist.md#playlist-addpathsasync) reads files and folders (2.5.0+).
 
 ## Important notes
 

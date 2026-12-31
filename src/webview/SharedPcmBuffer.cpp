@@ -42,13 +42,28 @@ SharedPcmBuffer::~SharedPcmBuffer() {
     Close();
 }
 
+HANDLE SharedPcmBuffer::MappingHandle() const {
+    HANDLE mapping = nullptr;
+    if (!buffer_ || !data_ || FAILED(buffer_->get_FileMappingHandle(&mapping))) return nullptr;
+    return mapping;
+}
+
 HRESULT SharedPcmBuffer::PostReadOnly(ICoreWebView2* webview, const std::wstring& additionalDataJson) {
+    return Post(webview, additionalDataJson, COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY);
+}
+
+HRESULT SharedPcmBuffer::PostWritable(ICoreWebView2* webview, const std::wstring& additionalDataJson) {
+    return Post(webview, additionalDataJson, COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_WRITE);
+}
+
+HRESULT SharedPcmBuffer::Post(ICoreWebView2* webview, const std::wstring& additionalDataJson,
+                              COREWEBVIEW2_SHARED_BUFFER_ACCESS access) {
     if (!buffer_ || !data_) return RO_E_CLOSED;
     if (!webview) return E_POINTER;
     wil::com_ptr<ICoreWebView2_17> webview17;
     const HRESULT result = webview->QueryInterface(IID_PPV_ARGS(&webview17));
     if (FAILED(result) || !webview17) return FAILED(result) ? result : E_NOINTERFACE;
-    return webview17->PostSharedBufferToScript(buffer_.get(), COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY,
+    return webview17->PostSharedBufferToScript(buffer_.get(), access,
                                                additionalDataJson.empty() ? nullptr : additionalDataJson.c_str());
 }
 

@@ -7,7 +7,7 @@
 <!-- api-schema:begin media.getStreamUrl -->
 实验性 API，后续版本可能发生变化。
 
-签发供调用方文档使用的本地媒体流地址（导航、文件修改或令牌淘汰后自动失效；要求可信 HTTP(S) 文档环境与 WebView2 ICoreWebView2_22 运行时接口，旧版运行时返回 NOT_SUPPORTED；媒体标签须设置 crossorigin="anonymous"；GET 支持单段 Range 请求且每段上限 2 MiB，超过 2 MiB 的文件在无 Range 时返回 HTTP 416，HEAD 仅返回元数据头；仅接受本地盘符、UNC、foobar2000 file:// 与 file-relative:// 路径，子曲目后缀定位容器而非时间轴；网络与归档协议返回 INVALID_PARAMS，权限拒绝返回 PERMISSION_DENIED，文件不存在返回 NOT_FOUND，IO 或资源限制错误返回 OPERATION_FAILED）
+签发供调用方文档使用的本地媒体流地址（导航、文件修改或令牌淘汰后自动失效；要求可信 HTTP(S) 文档环境与 WebView2 ICoreWebView2_22 运行时接口，旧版运行时返回 NOT_SUPPORTED；媒体标签须设置 crossorigin="anonymous"；GET 支持单段 Range 请求，指定结束位置时每次最多返回 2 MiB，未指定结束位置且接续较慢的上一段时最多返回 8 MiB，超过 2 MiB 的文件在无 Range 时返回 HTTP 416，HEAD 仅返回元数据头；仅接受本地盘符、UNC、foobar2000 file:// 与 file-relative:// 路径，子曲目后缀定位容器而非时间轴；网络与归档协议返回 INVALID_PARAMS，权限拒绝返回 PERMISSION_DENIED，文件不存在返回 NOT_FOUND，IO 或资源限制错误返回 OPERATION_FAILED）
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@
 | 请求 | 响应 |
 | --- | --- |
 | GET，带合法单段 Range | 206，每段最多 2 MiB，浏览器可接着请求下一段 |
+| GET，以 `bytes=N-` 接续上一段 | 206，来源响应较慢时（如 NAS）每段最多加大到 8 MiB，跳转后恢复为 2 MiB；32 位 foobar2000 始终为 2 MiB |
 | GET，不带 Range，文件不超过 2 MiB | 200，返回完整文件 |
 | 大文件不带 Range、多段或不可满足的 Range | 416，含 `Content-Range: bytes */size` |
 | HEAD | 200，返回完整文件大小，不含正文 |

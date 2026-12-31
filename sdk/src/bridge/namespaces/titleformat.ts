@@ -1,5 +1,5 @@
 import { call } from '../call.js';
-
+import type { TitleformatListPage } from '../../types/generated/schema-types.js';
 
 /**
  * `fields` is a `{ fieldName: pattern }` map mirroring the C++
@@ -7,6 +7,10 @@ import { call } from '../call.js';
  * field name plus `path` / `success`.
  */
 export type TitleformatFieldMap = Record<string, string>;
+
+function batchSource(paths: string[] | TitleformatListPage) {
+    return Array.isArray(paths) ? { paths } : { list: paths };
+}
 
 /**
  * `titleformat` — title-format script evaluation namespace.
@@ -30,13 +34,14 @@ export const titleformat = {
             ...(path ? { path } : {}),
         }),
     /**
-     * Batch variant of `eval()`. Each row carries its own
-     * `infoAvailable` flag; rows that failed omit it.
+     * Evaluate a pattern for track paths or a page from `library.createList`.
+     * List pages use cached information only. Each successful row reports
+     * `infoAvailable`, which is false for missing or incomplete list metadata.
      */
-    evalBatch: (pattern: string, paths: string[]) =>
+    evalBatch: (pattern: string, paths: string[] | TitleformatListPage) =>
         call('titleformat.evalBatch', {
             pattern,
-            paths,
+            ...batchSource(paths),
         }),
     /**
      * Evaluate one or more named patterns against a single track. The
@@ -58,18 +63,19 @@ export const titleformat = {
             fields,
         }),
     /**
-     * Batch variant of {@link evalFields}. Compiles the merged pattern
-     * once and applies it to every path in one call.
+     * Evaluate named patterns for track paths or a page from `library.createList`.
+     * List pages use cached information only. An empty field map returns
+     * no rows after the host checks that the document owns the list.
      *
-     * Each row carries its own `infoAvailable` flag with the same meaning
-     * and the same merged-script limitation as {@link evalFields}. Keys of
-     * `fields` named `path`, `success` or `infoAvailable` are dropped from
-     * each row; a key named `error` is kept, so check the row's `success`.
+     * Each successful row has one `infoAvailable` flag for all its fields.
+     * It is false for missing or incomplete list metadata. The row's
+     * `path`, `success` and `infoAvailable` take precedence over fields of
+     * the same name. A field named `error` is kept, so check `success`.
      */
-    evalFieldsBatch: (paths: string[], fields: TitleformatFieldMap) =>
+    evalFieldsBatch: (paths: string[] | TitleformatListPage, fields: TitleformatFieldMap) =>
         call(
             'titleformat.evalFieldsBatch',
-            { paths, fields },
+            { ...batchSource(paths), fields },
         ),
     /** List commonly used title formatting fields, keyed by a readable name. */
     getBuiltinFields: () =>

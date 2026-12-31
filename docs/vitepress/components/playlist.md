@@ -6,6 +6,8 @@
 
 Playlist tab strip with ArrowLeft/ArrowRight keyboard navigation, drag reordering, edge resizing, and overflow scrolling.
 
+The `+` button calls `fb.playlist.create()` so the host chooses an unused name.
+
 ```html
 <fb-playlist-tabs></fb-playlist-tabs>
 ```

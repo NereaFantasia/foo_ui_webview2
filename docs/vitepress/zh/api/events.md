@@ -115,7 +115,7 @@ foobar2000 的输出配置变了，比如输出设备。
 ### audio:pcmFailed
 
 <!-- api-schema:begin event:audio:pcmFailed -->
-`audio.decodePcm` 任务没有得到样本就结束了：解码失败、页面来源不再可信、缓冲分配或投递失败，或被 `audio.cancelDecodePcm` 取消。投递范围同 `audio:pcmReady`。
+`audio.decodePcm` 任务结束且未交付样本。原因包括在线曲目的技术信息未缓存且后台读取失败、估算的缓冲大小超限、解码失败、页面来源不再可信、缓冲分配或投递失败，以及被 `audio.cancelDecodePcm` 取消。投递范围同 `audio:pcmReady`
 
 发给订阅或任务所属的页面。
 
@@ -126,7 +126,28 @@ foobar2000 的输出配置变了，比如输出设备。
 | `taskId` | `string` | `audio.decodePcm` 应答里的 id。 |
 | `path` | `string` | 请求指定的曲目路径 |
 | `error` | `string` | 出错的描述。 |
-| `code` | `"CANCELLED" \| "ORIGIN_DENIED" \| "OPERATION_FAILED" \| "INVALID_PARAMS" \| "DECODER_FAILED" \| "DECODE_FAILED" \| "NOT_SUPPORTED" \| "UNKNOWN_ERROR"` | 被 `audio.cancelDecodePcm` 取消时为 `CANCELLED`；页面来源不再可信时为 `ORIGIN_DENIED`；缓冲分配或投递失败时为 `OPERATION_FAILED`；否则是解码失败的原因。`INVALID_PARAMS` 表示 `start` 到了或越过了曲目末尾。 |
+| `code` | `"CANCELLED" \| "ORIGIN_DENIED" \| "OPERATION_FAILED" \| "INVALID_PARAMS" \| "DECODER_FAILED" \| "DECODE_FAILED" \| "NOT_SUPPORTED" \| "UNKNOWN_ERROR"` | 取消任务时为 `CANCELLED`，页面来源不再可信时为 `ORIGIN_DENIED`，缓冲分配或投递失败时为 `OPERATION_FAILED`。`INVALID_PARAMS` 表示 `start` 到达或越过曲目末尾，或后台读取信息后估算的缓冲大小超限。其他错误码说明打开曲目或解码失败的原因 |
+| `reason` | `"not-found" \| "unsupported-format" \| "read-error"` | `not-found` 表示找不到音频源，`unsupported-format` 表示 foobar2000 无法识别格式，`read-error` 表示其他 I/O 错误。无法确定原因、任务取消或失败与打开、读取音频源无关时省略 |
+<!-- api-schema:end -->
+
+### audio:spliceStateChanged
+
+<!-- api-schema:begin event:audio:spliceStateChanged -->
+实验性事件，后续版本可能发生变化。
+
+过渡状态发生变化。事件只发给提交过渡的窗口，同一来源的页面重载后仍可接收
+
+发给订阅或任务所属的页面。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `string` | `audio.beginSplice` 返回的上传标识 |
+| `state` | `"pending" \| "playing" \| "finished" \| "aborted"` | 后台准备和等待切入都属于 `pending` |
+| `warnings` | `string[]` | 片段两端与原声的偏差提示，不影响播放 |
+| `reason` | `"invalid-params" \| "format-mismatch" \| "unsupported-source" \| "source-mismatch" \| "next-mismatch" \| "too-late" \| "busy" \| "jit-active" \| "incompatible-chain" \| "unsupported" \| "prepare-failed" \| "cancelled" \| "next-changed" \| "playback-changed" \| "stopped" \| "seek" \| "chain-changed" \| "position-unknown" \| "source-ended"` | 过渡中止时可供程序判断的原因 |
+| `message` | `string` | 中止原因的详细说明，仅在中止时提供 |
 <!-- api-schema:end -->
 
 ### audio:pcmReady
@@ -227,6 +248,27 @@ foobar2000 播放的某项 ReplayGain 设置变了，不只是音源模式。
 | `epoch` | `integer` | 结束的那一代；它的缓冲已置 `ended` 标志。 |
 | `reason` | `"format-change"` | 恒为 `format-change`。 |
 <!-- api-schema:end -->
+
+## console 事件
+
+### console:lines
+
+<!-- api-schema:begin event:console:lines -->
+首次调用 `console.read` 后，宿主收集 100 毫秒内写入的新行，按写入顺序分批发送。页面从挂起状态恢复后会依次收到积压的事件
+
+发给所有窗口。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `lines` | `ConsoleLine[]` | 每批最多 200 行，格式与 `console.read` 一致 |
+| `lines[].seq` | `integer` | 序号从 1 开始，清空控制台后继续递增，重启 foobar2000 后重新编号 |
+| `lines[].timestamp` | `integer` | 写入时刻，单位为 Unix 毫秒。无法换算控制台时间时省略 |
+| `lines[].text` | `string` | 控制台原文，不含时间戳 |
+<!-- api-schema:end -->
+
+页面调用 `console.log`、`console.warn` 或 `console.error` 也会触发此事件。不要在事件处理函数中调用这些方法。需要补读时，将最后收到的序号作为 `after` 传给 [`console.read`](./console.md#console-read)。
 
 ## cursor 事件
 
@@ -952,13 +994,13 @@ DUI 元素可见性发生切换时派发（例如选项卡容器中切换标签�
 ### playback:itemPlayed
 
 <!-- api-schema:begin event:playback:itemPlayed -->
-foobar2000 把正在播放的曲目记为已播放：播满了 60 秒，或播到结尾且至少播过三分之一。foobar2000 的播放统计就在这时记一次播放。
+曲目播满 60 秒，或播到结尾且至少播过三分之一时，foobar2000 计为一次播放。记录收听历史时使用 `hostTime`，页面可能稍后才收到事件。
 
 发给所有窗口。
 
 **载荷**
 
-载荷是一个 [Track](../reference/types.md#track)。
+载荷是一个 [PlayedTrack](../reference/types.md#playedtrack)。
 <!-- api-schema:end -->
 
 ### playback:stopAfterCurrentChanged
@@ -1441,7 +1483,7 @@ foobar2000 报告它的默认播放列表格式变了。
 ### playlist:addComplete
 
 <!-- api-schema:begin event:playlist:addComplete -->
-一次 `playlist.addPathsAsync` 调用加完了它的路径。需要展开的路径（如 `.cue`、`.m3u`）先展开；所有路径都能直接加入时，紧跟调用发出。以错误应答的调用不发。
+`playlist.addPathsAsync` 返回回执后报告添加结果。如有播放列表文件，等展开结束后再发送。调用返回错误时不发送。
 
 发给所有窗口。
 
@@ -1450,11 +1492,11 @@ foobar2000 报告它的默认播放列表格式变了。
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `operationId` | `string` | 调用应答里的 id。 |
-| `playlistGuid` | `string` | 调用加入的那张播放列表的 GUID，取调用解析出的那张；期间被挪动仍指向它，期间被删掉就不再属于任何列表。 |
+| `playlistGuid` | `string` | 回执中的目标播放列表 GUID。列表移动后，曲目仍加入原列表。 |
 | `success` | `boolean` | 恒为 `true`；调用如何结束看 `status`。 |
-| `status` | `"completed" \| "partial" \| "failed" \| "cancelled"` | `completed` 表示路径解析出的曲目全部加入。`partial`、`failed` 表示其中部分或全部被丢弃，原因见 `reason`；被丢弃的通常是从播放列表文件与 cue 展开的曲目，因为普通文件在调用返回前已加入。`cancelled` 表示用户取消了展开，此前加入的曲目留在列表里。 |
+| `status` | `"completed" \| "partial" \| "failed" \| "cancelled"` | `completed` 表示已加入全部解析出的曲目。`partial` 和 `failed` 分别表示部分或全部曲目被丢弃。在进度框中取消读取时报告 `cancelled`，保留已加入的曲目。 |
 | `reason` | `"targetRemoved" \| "locked"` | 曲目被丢弃的原因：加入之前列表被删掉（`targetRemoved`），或列表的锁拒绝加入（`locked`）。`status` 为 `partial`、`failed` 时才有。 |
-| `addedCount` | `integer` | 展开播放列表与 cue 之后加入的曲目数。因列表被删掉或锁拒绝加入而丢弃的曲目不计入。 |
+| `addedCount` | `integer` | 实际加入的行数。一条路径可对应多行。 |
 | `totalCount` | `integer` | 调用受理的路径数。 |
 <!-- api-schema:end -->
 
@@ -1675,7 +1717,7 @@ foobar2000 默认界面（Default UI）配色或深浅色模式发生变更时�
 ### tray:menuItemClicked
 
 <!-- api-schema:begin event:tray:menuItemClicked -->
-自定义托盘菜单项被点击或内嵌富控件值发生变更时广播（内置播放/系统项及声明了 playbackAction、playbackOrder 或 bind 的项由宿主原生直接执行而不派发此事件；在 render: 'webview' 模式下富控件每次变更均会实时派发且菜单保持展开，在默认 native 模式下每次点击后菜单自动关闭、滑块离散为若干档（见 step）、分段项降级为普通项且不携带 value）
+选择自定义托盘菜单项或更改控件值时广播。自绘菜单中，设有 `keepOpen: true` 的普通用户项每次激活都上报 `{ id }`，控件每次改值都上报 `{ id, value }`，菜单保持打开。内置播放项、系统项以及声明了 `playbackAction`、`playbackOrder` 或 `bind` 的项由宿主直接执行，不派发此事件。原生菜单每次选择后关闭，滑块按档位显示（见 `step`），分段控件按普通项显示且不带 `value`
 
 发给所有窗口。
 

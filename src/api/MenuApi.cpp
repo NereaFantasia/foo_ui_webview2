@@ -1555,7 +1555,7 @@ int ScreenCoordinate(const std::optional<std::int64_t>& value) {
 }
 
 // ---- Self-Drawn Menu APIs (自绘菜单引擎) ----
-// menu.show {items, x?, y?, windowModel?, css?, cssReplace?, backdrop?,
+// menu.show {items, x?, y?, windowModel?, submenuSide?, css?, cssReplace?, backdrop?,
 //            backdropDarkMode?, closeAnimationMs?}:
 // 在屏幕坐标(缺省取光标)显示自绘菜单，返回 menuId。全部可选参数缺省即现状行为。
 api::Result<mnu::ShowResult> MenuShow(const mnu::ShowParams& p, const CallerContext& caller) {
@@ -1572,6 +1572,7 @@ api::Result<mnu::ShowResult> MenuShow(const mnu::ShowParams& p, const CallerCont
 
     // 引擎选项：没传的键保留默认值（默认值 = 现状行为）。
     MenuShowOptions opts{};
+    opts.submenuSide = p.submenuSide;
     if (p.windowModel) {
         // 只有精确 "contentSized" 才切换到内容尺寸窗；未知串回落全屏覆盖面。
         opts.windowModel = (*p.windowModel == "contentSized")
@@ -1645,18 +1646,25 @@ static HWND MenuCallerHwnd(const json& params) {
     return nullptr;
 }
 
-// menu.__getMenuState: 前端 pull 当前菜单状态(内部)。仅当前 overlay 可调。
+// 根页的保活只重置看门狗，避免重复传输整份菜单和封面
 json MenuGetMenuState(const json& params) {
     auto& host = MenuOverlayHost::GetInstance();
     const HWND caller = MenuCallerHwnd(params);
     if (!host.IsOverlayCaller(caller)) {
         return ApiEnvelope::MakeError("menu overlay caller required", ApiErrorCode::INVALID_PARAMS);
     }
+    if (params.contains("alive")) {
+        if (!params["alive"].is_boolean() || !params["alive"].get<bool>() ||
+            !params.contains("menuId") || !params["menuId"].is_string() ||
+            !host.OnKeepAlive(caller, params["menuId"].get<std::string>())) {
+            return ApiEnvelope::MakeError("menu keep-alive rejected", ApiErrorCode::INVALID_PARAMS);
+        }
+        return {{"success", true}};
+    }
     return host.GetMenuStateJson(caller);
 }
 
-// menu.__select {menuId,token}: 前端点击菜单项回报(内部) -> 校验 caller+menuId
-// -> 解析 opaque token -> menu:select + 关闭。
+// menu.__select 只读取 menuId 和 token，动作和关闭策略由宿主决定
 json MenuSelect(const json& params) {
     auto& host = MenuOverlayHost::GetInstance();
     if (!host.IsOverlayCaller(MenuCallerHwnd(params))) {
@@ -1736,7 +1744,9 @@ json MenuSubmenuPanel(const json& params) {
     // No public API registration is added for this overlay-only handshake.
     if (params.value("ready", false)) {
         if (!params.contains("parentToken") || !params["parentToken"].is_string() ||
-            !host.OnSubmenuSurfaceReady(caller, params["parentToken"].get<std::string>())) {
+            !params.contains("panelSequence") || !params["panelSequence"].is_number_unsigned() ||
+            !host.OnSubmenuSurfaceReady(caller, params["parentToken"].get<std::string>(),
+                                        params["panelSequence"].get<std::uint64_t>())) {
             return ApiEnvelope::MakeError("submenu surface not ready", ApiErrorCode::INVALID_PARAMS);
         }
         return {{"success", true}};

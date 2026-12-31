@@ -425,6 +425,9 @@
     <ClInclude Include="src\api\MediaReadQueue.h">
       <Filter>src\api</Filter>
     </ClInclude>
+    <ClInclude Include="src\api\TrackResolve.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
     <ClInclude Include="src\ui\UserInterface.h">
       <Filter>src\ui</Filter>
     </ClInclude>
@@ -671,6 +674,9 @@
     <ClInclude Include="src\api\AutoplaylistEditor.h">
       <Filter>src\api</Filter>
     </ClInclude>
+    <ClInclude Include="src\api\AutoplaylistQuery.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
     <ClInclude Include="src\domain\autoplaylist\AutoplaylistConfig.h">
       <Filter>src\domain</Filter>
     </ClInclude>
@@ -684,6 +690,9 @@
       <Filter>src\api</Filter>
     </ClInclude>
     <ClInclude Include="src\api\ProbeFailureClassifier.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\ConsoleHistory.h">
       <Filter>src\api</Filter>
     </ClInclude>
     <ClInclude Include="src\api\QueueRebuildPlan.h">
@@ -773,6 +782,9 @@
     <ClInclude Include="src\webview\dnd\DndRegistrar.h">
       <Filter>src\webview\dnd</Filter>
     </ClInclude>
+    <ClInclude Include="src\api\ArtworkReadPath.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
     <ClInclude Include="src\api\ArtworkRequestParser.h">
       <Filter>src\api</Filter>
     </ClInclude>
@@ -817,6 +829,9 @@
     <ClInclude Include="src\media\HasVideoField.h">
       <Filter>src\media</Filter>
     </ClInclude>
+    <ClInclude Include="src\media\BrowseArtwork.h">
+      <Filter>src\media</Filter>
+    </ClInclude>
     <ClInclude Include="src\media\MediaTokens.h">
       <Filter>src\media</Filter>
     </ClInclude>
@@ -850,6 +865,9 @@
     <ClCompile Include="src\media\HasVideoField.cpp">
       <Filter>src\media</Filter>
     </ClCompile>
+    <ClCompile Include="src\media\BrowseArtwork.cpp">
+      <Filter>src\media</Filter>
+    </ClCompile>
     <ClCompile Include="src\media\Mp4Container.cpp">
       <Filter>src\media</Filter>
     </ClCompile>
@@ -861,6 +879,30 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\api\SpliceApi.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\SpliceQueue.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\SplicePrepare.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\callbacks\SpliceDsp.cpp">
+      <Filter>src\callbacks</Filter>
+    </ClCompile>
+    <ClInclude Include="src\api\SpliceApi.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\SpliceMath.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\SplicePlan.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\SplicePrepare.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
     <ClCompile Include="src\api\AudioStreamApi.cpp">
       <Filter>src\api</Filter>
     </ClCompile>

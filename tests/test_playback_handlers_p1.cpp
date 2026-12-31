@@ -5,6 +5,7 @@
 #include "pch.h"
 #include "mocks/MockPlaybackService.h"
 #include "harness/PlaybackHandlerTestSupport.h"
+#include "api/PlaybackApi.h"
 
 using json = nlohmann::json;
 
@@ -399,6 +400,23 @@ TEST_F(PlaybackHandlerTest, GetPlaybackOrder_AllOrders) {
         mock.activePlaybackOrder = idx;
         auto result = reimpl_p1c::PlaybackGetPlaybackOrder(&mock, emptyParams);
         EXPECT_EQ(result["orderName"].get<std::string>(), name);
+    }
+}
+
+TEST_F(PlaybackHandlerTest, AutomaticReplayGainFollowsPlaybackOrder) {
+    const std::pair<int, bool> orders[] = {
+        {0, false},  // default
+        {1, false},  // repeat-playlist
+        {2, true},   // repeat-track
+        {3, true},   // random
+        {4, true},   // shuffle-tracks
+        {5, false},  // shuffle-albums
+        {6, false},  // shuffle-folders
+        {7, false},  // third-party order
+    };
+    for (const auto& [order, useTrackGain] : orders) {
+        mock.activePlaybackOrder = order;
+        EXPECT_EQ(PlaybackOrderUsesTrackGain(mock.playback_order_get_active()), useTrackGain) << "order " << order;
     }
 }
 

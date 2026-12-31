@@ -77,6 +77,14 @@ describe('api-schema · JSON method lifecycle', () => {
       result: { namespace: 'demo', methods: { run: method(undefined, { ...object, ...marker }) } },
       property: { namespace: 'demo', methods: { run: method(params({ value: { type: 'string', description: 'Value.', ...marker } })) } },
     })) {
+      if (key === 'x-experimental' && place === 'event') {
+        test('JSON events accept only true for x-experimental', () => {
+          assert.equal(parseNamespace(document, FILE).events[0].experimental, true);
+          document.events.changed[key] = false;
+          assert.throws(() => parseNamespace(document, FILE), /can only be true/);
+        });
+        continue;
+      }
       test(`rejects ${key} on JSON ${place}`, () => assert.throws(() => parseNamespace(document, FILE), (e) => e instanceof SchemaError && e.message.includes(`unsupported keyword "${key}"`)));
     }
   }
@@ -106,6 +114,14 @@ describe('api-schema · rejects what the generators cannot enforce', () => {
   rejects('x-path-key levels on an array of strings', { run: method(params({ paths: { type: 'array', items: { type: 'string' }, 'x-path-key': { path: 'Read' }, description: 'x' } })) }, /needs an array of objects/);
   rejects('x-path-key levels on a result field', { run: method(undefined, { type: 'object', additionalProperties: false, properties: { items: { ...PAIR_ITEMS, 'x-path-key': { source: 'Read' } } } }) }, /only allowed on params/);
   // Nesting is caught where the path entries are emitted, not by the parser.
+  test('a single object can name one required path member', () => {
+    const from = { ...PAIR_ITEMS.items, description: 'Source.', 'x-security': 'MediaRead', 'x-path-key': 'source' };
+    const parse = (field) => ns({ run: method(params({ from: field })) });
+    assert.match(emitCppHeader(parse(from)), /"from", api::params::PathAccess::MediaRead, false, false, "source"/);
+    assert.throws(() => parse({ ...from, required: [] }), /required string member/);
+    assert.throws(() => parse({ ...from, 'x-path-key': 'absent' }), /required string member/);
+    assert.throws(() => parse({ ...from, 'x-path-key': undefined }), /needs "x-path-key"/);
+  });
   test('x-path-key levels below the top level', () => assert.throws(
     () => emitCppHeader(ns({ run: method(params({ batch: { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { ...PAIR_ITEMS, 'x-path-key': { source: 'Read' } } }, description: 'x' } })) })),
     (e) => e instanceof SchemaError && /only supported on top-level params/.test(e.message),
@@ -672,6 +688,17 @@ export interface Events {
       'end of file trivia': `${plain}\n${doc}`,
     };
     for (const [place, source] of Object.entries(placements)) {
+      if (tag === '@experimental' && place === 'Events member') {
+        test('experimental event tags reach the SDK and both documentation locales', () => {
+          const [event] = load(source.replace('@experimental', '@experimental\n * @delivery owner')).events;
+          assert.equal(event.experimental, true);
+          assert.match(emitTsEventPayload(event, 'ChangedPayload'), /@experimental/);
+          assert.match(renderEventRegion(event, 'en'), /Experimental event/);
+          assert.match(renderEventRegion(event, 'zh'), /实验性事件/);
+          assert.throws(() => load(source.replace('@experimental', '@experimental true')), /takes no value/);
+        });
+        continue;
+      }
       test(`method lifecycle rejects ${tag.split(' ')[0]} on ${place}`, () => {
         const line = source.slice(0, source.indexOf(tag)).split('\n').length;
         assert.throws(() => load(source), (e) => e instanceof SchemaError
@@ -698,7 +725,7 @@ export interface Events {
   for (const comment of ['/** Text mentions @experimental here. */', '/**\n * ```ts\n * @experimental\n * ```\n */']) {
     test(`method lifecycle follows TypeScript tag parsing in unattached ${JSON.stringify(comment)}`, () => {
       assert.throws(() => load(`${lifecycleApi([])}\ntype Unused = Array<${comment} string>;`),
-        (e) => e instanceof SchemaError && /@experimental applies to an exported Api method only/.test(e.message));
+        (e) => e instanceof SchemaError && /@experimental applies to an exported Api method or Events member/.test(e.message));
     });
   }
 

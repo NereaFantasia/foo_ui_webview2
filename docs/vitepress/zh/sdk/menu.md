@@ -192,7 +192,7 @@ const result = await fb.menu.showNativePopup({ mode: 'selection' });
 ```javascript
 const id = await fb.menu.popup(
   [
-    { id: 'play', label: '播放' },
+    { id: 'play', label: '播放', shortcut: 'Space' },
     { id: 'queue', label: '加入队列', checked: true },
     { type: 'separator' },
     { id: 'more', label: '更多', submenu: [
@@ -242,6 +242,7 @@ fb.on('menu:dismiss', (e) => { if (e.menuId === menuId) console.log('dismissed',
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `windowModel` | `'fullscreen' \| 'contentSized'` | `'fullscreen'` | `'contentSized'` 把根菜单与一级子菜单分别画在按内容测量的紧凑窗里，每个面板在自己的表面上承载真实 DWM 背景材质并带系统窗口阴影，**推荐用于右键菜单**；`'fullscreen'` 是兼容默认值，即用一个全屏浮层窗口承载菜单 DOM |
+| `submenuSide` | `'auto' \| 'left' \| 'right'` | `'auto'` | 各级子菜单共用同一优先展开方向。首选侧空间不足时改向另一侧展开。设为 `'auto'` 时由宿主决定方向 |
 | `css` | `string` | — | 前端样式接管，最大 256 KiB，注入 overlay 专用样式层，每次弹出都应用 |
 | `cssReplace` | `boolean` | `false` | `true` 把 `css` 从叠加模式切换为替换模式：禁用内置样式，只保留你的 CSS 与受保护结构层，整体外观（含入场动画）完全由你定义 |
 | `backdrop` | `'acrylic' \| 'mica' \| 'mica-alt' \| 'none'` | `'acrylic'` | 菜单窗口的 DWM 系统背景。`'acrylic'` 是瞬态表面材质，对弹出菜单是正确的默认值；`'mica'` / `'mica-alt'` 面向主窗口背景设计，用在瞬态菜单上可能不协调 |
@@ -312,6 +313,7 @@ await fb.menu.close('api');
 | --- | --- | --- |
 | `id` | `string` | 选中时通过 `menu:select` 回传 |
 | `label` | `string` | 行文本（分隔线可省略） |
+| `shortcut` | `string` | 普通项标签右侧的快捷键提示，也适用于勾选项和子菜单入口。只显示纯文本，不注册按键 |
 | `type` | `'normal' \| 'separator' \| 'nowplaying' \| 'rating' \| 'slider' \| 'segmented'` | `separator` 渲染分隔线；富类型渲染内联控件 |
 | `enabled` | `boolean` | 默认 `true`；`false` 灰显不可选 |
 | `checked` | `boolean` | 渲染勾选标记 |
@@ -325,6 +327,8 @@ await fb.menu.close('api');
 | `orientation` | `'horizontal' \| 'vertical'` | `'slider'` 轴向，默认水平 |
 | `segments` | `{ label?, iconSvg?, enabled? }[]` | `'segmented'` 的各段，渲染为一行互斥单选 |
 | `submenu` | `MenuPopupItem[]` | 子菜单，渲染右展开箭头 |
+
+`show` 和 `popup` 都支持快捷键提示。省略 `shortcut` 或传空字符串时保留原布局。可通过 `.fb-shortcut` 或 `[part="item-shortcut"]` 设置提示样式。
 
 #### 富控件
 

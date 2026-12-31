@@ -23,15 +23,7 @@
 
 namespace {
 
-enum PlaybackOrder {
-    ORDER_DEFAULT = 0,
-    ORDER_REPEAT_PLAYLIST = 1,
-    ORDER_REPEAT_TRACK = 2,
-    ORDER_RANDOM = 3,
-    ORDER_SHUFFLE_TRACKS = 4,
-    ORDER_SHUFFLE_ALBUMS = 5,
-    ORDER_SHUFFLE_FOLDERS = 6,
-};
+using enum playback_order::Index;
 
 std::string OrderToString(int order) {
     switch (order) {

@@ -49,6 +49,7 @@ const resultsDir = process.env.FB2K_E2E_RESULTS_DIR ?? join(testsDir, ".e2e-resu
 const SUITES = [
     "e2e-api-surface.mjs",
     "e2e-bridge-infra.mjs",
+    "e2e-console.mjs",
     "e2e-implicit-contract-snapshots.mjs",
     "e2e-metadata-multivalue.mjs",
     "e2e-lyrics-sidecar.mjs",
@@ -63,6 +64,7 @@ const SUITES = [
     "e2e-dsp-equalizer.mjs",
     "e2e-audio-viz.mjs",
     "e2e-audio-pcm.mjs",
+    "e2e-audio-splice.mjs",
     "e2e-audio-stream.mjs",
     "e2e-audio-streams.mjs",
     "e2e-media-read.mjs",
@@ -80,6 +82,7 @@ const SUITES = [
     "e2e-playlist-ops.mjs",
     "e2e-content-version.mjs",
     "e2e-autoplaylist-config.mjs",
+    "e2e-autoplaylist-query.mjs",
     "e2e-library-read.mjs",
     "e2e-library-albums.mjs",
     "e2e-library-sync.mjs",

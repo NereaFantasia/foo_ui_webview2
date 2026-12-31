@@ -6,6 +6,8 @@
 
 播放列表选项卡标签栏组件，支持 ArrowLeft 与 ArrowRight 键盘切换、边缘拖拽调宽、拖拽重排与溢出滚动。
 
+`+` 按钮调用 `fb.playlist.create()`，由宿主选取未使用的名称。
+
 ```html
 <fb-playlist-tabs></fb-playlist-tabs>
 ```

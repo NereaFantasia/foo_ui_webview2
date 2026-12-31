@@ -30,10 +30,12 @@ export const PARAM_SHAPE_TYPES: { readonly [name: string]: ParamShape } = {
         "keys": {
             "id": null,
             "label": null,
+            "shortcut": null,
             "type": null,
             "enabled": null,
             "visible": null,
             "checked": null,
+            "keepOpen": null,
             "icon": null,
             "iconSvg": {
                 "keys": {
@@ -204,6 +206,18 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "path"
         ]
     },
+    "audio.beginSplice": {
+        "keys": {
+            "frames": null,
+            "channels": null,
+            "sampleRate": null
+        },
+        "required": [
+            "frames",
+            "channels",
+            "sampleRate"
+        ]
+    },
     "audio.cancelDecodePcm": {
         "keys": {
             "taskId": null
@@ -220,6 +234,45 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "taskId"
         ]
     },
+    "audio.cancelSplice": {
+        "keys": {
+            "id": null
+        },
+        "required": [
+            "id"
+        ]
+    },
+    "audio.commitSplice": {
+        "keys": {
+            "id": null,
+            "from": {
+                "keys": {
+                    "path": null,
+                    "leaveAt": null
+                },
+                "required": [
+                    "path",
+                    "leaveAt"
+                ]
+            },
+            "to": {
+                "keys": {
+                    "path": null,
+                    "enterAt": null
+                },
+                "required": [
+                    "path",
+                    "enterAt"
+                ]
+            },
+            "switchAt": null
+        },
+        "required": [
+            "id",
+            "from",
+            "to"
+        ]
+    },
     "audio.decodePcm": {
         "keys": {
             "path": null,
@@ -227,7 +280,8 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "start": null,
             "end": null,
             "sampleRate": null,
-            "mono": null
+            "mono": null,
+            "replayGain": null
         },
         "required": [
             "path"
@@ -282,6 +336,11 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     },
     "audio.getSpectrumDebugState": {
         "keys": {}
+    },
+    "audio.getSpliceState": {
+        "keys": {
+            "id": null
+        }
     },
     "audio.getStreamInfo": {
         "keys": {}
@@ -534,6 +593,11 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         "keys": {
             "message": null,
             "args": null
+        }
+    },
+    "console.read": {
+        "keys": {
+            "after": null
         }
     },
     "console.warn": {
@@ -1731,11 +1795,27 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     "library.createList": {
         "keys": {
             "query": null,
-            "sort": null
-        },
-        "required": [
-            "query"
-        ]
+            "directory": {
+                "keys": {
+                    "rootId": null,
+                    "pathId": null,
+                    "recursiveFiles": null
+                },
+                "required": [
+                    "rootId"
+                ]
+            },
+            "sort": null,
+            "sortKeys": {
+                "keys": {
+                    "pattern": null,
+                    "descending": null
+                },
+                "required": [
+                    "pattern"
+                ]
+            }
+        }
     },
     "library.getAlbums": {
         "keys": {
@@ -1875,6 +1955,15 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         "keys": {
             "query": null,
             "sort": null,
+            "sortKeys": {
+                "keys": {
+                    "pattern": null,
+                    "descending": null
+                },
+                "required": [
+                    "pattern"
+                ]
+            },
             "limit": null,
             "fields": null
         },
@@ -2047,6 +2136,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "x": null,
             "y": null,
             "windowModel": null,
+            "submenuSide": null,
             "css": null,
             "cssReplace": null,
             "backdrop": null,
@@ -2165,7 +2255,8 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "path": null,
                     "fields": null,
-                    "duration": null
+                    "duration": null,
+                    "artworkUrl": null
                 },
                 "required": [
                     "path",
@@ -2794,6 +2885,21 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "expectedRevision"
         ]
     },
+    "playlist.setAutoplaylistQuery": {
+        "keys": {
+            "playlist": null,
+            "playlistGuid": null,
+            "expectedQuery": null,
+            "expectedSort": null,
+            "query": null,
+            "sort": null,
+            "keepSorted": null
+        },
+        "required": [
+            "expectedQuery",
+            "expectedSort"
+        ]
+    },
     "playlist.setFocusedTrack": {
         "keys": {
             "playlist": null,
@@ -3270,10 +3376,19 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     "titleformat.evalBatch": {
         "keys": {
             "paths": null,
+            "list": {
+                "keys": {
+                    "listId": null,
+                    "offset": null,
+                    "limit": null
+                },
+                "required": [
+                    "listId"
+                ]
+            },
             "pattern": null
         },
         "required": [
-            "paths",
             "pattern"
         ]
     },
@@ -3290,10 +3405,19 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     "titleformat.evalFieldsBatch": {
         "keys": {
             "paths": null,
+            "list": {
+                "keys": {
+                    "listId": null,
+                    "offset": null,
+                    "limit": null
+                },
+                "required": [
+                    "listId"
+                ]
+            },
             "fields": null
         },
         "required": [
-            "paths",
             "fields"
         ]
     },
@@ -3306,10 +3430,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "id": null,
                     "label": null,
+                    "shortcut": null,
                     "type": null,
                     "enabled": null,
                     "visible": null,
                     "checked": null,
+                    "keepOpen": null,
                     "icon": null,
                     "iconSvg": {
                         "keys": {
@@ -3411,10 +3537,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "id": null,
                     "label": null,
+                    "shortcut": null,
                     "type": null,
                     "enabled": null,
                     "visible": null,
                     "checked": null,
+                    "keepOpen": null,
                     "icon": null,
                     "iconSvg": {
                         "keys": {
@@ -3466,6 +3594,8 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "customPosition": null,
                     "render": null,
                     "autoNowPlaying": null,
+                    "nowPlayingCoverSize": null,
+                    "submenuSide": null,
                     "css": null,
                     "cssReplace": null,
                     "backdrop": null,
@@ -3500,10 +3630,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "id": null,
                     "label": null,
+                    "shortcut": null,
                     "type": null,
                     "enabled": null,
                     "visible": null,
                     "checked": null,
+                    "keepOpen": null,
                     "icon": null,
                     "iconSvg": {
                         "keys": {
@@ -3552,10 +3684,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "id": null,
                     "label": null,
+                    "shortcut": null,
                     "type": null,
                     "enabled": null,
                     "visible": null,
                     "checked": null,
+                    "keepOpen": null,
                     "icon": null,
                     "iconSvg": {
                         "keys": {
@@ -3604,10 +3738,12 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "id": null,
                     "label": null,
+                    "shortcut": null,
                     "type": null,
                     "enabled": null,
                     "visible": null,
                     "checked": null,
+                    "keepOpen": null,
                     "icon": null,
                     "iconSvg": {
                         "keys": {
@@ -3659,6 +3795,8 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "customPosition": null,
                     "render": null,
                     "autoNowPlaying": null,
+                    "nowPlayingCoverSize": null,
+                    "submenuSide": null,
                     "css": null,
                     "cssReplace": null,
                     "backdrop": null,

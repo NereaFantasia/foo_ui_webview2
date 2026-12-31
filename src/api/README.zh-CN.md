@@ -87,7 +87,7 @@ handler 失败时返回 `api::Fail(message, code[, extra])`（`ApiResult.h`）�
 
 ---
 
-## 路径安全：`SecurityLevel` 6 档
+## 路径安全级别 `SecurityLevel`
 
 路径参数的校验级别写在声明里：`schema/<ns>.ts` 中参数上的 `@security` 标签，路径数组可以再加 `@skipInvalid`，对象数组用 `@pathKey` 指明持有路径的成员（写法见 [schema/README.md](schema/README.md)）。生成器把它转成 `PathSecuritySpec`，注册时一并交给 `BridgeCore`。分发前由 `ValidatePathParam` 统一拦截，校验失败时 handler 不会被调用；路径被拒返回 `PERMISSION_DENIED`，参数形状或类型不对返回 `INVALID_PARAMS`。
 
@@ -97,8 +97,8 @@ handler 失败时返回 `api::Fail(message, code[, extra])`（`ApiResult.h`）�
 | `Read` | `ValidatePath` | 文件系统只读（非系统盘放行，系统盘走黑白名单） |
 | `Write` | `ValidateWritePath` | 严格写白名单（仅 profile / temp 目录） |
 | `MediaRead` | `ValidateMediaAccess` | 读 + 媒体库/播放列表上下文信任 |
-| `MediaWrite` | `ValidateMediaWriteAccess` | 写 + 媒体上下文信任，但系统盘任意路径不放行 |
-| `FileWrite` | `ValidateFileWriteAccess` | 写白名单 → 系统盘用户目录（`foobar2000.exe` 所在文件夹除外）→ 监视目录 → 非系统盘直通 → 库/列表信任（按此顺序）；承载 `file.*` 通用写端点与 `http.download` |
+| `MediaWrite` | `ValidateMediaWriteAccess` | 校验受信媒体路径。外挂歌词与封面的输出文件可按同目录源曲目的媒体库或播放列表成员身份放行 |
+| `FileWrite` | `ValidateFileWriteAccess` | 文件写入、下载与音频标签编辑共用。保护目录以外，依次检查写白名单、用户目录（排除宿主所在目录）、监视目录、非系统卷、媒体库或播放列表成员身份 |
 | `FileRemove` | `ValidateFileRemoveAccess` | 先拒绝用户文件夹本身与包含用户文件夹的文件夹（按 canonical 之后的落点比较），再走 `FileWrite` 链；承载 `file.delete`、`file.deleteAsync`、`file.rename` 与 `file.move` / `file.moveAsync` 的源 |
 
 声明示例（来自 `schema/file.ts`，多参数各自指定层级）：

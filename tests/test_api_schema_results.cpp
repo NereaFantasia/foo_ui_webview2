@@ -6,6 +6,7 @@
 // 只有 ApiEnvelope::MakeError 一处定义，extra 盖不掉信封。
 #include "pch.h"
 #include "compat/fb2k_types.h"  // console:: stub: the generated headers include ErrorEnvelope.h
+#include "api/generated/ConfigSchema.h"
 #include "api/generated/DialogSchema.h"
 #include "api/generated/TaskbarSchema.h"
 #include "api/generated/TitleformatSchema.h"
@@ -14,6 +15,25 @@ using nlohmann::json;
 namespace tf = api::titleformat;
 namespace dlg = api::dialog;
 namespace tb = api::taskbar;
+
+TEST(ApiSchemaResults, RestartHintsDistinguishMissingInformationFromTwoIndependentFlags) {
+    api::config::AdvancedConfigItem entry;
+    api::config::GetAdvancedConfigValueResult value;
+    for (const auto& row : {ToJson(entry), ToJson(value)}) {
+        EXPECT_FALSE(row.contains("needsRestart"));
+        EXPECT_FALSE(row.contains("needsPlaybackRestart"));
+    }
+    for (const bool application : {false, true}) {
+        for (const bool playback : {false, true}) {
+            entry.needsRestart = value.needsRestart = application;
+            entry.needsPlaybackRestart = value.needsPlaybackRestart = playback;
+            for (const auto& row : {ToJson(entry), ToJson(value)}) {
+                EXPECT_EQ(row.at("needsRestart"), application);
+                EXPECT_EQ(row.at("needsPlaybackRestart"), playback);
+            }
+        }
+    }
+}
 
 TEST(ApiSchemaResults, RequiredFieldsAreAlwaysWrittenAndTheEnvelopeIsNot) {
     tf::EvalResult r;

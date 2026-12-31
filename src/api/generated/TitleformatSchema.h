@@ -19,6 +19,7 @@ struct EvalResult;
 struct EvalParams;
 struct EvalBatchRow;
 struct EvalBatchResult;
+struct TitleformatListPage;
 struct EvalBatchParams;
 struct EvalFieldsResult;
 struct EvalFieldsParams;
@@ -31,6 +32,7 @@ inline json ToJson(const EvalResult& v);
 inline bool FromJson(const json& j, EvalParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const EvalBatchRow& v);
 inline json ToJson(const EvalBatchResult& v);
+inline bool FromJson(const json& j, TitleformatListPage& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, EvalBatchParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const EvalFieldsResult& v);
 inline bool FromJson(const json& j, EvalFieldsParams& out, std::string& error, const std::string& where = {});
@@ -117,20 +119,39 @@ inline json ToJson(const EvalBatchResult& v) {
     return j;
 }
 
+struct TitleformatListPage {
+    std::string listId{};
+    std::int64_t offset = 0;
+    std::int64_t limit = 100;
+};
+
+inline bool FromJson(const json& j, TitleformatListPage& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"listId", "offset", "limit"})
+        && r.Required("listId", out.listId)
+        && r.Optional("offset", out.offset)
+        && r.Range("offset", out.offset, std::optional<std::int64_t>(0), std::nullopt)
+        && r.Optional("limit", out.limit)
+        && r.Range("limit", out.limit, std::optional<std::int64_t>(0), std::optional<std::int64_t>(5000));
+}
+
 struct EvalBatchParams {
     static constexpr const char* kMethod = "titleformat.evalBatch";
     static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"paths", api::params::PathAccess::MediaRead, true, false, nullptr}}};
     using Result = EvalBatchResult;
 
-    std::vector<std::string> paths{};
+    std::optional<std::vector<std::string>> paths{};
+    std::optional<TitleformatListPage> list{};
     std::string pattern{};
 };
 
 inline bool FromJson(const json& j, EvalBatchParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"paths", "pattern"})
-        && r.Required("paths", out.paths)
+        && r.OnlyKeys({"paths", "list", "pattern"})
+        && r.Optional("paths", out.paths)
+        && r.Optional("list", out.list)
         && r.Required("pattern", out.pattern)
         && r.MinLength("pattern", out.pattern, 1);
 }
@@ -212,15 +233,17 @@ struct EvalFieldsBatchParams {
     static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"paths", api::params::PathAccess::MediaRead, true, false, nullptr}}};
     using Result = EvalFieldsBatchResult;
 
-    std::vector<std::string> paths{};
+    std::optional<std::vector<std::string>> paths{};
+    std::optional<TitleformatListPage> list{};
     std::map<std::string, std::string> fields{};
 };
 
 inline bool FromJson(const json& j, EvalFieldsBatchParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"paths", "fields"})
-        && r.Required("paths", out.paths)
+        && r.OnlyKeys({"paths", "list", "fields"})
+        && r.Optional("paths", out.paths)
+        && r.Optional("list", out.list)
         && r.Required("fields", out.fields);
 }
 

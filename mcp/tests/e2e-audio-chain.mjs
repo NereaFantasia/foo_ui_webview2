@@ -77,7 +77,7 @@ async function runPresetReadCases(bridge, recorder) {
     ]);
 
     recorder.assertCase(
-        "AC-01 getAvailable lists every installed processor with a GUID and whether it has a config popup, inside the success envelope",
+        "AC-01 getAvailable lists selectable processors with a GUID and whether each has a config popup, inside the success envelope",
         available?.success === true &&
             Array.isArray(available.dsps) &&
             available.dsps.length > 0 &&

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <algorithm>
 #include <cstdint>
@@ -216,33 +216,36 @@ struct AnchoredOrigin {
 
 // 计算根/子菜单虚拟画布左上角的屏幕物理像素坐标，并决定子菜单槽的展开侧。
 // full = 目标显示器矩形（rcMonitor，可压任务栏），以左上原点 + 宽高表示。
-// dropAlignLeft = SPI_GETMENUDROPALIGNMENT 左手模式：菜单优先向光标左侧展开。
+// dropAlignLeft 决定根面板贴光标的边，submenuSide 只指定子菜单的优先展开侧
 inline AnchoredOrigin ComputeAnchoredOrigin(Point anchor, const Placement& placement,
                                             const Rect& full, AnchorPolicy policy,
-                                            bool dropAlignLeft) {
+                                            bool dropAlignLeft, std::string_view submenuSide = "auto") {
     const int left = full.x;
     const int top = full.y;
     const int right = full.x + full.w;
     const int bottom = full.y + full.h;
     const int virtualW = placement.viewportW;
     const int virtualH = placement.viewportH;
+    const int subW = placement.subSlotW;
+    const bool preferLeft = subW > 0 && submenuSide == "left";
+    const bool preferRight = subW > 0 && submenuSide == "right";
 
     if (policy == AnchorPolicy::BottomUp) {
-        // 与托盘现状逐行等价：右侧预留超屏时整组左移，左/上边界 clamp；
-        // 下边界不参与（永远向上展开，底边即锚点）。子槽恒在右（现状形态）。
-        int x = anchor.x;
+        // 托盘根窗底边贴锚点。auto 保留右侧子槽，超出屏幕时整组左移
+        const bool subOnLeft = anchor.x - subW >= left &&
+            (preferLeft || (preferRight && anchor.x + virtualW > right));
+        int x = anchor.x - (subOnLeft ? subW : 0);
         int y = anchor.y - virtualH;
         if (x + virtualW > right) x = right - virtualW;
         if (x < left) x = left;
         if (y < top) y = top;
-        return AnchoredOrigin{Point{x, y}, false};
+        return AnchoredOrigin{Point{x, y}, subOnLeft};
     }
 
     // Cursor：锚定语义作用于【根面板】而非整张画布——预留的子菜单槽不得改变
     // 根菜单与光标的相对位置（修复：右缘翻转曾按画布宽整体平移，根右缘离光标
     // 差一个子槽宽）。
     const int rootW = placement.rootSlotW;
-    const int subW = placement.subSlotW;
 
     // 垂直：根顶贴光标向下展开；下方放不下且上方放得下 → 根底贴光标向上翻。
     int y = anchor.y - placement.rootTop;
@@ -255,14 +258,16 @@ inline AnchoredOrigin ComputeAnchoredOrigin(Point anchor, const Placement& place
     //   rightAll = 根左贴光标、子槽在根右（现状形态）
     //   subLeft  = 根左贴光标、子槽换到根左（根仍贴光标，子菜单向左展开）
     //   flipped  = 根右贴光标、子槽在根左（原生右缘翻转）
+    //   subRight = 根右贴光标、子槽在根右（左手模式下显式优先向右）
     const bool fitsRightAll = anchor.x + rootW + subW <= right;
     const bool fitsSubLeft = (anchor.x + rootW <= right) && (anchor.x - subW >= left);
     const bool fitsFlipped = anchor.x - rootW - subW >= left;
+    const bool fitsSubRight = anchor.x - rootW >= left && anchor.x + subW <= right;
 
     int x = anchor.x;
     bool subOnLeft = false;
     if (!dropAlignLeft) {
-        if (fitsRightAll) {
+        if (fitsRightAll && !preferLeft) {
             x = anchor.x;
         } else if (subW > 0 && fitsSubLeft) {
             x = anchor.x - subW;
@@ -271,10 +276,11 @@ inline AnchoredOrigin ComputeAnchoredOrigin(Point anchor, const Placement& place
             x = anchor.x - rootW - subW;
             subOnLeft = subW > 0;
         }
-        // 都放不下：维持根左贴光标，交给最终 clamp（左上优先）。
+        // 两种左展都放不下时保留初始形态（根左贴光标、子槽在右），最后再限制边界
     } else {
-        // 左手模式镜像：优先根右贴光标向左展开，其次根贴光标子槽在左，最后回翻向右。
-        if (fitsFlipped) {
+        if (preferRight && fitsSubRight) {
+            x = anchor.x - rootW;
+        } else if (fitsFlipped) {
             x = anchor.x - rootW - subW;
             subOnLeft = subW > 0;
         } else if (subW > 0 && fitsSubLeft) {

@@ -52,6 +52,17 @@ struct DecodePcmResult;
 struct DecodePcmParams;
 struct CancelDecodePcmResult;
 struct CancelDecodePcmParams;
+struct BeginSpliceResult;
+struct BeginSpliceParams;
+struct SpliceSnapshot;
+struct CommitSpliceResult;
+struct SpliceFrom;
+struct SpliceTo;
+struct CommitSpliceParams;
+struct CancelSpliceResult;
+struct CancelSpliceParams;
+struct GetSpliceStateResult;
+struct GetSpliceStateParams;
 struct SubscribeStreamResult;
 struct SubscribeStreamParams;
 struct UnsubscribeStreamResult;
@@ -60,6 +71,7 @@ struct PcmRuntimeState;
 struct PcmDecodeState;
 struct PcmStreamDebugEntry;
 struct PcmStreamState;
+struct PcmSpliceState;
 struct GetPcmDebugStateResult;
 struct GetPcmDebugStateParams;
 struct SpectrumPayload;
@@ -67,6 +79,7 @@ struct FullWaveformReadyPayload;
 struct FullWaveformFailedPayload;
 struct PcmReadyPayload;
 struct PcmFailedPayload;
+struct SpliceStateChangedPayload;
 struct StreamPayload;
 struct OutputDeviceChangedPayload;
 struct DspPresetChangedPayload;
@@ -109,6 +122,17 @@ inline json ToJson(const DecodePcmResult& v);
 inline bool FromJson(const json& j, DecodePcmParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const CancelDecodePcmResult& v);
 inline bool FromJson(const json& j, CancelDecodePcmParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const BeginSpliceResult& v);
+inline bool FromJson(const json& j, BeginSpliceParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const SpliceSnapshot& v);
+inline json ToJson(const CommitSpliceResult& v);
+inline bool FromJson(const json& j, SpliceFrom& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, SpliceTo& out, std::string& error, const std::string& where = {});
+inline bool FromJson(const json& j, CommitSpliceParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const CancelSpliceResult& v);
+inline bool FromJson(const json& j, CancelSpliceParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const GetSpliceStateResult& v);
+inline bool FromJson(const json& j, GetSpliceStateParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const SubscribeStreamResult& v);
 inline bool FromJson(const json& j, SubscribeStreamParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const UnsubscribeStreamResult& v);
@@ -117,6 +141,7 @@ inline json ToJson(const PcmRuntimeState& v);
 inline json ToJson(const PcmDecodeState& v);
 inline json ToJson(const PcmStreamDebugEntry& v);
 inline json ToJson(const PcmStreamState& v);
+inline json ToJson(const PcmSpliceState& v);
 inline json ToJson(const GetPcmDebugStateResult& v);
 inline bool FromJson(const json& j, GetPcmDebugStateParams& out, std::string& error, const std::string& where = {});
 inline json ToJson(const SpectrumPayload& v);
@@ -124,6 +149,7 @@ inline json ToJson(const FullWaveformReadyPayload& v);
 inline json ToJson(const FullWaveformFailedPayload& v);
 inline json ToJson(const PcmReadyPayload& v);
 inline json ToJson(const PcmFailedPayload& v);
+inline json ToJson(const SpliceStateChangedPayload& v);
 inline json ToJson(const StreamPayload& v);
 inline json ToJson(const OutputDeviceChangedPayload& v);
 inline json ToJson(const DspPresetChangedPayload& v);
@@ -874,12 +900,13 @@ struct DecodePcmParams {
     std::optional<double> end{};
     std::optional<std::int64_t> sampleRate{};
     std::optional<bool> mono{};
+    bool replayGain = false;
 };
 
 inline bool FromJson(const json& j, DecodePcmParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"path", "cueIndex", "start", "end", "sampleRate", "mono"})
+        && r.OnlyKeys({"path", "cueIndex", "start", "end", "sampleRate", "mono", "replayGain"})
         && r.Required("path", out.path)
         && r.MinLength("path", out.path, 1)
         && r.Optional("cueIndex", out.cueIndex)
@@ -890,7 +917,8 @@ inline bool FromJson(const json& j, DecodePcmParams& out, std::string& error, co
         && r.Range("end", out.end, std::optional<double>(0.0), std::nullopt)
         && r.Optional("sampleRate", out.sampleRate)
         && r.Range("sampleRate", out.sampleRate, std::optional<std::int64_t>(8000), std::optional<std::int64_t>(192000))
-        && r.Optional("mono", out.mono);
+        && r.Optional("mono", out.mono)
+        && r.Optional("replayGain", out.replayGain);
 }
 
 struct CancelDecodePcmResult {
@@ -919,6 +947,183 @@ inline bool FromJson(const json& j, CancelDecodePcmParams& out, std::string& err
         && r.OnlyKeys({"taskId"})
         && r.Required("taskId", out.taskId)
         && r.MinLength("taskId", out.taskId, 1);
+}
+
+struct BeginSpliceResult {
+    static constexpr std::array<std::string_view, 1> kFields{{"id"}};
+
+    std::string id{};
+};
+
+inline json ToJson(const BeginSpliceResult& v) {
+    json j = json::object();
+    api::results::Put(j, "id", v.id);
+    return j;
+}
+
+struct BeginSpliceParams {
+    static constexpr const char* kMethod = "audio.beginSplice";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = BeginSpliceResult;
+
+    std::int64_t frames{};
+    std::int64_t channels{};
+    std::int64_t sampleRate{};
+};
+
+inline bool FromJson(const json& j, BeginSpliceParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"frames", "channels", "sampleRate"})
+        && r.Required("frames", out.frames)
+        && r.Range("frames", out.frames, std::optional<std::int64_t>(1), std::optional<std::int64_t>(8388608))
+        && r.Required("channels", out.channels)
+        && r.Range("channels", out.channels, std::optional<std::int64_t>(2), std::optional<std::int64_t>(2))
+        && r.Required("sampleRate", out.sampleRate)
+        && r.Range("sampleRate", out.sampleRate, std::optional<std::int64_t>(3000), std::optional<std::int64_t>(768000));
+}
+
+struct SpliceSnapshot {
+    static constexpr std::array<std::string_view, 5> kFields{{"id", "state", "warnings", "reason", "message"}};
+
+    std::string id{};
+    std::string state{};
+    std::vector<std::string> warnings{};
+    std::optional<std::string> reason{};
+    std::optional<std::string> message{};
+};
+
+inline json ToJson(const SpliceSnapshot& v) {
+    json j = json::object();
+    api::results::Put(j, "id", v.id);
+    api::results::Put(j, "state", v.state);
+    api::results::Put(j, "warnings", v.warnings);
+    api::results::Put(j, "reason", v.reason);
+    api::results::Put(j, "message", v.message);
+    return j;
+}
+
+struct CommitSpliceResult {
+    static constexpr std::array<std::string_view, 1> kFields{{"splice"}};
+
+    SpliceSnapshot splice{};
+};
+
+inline json ToJson(const CommitSpliceResult& v) {
+    json j = json::object();
+    api::results::Put(j, "splice", v.splice);
+    return j;
+}
+
+struct SpliceFrom {
+    std::string path{};
+    double leaveAt{};
+};
+
+inline bool FromJson(const json& j, SpliceFrom& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"path", "leaveAt"})
+        && r.Required("path", out.path)
+        && r.MinLength("path", out.path, 1)
+        && r.Required("leaveAt", out.leaveAt)
+        && r.Range("leaveAt", out.leaveAt, std::optional<double>(0.0), std::nullopt);
+}
+
+struct SpliceTo {
+    std::string path{};
+    double enterAt{};
+};
+
+inline bool FromJson(const json& j, SpliceTo& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"path", "enterAt"})
+        && r.Required("path", out.path)
+        && r.MinLength("path", out.path, 1)
+        && r.Required("enterAt", out.enterAt)
+        && r.Range("enterAt", out.enterAt, std::optional<double>(0.0), std::nullopt);
+}
+
+struct CommitSpliceParams {
+    static constexpr const char* kMethod = "audio.commitSplice";
+    static constexpr std::array<api::params::PathParam, 2> kPathParams{{{"from", api::params::PathAccess::MediaRead, false, false, "path"}, {"to", api::params::PathAccess::MediaRead, false, false, "path"}}};
+    using Result = CommitSpliceResult;
+
+    std::string id{};
+    SpliceFrom from{};
+    SpliceTo to{};
+    std::optional<double> switchAt{};
+};
+
+inline bool FromJson(const json& j, CommitSpliceParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"id", "from", "to", "switchAt"})
+        && r.Required("id", out.id)
+        && r.MinLength("id", out.id, 1)
+        && r.Required("from", out.from)
+        && r.Required("to", out.to)
+        && r.Optional("switchAt", out.switchAt)
+        && r.Range("switchAt", out.switchAt, std::optional<double>(0.0), std::nullopt);
+}
+
+struct CancelSpliceResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"cancelled", "splice"}};
+
+    bool cancelled{};
+    SpliceSnapshot splice{};
+};
+
+inline json ToJson(const CancelSpliceResult& v) {
+    json j = json::object();
+    api::results::Put(j, "cancelled", v.cancelled);
+    api::results::Put(j, "splice", v.splice);
+    return j;
+}
+
+struct CancelSpliceParams {
+    static constexpr const char* kMethod = "audio.cancelSplice";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = CancelSpliceResult;
+
+    std::string id{};
+};
+
+inline bool FromJson(const json& j, CancelSpliceParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"id"})
+        && r.Required("id", out.id)
+        && r.MinLength("id", out.id, 1);
+}
+
+struct GetSpliceStateResult {
+    static constexpr std::array<std::string_view, 1> kFields{{"splice"}};
+
+    std::optional<SpliceSnapshot> splice{};
+};
+
+inline json ToJson(const GetSpliceStateResult& v) {
+    json j = json::object();
+    api::results::PutNullable(j, "splice", v.splice);
+    return j;
+}
+
+struct GetSpliceStateParams {
+    static constexpr const char* kMethod = "audio.getSpliceState";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = GetSpliceStateResult;
+
+    std::optional<std::string> id{};
+};
+
+inline bool FromJson(const json& j, GetSpliceStateParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"id"})
+        && r.Optional("id", out.id)
+        && r.MinLength("id", out.id, 1);
 }
 
 struct SubscribeStreamResult {
@@ -1059,12 +1264,31 @@ inline json ToJson(const PcmStreamState& v) {
     return j;
 }
 
+struct PcmSpliceState {
+    static constexpr std::array<std::string_view, 4> kFields{{"plans", "uploads", "readers", "inChain"}};
+
+    std::int64_t plans{};
+    std::int64_t uploads{};
+    std::int64_t readers{};
+    bool inChain{};
+};
+
+inline json ToJson(const PcmSpliceState& v) {
+    json j = json::object();
+    api::results::Put(j, "plans", v.plans);
+    api::results::Put(j, "uploads", v.uploads);
+    api::results::Put(j, "readers", v.readers);
+    api::results::Put(j, "inChain", v.inChain);
+    return j;
+}
+
 struct GetPcmDebugStateResult {
-    static constexpr std::array<std::string_view, 3> kFields{{"runtime", "decode", "stream"}};
+    static constexpr std::array<std::string_view, 4> kFields{{"runtime", "decode", "stream", "splice"}};
 
     PcmRuntimeState runtime{};
     PcmDecodeState decode{};
     PcmStreamState stream{};
+    PcmSpliceState splice{};
 };
 
 inline json ToJson(const GetPcmDebugStateResult& v) {
@@ -1072,6 +1296,7 @@ inline json ToJson(const GetPcmDebugStateResult& v) {
     api::results::Put(j, "runtime", v.runtime);
     api::results::Put(j, "decode", v.decode);
     api::results::Put(j, "stream", v.stream);
+    api::results::Put(j, "splice", v.splice);
     return j;
 }
 
@@ -1214,12 +1439,13 @@ inline json ToJson(const PcmReadyPayload& v) {
 }
 
 struct PcmFailedPayload {
-    static constexpr std::array<std::string_view, 4> kFields{{"taskId", "path", "error", "code"}};
+    static constexpr std::array<std::string_view, 5> kFields{{"taskId", "path", "error", "code", "reason"}};
 
     std::string taskId{};
     std::string path{};
     std::string error{};
     std::string code{};
+    std::optional<std::string> reason{};
 };
 
 inline json ToJson(const PcmFailedPayload& v) {
@@ -1228,6 +1454,27 @@ inline json ToJson(const PcmFailedPayload& v) {
     api::results::Put(j, "path", v.path);
     api::results::Put(j, "error", v.error);
     api::results::Put(j, "code", v.code);
+    api::results::Put(j, "reason", v.reason);
+    return j;
+}
+
+struct SpliceStateChangedPayload {
+    static constexpr std::array<std::string_view, 5> kFields{{"id", "state", "warnings", "reason", "message"}};
+
+    std::string id{};
+    std::string state{};
+    std::vector<std::string> warnings{};
+    std::optional<std::string> reason{};
+    std::optional<std::string> message{};
+};
+
+inline json ToJson(const SpliceStateChangedPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "id", v.id);
+    api::results::Put(j, "state", v.state);
+    api::results::Put(j, "warnings", v.warnings);
+    api::results::Put(j, "reason", v.reason);
+    api::results::Put(j, "message", v.message);
     return j;
 }
 
@@ -1323,6 +1570,12 @@ struct PcmFailed {
     static constexpr const char* kName = "audio:pcmFailed";
     static constexpr bool kCustomName = false;
     using Payload = PcmFailedPayload;
+};
+
+struct SpliceStateChanged {
+    static constexpr const char* kName = "audio:spliceStateChanged";
+    static constexpr bool kCustomName = false;
+    using Payload = SpliceStateChangedPayload;
 };
 
 struct Stream {

@@ -2,6 +2,8 @@
 
 `metadata` 命名空间提供元数据读写、封面嵌入与批量操作能力；`metadata.removeField` 与 `metadata.removeTag` 行为完全一致。
 
+编辑标签与 `file.write` 使用相同的 [FileWrite](../reference/permissions.md#filewrite) 路径规则。非系统盘和远程共享上的曲目无需先加入播放列表或媒体库。
+
 ## 定位容器内的单曲 {#subsong-addressing}
 
 CUE、ISO 镜像与多轨文件均表现为一个文件路径包含多首曲目；所有读取方法采用统一规范定位具体曲目：
@@ -220,7 +222,7 @@ const { cancelled } = res;
 ### metadata.setBrowseInfo
 
 <!-- api-schema:begin metadata.setBrowseInfo -->
-为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开：标题格式化、foobar2000 的视图与其他组件在标签缺少某个字段时使用它，打开文件时读到的标签不会替换它。再次设置同一曲目时替换它的全部字段。宿主返回的曲目行（如 `queue.get` 的结果）只含文件自身的信息，这些字段要经标题格式化读取。每次调用都会刷新显示这些曲目的视图，所以全部曲目放在一次调用里传入。
+为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开，重启后仍然保留。标签缺少某个字段时，标题格式化、foobar2000 的视图、其他组件以及 `queue.get` 等宿主方法返回的曲目行都使用它；打开文件时读到的标签不会替换它。`library.*` 方法与 `metadata.read` 只返回文件自身的标签。再次设置同一曲目时，替换它的全部字段与 `artworkUrl`。信息按完整路径保存，URL 变化后需要重新设置。每次调用都会刷新 foobar2000 中显示这些曲目的视图，请一次传入全部曲目。若要在 Windows 系统媒体控件中显示在线曲目的标题与艺人，请在播放前调用此方法。播放期间再调用，控件不会更新这两个字段
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -228,6 +230,7 @@ const { cancelled } = res;
 | `tracks[].path` | `string` | 是 | 曲目的路径或 URL；`\|subsong:N` 后缀指定子曲目。不能为空。 |
 | `tracks[].fields` | `Record<string, string>` | 是 | 按字段名给出的值，如 `title`、`artist`、`album`。字段名不区分大小写；空值不设置。foobar2000 不接受的字段名使整次调用以 `INVALID_PARAMS` 失败，任何曲目都不改动 |
 | `tracks[].duration` | `number` | 否 | 时长，单位秒；foobar2000 读到文件自身的时长之前使用它。不小于 `0`。 |
+| `tracks[].artworkUrl` | `string` | 否 | 正面封面的 `http://` 或 `https://` URL，在 foobar2000 找不到该曲目的其他图片时使用。宿主在每次读取图片时下载它，foobar2000 自己的视图、Windows 媒体控件、`artwork.*` 方法与 `fb2k://artwork/` URL 都能取到。响应须为 JPEG、PNG、GIF、WebP 或 BMP 图片，不超过 20 MB。只有在高级设置里允许访问本地网络后，才会下载本地网络地址。其他形式的 URL 使整次调用以 `INVALID_PARAMS` 失败，任何曲目都不改动 |
 
 **返回值**
 
@@ -243,7 +246,7 @@ const { cancelled } = res;
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径；支持 `\|subsong:N` 后缀或尾部 `#N` 指定子曲目。不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径，按与 `file.write` 相同的 `FileWrite` 规则校验。可用 `\|subsong:N` 后缀或末尾的 `#N` 指定子曲目。不能为空。 |
 | `tags` | `Record<string, any>` | 是 | 待写入或修改的标签字典（键名不区分大小写自动转为大写）；传入 `null`、空字符串或空数组表示删除该标签；非空字符串数组全量替换该标签的所有取值并保留原序与空白（不按逗号或分号拆分）；数组元素必须为非空且不含 NUL 字符的字符串；标量数字转为十进制文本；布尔值与对象自动忽略；最终写入效果以完成事件为准 |
 | `cueIndex` | `integer` | 否 | 显式指定的子曲目序号（优先级高于 `path` 中的后缀）；传入负数时忽略。默认 `-1`。 |
 
@@ -325,7 +328,7 @@ await fb2k.invoke('metadata.removeTag', {
 批量写入多个文件的元数据。逐个调用 `metadata.write`。
 
 <!-- api-schema:begin metadata.writeBatch -->
-逐项提交标签写入请求。无需写入的条目也计入成功数，只有实际派发的写入才会产生 `metadata:writeComplete` 事件。文件不存在时，请求仍可能成功派发。任一条目失败时，整次调用以 `OPERATION_FAILED` 失败并返回 `successCount`、`failCount` 和 `errors`。其他条目照常处理
+全部路径通过 `FileWrite` 校验后才逐项提交标签写入请求。任一路径被拒，整批返回 `PERMISSION_DENIED`，不派发写入。校验通过后，单项提交失败不影响其他条目，整批返回 `OPERATION_FAILED` 及 `successCount`、`failCount` 和 `errors`。无需写入的条目也计入成功数。只有实际派发的写入才会产生 `metadata:writeComplete` 事件。文件不存在时，请求仍可能成功派发
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -365,7 +368,7 @@ await fb2k.invoke('metadata.writeBatch', {
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 目标曲目路径；剥离 `\|subsong:N` 后缀，同一 CUE 或多曲目文件的各曲目共享一张图。`embedded` 目标写入该文件（须为专辑封面编辑器支持的格式），`file` 目标写入所在目录。不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径按 `FileWrite` 校验。去掉 `\|subsong:N` 后缀后，同一 CUE 或多曲目文件的各曲目共享一张图。`embedded` 写入音频文件，格式须受专辑封面编辑器支持。`file` 将图片保存到音频所在目录，另按 `MediaWrite` 校验图片路径。不能为空。 |
 | `imageData` | `string` | 是 | 待内嵌图片的裸 Base64 字符串（不带 Data URL 前缀与 `base64:` 标记）；非字母表字符自动忽略并在首个 `=` 处终止解码；无有效字节时以 `INVALID_PARAMS` 失败。不能为空。 |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | 否 | 待内嵌的图片类型。默认 `"front"`。 |
 | `target` | `string[]` | 否 | 写入目标位置数组：`embedded`（写入音频内嵌标签）、`file`（音频同目录下外置图片，正面图命名为 `cover`，扩展名由字节解析）或 `all`（两处均写）；省略时默认 `["embedded"]`，非法值以 `INVALID_PARAMS` 失败。不能为空。 |

@@ -12,6 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeElement, guidOf, settle } from './playlistViewHarness.js';
 
 interface TabsInternals {
+    _container: EventTarget;
+    _addBtn: EventTarget;
+    _setupEvents(): void;
     _playlists: Array<{ guid: string; name: string }>;
     _activeIndex: number;
     _rebuildTabs(): void;
@@ -26,6 +29,7 @@ type Handler = (data: unknown) => void;
 
 /** `FakeElement` that keeps the events the element dispatches. */
 class RecordingElement extends FakeElement {
+    readonly addEventListener = vi.fn();
     readonly dispatched: CustomEvent[] = [];
     override dispatchEvent(event?: unknown): boolean {
         this.dispatched.push(event as CustomEvent);
@@ -59,6 +63,7 @@ function makeFb() {
             return () => undefined;
         },
         playlist: {
+            create: vi.fn(async () => ({ success: true, index: listed.length })),
             getAll: vi.fn(
                 () =>
                     new Promise((resolve) => {
@@ -121,6 +126,20 @@ describe('FbPlaylistTabs · playlists named by GUID', () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    it('lets the host name the playlist created by the add button', async () => {
+        const host = makeFb();
+        const tabs = await mountTabs(host);
+        tabs._container = new EventTarget();
+        tabs._addBtn = new EventTarget();
+        tabs._setupEvents();
+
+        tabs._addBtn.dispatchEvent(new Event('click'));
+        await settle();
+
+        expect(host.fb.playlist.create.mock.calls).toStrictEqual([[]]);
+        expect(details(tabs, 'fb-playlist-add')).toEqual([{}]);
     });
 
     it('activates a tab by its GUID and announces index and GUID', async () => {

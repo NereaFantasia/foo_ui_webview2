@@ -34,11 +34,40 @@ export function buildItemStableAttrs(it, { depth = 0, zone = undefined } = {}) {
   if (it && typeof it._token === 'string' && it._token.length > 0) {
     attrs['data-item-token'] = it._token;
   }
-  // Host state name of a tray row bound to host state, filled when the menu opens.
+  // 只给声明了宿主状态的行设置 data-state
   if (it && typeof it.state === 'string' && it.state.length > 0) {
     attrs['data-state'] = it.state;
   }
   return attrs;
+}
+
+// 同一个子菜单可以在一次打开期间多次展开，父令牌本身不能区分这些请求
+export function matchesMenuSurface(menu, event) {
+  if (!menu?.visible || !event || menu.menuId !== event.menuId) return false;
+  if (menu.surface !== 'submenu') return !event.parentToken;
+  return !!menu.parentToken && menu.parentToken === event.parentToken
+    && menu.panelSequence === event.panelSequence;
+}
+
+export function indexMenuItems(menu) {
+  const index = new Map();
+  function visit(items) {
+    for (const item of items || []) {
+      if (item?._token) index.set(item._token, item);
+      if (item?.submenu) visit(item.submenu);
+    }
+  }
+  visit(menu.items);
+  for (const zone of menu.zones || []) visit(zone.items);
+  return index;
+}
+
+// 首次显示与换图共用白名单，避免把引号、右括号或空白带入 CSS url()
+export function nowPlayingCoverUrl(cover) {
+  const value = String(cover || '');
+  if (/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+\/=]+$/i.test(value) ||
+      /^https?:\/\/[^\s"')]+$/i.test(value)) return value;
+  return /^[A-Za-z0-9+\/=]+$/.test(value) ? 'data:image/jpeg;base64,' + value : '';
 }
 
 /** Separator attrs (role=separator + zone/depth). */
@@ -274,6 +303,20 @@ export function normalizePlacedGeometry(ev, dpr = 1) {
     rootTop,
     virtualViewportH: virtualViewportH == null ? viewportH : virtualViewportH,
     virtualRootTop: virtualRootTop == null ? rootTop : virtualRootTop,
+  };
+}
+
+/** Keep the two-pixel overlap with the parent row on either side. */
+export function fullscreenSubmenuPlacement({
+  parent, submenuWidth, submenuHeight, viewportWidth, viewportHeight, submenuSide = 'auto',
+}) {
+  const left = parent.left - submenuWidth + 2;
+  const right = parent.right - 2;
+  const useLeft = (submenuSide === 'left' && left >= 0) || right + submenuWidth > viewportWidth;
+  const top = parent.top - 4;
+  return {
+    x: useLeft ? Math.max(0, left) : right,
+    y: top + submenuHeight > viewportHeight ? Math.max(0, viewportHeight - submenuHeight) : top,
   };
 }
 
@@ -986,9 +1029,7 @@ export function analyzeHoverIntentWiring(jsSource) {
   };
 }
 
-/**
- * Static contract: hide / select / dismiss / render must clear editor interaction state.
- */
+/** 隐藏、关闭型选择、取消和重建菜单时都要退出编辑态 */
 export function analyzeMenuInteractionCleanup(jsSource) {
   const text = String(jsSource || '');
   const hasCleanupHelper = /function\s+cleanupMenuInteraction\s*\(/.test(text);
@@ -1000,9 +1041,7 @@ export function analyzeMenuInteractionCleanup(jsSource) {
     (/exitEditor\s*\(/.test(hideBody) && /pendingRootFocus\s*=\s*false/.test(hideBody) && /editorCtx\s*=\s*null/.test(hideBody));
   const selectMatch = text.match(/function\s+select\s*\([^)]*\)\s*\{([\s\S]*?)\}/);
   const selectBody = selectMatch ? selectMatch[1] : '';
-  const selectCleans =
-    /cleanupMenuInteraction\s*\(/.test(selectBody) ||
-    /exitEditor\s*\(/.test(selectBody);
+  const closingSelectCleans = /else\s+cleanupMenuInteraction\s*\(/.test(selectBody);
   const dismissMatch = text.match(/function\s+dismiss\s*\([^)]*\)\s*\{([\s\S]*?)\}/);
   const dismissBody = dismissMatch ? dismissMatch[1] : '';
   const dismissCleans =
@@ -1021,10 +1060,10 @@ export function analyzeMenuInteractionCleanup(jsSource) {
   return {
     hasCleanupHelper,
     hideCleans,
-    selectCleans,
+    closingSelectCleans,
     dismissCleans,
     renderCleans,
-    allPathsClean: !!(hasCleanupHelper && hideCleans && selectCleans && dismissCleans && renderCleans),
+    allClosingPathsClean: !!(hasCleanupHelper && hideCleans && closingSelectCleans && dismissCleans && renderCleans),
   };
 }
 

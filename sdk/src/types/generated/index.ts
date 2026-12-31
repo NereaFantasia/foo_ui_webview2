@@ -36,8 +36,11 @@ import type {
     ArtworkGetLyricsParams,
     ArtworkGetMetadataParams,
     AudioAnalyzeBPMParams,
+    AudioBeginSpliceParams,
     AudioCancelDecodePcmParams,
     AudioCancelFullWaveformParams,
+    AudioCancelSpliceParams,
+    AudioCommitSpliceParams,
     AudioDecodePcmParams,
     AudioGenerateFullWaveformParams,
     AudioGetAudioStreamsParams,
@@ -46,6 +49,7 @@ import type {
     AudioGetPcmDebugStateParams,
     AudioGetSpectrumParams,
     AudioGetSpectrumDebugStateParams,
+    AudioGetSpliceStateParams,
     AudioGetStreamInfoParams,
     AudioGetWaveformParams,
     AudioIsVisualizationAvailableParams,
@@ -90,6 +94,7 @@ import type {
     ConfigShowLibraryPreferencesParams,
     ConsoleErrorParams,
     ConsoleLogParams,
+    ConsoleReadParams,
     ConsoleWarnParams,
     CredentialCreateParams,
     CredentialGetParams,
@@ -364,6 +369,7 @@ import type {
     PlaylistSelectAllParams,
     PlaylistSetActiveParams,
     PlaylistSetAutoplaylistConfigParams,
+    PlaylistSetAutoplaylistQueryParams,
     PlaylistSetFocusedTrackParams,
     PlaylistSetSelectionParams,
     PlaylistShowAutoplaylistUIParams,
@@ -556,8 +562,11 @@ import type {
     ArtworkGetLyricsResponse,
     ArtworkGetMetadataResponse,
     AudioAnalyzeBPMResponse,
+    AudioBeginSpliceResponse,
     AudioCancelDecodePcmResponse,
     AudioCancelFullWaveformResponse,
+    AudioCancelSpliceResponse,
+    AudioCommitSpliceResponse,
     AudioDecodePcmResponse,
     AudioGenerateFullWaveformResponse,
     AudioGetAudioStreamsResponse,
@@ -566,6 +575,7 @@ import type {
     AudioGetPcmDebugStateResponse,
     AudioGetSpectrumResponse,
     AudioGetSpectrumDebugStateResponse,
+    AudioGetSpliceStateResponse,
     AudioGetStreamInfoResponse,
     AudioGetWaveformResponse,
     AudioIsVisualizationAvailableResponse,
@@ -610,6 +620,7 @@ import type {
     ConfigShowLibraryPreferencesResponse,
     ConsoleErrorResponse,
     ConsoleLogResponse,
+    ConsoleReadResponse,
     ConsoleWarnResponse,
     CredentialCreateResponse,
     CredentialGetResponse,
@@ -884,6 +895,7 @@ import type {
     PlaylistSelectAllResponse,
     PlaylistSetActiveResponse,
     PlaylistSetAutoplaylistConfigResponse,
+    PlaylistSetAutoplaylistQueryResponse,
     PlaylistSetFocusedTrackResponse,
     PlaylistSetSelectionResponse,
     PlaylistShowAutoplaylistUIResponse,
@@ -1077,8 +1089,14 @@ export interface ApiMethodMap {
     "artwork.getMetadata": [ArtworkGetMetadataParams, ArtworkGetMetadataResponse];
     "audio.analyzeBPM": [AudioAnalyzeBPMParams, AudioAnalyzeBPMResponse];
     /** @experimental */
+    "audio.beginSplice": [AudioBeginSpliceParams, AudioBeginSpliceResponse];
+    /** @experimental */
     "audio.cancelDecodePcm": [AudioCancelDecodePcmParams, AudioCancelDecodePcmResponse];
     "audio.cancelFullWaveform": [AudioCancelFullWaveformParams, AudioCancelFullWaveformResponse];
+    /** @experimental */
+    "audio.cancelSplice": [AudioCancelSpliceParams, AudioCancelSpliceResponse];
+    /** @experimental */
+    "audio.commitSplice": [AudioCommitSpliceParams, AudioCommitSpliceResponse];
     /** @experimental */
     "audio.decodePcm": [AudioDecodePcmParams, AudioDecodePcmResponse];
     "audio.generateFullWaveform": [AudioGenerateFullWaveformParams, AudioGenerateFullWaveformResponse];
@@ -1091,6 +1109,8 @@ export interface ApiMethodMap {
     "audio.getPcmDebugState": [AudioGetPcmDebugStateParams, AudioGetPcmDebugStateResponse];
     "audio.getSpectrum": [AudioGetSpectrumParams, AudioGetSpectrumResponse];
     "audio.getSpectrumDebugState": [AudioGetSpectrumDebugStateParams, AudioGetSpectrumDebugStateResponse];
+    /** @experimental */
+    "audio.getSpliceState": [AudioGetSpliceStateParams, AudioGetSpliceStateResponse];
     "audio.getStreamInfo": [AudioGetStreamInfoParams, AudioGetStreamInfoResponse];
     "audio.getWaveform": [AudioGetWaveformParams, AudioGetWaveformResponse];
     "audio.isVisualizationAvailable": [AudioIsVisualizationAvailableParams, AudioIsVisualizationAvailableResponse];
@@ -1138,6 +1158,7 @@ export interface ApiMethodMap {
     "config.showLibraryPreferences": [ConfigShowLibraryPreferencesParams, ConfigShowLibraryPreferencesResponse];
     "console.error": [ConsoleErrorParams, ConsoleErrorResponse];
     "console.log": [ConsoleLogParams, ConsoleLogResponse];
+    "console.read": [ConsoleReadParams, ConsoleReadResponse];
     "console.warn": [ConsoleWarnParams, ConsoleWarnResponse];
     "credential.create": [CredentialCreateParams, CredentialCreateResponse];
     "credential.get": [CredentialGetParams, CredentialGetResponse];
@@ -1456,6 +1477,7 @@ export interface ApiMethodMap {
     "playlist.selectAll": [PlaylistSelectAllParams, PlaylistSelectAllResponse];
     "playlist.setActive": [PlaylistSetActiveParams, PlaylistSetActiveResponse];
     "playlist.setAutoplaylistConfig": [PlaylistSetAutoplaylistConfigParams, PlaylistSetAutoplaylistConfigResponse];
+    "playlist.setAutoplaylistQuery": [PlaylistSetAutoplaylistQueryParams, PlaylistSetAutoplaylistQueryResponse];
     "playlist.setFocusedTrack": [PlaylistSetFocusedTrackParams, PlaylistSetFocusedTrackResponse];
     "playlist.setSelection": [PlaylistSetSelectionParams, PlaylistSetSelectionResponse];
     "playlist.showAutoplaylistUI": [PlaylistShowAutoplaylistUIParams, PlaylistShowAutoplaylistUIResponse];

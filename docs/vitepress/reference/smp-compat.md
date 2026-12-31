@@ -190,7 +190,7 @@ In SMP, `fb.GetSelection()` returns the first selected handle or `null`, and `fb
 
 | Method | Returns | Notes |
 | --- | --- | --- |
-| `plman.CreatePlaylist(pos, name)` | number | Create playlist |
+| `plman.CreatePlaylist(pos, name?)` | number | Omit `name` to let the host choose an unused playlist name. |
 | `plman.RemovePlaylist(idx)` | boolean | Remove playlist |
 | `plman.RenamePlaylist(idx, name)` | boolean | Rename |
 | `plman.ClearPlaylist(idx)` | boolean | Clear |
@@ -208,7 +208,7 @@ In SMP, `fb.GetSelection()` returns the first selected handle or `null`, and `fb
 | `plman.MovePlaylistSelection(idx, delta)` | boolean | Move selection |
 | `plman.AddItemToPlaybackQueue(handle)` | number | Queue append ⚠️ |
 | `plman.GetPlaybackQueueContents()` | Array | Queue contents |
-| `plman.CreateAutoPlaylist(idx, name, query, sort, flags)` | number | Create autoplaylist |
+| `plman.CreateAutoPlaylist(idx, name, query, sort, flags)` | number | Pass `undefined` for `name` to let the host choose an unused autoplaylist name. |
 | `plman.FlushPlaybackQueue()` | boolean | Flush queue |
 
 ## Event system {#smp-events}

@@ -2,6 +2,8 @@
 // origin routing, opaque menu tokens and overlay submenu gates
 #include "pch.h"
 #include <Windows.h>
+#include "compat/fb2k_types.h"
+#include "api/generated/TraySchema.h"
 #include "window/TaskbarIntegration.h"
 #include "window/TaskbarTrayContracts.h"
 #include "window/TrayIcon.h"
@@ -11,6 +13,56 @@
 #include "harness/TrayMenuTestSupport.h"
 
 using json = nlohmann::json;
+
+TEST(TaskbarTrayContractsTest, ShortcutHintsSurviveNestedRowsWithoutChangingSelection) {
+    const json leaf = {{"id", "open"}, {"label", "Open"}, {"shortcut", "Ctrl+O"}};
+    const json parent = {{"label", "File"}, {"shortcut", "Alt+F"}, {"submenu", json::array({leaf})}};
+    api::tray::AppendMenuItemsParams params;
+    std::string error;
+    ASSERT_TRUE(api::tray::FromJson({{"items", json::array({parent})}}, params, error)) << error;
+    ASSERT_EQ(params.items.size(), 1u);
+    json items = json::array({api::tray::ToJson(params.items.front())});
+    MenuTokenTable tokens;
+    int serial = 0;
+    ASSERT_TRUE(tokens.Rebuild(items, [&] { return std::to_string(++serial); }));
+    EXPECT_EQ(items.at(0).at("shortcut"), "Alt+F");
+    const auto& child = items.at(0).at("submenu").at(0);
+    EXPECT_EQ(child.at("label"), "Open");
+    EXPECT_EQ(child.at("shortcut"), "Ctrl+O");
+    const auto selected = tokens.ResolveSelect(child.at("_token").get<std::string>());
+    ASSERT_TRUE(selected);
+    EXPECT_EQ(selected->publicId, "open");
+    EXPECT_FALSE(api::tray::ToJson(api::tray::TrayMenuItem{}).contains("shortcut"));
+    api::tray::TrayMenuItem invalid;
+    EXPECT_FALSE(api::tray::FromJson({{"shortcut", 42}}, invalid, error));
+}
+
+TEST(TaskbarTrayContractsTest, AutoCoverSizeUsesTheStoredDefaultAndValidatesBothMenuWriters) {
+    EXPECT_EQ(TrayMenuConfig{}.nowPlayingCoverSize, 64);
+    std::string error;
+    api::tray::SetMenuZonesParams partial;
+    ASSERT_TRUE(api::tray::FromJson({{"config", {{"autoNowPlaying", true}}}}, partial, error)) << error;
+    ASSERT_TRUE(partial.config);
+    EXPECT_FALSE(partial.config->nowPlayingCoverSize.has_value());
+
+    for (const auto size : {1, 64, 160, 256}) {
+        const json config = {{"nowPlayingCoverSize", size}};
+        api::tray::SetContextMenuParams one;
+        api::tray::SetMenuZonesParams all;
+        ASSERT_TRUE(api::tray::FromJson({{"items", json::array()}, {"config", config}}, one, error)) << error;
+        ASSERT_TRUE(api::tray::FromJson({{"config", config}}, all, error)) << error;
+        ASSERT_TRUE(one.config && all.config);
+        EXPECT_EQ(one.config->nowPlayingCoverSize, size);
+        EXPECT_EQ(all.config->nowPlayingCoverSize, size);
+    }
+    for (const auto& size : json::array({-1, 0, 257, 1.5, "160", false})) {
+        const json config = {{"nowPlayingCoverSize", size}};
+        api::tray::SetContextMenuParams one;
+        api::tray::SetMenuZonesParams all;
+        EXPECT_FALSE(api::tray::FromJson({{"items", json::array()}, {"config", config}}, one, error));
+        EXPECT_FALSE(api::tray::FromJson({{"config", config}}, all, error));
+    }
+}
 
 TEST(TaskbarTrayContractsTest, UserButtonsCanReplaceImplicitDefaultsBeforeCustomAdd) {
     EXPECT_TRUE(taskbar_tray_contracts::CanInstallUserThumbnailButtons(
@@ -731,15 +783,138 @@ TEST(TaskbarTrayContractsTest, TokenTableRejectsUnknownDisabledAndValueSelects) 
     EXPECT_FALSE(table.ResolveSelect(disTok).has_value());          // disabled item
 }
 
-// The first accepted select invalidates the whole set (single-use), so a rapid
-// repeat during the exit animation resolves to nothing (expired token).
+TEST(TaskbarTrayContractsTest, KeepOpenDistinguishesOmittedAndFalseOnNormalLeaves) {
+    api::tray::TrayMenuItem row;
+    std::string error;
+    ASSERT_TRUE(api::tray::FromJson({{"checked", false}, {"keepOpen", false}}, row, error)) << error;
+    EXPECT_TRUE(menu_action::IsNormalLeaf(row.type, false));
+    EXPECT_EQ(api::tray::ToJson(row).at("keepOpen"), false);
+    ASSERT_TRUE(api::tray::FromJson({{"keepOpen", true}}, row, error)) << error;
+    EXPECT_EQ(api::tray::ToJson(row).at("keepOpen"), true);
+    ASSERT_TRUE(api::tray::FromJson({{"keepOpen", nullptr}}, row, error)) << error;
+    EXPECT_FALSE(api::tray::ToJson(row).contains("keepOpen"));
+    ASSERT_TRUE(api::tray::FromJson(json::object(), row, error)) << error;
+    EXPECT_FALSE(api::tray::ToJson(row).contains("keepOpen"));
+    EXPECT_FALSE(api::tray::FromJson({{"keepOpen", 1}}, row, error));
+    EXPECT_FALSE(menu_action::IsNormalLeaf("normal", true));
+    for (const auto* kind : {"checkbox", "separator", "submenu", "nowplaying", "rating", "slider", "segmented"}) {
+        EXPECT_FALSE(menu_action::IsNormalLeaf(kind, false)) << kind;
+    }
+}
+
+TEST(TaskbarTrayContractsTest, KeepOpenRepeatsUserAndPlaybackActionsUntilClosingSelection) {
+    json items = MakeMenuItemsJson();
+    items[0]["_keepOpen"] = true;
+    items[0]["checked"] = false;
+    items[1]["_keepOpen"] = true;
+    items.push_back({{"id", "play"}});
+    MenuTokenTable table;
+    ASSERT_TRUE(table.Rebuild(items, SeqGen(std::make_shared<int>(0)), true));
+    ASSERT_TRUE(table.HasKeepOpen());
+    const std::string user = items[0]["_token"], next = items[1]["_token"];
+    const std::string slider = items[2]["_token"], once = items.back()["_token"];
+    EXPECT_TRUE(items[0].at("_keepOpen").get<bool>());
+    // 页面改写行数据后，动作和关闭策略仍取自建表时的记录
+    items[0]["id"] = "other";
+    items[0]["_keepOpen"] = false;
+    items.back()["_keepOpen"] = true;
+    for (int i = 0; i < 3; ++i) {
+        const auto click = table.AcceptSelect(user);
+        ASSERT_TRUE(click);
+        EXPECT_TRUE(click->keepOpen);
+        EXPECT_EQ(click->action.publicId, "play");
+        EXPECT_EQ(menu_action::DecideRoute(click->action), menu_action::RouteDecision::FireUserCallback);
+        const auto skip = table.AcceptSelect(next);
+        ASSERT_TRUE(skip);
+        EXPECT_TRUE(skip->keepOpen);
+        EXPECT_EQ(skip->action.builtin, menu_action::Builtin::Next);
+        EXPECT_EQ(menu_action::DecideRoute(skip->action), menu_action::RouteDecision::ExecutePlayback);
+    }
+    EXPECT_TRUE(table.ResolveValue(slider, 40));
+    const auto close = table.AcceptSelect(once);
+    ASSERT_TRUE(close);
+    EXPECT_FALSE(close->keepOpen);
+    EXPECT_EQ(close->action.publicId, "play");
+    EXPECT_TRUE(table.Empty());
+    EXPECT_FALSE(table.HasKeepOpen());
+    EXPECT_FALSE(table.AcceptSelect(once));
+    EXPECT_FALSE(table.AcceptSelect(user));
+    EXPECT_FALSE(table.ResolveValue(slider, 40));
+}
+
+TEST(TaskbarTrayContractsTest, KeepOpenIgnoresPublicAndPrivateFieldsInPublicMenus) {
+    const json forged = {{"keepOpen", true}, {"_keepOpen", true}};
+    json items = json::array({{{"submenu", json::array({forged})}}, forged});
+    MenuTokenTable table;
+    ASSERT_TRUE(table.Rebuild(items, SeqGen(std::make_shared<int>(0))));
+    EXPECT_FALSE(table.HasKeepOpen());
+    const auto& leaf = items[0]["submenu"][0];
+    EXPECT_FALSE(leaf.contains("keepOpen"));
+    EXPECT_FALSE(leaf.contains("_keepOpen"));
+    const auto selection = table.AcceptSelect(leaf.at("_token").get<std::string>());
+    ASSERT_TRUE(selection);
+    EXPECT_FALSE(selection->keepOpen);
+    EXPECT_TRUE(table.Empty());
+}
+
+TEST(TaskbarTrayContractsTest, KeepOpenRequiresAnEnabledSelectableNormalLeafAndBooleanStamp) {
+    json items = json::array({
+        {{"enabled", false}, {"_keepOpen", true}},
+        {{"type", "slider"}, {"_keepOpen", true}},
+        {{"submenu", json::array({{{"id", "child"}}})}, {"_keepOpen", true}},
+        {{"type", "separator"}, {"_keepOpen", true}},
+        {{"type", "checkbox"}, {"_keepOpen", true}},
+        {{"type", "nowplaying"}, {"_keepOpen", true}},
+        {{"_keepOpen", "true"}}, {{"keepOpen", true}}
+    });
+    MenuTokenTable table;
+    ASSERT_TRUE(table.Rebuild(items, SeqGen(std::make_shared<int>(0)), true));
+    EXPECT_FALSE(table.HasKeepOpen());
+    for (const auto& item : items) EXPECT_FALSE(item.contains("_keepOpen"));
+    EXPECT_FALSE(table.AcceptSelect("unknown"));
+    for (int i = 0; i < 3; ++i) EXPECT_FALSE(table.AcceptSelect(items[i]["_token"].get<std::string>()));
+    const auto card = table.AcceptSelect(items[5]["_token"].get<std::string>());
+    ASSERT_TRUE(card);
+    EXPECT_FALSE(card->keepOpen);
+    EXPECT_TRUE(table.Empty());
+}
+
+TEST(TaskbarTrayContractsTest, KeepOpenSubmenuTokenExpiresOnClearReplacementAndFailedBuild) {
+    const json child = {{"_keepOpen", true}, {"_origin", "builtin-playback"},
+                        {"_builtinAction", "set-playback-order"}, {"_builtinArg", 2}};
+    const json parent = {{"submenu", json::array({child})}};
+    json zones = json::array({{{"id", "bottom"}, {"items", json::array({parent})}}});
+    MenuTokenTable table;
+    auto gen = SeqGen(std::make_shared<int>(0));
+    ASSERT_TRUE(table.RebuildZones(zones, gen, true));
+    ASSERT_TRUE(table.HasKeepOpen());
+    const std::string token = zones[0]["items"][0]["submenu"][0]["_token"];
+    const auto selected = table.AcceptSelect(token);
+    ASSERT_TRUE(selected);
+    EXPECT_TRUE(selected->keepOpen);
+    EXPECT_EQ(selected->action.builtin, menu_action::Builtin::SetPlaybackOrder);
+    EXPECT_EQ(selected->action.arg, 2);
+    json other = json::array({child});
+    ASSERT_TRUE(table.Rebuild(other, gen, true));
+    EXPECT_FALSE(table.AcceptSelect(token));
+    EXPECT_EQ(selected->action.arg, 2);
+    const std::string replacement = other[0]["_token"];
+    table.Clear();
+    EXPECT_FALSE(table.AcceptSelect(replacement));
+    EXPECT_FALSE(table.HasKeepOpen());
+    json collision = json::array({child, child});
+    EXPECT_FALSE(table.Rebuild(collision, [] { return std::optional<std::string>("dup"); }, true));
+    EXPECT_FALSE(table.HasKeepOpen());
+    EXPECT_FALSE(table.AcceptSelect("dup"));
+}
+
 TEST(TaskbarTrayContractsTest, TokenTableClearInvalidatesWholeSet) {
     json items = MakeMenuItemsJson();
     MenuTokenTable table;
     ASSERT_TRUE(table.Rebuild(items, SeqGen(std::make_shared<int>(0))));
     const std::string playTok = items[0]["_token"];
     EXPECT_TRUE(table.ResolveSelect(playTok).has_value());
-    table.Clear();                                   // first accepted select clears the set
+    table.Clear();
     EXPECT_TRUE(table.Empty());
     EXPECT_FALSE(table.ResolveSelect(playTok).has_value());  // now expired
 }

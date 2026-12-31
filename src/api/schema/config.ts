@@ -66,33 +66,37 @@ export interface Api {
   setOutputBuffer(params: SetOutputBufferParams): void;
 
   /**
-   * List foobar2000's Advanced preferences as a tree, from the root or from below `parentGuid`.
-   * @zh 获取 foobar2000 高级首选项树；可从根节点遍历或从指定的 `parentGuid` 分支节点展开
+   * List foobar2000's Advanced preferences from the root or below `parentGuid`. Each writable
+   * entry reports the same restart hints as `getAdvancedConfigValue` when available.
+   * @zh 从根节点或 `parentGuid` 指定的分支读取高级首选项树。可写条目如提供重启提示，内容与 `getAdvancedConfigValue` 一致
    */
   getAdvancedConfig(params: GetAdvancedConfigParams): GetAdvancedConfigResult;
 
   /**
    * Read one Advanced preferences entry by GUID. An integer entry's value comes back as a number
-   * here, while `config.getAdvancedConfig` lists it as its decimal text.
-   * @zh 根据 GUID 读取单个高级首选项条目；整数类型条目在此方法中直接以数字格式返回，而非十进制文本
+   * here, while `config.getAdvancedConfig` lists it as its decimal text. Restart hints describe
+   * what a change requires. Reading or writing the entry does not trigger a restart.
+   * @zh 按 GUID 读取单个高级首选项。整数条目在此返回数字，在树中返回十进制文本。重启提示说明改动生效的条件，接口不会主动重启应用或播放
    */
   getAdvancedConfigValue(params: GetAdvancedConfigValueParams): GetAdvancedConfigValueResult;
 
   /**
-   * Write one Advanced preferences entry. The value has to suit the entry: a boolean for a
-   * `checkbox` or `radio` entry; a string or a number for an `integer` or `string` entry, where a
-   * number is stored as its decimal text (an `integer` entry drops the fraction, a `string` entry
-   * keeps six decimals). A `branch` or an entry of another kind cannot be written. This
-   * component's security entries, which allow requests to the local network, invalid TLS
-   * certificates and insecure HTTP, can only be changed in Preferences; writing one fails with
-   * `PERMISSION_DENIED`.
-   * @zh 写入单个高级首选项条目的值；传入的值须与条目类型严格匹配：`checkbox` 与 `radio` 需传入布尔值，`integer` 与 `string` 需传入字符串或数字（数值会以十进制文本保存，`integer` 舍去小数部分，`string` 保留六位小数）；分支节点（`branch`）及其他未知类别条目不可写入；本组件的安全条目（允许访问本地网络、允许无效 TLS 证书与允许不安全的 HTTP 连接）只能在首选项中修改，写入时以 `PERMISSION_DENIED` 失败
+   * Write an Advanced preference. A `checkbox` or `radio` entry takes a boolean. Setting a
+   * `radio` entry to `true` first clears the other radio entries with the same parent.
+   * Setting it to `false` clears only that entry. An `integer` or `string` entry accepts a
+   * string or a number. Numbers are stored as decimal text (an `integer` entry drops the
+   * fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind
+   * cannot be written. This component's security entries, which allow requests to the local
+   * network, invalid TLS certificates and insecure HTTP, can only be changed in Preferences.
+   * Writing one fails with `PERMISSION_DENIED`.
+   * @zh 写入高级首选项的值。勾选框（`checkbox`）与单选项（`radio`）需传入布尔值。将单选项设为 `true` 时，先取消选中同一父节点下的其他单选项。设为 `false` 时，只取消选中该项。`integer` 与 `string` 需传入字符串或数字（数值会以十进制文本保存，`integer` 舍去小数部分，`string` 保留六位小数）。分支节点（`branch`）及其他未知类别条目不可写入。本组件的安全条目（允许访问本地网络、允许无效 TLS 证书与允许不安全的 HTTP 连接）只能在首选项中修改，写入时以 `PERMISSION_DENIED` 失败
    */
   setAdvancedConfigValue(params: SetAdvancedConfigValueParams): void;
 
   /**
-   * Return one Advanced preferences entry to its default value.
-   * @zh 将指定 GUID 的高级首选项条目重置恢复为其默认值
+   * Reset an Advanced preference to its default. For a `radio` entry, reset all radio entries
+   * with the same parent to their respective defaults without affecting checkboxes.
+   * @zh 将指定的高级首选项恢复为默认值。重置单选项（`radio`）时，同一父节点下的所有单选项都恢复为各自的默认值，勾选框保持不变
    */
   resetAdvancedConfig(params: ResetAdvancedConfigParams): void;
 
@@ -487,6 +491,17 @@ interface AdvancedConfigItem {
    */
   defaultValue?: Json;
   /**
+   * Whether a change requires restarting foobar2000. Omitted together with
+   * `needsPlaybackRestart` when the entry does not supply restart information.
+   * @zh 修改后是否需要重启 foobar2000。条目不提供重启信息时与 `needsPlaybackRestart` 一起省略
+   */
+  needsRestart?: boolean;
+  /**
+   * Whether a change requires restarting playback. Independent of `needsRestart`.
+   * @zh 修改后是否需要重新开始播放。与 `needsRestart` 分别判断
+   */
+  needsPlaybackRestart?: boolean;
+  /**
    * Whether the entry is flagged as a signed integer; present on `integer` and `string`.
    * @zh 是否标记为有符号整数；仅在 `integer` 与 `string` 类型条目上提供
    */
@@ -560,6 +575,17 @@ interface GetAdvancedConfigValueResult {
    * @zh 目标条目当前值；`checkbox`/`radio` 为布尔值，`integer` 为数字（文本不以数字开头时为 `0`），`string` 为字符串，`branch`/`unknown` 为 `null`
    */
   value: Json;
+  /**
+   * Whether a change requires restarting foobar2000. Omitted together with
+   * `needsPlaybackRestart` when the entry does not supply restart information.
+   * @zh 修改后是否需要重启 foobar2000。条目不提供重启信息时与 `needsPlaybackRestart` 一起省略
+   */
+  needsRestart?: boolean;
+  /**
+   * Whether a change requires restarting playback. Independent of `needsRestart`.
+   * @zh 修改后是否需要重新开始播放。与 `needsRestart` 分别判断
+   */
+  needsPlaybackRestart?: boolean;
 }
 
 interface SetAdvancedConfigValueParams {

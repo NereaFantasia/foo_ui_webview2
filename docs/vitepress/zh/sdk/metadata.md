@@ -144,7 +144,7 @@ await fb.metadata.write('E:\\Music\\album.cue', { TITLE: 'Track three' }, {
 | --- | --- | --- | --- |
 | `items` | `MetadataWriteBatchItem[]` | 是 | 逐曲目的标签修改：`path`、`tags`，以及可选的 `cueIndex` |
 
-调用 `metadata.writeBatch`，返回 `successCount`、`failCount` 和逐路径的 `errors`。有任何条目失败时，调用以失败信封返回，信封里仍带这三个字段，其他条目照常派发。本方法不调用任何封面端点。
+宿主先按 [FileWrite](../reference/permissions.md#filewrite) 校验每一项的 `path`，与 `write()` 相同。任一路径被拒，整批返回 `PERMISSION_DENIED`，不会派发写入。全部路径通过后，宿主逐项提交标签修改，返回 `successCount`、`failCount` 和逐路径的 `errors`。此方法不修改封面。
 
 标签值规则与 `write()` 相同。非法数组使该条目的全部字段都不写入，其他合法条目照常派发；批量失败码为 `OPERATION_FAILED`，受影响路径列在 `errors` 中。
 
@@ -161,15 +161,20 @@ const result = await fb.metadata.writeBatch([
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `tracks` | `BrowseInfoEntry[]` | 是 | 逐曲目的 `path`、`fields`，以及可选的 `duration`（秒） |
+| `tracks` | `BrowseInfoEntry[]` | 是 | 逐曲目的 `path`、`fields`，以及可选的 `duration`（秒）与 `artworkUrl` |
 
-调用 [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo)。文件自身的标签缺少某个字段时，foobar2000 在各处使用这些字段，包括它自己的视图与标题格式化；`queue.get` 等宿主方法返回的行不含这些字段。全部曲目放在一次调用里传入。
+调用 [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo)。文件自身的标签缺少某个字段时，foobar2000 的视图、标题格式化、Windows 媒体控件以及 `queue.get` 等宿主方法返回的行都使用这些字段。`artworkUrl` 给出正面封面，宿主在读取图片时下载。全部曲目在入队前放在一次调用里传入。
 
 网络服务提供的曲目，先设置字段，再给地址加上 `|subsong:0` 后缀入队，foobar2000 就直接加入，不向服务器请求：
 
 ```javascript
 const tracks = [
-	{ path: 'http://127.0.0.1:3000/stream/1.mp3', fields: { title: 'Song', artist: 'Artist' }, duration: 215 },
+	{
+		path: 'http://127.0.0.1:3000/stream/1.mp3',
+		fields: { title: 'Song', artist: 'Artist', album: 'Album' },
+		duration: 215,
+		artworkUrl: 'https://img.example.com/album-1.jpg',
+	},
 ];
 await fb.metadata.setBrowseInfo(tracks);
 await fb.queue.insertNext(tracks.map(track => `${track.path}|subsong:0`), 0);

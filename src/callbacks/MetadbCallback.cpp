@@ -105,13 +105,6 @@ public:
         if (playCount)
           track.playCount = atoi(playCount);
 
-        // Get basic info
-        const char *title = fi.meta_get("TITLE", 0);
-        if (title)
-          track.title = StringUtils::SafeUtf8(title);
-
-        if (MetaPresent(fi, "ARTIST"))
-          track.artist = MetaJoined(fi, "ARTIST");
       } else {
         // 没有 file_info 时文件标签读不到，统计评分（%rating%）却不依赖它：与 rating.get
         // 一样照读。统计里也没有评分时仍不带 rating，页面才能把「不知道」和「未评分」分开。
@@ -119,6 +112,13 @@ public:
         if (stats.source == RatingSource::kStats)
           track.rating = stats.value;
       }
+
+      // Same source as the track rows: the file's tags, then browse info
+      const metadb_info_container::ptr shown = TrackInfoOf(handle);
+      if (const char *title = shown->info().meta_get("TITLE", 0))
+        track.title = StringUtils::SafeUtf8(title);
+      if (MetaPresent(shown->info(), "ARTIST"))
+        track.artist = MetaJoined(shown->info(), "ARTIST");
 
       payload.tracks.push_back(std::move(track));
     }

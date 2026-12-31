@@ -10,6 +10,7 @@
 
 #include "pch.h"
 #include "api/ArtworkApi.h"
+#include "api/ArtworkReadPath.h"
 #include "api/LyricsFilePolicy.h"
 #include "api/ArtworkRequestParser.h"
 #include "api/BridgeCore.h"
@@ -24,14 +25,14 @@
 #include <sstream>
 #include <iomanip>
 #include <array>
+#include "media/BrowseArtwork.h"
 #include "utils/Base64.h"
 #include "utils/StringUtils.h"
 #include "utils/SubsongUtils.h"
 
 using json = nlohmann::json;
 
-// Detect image MIME type from magic bytes
-static const char* DetectMimeType(const uint8_t* data, size_t len) {
+const char* artwork_internal::DetectMimeType(const uint8_t* data, size_t len) {
     if (len < 2) return "application/octet-stream";
     
     const unsigned char* bytes = data;
@@ -66,6 +67,7 @@ static const char* DetectMimeType(const uint8_t* data, size_t len) {
     
     return "application/octet-stream";
 }
+using artwork_internal::DetectMimeType;
 
 // ==========================================================================
 // URL Encoding helper for fb2k:// protocol
@@ -365,11 +367,13 @@ bool QueryManagerArtwork(const metadb_handle_ptr& track, const GUID& artType, al
     return extractor->query(artType, data, abort) && data.is_valid() && data->get_size() > 0;
 }
 
-api::Failure FileRelativeRefused(const std::string& path, const char* apiName) {
-    LOG("[PATH_HOOK] api=%s inputPath=%s pathKind=file-relative:// canonicalPath=null sink=extractor usedNowPlayingShortcut=false resultKind=extractor-rejected",
-        apiName, path.c_str());
-    return api::Fail("file-relative:// paths require playlist context. Use artwork.getByPlaylistItem instead.",
-                     ApiErrorCode::INVALID_PATH);
+// The front cover metadata.setBrowseInfo gave the track of a URL. Asked before the extractor,
+// which would open the stream to look for an embedded picture. Null for a file.
+album_art_data::ptr RemoteFrontCover(const std::string& path, const GUID& artType, abort_callback& abort) {
+    if (artType != album_art_ids::cover_front || !filesystem::g_is_remote_or_unrecognized(path.c_str())) {
+        return nullptr;
+    }
+    return media::browse_artwork::Fetch(SubsongUtils::CreateTrackHandle(path), abort);
 }
 
 // A media file that exists only in the cloud has no artwork for the API: opening it would
@@ -474,26 +478,37 @@ void ArtworkGetCurrent(const art::GetCurrentParams& p, const DeferredResponder& 
     }, {track->get_path()});
 }
 
-// Extractor-path contract: native path, file://, path|subsong:N (subsong stripped, the
-// extractor works per file). file-relative:// needs playlist context and is refused.
-api::Result<art::GetByPathResult> ArtworkGetByPath(const art::GetByPathParams& p) {
-    if (p.path.starts_with("file-relative://")) {
-        return FileRelativeRefused(p.path, "artwork.getByPath");
+// 便携路径只能在主线程解析。队列分流和云端占位检查都需要原生路径，回显仍用 p.path
+template <class P, api::Result<typename P::Result> (*Read)(const P&, const std::string&)>
+void OnArtworkRead(const P& p, const DeferredResponder& responder) {
+    const auto path = artwork_internal::PrepareReadPath(p.path, SubsongUtils::TryResolveNativeMediaPath);
+    if (!path) {
+        api::Send(responder, api::Result<typename P::Result>(
+            api::Fail("Cannot resolve portable media path", ApiErrorCode::PERMISSION_DENIED)));
+        return;
     }
+    api::AnswerFromMediaRead(responder, [params = p, readPath = *path] { return Read(params, readPath); }, {*path});
+}
 
+api::Result<art::GetByPathResult> ArtworkGetByPath(const art::GetByPathParams& p, const std::string& readPath) {
     art::GetByPathResult result;
     result.available = false;
     result.type = p.type;
     result.path = p.path;
-    if (OnlineOnlyNoArtwork(p.path, "artwork.getByPath")) return result;
+    if (OnlineOnlyNoArtwork(readPath, "artwork.getByPath")) return result;
 
-    auto [filePath, subsong] = ArtworkParseSubsongPath(p.path);
+    auto [filePath, subsong] = ArtworkParseSubsongPath(readPath);
     pfc::string8 canonicalPath;
     filesystem::g_get_canonical_path(filePath.c_str(), canonicalPath);
     const GUID artType = StringToArtType(p.type);
 
     try {
         abort_callback_dummy abort;
+        if (const auto cover = RemoteFrontCover(readPath, artType, abort); cover.is_valid()) {
+            PutPicture(result, static_cast<const uint8_t*>(cover->data()), cover->get_size());
+            result.available = true;
+            return result;
+        }
         auto extractor = album_art_extractor::g_open(nullptr, canonicalPath.c_str(), abort);
         if (!extractor.is_valid()) {
             LOG("[PATH_HOOK] api=artwork.getByPath resultKind=extractor-invalid (no extractor for path)");
@@ -518,21 +533,17 @@ api::Result<art::GetByPathResult> ArtworkGetByPath(const art::GetByPathParams& p
 }
 
 // album_art_manager_v2 path: also finds folder covers, and measures PNG dimensions.
-api::Result<art::GetForTrackResult> ArtworkGetForTrack(const art::GetForTrackParams& p) {
-    if (p.path.starts_with("file-relative://")) {
-        return FileRelativeRefused(p.path, "artwork.getForTrack");
-    }
-
+api::Result<art::GetForTrackResult> ArtworkGetForTrack(const art::GetForTrackParams& p, const std::string& readPath) {
     art::GetForTrackResult result;
     result.available = false;
     result.type = p.type;
     result.path = p.path;
-    if (OnlineOnlyNoArtwork(p.path, "artwork.getForTrack")) return result;
+    if (OnlineOnlyNoArtwork(readPath, "artwork.getForTrack")) return result;
     const GUID artType = StringToArtType(p.type);
 
     try {
         abort_callback_dummy abort;
-        metadb_handle_ptr track = ArtworkResolveHandle(p.path, "artwork.getForTrack");
+        metadb_handle_ptr track = ArtworkResolveHandle(readPath, "artwork.getForTrack");
         if (!track.is_valid()) return result;
 
         album_art_data::ptr data;
@@ -874,6 +885,12 @@ api::Result<art::GetBatchResult> ArtworkGetBatch(const art::GetBatchParams& p) {
         }
         try {
             abort_callback_dummy abort;
+            if (const auto cover = RemoteFrontCover(path, artType, abort); cover.is_valid()) {
+                PutPicture(row, static_cast<const uint8_t*>(cover->data()), cover->get_size());
+                row.available = true;
+                result.artworks.push_back(std::move(row));
+                continue;
+            }
             auto [filePath, subsong] = ArtworkParseSubsongPath(path);
             auto extractor = album_art_extractor::g_open(nullptr, filePath.c_str(), abort);
             if (extractor.is_valid()) {
@@ -1062,9 +1079,9 @@ void RegisterArtworkApi() {
     // the URL builders only format strings and stay synchronous.
     api::RegisterApiDeferred("artwork.getCurrent", ArtworkGetCurrent);
     api::RegisterApiDeferred("artwork.getByPath",
-        api::OnMediaRead<art::GetByPathParams, art::GetByPathResult, ArtworkGetByPath>);
+        OnArtworkRead<art::GetByPathParams, ArtworkGetByPath>);
     api::RegisterApiDeferred("artwork.getForTrack",
-        api::OnMediaRead<art::GetForTrackParams, art::GetForTrackResult, ArtworkGetForTrack>);
+        OnArtworkRead<art::GetForTrackParams, ArtworkGetForTrack>);
     api::RegisterApiDeferred("artwork.getByPlaylistItem", ArtworkGetByPlaylistItem);
     api::RegisterApiDeferred("artwork.getAvailableTypes", ArtworkGetAvailableTypes);
     api::RegisterApi("artwork.getFb2kUrl", ArtworkGetFb2kUrl);

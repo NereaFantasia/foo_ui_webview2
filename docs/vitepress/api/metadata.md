@@ -2,6 +2,8 @@
 
 The `metadata` namespace provides methods to read, write, probe, and manage track tags, technical audio properties, and embedded album art.
 
+Tag edits use the same [FileWrite](../reference/permissions.md#filewrite) rules as `file.write`. On non-system drives and remote shares, you can edit tracks without first adding them to a playlist or the media library.
+
 ## Addressing a track inside a container {#subsong-addressing}
 
 A CUE sheet, ISO image, or multi-track container holds multiple tracks under a single file path. Read methods address individual tracks consistently:
@@ -50,7 +52,7 @@ Write a picture into a track's tags, into an image file next to it, or both. Wit
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | `string` | Yes | Track path; a `\|subsong:N` suffix is dropped, so every track of a CUE sheet or a multi-track file shares one image. The `embedded` target writes into the file, which needs a format the album art editor supports; the `file` target writes into its directory. Must not be empty. |
+| `path` | `string` | Yes | Track path; a `\|subsong:N` suffix is dropped, so every track of a CUE sheet or a multi-track file shares one image. The `embedded` target writes into the file, which needs a format the album art editor supports. The track path requires `FileWrite`. The `file` target also checks the image path under the `MediaWrite` rules for sidecars. Must not be empty. |
 | `imageData` | `string` | Yes | The image as plain Base64, without a Data URL header or a `base64:` marker. Characters outside the Base64 alphabet are skipped and decoding stops at the first `=`; input that decodes to no bytes fails with `INVALID_PARAMS`. Must not be empty. |
 | `type` | `"front" \| "cover_front" \| "back" \| "cover_back" \| "disc" \| "icon" \| "artist"` | No | Picture type. Default: `"front"`. |
 | `target` | `string[]` | No | Where to write: `embedded` (into the file's tags), `file` (an image next to the audio file, named after `type`, `cover` for the front picture, with the extension read from the image bytes), or `all` for both; several entries write to each. Omitted, it writes `embedded`. Any other value fails with `INVALID_PARAMS`. Must not be empty. |
@@ -331,7 +333,7 @@ await fb2k.invoke('metadata.removeTag', {
 ### metadata.setBrowseInfo
 
 <!-- api-schema:begin metadata.setBrowseInfo -->
-Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags: title formatting, foobar2000's views and other components use them for fields the tags leave empty, and tags read when a file is opened do not replace them. Setting a track again replaces all of its fields. Track rows the host returns, such as those of `queue.get`, carry only the files' own information; read these fields through title formatting. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
+Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags, and across restarts. Title formatting, foobar2000's views, other components and the track rows of host methods such as `queue.get` use them for fields the tags leave empty; tags read when a file is opened do not replace them. `library.*` methods and `metadata.read` report the files' own tags only. Setting a track again replaces all of its fields and its `artworkUrl`. The information belongs to the exact path, so a URL that changes has to be set again. Each call refreshes the foobar2000 views that show the tracks, so pass all tracks in one call. To show a stream's title and artist in Windows media controls, call this method before playback starts. The controls do not reflect later changes to these fields.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -339,6 +341,7 @@ Set fields of tracks that do not come from their files, such as the title and ar
 | `tracks[].path` | `string` | Yes | Path or URL of the track; a `\|subsong:N` suffix selects a subsong. Must not be empty. |
 | `tracks[].fields` | `Record<string, string>` | Yes | Field values keyed by name, such as `title`, `artist` and `album`. Names are case-insensitive; empty values are left out. A name that foobar2000 does not accept as a field name fails the call with `INVALID_PARAMS` before any track changes. |
 | `tracks[].duration` | `number` | No | Length in seconds, used until foobar2000 reads the file's own length. At least `0`. |
+| `tracks[].artworkUrl` | `string` | No | `http://` or `https://` URL of the front cover, used when foobar2000 finds no other picture for the track. The host downloads it each time the picture is read, for foobar2000's own views and its Windows media controls as well as for `artwork.*` methods and `fb2k://artwork/` URLs. The response has to be a JPEG, PNG, GIF, WebP or BMP image of at most 20 MB. A local network address is fetched only when local network access is enabled in Advanced Settings. Any other kind of URL fails the call with `INVALID_PARAMS` before any track changes. |
 
 **Returns**
 
@@ -352,7 +355,7 @@ Queue a tag write to one track and return at once. foobar2000 writes the file in
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | `string` | Yes | Track path; a `\|subsong:N` suffix or a trailing `#N` selects a subsong. Must not be empty. |
+| `path` | `string` | Yes | Track path, checked under the same `FileWrite` rules as `file.write`. A `\|subsong:N` suffix or a trailing `#N` selects a subsong. Must not be empty. |
 | `tags` | `Record<string, any>` | Yes | Tags to change, keyed by name. Names are upper-cased, so keys that differ only in case name the same tag. `null`, an empty string or an empty array removes the tag. A non-empty string array replaces all values of the tag, preserving order, duplicates and whitespace without splitting commas or semicolons. Every array element must be a non-empty string without NUL; an invalid element fails this track with `INVALID_PARAMS` before any of its tags are queued, with the tag name and zero-based element index in the error. A scalar string is written as it is; an integer or a fraction is written as its decimal text (`2.5` becomes `2.500000`). Boolean and object values are ignored. File formats and tag writers may limit multivalue support; the completion event reports the final write result. |
 | `cueIndex` | `integer` | No | Subsong index that wins over a suffix in `path`; negative values are ignored. Default: `-1`. |
 
@@ -386,7 +389,7 @@ await fb2k.invoke('metadata.write', {
 ### metadata.writeBatch
 
 <!-- api-schema:begin metadata.writeBatch -->
-Submit each entry to `metadata.write`. The count includes entries with nothing to write. Only dispatched writes produce a `metadata:writeComplete` event. A missing file can still count as dispatched. If any entry fails, the call fails with `OPERATION_FAILED` and includes `successCount`, `failCount` and `errors`. Other entries are processed independently.
+Submit tag writes once every path passes `FileWrite`. A refused path stops the entire batch with `PERMISSION_DENIED` before any writes are queued. After validation, an entry that fails to queue does not stop other entries. The call then returns `OPERATION_FAILED` with `successCount`, `failCount` and `errors`. Entries with nothing to write count as successes. Only dispatched writes produce a `metadata:writeComplete` event, and a missing file can still count as dispatched.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

@@ -31,8 +31,7 @@ struct PathParam {
     // Arrays only: drop the paths that fail the check instead of refusing the call; the
     // bridge then adds `skippedPaths` to the success response.
     bool skipInvalid;
-    // Arrays of objects only: the member of every element that holds the path
-    // (items[].path); nullptr for a string or an array of strings.
+    // Path member of a single object or of each array entry. Null for a string or string array.
     const char* nestedKey;
     // With nestedKey: an element may also be the path string itself (handles[] that take
     // "path" or { path, subsong }). Elements that are neither carry no path and are not checked.

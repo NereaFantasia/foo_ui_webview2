@@ -50,6 +50,14 @@ async function start(host: Host, overrides: PlaybackClockOptions = {}) {
 const tick = (host: Host, position: number, ageMs = 0) =>
     host.emit('playback:timeHighRes', { position, hostTime: host.clock.wall - ageMs });
 
+function holdPosition(host: Host, position: number): void {
+    tick(host, position);
+    for (let i = 0; i < 3; i++) {
+        host.advance(100);
+        tick(host, position);
+    }
+}
+
 function activeReadDisposals(clock: object): number {
     const callbacks: unknown = Reflect.get(clock, 'readDisposers');
     expect(callbacks).toBeInstanceOf(Set);
@@ -92,6 +100,133 @@ describe('PlaybackClock', () => {
         tick(host, 20);
         expect(clock.position()).toBeCloseTo(20, 6);
         expect(changes.map((change) => change.reason)).toEqual(['start', 'resync']);
+    });
+
+    it.each([0, 5.952])('holds a stalled host at %s and resumes from the first changed reading', async (position) => {
+        const host = makeHost();
+        host.answers['playback.getPosition'] = { success: true, position, duration: 90, hostTime: host.clock.wall };
+        const { clock, changes } = await start(host);
+        holdPosition(host, position);
+        expect(clock.state).toBe('playing');
+        expect(clock.position()).toBe(position);
+        expect(clock.position(host.clock.mono + 5000)).toBe(position);
+        for (let i = 0; i < 20; i++) {
+            host.advance(110);
+            expect(clock.position()).toBe(position);
+            tick(host, position);
+        }
+        host.advance(110);
+        tick(host, position + 0.016, 20);
+        expect(clock.position()).toBeCloseTo(position + 0.036, 6);
+        host.advance(100);
+        expect(clock.position()).toBeCloseTo(position + 0.136, 6);
+        expect(changes.map((change) => change.reason)).toEqual(['start']);
+    });
+
+    it('keeps interpolating across short steps even if the same reading arrives late', async () => {
+        const host = makeHost();
+        const { clock, changes } = await start(host);
+        tick(host, 0);
+        host.advance(110);
+        tick(host, 0);
+        host.advance(610);
+        tick(host, 0, 500);
+        // Only 220 ms elapsed at the host. The last reading is already 500 ms old.
+        expect(clock.position()).toBeCloseTo(0.644375, 6);
+        tick(host, 0.33, 390);
+        host.advance(50);
+        expect(clock.position()).toBeCloseTo(0.71328125, 6);
+        expect(changes.map((change) => change.reason)).toEqual(['start']);
+    });
+
+    it('uses the host time span even when delayed ticks arrive together', async () => {
+        const host = makeHost();
+        const { clock } = await start(host);
+        host.advance(700);
+        for (const age of [700, 600, 500, 400]) tick(host, 0, age);
+        expect(clock.position()).toBe(0);
+        tick(host, 10, 450);
+        tick(host, 20, 1500);
+        host.advance(100);
+        expect(clock.position()).toBe(0);
+    });
+
+    it('preserves the resync threshold across a stall and a large jump on recovery', async () => {
+        const host = makeHost();
+        const { clock, changes } = await start(host, { resyncThresholdSeconds: 0.05 });
+        holdPosition(host, 0);
+        const count = changes.length;
+        host.advance(500);
+        tick(host, 0);
+        expect(changes).toHaveLength(count);
+        host.advance(100);
+        tick(host, 1);
+        expect(changes.slice(count)).toEqual([{ reason: 'resync', state: 'playing', position: 1 }]);
+        host.advance(50);
+        expect(clock.position()).toBeCloseTo(1.05, 6);
+    });
+
+    it('still smooths a small backward correction when a stall ends', async () => {
+        const host = makeHost();
+        host.answers['playback.getPosition'] = { success: true, position: 10, duration: 90, hostTime: host.clock.wall };
+        const { clock, changes } = await start(host);
+        holdPosition(host, 10);
+        host.advance(100);
+        tick(host, 9.96);
+        expect(clock.position()).toBeCloseTo(9.99, 6);
+        host.advance(100);
+        expect(clock.position()).toBeCloseTo(10.09, 6);
+        expect(changes.map((change) => change.reason)).toEqual(['start']);
+    });
+
+    it('keeps a stall on refresh until a newer read reports movement', async () => {
+        const host = makeHost();
+        const { clock, changes } = await start(host);
+        holdPosition(host, 0);
+        host.advance(100);
+        host.answers['playback.getPosition'] = { success: true, position: 0, duration: 90, hostTime: host.clock.wall };
+        await clock.resync({ rejectOnFailure: true });
+        host.advance(200);
+        expect(clock.position()).toBe(0);
+        host.answers['playback.getPosition'] = { success: true, position: 0.1, duration: 90, hostTime: host.clock.wall };
+        await clock.resync();
+        host.advance(100);
+        expect(clock.position()).toBeCloseTo(0.2, 6);
+        expect(changes.map((change) => change.reason)).toEqual(['start', 'resync', 'resync']);
+    });
+
+    it.each(['paused', 'stopped', 'seek', 'track'])('clears a stall on %s even at the same position', async (action) => {
+        const host = makeHost();
+        const { clock } = await start(host);
+        holdPosition(host, 0);
+        host.advance(100);
+        if (action === 'seek') {
+            host.emit('playback:seeked', { position: 0, hostTime: host.clock.wall });
+            tick(host, 20);
+        } else if (action === 'track') {
+            host.emit('playback:trackChanged', { duration: 90 });
+        } else {
+            host.emit('playback:stateChanged', { state: action, position: 0, duration: 90, hostTime: host.clock.wall });
+            host.advance(500);
+            expect(clock.position()).toBe(0);
+            host.emit('playback:stateChanged', { state: 'playing', position: 0, duration: 90, hostTime: host.clock.wall });
+        }
+        tick(host, 0);
+        host.advance(100);
+        expect(clock.position()).toBeCloseTo(0.1, 6);
+    });
+
+    it('does not infer a stall from repeated positions without host timestamps', async () => {
+        const host = makeHost();
+        host.answers['playback.getPosition'] = { success: true, position: 0, duration: 90 };
+        const { clock } = await start(host);
+        for (let i = 0; i < 10; i++) {
+            host.advance(100);
+            host.emit('playback:timeHighRes', { position: 0 });
+        }
+        const estimate = clock.position();
+        host.advance(100);
+        expect(clock.position()).toBeCloseTo(estimate + 0.1, 6);
     });
 
     it('ignores updates that are too old, from across a clock change, or older than one already applied', async () => {

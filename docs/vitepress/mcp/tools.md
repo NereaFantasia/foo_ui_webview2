@@ -11,7 +11,7 @@ Grouping by what the methods do keeps each tool's [annotations](https://modelcon
 Set `FB2K_READ_ONLY` to `1` or `true` to register only the read-only tools.
 
 <!-- mcp-tools:begin -->
-**10 bridge tools** covering 93 host methods, grouped by namespace and by what they change; the page tools follow below. Each tool takes an `action`, the host method to call, and that method's parameters beside it. A parameter marked `?` is optional; types, ranges and defaults are in each tool's input schema.
+**10 bridge tools** covering 94 host methods, grouped by namespace and by what they change; the page tools follow below. Each tool takes an `action`, the host method to call, and that method's parameters beside it. A parameter marked `?` is optional; types, ranges and defaults are in each tool's input schema.
 
 ### `fb2k_playback_read`
 
@@ -82,9 +82,9 @@ Read playlists: the list of playlists (index, guid, name, track count, whether a
 
 ### `fb2k_playlist_manage`
 
-destructive · 10 actions
+destructive · 11 actions
 
-Manage the playlists themselves: create, remove, rename, duplicate and reorder them, and turn a playlist into an autoplaylist that a library query fills, or back into a normal one.
+Create, remove, rename, duplicate and reorder playlists. Convert between ordinary playlists and autoplaylists, or edit built-in and managed autoplaylist rules.
 
 | Action | Params | Description |
 |--------|--------|-------------|
@@ -96,6 +96,7 @@ Manage the playlists themselves: create, remove, rename, duplicate and reorder t
 | [`playlist.createAutoplaylist`](../api/playlist.md#playlist-createautoplaylist) | `name?`, `query`, `sort?`, `keepSorted?` | Create a playlist that foobar2000 fills from a library query and keeps up to date. |
 | [`playlist.createManagedAutoplaylist`](../api/playlist.md#playlist-createmanagedautoplaylist) | `name?`, `query`, `sort?`, `keepSorted?` | Create an autoplaylist whose query and sorting are managed by this component. |
 | [`playlist.setAutoplaylistConfig`](../api/playlist.md#playlist-setautoplaylistconfig) | `playlist?`, `playlistGuid?`, `expectedRevision`, `query?`, `sort?`, `keepSorted?` | Edit configuration of a managed autoplaylist against its expected revision. |
+| [`playlist.setAutoplaylistQuery`](../api/playlist.md#playlist-setautoplaylistquery) | `playlist?`, `playlistGuid?`, `expectedQuery`, `expectedSort`, `query?`, `sort?`, `keepSorted?` | Update a built-in autoplaylist. |
 | [`playlist.convertToAutoplaylist`](../api/playlist.md#playlist-converttoautoplaylist) | `playlist?`, `playlistGuid?`, `query`, `sort?`, `keepSorted?` | Turn an existing playlist into an autoplaylist; its tracks are replaced by the query results. |
 | [`playlist.removeAutoplaylist`](../api/playlist.md#playlist-removeautoplaylist) | `playlist?`, `playlistGuid?` | Release an autoplaylist-manager client, including a third-party client, keeping the current tracks. |
 
@@ -179,7 +180,7 @@ Read track files: tags and technical info from the library cache or straight fro
 | [`metadata.readRaw`](../api/metadata.md#metadata-readraw) | `path`, `cueIndex?` | Read the tags and technical info of one track straight from the file, bypassing the host's cache; the result is that of `metadata.read` plus `source`. |
 | [`metadata.readBatch`](../api/metadata.md#metadata-readbatch) | `paths` | Read the flat fields of several tracks, one row per path. |
 | [`rating.get`](../api/rating.md#rating-get) | `path`, `cueIndex?` | Read a track's rating from 0 to 5: a foo_playcount `%rating%` between 1 and 5 wins, otherwise the file's `RATING` tag clamped to 0..5. |
-| [`artwork.getForTrack`](../api/artwork.md#artwork-getfortrack) | `path`, `type?` | Read a picture through the album art manager, which also finds folder covers, and measure it. |
+| [`artwork.getForTrack`](../api/artwork.md#artwork-getfortrack) | `path`, `type?` | Read embedded or folder artwork through the album art manager. |
 | [`artwork.getCurrent`](../api/artwork.md#artwork-getcurrent) | `type?` | Read the picture of the playing track. |
 
 ### `fb2k_track_write`
@@ -191,7 +192,7 @@ Change track files: write tags to one file or many (a `null` value removes a tag
 | Action | Params | Description |
 |--------|--------|-------------|
 | [`metadata.write`](../api/metadata.md#metadata-write) | `path`, `tags`, `cueIndex?` | Queue a tag write to one track and return at once. |
-| [`metadata.writeBatch`](../api/metadata.md#metadata-writebatch) | `items` | Submit each entry to `metadata.write`. |
+| [`metadata.writeBatch`](../api/metadata.md#metadata-writebatch) | `items` | Submit tag writes once every path passes `FileWrite`. |
 | [`rating.set`](../api/rating.md#rating-set) | `path?`, `rating`, `cueIndex?` | Set a track's rating through foo_playcount's context menu, or write the file's `RATING` tag when that menu is not available. |
 | [`metadata.embedArtwork`](../api/metadata.md#metadata-embedartwork) | `path`, `imageData`, `type?`, `target?`, `filename?` | Write a picture into a track's tags, into an image file next to it, or both. |
 | [`metadata.removeEmbeddedArt`](../api/metadata.md#metadata-removeembeddedart) | `path`, `type?`, `removeAll?` | Remove embedded pictures from a file: one type, or every picture when `type` is omitted or `removeAll` is set. |

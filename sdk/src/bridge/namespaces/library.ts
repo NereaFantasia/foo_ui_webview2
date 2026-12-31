@@ -27,9 +27,16 @@ import type {
     LibraryGetChangesParams,
     LibraryGetListTracksParams,
     LibraryGetRecentlyAddedParams,
+    LibraryQueryParams,
     LibrarySearchParams,
 } from '../../types/generated/params.js';
 import type { LibraryGetAllResultPayload } from '../../types/events.js';
+import type { LibraryListDirectory, LibrarySortKey } from '../../types/generated/schema-types.js';
+
+function sortParams(sort?: string | LibrarySortKey[]): Pick<LibraryQueryParams, 'sort' | 'sortKeys'> {
+    if (sort == null) return {};
+    return Array.isArray(sort) ? { sortKeys: sort } : { sort };
+}
 
 /** @deprecated Use `Omit<LibrarySearchParams, 'query' | 'limit'>`. */
 export type LibrarySearchOptions = Omit<LibrarySearchParams, 'query' | 'limit'>;
@@ -270,19 +277,22 @@ export const library = {
 
     // ── Host-held lists ─────────────────────────────────────────────────
     /**
-     * Keep the tracks matching `query` as a list in the host, ordered by the
-     * Title Formatting expression `sort` (omitted, library order), and resolve
-     * with its `listId` and `total`. Read the list with
-     * {@link library.getListTracks} and add it to a playlist with
-     * {@link library.addListToPlaylist}, so paths never travel back to the
-     * host. The list belongs to the calling document and is gone once the
-     * document navigates; a document holds at most 16 lists.
+     * Keep a query result or a library folder in the host as a list.
+     *
+     * Pass a query string or `{ rootId, pathId }` from {@link library.browseTree}.
+     * Set `recursiveFiles` to include subfolders. Sorting follows {@link library.query}.
+     * By default, queries keep library order and folders follow the order of
+     * `browseTree`'s `files`.
+     *
+     * Resolves with `listId` and `total`. Use {@link library.getListTracks}
+     * or {@link library.addListToPlaylist} before the document navigates.
+     * Each document can hold up to 16 lists.
      * @experimental
      */
-    createList: (query: string, sort?: string) =>
+    createList: (source: string | LibraryListDirectory, sort?: string | LibrarySortKey[]) =>
         call('library.createList', {
-            query,
-            ...(sort != null ? { sort } : {}),
+            ...(typeof source === 'string' ? { query: source } : { directory: source }),
+            ...sortParams(sort),
         }),
 
     /**
@@ -414,9 +424,10 @@ export const library = {
      * different artists collapse into one row; tracks whose `album` tag is
      * missing are grouped under `(Unknown Album)` rather than dropped. Both
      * differ from `getAlbums`, which keys on album plus album artist and skips
-     * tracks with no album. Cover art is not inlined: pass
-     * `firstTrackAbsolutePath` to `artwork.getForTrack`, since
-     * `firstTrackPath` can be a `file-relative://` URI that endpoint refuses.
+     * tracks with no album.
+     *
+     * Cover art is not inlined: pass `firstTrackAbsolutePath` or
+     * `firstTrackPath` to `artwork.getForTrack`.
      *
      * There is no `offset`: when `hasMore` is true the only way to see the
      * rest is a larger `limit`.
@@ -776,22 +787,23 @@ export const library = {
     /** Report whether the foobar2000 media library is enabled. */
     isEnabled: () => call('library.isEnabled'),
     /**
-     * Run a foobar2000 query expression with an optional Title Formatting
-     * sort expression. Sorting is applied before `limit` truncation and
-     * `total` reports the untruncated hit count.
+     * Run a foobar2000 query and sort the matches before applying `limit`.
+     *
+     * Pass a Title Formatting expression for ascending order or one to four
+     * keys in priority order. Ties keep source order. `total` counts all matches.
      *
      * `fields` narrows the rows exactly as documented on
      * {@link library.search}.
      */
     query: (
         query: string,
-        sort?: string,
+        sort?: string | LibrarySortKey[],
         limit?: number,
         fields?: string[],
     ) =>
         call('library.query', {
             query,
-            ...(sort ? { sort } : {}),
+            ...sortParams(sort),
             ...(limit != null ? { limit } : {}),
             ...(fields != null ? { fields } : {}),
         }),

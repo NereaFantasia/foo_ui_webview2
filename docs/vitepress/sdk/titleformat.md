@@ -21,14 +21,14 @@ console.log(r.result); // 'Artist - Title'
 
 ## evalBatch(pattern, paths)
 
-Signature: `fb.titleformat.evalBatch(pattern: string, paths: string[]): Promise<TitleformatEvalBatchResponse>`
+Signature: `fb.titleformat.evalBatch(pattern: string, paths: string[] | TitleformatListPage): Promise<TitleformatEvalBatchResponse>`
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| pattern | string | Yes | Title Formatting pattern applied to every path |
-| paths | string[] | Yes | Track paths; a `\|subsong:N` suffix selects a subsong |
+| pattern | string | Yes | Title Formatting pattern applied to each track |
+| paths | string[] \| TitleformatListPage | Yes | Track paths with optional `\|subsong:N` suffixes, or a [list page](#paging-through-a-list) |
 
-Evaluates one pattern against several tracks, compiling it once. Returns `pattern`, the counters `total`, `successCount`, and `errorCount`, and `results`: one row per path in request order, with `path`, `success`, and either `result` and `infoAvailable` or `error`. A path that cannot be opened gets a failed row instead of failing the call; an invalid pattern fails the whole call with `INVALID_PARAMS`.
+The host compiles the pattern once. The response includes `pattern`, `total`, `successCount`, `errorCount` and a `results` row for each track in order. Each row has `path` and `success`. Successful rows include `result` and `infoAvailable`. Failed rows include `error`. An invalid pattern fails the call with `INVALID_PARAMS`.
 
 ```javascript
 const batch = await fb.titleformat.evalBatch('%artist% - %title%', [
@@ -63,20 +63,45 @@ console.log(tags.artist, tags.year);
 
 ## evalFieldsBatch(paths, fields)
 
-Signature: `fb.titleformat.evalFieldsBatch(paths: string[], fields: TitleformatFieldMap): Promise<TitleformatEvalFieldsBatchResponse>`
+Signature: `fb.titleformat.evalFieldsBatch(paths: string[] | TitleformatListPage, fields: TitleformatFieldMap): Promise<TitleformatEvalFieldsBatchResponse>`
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| paths | string[] | Yes | Track paths to evaluate |
+| paths | string[] \| TitleformatListPage | Yes | Track paths or a [list page](#paging-through-a-list) |
 | fields | Record<string, string> | Yes | Map from each output key to its Title Formatting pattern |
 
-Returns aggregate counts and one result per path. The host compiles the merged expression once before applying it across the batch. Each row carries `path`, `success`, and either one field per key of `fields` plus `infoAvailable`, or `error` when the path cannot be opened. A merged pattern that does not compile fails the whole call with `INVALID_PARAMS`.
+The host compiles the patterns together and returns counts and one row per track. Each successful row includes the named fields and `infoAvailable` alongside `path` and `success`. Failed rows include `error`. If the merged pattern fails to compile, the call fails with `INVALID_PARAMS`. With an empty `fields` map the host checks the source and returns no rows.
 
 ```javascript
 const result = await fb.titleformat.evalFieldsBatch(
 	['E:\\Music\\one.flac', 'E:\\Music\\two.flac'],
 	{ artist: '%artist%', title: '%title%' }
 );
+```
+
+## Paging through a list
+
+Pass `{ listId, offset, limit }` in place of the paths array to either batch method. [`fb.library.createList()`](./library.md#createlist-query-sort) returns the list ID and the full track count. The batch's `total` counts only this page. The first row starts at `offset` (default 0). The page holds at most `limit` rows (0–5000, default 100). A zero limit or an offset at or beyond the end gives an empty page.
+
+Each row's `path` is the stored path with `|subsong:N` appended for nonzero subsongs. Only the document that created the list can use it. A released list, a list from before navigation, or another document's list fails with `NOT_FOUND` and `details.param` set to `listId`.
+
+```javascript
+const libraryList = await fb.library.createList('ALL');
+if (libraryList.success === false) throw new Error(libraryList.error);
+const { listId, total } = libraryList;
+try {
+	const limit = 5000;
+	const fields = { title: '%title%', plays: '$if2(%play_count%,0)' };
+	for (let offset = 0; offset < total; offset += limit) {
+		const page = await fb.titleformat.evalFieldsBatch({ listId, offset, limit }, fields);
+		if (page.success === false) throw new Error(page.error);
+		for (const row of page.results) {
+			if (row.success) console.log(row.path, row.title, row.plays);
+		}
+	}
+} finally {
+	await fb.library.releaseList(listId);
+}
 ```
 
 ## getBuiltinFields()
@@ -93,7 +118,7 @@ const year = await fb.titleformat.eval(builtin.fields.year, 'E:\\Music\\song.fla
 
 ## Evaluating the playing track
 
-`eval()` without a path, or with an empty one, evaluates the playing track through foobar2000's playback formatter. That also fills dynamic fields such as `%playback_time%`, `%isplaying%` and live-stream titles, which stay empty when a track is evaluated by path. `path` in the reply is then the playing track's path. With nothing playing the call resolves `success: false` with `code: 'NO_ACTIVE_ITEM'`. The other three methods always take paths.
+`eval()` without a path, or with an empty one, evaluates the playing track through foobar2000's playback formatter. That also fills dynamic fields such as `%playback_time%`, `%isplaying%` and live-stream titles, which stay empty when a track is evaluated by path. `path` in the reply is then the playing track's path. With nothing playing the call resolves `success: false` with `code: 'NO_ACTIVE_ITEM'`. The other three methods require an explicit track source.
 
 ```javascript
 const now = await fb.titleformat.eval('%artist% - %title% [%playback_time%]');
@@ -104,12 +129,12 @@ if (now.success) {
 
 ## Info Availability
 
-Every successful evaluation reports `infoAvailable`. foobar2000 formats a track from its metadb cache, where a local file it has not loaded (in no playlist or library) holds only a placeholder, so the host reads such files from disk first. The read runs synchronously on foobar2000's main thread, once per file that is not loaded, so a large batch of such files pauses the UI for as long as the reads take.
+For list pages the host evaluates tracks on a worker thread using cached information only. Missing or incomplete information gives `infoAvailable: false`. When you pass a path to a local file that foobar2000 has not loaded, the host reads the file from disk. These reads run synchronously on the main thread and can pause the UI for large batches.
 
 | Value | Meaning |
 | --- | --- |
 | `true` | The host had the track's info, from foobar2000's cache or read from the file, so tag-derived output is trustworthy |
-| `false` | The host could not get the track's info: a remote path with nothing cached, or a file that cannot be read. A placeholder `file_info` was rendered instead, so tag-derived output such as `%bitrate%` or `%codec%` cannot be trusted |
+| `false` | The host lacks complete track information. Tag-derived output such as `%bitrate%` or `%codec%` may be unreliable |
 | absent | The flag was never set. The exact cases differ per method — see "When the flag is absent" below |
 
 ```javascript

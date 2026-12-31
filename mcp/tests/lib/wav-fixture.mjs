@@ -55,8 +55,8 @@ function infoChunk(fields) {
     return chunk("LIST", Buffer.concat([Buffer.from("INFO", "latin1"), ...subchunks]));
 }
 
-/** ID3v2.3 text frames in UTF-16 with a byte order mark; `frames` is [[frameId, text]]. */
-function id3Body(frames) {
+/** RIFF chunk containing ID3v2.3 text frames in UTF-16. Each frame is [frameId, text]. */
+export function id3Chunk(frames) {
     const encoded = frames.map(([id, text]) => {
         const body = Buffer.concat([Buffer.from([1, 0xff, 0xfe]), Buffer.from(text, "utf16le")]);
         const head = Buffer.alloc(10);
@@ -73,15 +73,15 @@ function id3Body(frames) {
     header[7] = (size >> 14) & 127;
     header[8] = (size >> 7) & 127;
     header[9] = size & 127;
-    return Buffer.concat([header, payload]);
+    return chunk("id3 ", Buffer.concat([header, payload]));
 }
 
 /**
- * Writes a 0.1 s silent 16-bit stereo WAV.
+ * Writes a silent 44.1 kHz, 16-bit stereo WAV. The default frame count gives 0.1 s.
  * `info` is [[subchunkId, text]] stored as GBK in a LIST/INFO chunk, `id3` is [[frameId, text]]
  * stored as UTF-16 in an `id3 ` chunk. Either may be omitted.
  */
-export function writeWav(path, { info, id3 } = {}) {
+export function writeWav(path, { info, id3, frames = FRAMES } = {}) {
     const format = Buffer.alloc(16);
     format.writeUInt16LE(1, 0);
     format.writeUInt16LE(2, 2);
@@ -92,9 +92,9 @@ export function writeWav(path, { info, id3 } = {}) {
     const body = Buffer.concat([
         Buffer.from("WAVE", "latin1"),
         chunk("fmt ", format),
-        chunk("data", Buffer.alloc(FRAMES * 4)),
+        chunk("data", Buffer.alloc(frames * 4)),
         ...(info ? [infoChunk(info)] : []),
-        ...(id3 ? [chunk("id3 ", id3Body(id3))] : []),
+        ...(id3 ? [id3Chunk(id3)] : []),
     ]);
     const head = Buffer.alloc(8);
     head.write("RIFF", 0, "latin1");

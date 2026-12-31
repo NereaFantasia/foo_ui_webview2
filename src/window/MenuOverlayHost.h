@@ -49,6 +49,7 @@ enum class MenuOverlayModel { LegacyItems, TrayZones };
 // Prefer designated initializers at call sites when adding fields (C++20).
 struct MenuShowOptions {
     MenuWindowModel windowModel = MenuWindowModel::FullscreenOverlay;  // 默认=现状，零回归
+    std::string submenuSide = "auto";
     MenuOverlayModel overlayModel = MenuOverlayModel::LegacyItems;     // 默认=legacy flat items
     // 前端样式接管：css = 前端注入样式字符串；
     // cssReplace = true 时 replace 模式（禁用默认样式，仅留受保护结构层），false（默认）= override 叠加。
@@ -146,10 +147,15 @@ public:
     // The independent submenu renderer has pulled and rendered its current
     // token-scoped state while still hidden. Only then may its tight HWND be
     // shown with a DWM backdrop.
-    bool OnSubmenuSurfaceReady(HWND caller, const std::string& parentToken);
+    bool OnSubmenuSurfaceReady(HWND caller, const std::string& parentToken, std::uint64_t panelSequence);
 
     // 当前菜单状态（供前端 pull 渲染）：{visible, menuId, items, anchorX, anchorY}。
     json GetMenuStateJson(HWND caller = nullptr) const;
+    bool OnKeepAlive(HWND caller, const std::string& menuId);
+    bool IsActiveTrayMenu(const std::string& menuId) const {
+        return ownerMode_ && !closing_ && ValidateMenuId(menuId);
+    }
+    void ApplyTrayUpdates(const std::string& menuId, const std::unordered_map<std::string, json>& updates);
 
     // 同步销毁两个 overlay 窗口。由 WebViewUI::shutdown 与
     // background_service::Shutdown 在销毁主窗口之前调用，此时服务系统与各
@@ -193,7 +199,7 @@ private:
     MenuOverlayHost(const MenuOverlayHost&) = delete;
     MenuOverlayHost& operator=(const MenuOverlayHost&) = delete;
 
-    void ArmWatchdog();
+    bool ArmWatchdog();
     void KillWatchdog();
     static void CALLBACK WatchdogTimerProc(HWND hwnd, UINT msg, UINT_PTR idEvent, DWORD elapsed);
 
@@ -207,8 +213,10 @@ private:
     void KillCloseTimer();
     static void CALLBACK CloseTimerProc(HWND hwnd, UINT msg, UINT_PTR idEvent, DWORD elapsed);
 
+    // 托盘订阅在接受关闭时立即释放，替换与关停也走同一入口
+    void DismissOwner(const std::string& reason);
     // 两段式 Hide 的同步收尾（立即路径 / close-timer 收尾共用）：置 visible_=false、closing_=false、
-    // 杀 timer、捕获并复位 sink、SW_HIDE、分发 dismissSink_/menu:dismiss。务必在 SW_HIDE 前置
+    // 杀 timer、捕获并复位 sink、SW_HIDE、分发 menu:dismiss。务必在 SW_HIDE 前置
     // visible_=false 且 closing_=false（SW_HIDE 同步触发 WM_KILLFOCUS→dismiss→重入 Hide，靠 !visible_ 早退）。
     void FinalizeHide(const std::string& reason);
     // Show 取消挂起关闭复用：绕过 animate 判定直接强制立即收尾（淡出期 visible_&&closing_，
@@ -243,20 +251,14 @@ private:
     json currentZones_ = json::array();   // TrayZones: [{id, items:[...]}]（items 已注入 _token）
     MenuOverlayModel overlayModel_ = MenuOverlayModel::LegacyItems;
 
-    // Per-show opaque token state machine (DESIGN 8.3): assigns an unpredictable
-    // single-use token (CoCreateGuid) per actionable node, resolves select/value
-    // through the index, and invalidates the whole set on the first accepted
-    // select. Rebuilt every Show, cleared on Hide/ForceHide/Shutdown, so a token
-    // is valid only within the current menu. A user public id (even "_pb_next")
-    // can never drive a built-in; unknown/expired token, disabled item and
-    // out-of-range value are rejected. Extracted (MenuTokenTable.h) for tests.
+    // 令牌只在本次菜单内有效，动作与关闭策略都以建表时的记录为准
     MenuTokenTable tokenTable_;
     std::string currentCss_;              // 前端样式接管（S-CSS）：本次 show 的前端 CSS（下发渲染器 fb-user）
     bool currentCssReplace_ = false;      // replace 模式开关（true=禁用默认样式，仅留 fb-user+fb-protected）
     int anchorClientX_ = 0;               // 锚点相对覆盖面客户区坐标
     int anchorClientY_ = 0;
     bool visible_ = false;
-    bool closing_ = false;                // 退场动画期：visible_ 仍 true，已发 menu:__hide，等 close-timer 收尾
+    bool closing_ = false;                // 接受关闭后立即拒绝输入，退场动画期间 visible_ 仍为 true
     int currentCloseAnimationMs_ = 0;     // 本次 show 的退场动画时长（来自 opts.closeAnimationMs，已 clamp）
     std::string pendingCloseReason_;      // 进入 Closing 时记录的原始 reason，供 close-timer 收尾分发
     int showSeq_ = 0;
@@ -270,6 +272,7 @@ private:
 
     // 窗口几何模型（与 ownerMode_ 正交）。
     MenuWindowModel windowModel_ = MenuWindowModel::FullscreenOverlay;
+    std::string currentSubmenuSide_ = "auto";
     // Overlay DOM 输入模型（与 windowModel_ / ownerMode_ 正交）。
     // 注意：成员 overlayModel_ 与 opts.overlayModel 在 Show 时同步。
     menu_overlay_geometry::MeasureGate measureGate_;  // invalid report does not consume state

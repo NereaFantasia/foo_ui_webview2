@@ -149,6 +149,7 @@ The checks above cannot confirm that a handler behaves as declared, including it
 
 ## Pull requests
 
+- Base the pull request on `main`. `main` contains changes that are not released yet; the latest release is the most recent version tag, and the documentation site is updated only with a release.
 - Each pull request contains one change, with the declaration, generated files and implementation in the same commit.
 - The description lists the checks that were run and those that were not (for example, live tests).
 - Comments in `sdk/src/` ship with the npm package. They must be in English, must not contain TODOs or internal task references, and every exported symbol needs at least a one-line JSDoc summary.

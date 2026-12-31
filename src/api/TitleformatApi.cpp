@@ -1,12 +1,17 @@
 ﻿#include "pch.h"
 #include "api/TitleformatApi.h"
 #include "api/BridgeCore.h"
+#include "api/LibraryApi.h"
+#include "api/TrackResolve.h"
 #include "api/TypedApi.h"
 #include "api/ErrorEnvelope.h"
 #include "api/generated/TitleformatSchema.h"
 #include "utils/SubsongUtils.h"
 #include <algorithm>
 #include <map>
+#include <type_traits>
+
+namespace tf = api::titleformat;
 
 // ============================================
 // Helper Functions
@@ -33,44 +38,48 @@ static FieldScript MergeFieldPatterns(const std::map<std::string, std::string>& 
     return script;
 }
 
-// Render one track. metadb_handle::format_title reads only foobar2000's cache, where a local
-// file foobar2000 has not loaded (in no playlist or library) has a placeholder file_info, so
-// such files are rendered from the info read out of the file instead. Returns false when the
-// output still came from a placeholder file_info: a remote path with nothing cached, or a file
-// that cannot be read. Tag-derived text is untrustworthy then. The file is read for the
-// handle's own subsong (metadb_handle::get_full_info_ref), so the handle must carry it.
-static bool FormatTrack(const metadb_handle_ptr& track, const titleformat_object::ptr& script,
-                        pfc::string_base& out) {
-    try {
-        if (auto fromFile = SubsongUtils::ReadInfoFromFileIfUncached(track); fromFile.is_valid()) {
-            track->format_title_from_external_info(fromFile->info(), nullptr, out, script, nullptr);
-            return true;
+struct PathEvaluation {
+    std::vector<api::ResolvedTrack> rows;
+    FieldScript fields;
+    titleformat_object::ptr script;
+    std::vector<metadb_v2::rec_t> records;
+};
+
+// 查库外曲目的缓存也可能等待数据库，后台批量取回后只为需要读文件的路径选择通道
+static std::vector<std::string> PathsNeedingInfo(PathEvaluation& request) {
+    std::vector<std::string> paths;
+    for (size_t i = 0; i < request.rows.size(); ++i) {
+        auto& item = request.rows[i];
+        if (!item.track.is_valid() || item.unreachable) continue;
+        try {
+            const auto& info = request.records[i].info;
+            if (!info.is_valid() || info->isInfoPartial()) paths.emplace_back(item.track->get_path());
+        } catch (...) {
+            item.track.release();
         }
-    } catch (const std::exception&) {
-        // An unreadable file is rendered from the placeholder below and reported as false.
     }
-    return track->format_title(nullptr, out, script, nullptr);
+    return paths;
 }
 
-// Evaluate a single titleformat pattern for a track. outInfoAvailable (optional) receives
-// FormatTrack's result; it is also false when the track or script is invalid, so it is always
-// written before the function returns.
-static std::string EvalPattern(const metadb_handle_ptr& track, const titleformat_object::ptr& script,
-                               bool* outInfoAvailable = nullptr) {
-    if (outInfoAvailable) *outInfoAvailable = false;
-    if (!track.is_valid() || !script.is_valid()) return "";
-
-    pfc::string8 result;
-    const bool infoAvailable = FormatTrack(track, script, result);
-    if (outInfoAvailable) *outInfoAvailable = infoAvailable;
-    return result.get_ptr();
-}
-
-// Create metadb_handle from a track path; a "|subsong:N" suffix selects the subsong, so a CUE
-// track is evaluated as itself rather than as the first track of its sheet.
-static metadb_handle_ptr GetHandleFromPath(const std::string& path) {
-    if (path.empty()) return nullptr;
-    return SubsongUtils::CreateTrackHandle(path);
+// 只在工作线程补读缓存缺失或不全的曲目。读取失败时仍可用占位信息求文件名等字段
+static bool FormatTrack(const metadb_v2::ptr& mdb, const api::ResolvedTrack& item, metadb_v2::rec_t& record,
+                        const titleformat_object::ptr& script, pfc::string_base& out) {
+    const bool complete = record.info.is_valid() && !record.info->isInfoPartial();
+    if (!complete && !item.unreachable) {
+        try {
+            // 直接命中媒体库的句柄没有经过后台规范化，读取前仍须核对共享是否可达
+            if (!item.inLibrary || !PathSecurity::Instance().IsShareUnreachable(item.track->get_path())) {
+                if (auto info = SubsongUtils::ReadInfoFromFileIfUncached(item.track); info.is_valid()) {
+                    record.info = std::move(info);
+                }
+            }
+        } catch (const std::exception&) {
+            // 读不到文件时沿用已有的缓存、浏览信息或占位信息
+        }
+    }
+    mdb->formatTitle_v2(item.track, record, nullptr, out, script, nullptr);
+    // 不完整的缓存与浏览信息同样来自这首曲目，两者都没有时求值用的是占位信息
+    return record.info.is_valid() || record.infoBrowse.is_valid();
 }
 
 // Split string by delimiter
@@ -89,212 +98,263 @@ static std::vector<std::string> SplitString(const std::string& str, const std::s
     return result;
 }
 
+template <class Row>
+static void SetBatchFields(Row& row, const std::vector<std::string>& fieldNames,
+                           const pfc::string8& formatted) {
+    // 与 evalFields 相同，同名的具名字段优先于调用方字段
+    const auto parts = SplitString(formatted.c_str(), kFieldSeparator);
+    for (size_t i = 0; i < fieldNames.size(); ++i) {
+        row.additional[fieldNames[i]] = (i < parts.size()) ? parts[i] : "";
+    }
+}
+
 // ============================================
 // API Implementations
 // ============================================
 
-//==========================================================================
-// titleformat.eval - Evaluate a single pattern for a single file
-// Params and result are declared in src/api/schema/titleformat.ts; the
-// generated parser has already rejected an empty path and a missing or empty
-// pattern. Without a path the playing track is evaluated.
-//==========================================================================
-api::Result<api::titleformat::EvalResult> TitleformatEval(const api::titleformat::EvalParams& p) {
-    const std::string& pattern = p.pattern;
-
+// 省略 path 时要由播放控制器填充播放时间和流媒体标题等动态字段
+static void EvalPlaying(const tf::EvalParams& p, const CallerContext&, const DeferredResponder& responder) {
     try {
-        // Compile pattern
-        static_api_ptr_t<titleformat_compiler> compiler;
         titleformat_object::ptr script;
-
-        if (!compiler->compile(script, pattern.c_str())) {
-            return api::Fail("Invalid titleformat pattern", ApiErrorCode::INVALID_PARAMS);
+        if (!static_api_ptr_t<titleformat_compiler>()->compile(script, p.pattern.c_str())) {
+            api::Send<tf::EvalResult>(responder, api::Fail("Invalid titleformat pattern", ApiErrorCode::INVALID_PARAMS));
+            return;
         }
 
-        api::titleformat::EvalResult out;
-        out.pattern = pattern;
-
-        if (!p.path) {
-            // The playback formatter also fills the dynamic fields that path-based
-            // evaluation leaves empty: %playback_time%, %isplaying%, stream titles.
-            auto pc = playback_control::get();
-            metadb_handle_ptr playing;
-            pfc::string8 formatted;
-            if (!pc->get_now_playing(playing) ||
-                !pc->playback_format_title(nullptr, formatted, script, nullptr,
-                                           playback_control::display_level_all)) {
-                return api::Fail("No track is playing", ApiErrorCode::NO_ACTIVE_ITEM);
-            }
-            out.path = playing->get_path();
-            out.result = formatted.get_ptr();
-            out.infoAvailable = true;
-            return out;
+        auto pc = playback_control::get();
+        metadb_handle_ptr playing;
+        pfc::string8 formatted;
+        if (!pc->get_now_playing(playing) ||
+            !pc->playback_format_title(nullptr, formatted, script, nullptr, playback_control::display_level_all)) {
+            api::Send<tf::EvalResult>(responder, api::Fail("No track is playing", ApiErrorCode::NO_ACTIVE_ITEM));
+            return;
         }
-        const std::string& path = *p.path;
-
-        // Get track handle
-        metadb_handle_ptr handle = GetHandleFromPath(path);
-        if (!handle.is_valid()) {
-            return api::Fail("Failed to open file", ApiErrorCode::INVALID_PATH, {{"path", path}});
-        }
-
-        out.path = path;
-        out.result = EvalPattern(handle, script, &out.infoAvailable);
-        return out;
+        tf::EvalResult out;
+        out.pattern = p.pattern;
+        out.path = playing->get_path();
+        out.result = formatted.get_ptr();
+        out.infoAvailable = true;
+        api::Send<tf::EvalResult>(responder, std::move(out));
     } catch (const std::exception& e) {
-        return api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED);
+        api::Send<tf::EvalResult>(responder, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
     }
 }
 
-//==========================================================================
-// titleformat.evalBatch - Evaluate a single pattern for multiple files
-// Params and result are declared in src/api/schema/titleformat.ts.
-//==========================================================================
-api::Result<api::titleformat::EvalBatchResult> TitleformatEvalBatch(const api::titleformat::EvalBatchParams& p) {
-    const std::string& pattern = p.pattern;
-
-    try {
-        // Compile pattern once (reuse for all files)
-        static_api_ptr_t<titleformat_compiler> compiler;
-        titleformat_object::ptr script;
-
-        if (!compiler->compile(script, pattern.c_str())) {
-            return api::Fail("Invalid titleformat pattern", ApiErrorCode::INVALID_PARAMS);
-        }
-
-        const auto& paths = p.paths;
-        api::titleformat::EvalBatchResult out;
-        out.pattern = pattern;
-        out.total = static_cast<std::int64_t>(paths.size());
-
-        for (const std::string& path : paths) {
-            // Not GetHandleFromPath: batch rows do not reject an empty path.
-            metadb_handle_ptr handle = SubsongUtils::CreateTrackHandle(path);
-
-            api::titleformat::EvalBatchRow row;
-            row.path = path;
-            if (!handle.is_valid()) {
-                row.error = "Failed to open file";
-                out.results.push_back(std::move(row));
-                out.errorCount++;
-                continue;
-            }
-
-            bool infoAvailable = false;
-            row.success = true;
-            row.result = EvalPattern(handle, script, &infoAvailable);
-            row.infoAvailable = infoAvailable;
-            out.results.push_back(std::move(row));
-            out.successCount++;
-        }
-
-        return out;
-    } catch (const std::exception& e) {
-        return api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED);
+template <class Row>
+static void FormatPathRow(Row& row, size_t index, const metadb_v2::ptr& mdb, PathEvaluation& request) {
+    pfc::string8 formatted;
+    const bool available = FormatTrack(mdb, request.rows[index], request.records[index], request.script, formatted);
+    if constexpr (requires { row.result; }) {
+        row.result = formatted.get_ptr();
+    } else {
+        SetBatchFields(row, request.fields.names, formatted);
     }
+    row.infoAvailable = available;
 }
 
-//==========================================================================
-// titleformat.evalFields - Evaluate multiple fields for a single file
-// Params and result are declared in src/api/schema/titleformat.ts.
-//   All fields are merged into one script, so the single infoAvailable flag
-//   cannot separate "%bitrate% is untrustworthy" from "%rating% is fine".
-//   It is omitted when no format_title call happened (empty fields or a
-//   merged-pattern compile failure).
-//==========================================================================
-api::Result<api::titleformat::EvalFieldsResult> TitleformatEvalFields(const api::titleformat::EvalFieldsParams& p) {
-    const std::string& path = p.path;
-
+template <class Result>
+static api::Result<Result> FormatPaths(PathEvaluation& request) {
     try {
-        // Get track handle
-        metadb_handle_ptr handle = GetHandleFromPath(path);
-        if (!handle.is_valid()) {
-            return api::Fail("Failed to open file", ApiErrorCode::INVALID_PATH, {{"path", path}});
-        }
-
-        static_api_ptr_t<titleformat_compiler> compiler;
-
-        const auto [fieldNames, mergedPattern] = MergeFieldPatterns(p.fields);
-
-        api::titleformat::EvalFieldsResult out;
-        out.path = path;
-
-        if (!fieldNames.empty()) {
-            titleformat_object::ptr mergedScript;
-            if (compiler->compile(mergedScript, mergedPattern.c_str())) {
-                pfc::string8 formatted;
-                out.infoAvailable = FormatTrack(handle, mergedScript, formatted);
-                // 字段值进 additional：调用方取名 path / infoAvailable 的字段被同名的具名字段覆盖，
-                // 取名 success 的被信封覆盖（生成的 ToJson 先写额外键）
-                std::vector<std::string> parts = SplitString(formatted.c_str(), kFieldSeparator);
-                for (size_t i = 0; i < fieldNames.size(); i++) {
-                    out.additional[fieldNames[i]] = (i < parts.size()) ? parts[i] : "";
+        auto& rows = request.rows;
+        auto mdb = metadb_v2::get();
+        Result out;
+        if constexpr (requires { out.pattern; }) out.pattern = request.fields.pattern;
+        if constexpr (requires { out.results; }) {
+            out.total = static_cast<std::int64_t>(rows.size());
+            out.results.reserve(rows.size());
+            for (size_t i = 0; i < rows.size(); ++i) {
+                auto& row = out.results.emplace_back();
+                row.path = std::move(rows[i].requested);
+                try {
+                    if (rows[i].track.is_valid()) {
+                        FormatPathRow(row, i, mdb, request);
+                        row.success = true;
+                        ++out.successCount;
+                    } else {
+                        row.error = "Failed to open file";
+                    }
+                } catch (const std::exception& e) {
+                    row.error = e.what();
+                } catch (...) {
+                    row.error = "Title formatting failed";
                 }
             }
+            out.errorCount = out.total - out.successCount;
+        } else {
+            if (!rows.front().track.is_valid()) {
+                return api::Fail("Failed to open file", ApiErrorCode::INVALID_PATH, {{"path", rows.front().requested}});
+            }
+            out.path = std::move(rows.front().requested);
+            FormatPathRow(out, 0, mdb, request);
         }
-
         return out;
     } catch (const std::exception& e) {
         return api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED);
+    } catch (...) {
+        return api::Fail("Title formatting failed", ApiErrorCode::OPERATION_FAILED);
     }
 }
 
-//==========================================================================
-// titleformat.evalFieldsBatch - Evaluate multiple fields for multiple files
-// Params and result are declared in src/api/schema/titleformat.ts. Each
-// row's infoAvailable has the same merged-script limitation as evalFields.
-//==========================================================================
-api::Result<api::titleformat::EvalFieldsBatchResult> TitleformatEvalFieldsBatch(
-    const api::titleformat::EvalFieldsBatchParams& p) {
+template <class Result>
+static void StartPathFormatting(const DeferredResponder& responder,
+                                std::vector<api::ResolvedTrack> rows, FieldScript fields) {
     try {
-        const auto& paths = p.paths;
-        static_api_ptr_t<titleformat_compiler> compiler;
-
-        const auto [fieldNames, mergedPattern] = MergeFieldPatterns(p.fields);
-
-        api::titleformat::EvalFieldsBatchResult out;
-        if (fieldNames.empty()) {
-            return out;
-        }
-
-        // 编译合并后的脚本（只编译一次）
-        titleformat_object::ptr mergedScript;
-        if (!compiler->compile(mergedScript, mergedPattern.c_str())) {
-            return api::Fail("Failed to compile merged pattern", ApiErrorCode::INVALID_PARAMS);
-        }
-
-        out.total = static_cast<std::int64_t>(paths.size());
-
-        for (const std::string& path : paths) {
-            metadb_handle_ptr handle = SubsongUtils::CreateTrackHandle(path);
-
-            api::titleformat::EvalFieldsBatchRow row;
-            row.path = path;
-            if (!handle.is_valid()) {
-                row.error = "Failed to open file";
-                out.results.push_back(std::move(row));
-                out.errorCount++;
-                continue;
+        titleformat_object::ptr script;
+        if constexpr (std::is_same_v<Result, tf::EvalFieldsResult>) {
+            // 单曲多字段沿用原有语义，空字段或编译失败只返回路径
+            if (!rows.front().track.is_valid()) {
+                api::Send<Result>(responder, api::Fail("Failed to open file", ApiErrorCode::INVALID_PATH,
+                                                       {{"path", rows.front().requested}}));
+                return;
             }
-
-            // 单次 format_title 调用获取所有字段
-            pfc::string8 formatted;
-            row.success = true;
-            row.infoAvailable = FormatTrack(handle, mergedScript, formatted);
-
-            // Split 并映射回字段名；与 evalFields 相同，同名的具名字段胜过调用方字段
-            std::vector<std::string> parts = SplitString(formatted.c_str(), kFieldSeparator);
-            for (size_t i = 0; i < fieldNames.size(); i++) {
-                row.additional[fieldNames[i]] = (i < parts.size()) ? parts[i] : "";
+            if (fields.names.empty() || !static_api_ptr_t<titleformat_compiler>()->compile(script, fields.pattern.c_str())) {
+                Result out;
+                out.path = std::move(rows.front().requested);
+                api::Send<Result>(responder, std::move(out));
+                return;
             }
-
-            out.results.push_back(std::move(row));
-            out.successCount++;
+        } else if (!static_api_ptr_t<titleformat_compiler>()->compile(script, fields.pattern.c_str())) {
+            const char* error = std::is_same_v<Result, tf::EvalFieldsBatchResult> ?
+                                "Failed to compile merged pattern" : "Invalid titleformat pattern";
+            api::Send<Result>(responder, api::Fail(error, ApiErrorCode::INVALID_PARAMS));
+            return;
         }
 
-        return out;
+        PathEvaluation request{std::move(rows), std::move(fields), std::move(script), {}};
+        api::RunOnTrackRead(responder, [responder, request = std::move(request)]() mutable {
+            request.records = api::QueryTrackRecords(metadb_v2::get(), request.rows);
+            auto reads = PathsNeedingInfo(request);
+            auto format = [responder, request = std::move(request)]() mutable {
+                api::Send(responder, FormatPaths<Result>(request));
+            };
+            if (reads.empty()) format();
+            else api::RunOnTrackRead(responder, std::move(format), std::move(reads));
+        });
     } catch (const std::exception& e) {
-        return api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED);
+        api::Send<Result>(responder, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
+    }
+}
+
+template <class Params>
+static void EvalPaths(const Params& p, const DeferredResponder& responder) {
+    using Result = typename Params::Result;
+    std::vector<std::string> paths;
+    if constexpr (requires { p.paths; }) {
+        if (!tf::HasOneBatchSource(p)) {
+            api::Send<Result>(responder, api::Fail("Provide exactly one of paths or list", ApiErrorCode::INVALID_PARAMS));
+            return;
+        }
+        paths = *p.paths;
+    } else if constexpr (std::is_same_v<Params, tf::EvalParams>) {
+        paths.push_back(*p.path);
+    } else {
+        paths.push_back(p.path);
+    }
+
+    FieldScript fields;
+    if constexpr (requires { p.pattern; }) {
+        fields.pattern = p.pattern;
+    } else {
+        if constexpr (std::is_same_v<Params, tf::EvalFieldsBatchParams>) {
+            if (p.fields.empty()) {
+                api::Send<Result>(responder, Result{});
+                return;
+            }
+        }
+        fields = MergeFieldPatterns(p.fields);
+    }
+
+    api::ResolveTracks(responder, std::move(paths), [responder, fields = std::move(fields)](std::vector<api::ResolvedTrack> rows) mutable {
+        StartPathFormatting<Result>(responder, std::move(rows), std::move(fields));
+    });
+}
+
+template <class Result>
+static void EvalListPage(const metadb_handle_list& tracks, const titleformat_object::ptr& script,
+                         const std::vector<std::string>& names, Result& out) {
+    const size_t count = tracks.get_count();
+    auto mdb = metadb_v2::get();
+    // 回调可能并发且乱序，按原下标填入预分配的记录
+    std::vector<metadb_v2::rec_t> records(count);
+    mdb->queryMultiParallel_(tracks, [&records](size_t idx, const metadb_v2::rec_t& rec) {
+        if (idx < records.size()) records[idx] = rec;
+    });
+
+    out.results.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const auto& track = tracks[i];
+        const auto& rec = records[i];
+        auto path = fb2k_paths::JoinSubsongPath(track->get_path(), track->get_subsong_index());
+        tf::AppendListRow(out, std::move(path), rec.info.get_ptr(), [&](auto& row) {
+            pfc::string8 formatted;
+            mdb->formatTitle_v2(track, rec, nullptr, formatted, script, nullptr);
+            if constexpr (std::is_same_v<Result, tf::EvalBatchResult>) {
+                row.result = formatted.get_ptr();
+            } else {
+                SetBatchFields(row, names, formatted);
+            }
+        });
+    }
+}
+
+template <class Params>
+static void EvalBatchDeferred(const Params& p, const CallerContext& caller, const DeferredResponder& responder) {
+    using Result = typename Params::Result;
+    constexpr bool singlePattern = std::is_same_v<Params, tf::EvalBatchParams>;
+    if (!tf::HasOneBatchSource(p)) {
+        api::Send<Result>(responder, api::Fail("Provide exactly one of paths or list", ApiErrorCode::INVALID_PARAMS));
+        return;
+    }
+
+    const auto& page = *p.list;
+    const auto* list = library_lists::FindCallerList(caller, page.listId);
+    if (!list) {
+        api::Send<Result>(responder, library_lists::ListNotFound());
+        return;
+    }
+
+    try {
+        size_t count = tf::ListPageSize(list->get_count(), page.offset, page.limit);
+        Result out;
+        if constexpr (singlePattern) {
+            out.pattern = p.pattern;
+        } else if (p.fields.empty()) {
+            count = 0;
+        }
+        if (count == 0) {
+            api::Send<Result>(responder, std::move(out));
+            return;
+        }
+
+        // 页面可在求值期间释放列表或导航，工作线程只持有本页的句柄
+        metadb_handle_list tracks;
+        tracks.add_items_fromptr(list->get_ptr() + static_cast<size_t>(page.offset), count);
+        FieldScript fields;
+        if constexpr (singlePattern) {
+            fields.pattern = p.pattern;
+        } else {
+            fields = MergeFieldPatterns(p.fields);
+        }
+        titleformat_object::ptr script;
+        if (!static_api_ptr_t<titleformat_compiler>()->compile(script, fields.pattern.c_str())) {
+            const char* error = singlePattern ? "Invalid titleformat pattern" : "Failed to compile merged pattern";
+            api::Send<Result>(responder, api::Fail(error, ApiErrorCode::INVALID_PARAMS));
+            return;
+        }
+
+        fb2k::inCpuWorkerThread([tracks = std::move(tracks), script, names = std::move(fields.names),
+                                 out = std::move(out), responder]() mutable {
+            try {
+                EvalListPage(tracks, script, names, out);
+                api::Send<Result>(responder, std::move(out));
+            } catch (const std::exception& e) {
+                api::Send<Result>(responder, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
+            } catch (...) {
+                api::Send<Result>(responder, api::Fail("Reading the list failed", ApiErrorCode::OPERATION_FAILED));
+            }
+        });
+    } catch (const std::exception& e) {
+        api::Send<Result>(responder, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
     }
 }
 
@@ -364,9 +424,11 @@ api::Result<api::titleformat::GetBuiltinFieldsResult> TitleformatGetBuiltinField
 
 // Path security levels come from the schema (x-security) through the generated types.
 void RegisterTitleformatApi() {
-    api::RegisterApi("titleformat.eval", TitleformatEval);
-    api::RegisterApi("titleformat.evalBatch", TitleformatEvalBatch);
-    api::RegisterApi("titleformat.evalFields", TitleformatEvalFields);
-    api::RegisterApi("titleformat.evalFieldsBatch", TitleformatEvalFieldsBatch);
+    api::RegisterApiDeferred("titleformat.eval", EvalPlaying, EvalPaths<tf::EvalParams>, api::RunOnTrackRead);
+    api::RegisterApiDeferred("titleformat.evalBatch", EvalBatchDeferred<tf::EvalBatchParams>,
+                             EvalPaths<tf::EvalBatchParams>, api::RunOnTrackRead);
+    api::RegisterApiDeferred("titleformat.evalFields", EvalPaths<tf::EvalFieldsParams>, api::RunOnTrackRead);
+    api::RegisterApiDeferred("titleformat.evalFieldsBatch", EvalBatchDeferred<tf::EvalFieldsBatchParams>,
+                             EvalPaths<tf::EvalFieldsBatchParams>, api::RunOnTrackRead);
     api::RegisterApi("titleformat.getBuiltinFields", TitleformatGetBuiltinFields);
 }

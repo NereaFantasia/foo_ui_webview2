@@ -112,6 +112,14 @@ export interface TrackPartial {
 }
 
 /**
+ * A track counted as played by foobar2000, delivered through `playback:itemPlayed`.
+ */
+export interface PlayedTrack extends Track {
+    /** Time foobar2000 counted this play, in whole Unix milliseconds on the same clock as `Date.now()`. This is independent of when playback started or the page received the event. */
+    hostTime: number;
+}
+
+/**
  * A track row with the location of the playlist row the track started playing from.
  */
 export interface LocatedTrack extends Track {
@@ -322,6 +330,33 @@ export interface AudioStreamInfo {
     info: Record<string, string>;
 }
 
+export interface SpliceFrom {
+    /** The playing track. Use `track.handle` to include the subsong index for a cue sheet. */
+    path: string;
+    /** Position in seconds where the mix starts. The current track must last through `leaveAt + switchAt`. */
+    leaveAt: number;
+}
+
+export interface SpliceTo {
+    /** The next track. Use `track.handle` to include the subsong index for a cue sheet. */
+    path: string;
+    /** Position in seconds where the next track resumes. Allow at least the duration of the mix after `switchAt`. */
+    enterAt: number;
+}
+
+export interface SpliceSnapshot {
+    /** Upload id returned by `audio.beginSplice`. */
+    id: string;
+    /** Preparation and the wait for the first replacement frame both count as `pending`. */
+    state: "pending" | "playing" | "finished" | "aborted";
+    /** Non-fatal differences between the uploaded audio and either join. */
+    warnings: string[];
+    /** Machine-readable cause of an aborted transition. */
+    reason?: "invalid-params" | "format-mismatch" | "unsupported-source" | "source-mismatch" | "next-mismatch" | "too-late" | "busy" | "jit-active" | "incompatible-chain" | "unsupported" | "prepare-failed" | "cancelled" | "next-changed" | "playback-changed" | "stopped" | "seek" | "chain-changed" | "position-unknown" | "source-ended";
+    /** Explanation of the interruption, present only when aborted. */
+    message?: string;
+}
+
 export interface PcmRuntimeState {
     /** Version of the WebView2 runtime installed on the machine, such as `153.0.4234.48`; empty when it cannot be read. */
     version: string;
@@ -366,6 +401,17 @@ export interface PcmStreamState {
     subscriptions: PcmStreamDebugEntry[];
 }
 
+export interface PcmSpliceState {
+    /** Plans being prepared, playing, or awaiting release after the last reader exits. */
+    plans: number;
+    /** Writable upload buffers still open on the host. */
+    uploads: number;
+    /** In-flight readers that can delay plan reclamation. */
+    readers: number;
+    /** Whether the transition DSP is installed in the playback chain. */
+    inChain: boolean;
+}
+
 /**
  * One output device as `config.getOutputDevices` lists it.
  */
@@ -398,6 +444,10 @@ export interface AdvancedConfigItem {
     value?: JsonValue;
     /** Default value in the same form as `value`; present only when the entry reports one. */
     defaultValue?: JsonValue;
+    /** Whether a change requires restarting foobar2000. Omitted together with `needsPlaybackRestart` when the entry does not supply restart information. */
+    needsRestart?: boolean;
+    /** Whether a change requires restarting playback. Independent of `needsRestart`. */
+    needsPlaybackRestart?: boolean;
     /** Whether the entry is flagged as a signed integer; present on `integer` and `string`. */
     isSigned?: boolean;
     /** Whether the entry is flagged as holding a file path; present on `integer` and `string`. */
@@ -456,6 +506,15 @@ export interface ConfigDspPreset {
     index: number;
     /** Preset name. */
     name: string;
+}
+
+export interface ConsoleLine {
+    /** Sequence number starting at 1 for each foobar2000 session. Clearing the console does not reset it. */
+    seq: number;
+    /** Write time in Unix milliseconds. Omitted if the console time cannot be converted. */
+    timestamp?: number;
+    /** Console text without the timestamp. */
+    text: string;
 }
 
 /**
@@ -852,7 +911,7 @@ export interface DspPresetEntry {
 }
 
 /**
- * One installed processor.
+ * One selectable processor.
  */
 export interface DspAvailableEntry {
     /** GUID of the processor, rendered as `{...}`; what `addDsp` and `setChain` take. */
@@ -1116,7 +1175,7 @@ export interface AlbumInfo {
     label: string;
     /** Path of the first track counted, as foobar2000 stores it; it can be a `file-relative://` URI. */
     firstTrackPath: string;
-    /** `firstTrackPath` as a native file path, the form to pass to `artwork.getForTrack`; absent when there is no first track path. */
+    /** Native form of `firstTrackPath`, omitted when `firstTrackPath` is empty. `artwork.getForTrack` accepts either field. */
     firstTrackAbsolutePath?: string;
     /** Front cover as a `data:image/...` URL; only `library.getAlbums` with `includeCover` fills it, and only when a cover exists. */
     coverDataUrl?: string;
@@ -1219,6 +1278,19 @@ export interface LibraryDirectoryNodeInfo {
 }
 
 /**
+ * Compare tracks by a Title Formatting expression, in ascending order by default.
+ */
+export interface LibrarySortKey {
+    /** Title Formatting expression whose value is compared. */
+    pattern: string;
+    /**
+     * Sort this key in descending order.
+     * @default false
+     */
+    descending?: boolean;
+}
+
+/**
  * One track row of a library list: the shared track fields plus `index`.
  */
 export interface LibraryTrackPartial {
@@ -1268,6 +1340,24 @@ export interface LibraryTrackPartial {
     rating?: number;
     /** Row number; the list the row is in says what it counts. */
     index?: number;
+}
+
+/**
+ * A folder in the current library tree, optionally including its subfolders.
+ */
+export interface LibraryListDirectory {
+    /** Root `id` from `library.getRoots`, matched case-insensitively. */
+    rootId: string;
+    /**
+     * Exact `pathId` from `library.browseTree`, with folders separated by `/`. Empty selects the root.
+     * @default ""
+     */
+    pathId?: string;
+    /**
+     * Append tracks from all subfolders in no fixed folder order. By default, a folder with no tracks of its own yields an empty list.
+     * @default false
+     */
+    recursiveFiles?: boolean;
 }
 
 /**
@@ -1503,6 +1593,8 @@ export interface BrowseInfoEntry {
     fields: Record<string, string>;
     /** Length in seconds, used until foobar2000 reads the file's own length. */
     duration?: number;
+    /** `http://` or `https://` URL of the front cover, used when foobar2000 finds no other picture for the track. The host downloads it each time the picture is read, for foobar2000's own views and its Windows media controls as well as for `artwork.*` methods and `fb2k://artwork/` URLs. The response has to be a JPEG, PNG, GIF, WebP or BMP image of at most 20 MB. A local network address is fetched only when local network access is enabled in Advanced Settings. Any other kind of URL fails the call with `INVALID_PARAMS` before any track changes. */
+    artworkUrl?: string;
 }
 
 /**
@@ -1902,14 +1994,32 @@ export interface ThumbnailButton {
     dismissOnClick?: boolean;
 }
 
+/**
+ * A page of a list created by the calling document. The host uses cached track information only.
+ */
+export interface TitleformatListPage {
+    /** List ID returned by `library.createList`. A released list or one owned by another document fails with `NOT_FOUND` and `details.param` set to `listId`. */
+    listId: string;
+    /**
+     * Number of tracks to skip. Starting at or past the end returns an empty page.
+     * @default 0
+     */
+    offset?: number;
+    /**
+     * Maximum number of rows to return. Zero returns an empty page.
+     * @default 100
+     */
+    limit?: number;
+}
+
 export interface EvalBatchRow {
-    /** The path of this row. */
+    /** The input path, or the stored path with a `|subsong:N` suffix for nonzero subsongs in a list. */
     path: string;
     /** Whether this row evaluated. */
     success: boolean;
     /** Formatted text; present when `success` is `true`. */
     result?: string;
-    /** Same meaning as in `titleformat.eval`; present when `success` is `true`. */
+    /** Present on success. As in `titleformat.eval` for paths. For lists, `false` when cached information is missing or incomplete. */
     infoAvailable?: boolean;
     /** Why this row failed; present when `success` is `false`. */
     error?: string;
@@ -1923,11 +2033,11 @@ export interface EvalFieldsNamed {
 }
 
 export interface EvalFieldsBatchRow {
-    /** The path of this row. */
+    /** The input path, or the stored path with a `|subsong:N` suffix for nonzero subsongs in a list. */
     path: string;
     /** Whether this row evaluated. */
     success: boolean;
-    /** Same meaning as in `titleformat.evalFields`; present when `success` is `true`. */
+    /** Present on success. As in `titleformat.evalFields` for paths. For lists, `false` when cached information is missing or incomplete. */
     infoAvailable?: boolean;
     /** Why this row failed; present when `success` is `false`. */
     error?: string;
@@ -1976,6 +2086,8 @@ export interface TrayMenuItem {
     id?: string;
     /** Display text. */
     label?: string;
+    /** Shortcut hint to the right of the label on a normal WebView menu row, including checkable rows and submenu parents. The text does not register a key binding. Native tray menus, separators and rich controls ignore it. */
+    shortcut?: string;
     /**
      * Row kind. `checkbox` is an older spelling of a checkable `normal` row; a checkmark is otherwise driven by `checked`.
      * @default "normal"
@@ -1993,15 +2105,17 @@ export interface TrayMenuItem {
     visible?: boolean;
     /** Checkmark state. Giving the key, `false` included, makes the row checkable: the `webview` backend maps it to `menuitemcheckbox` and `getMenuItems` reports the key back. Omitted, the row is not checkable. */
     checked?: boolean;
+    /** Keep the WebView tray menu and its open submenus visible after each activation. The action still runs each time. Defaults to `false`. Only valid on a `normal` leaf, including one with `checked`. Any other placement fails the call with `INVALID_PARAMS`. Native menus ignore this field. */
+    keepOpen?: boolean;
     /** Reserved; neither backend draws it. Use `iconSvg` for a row icon. */
     icon?: string;
     /** Icon drawn before the label by the `webview` backend. When any row of a menu level has a renderable icon, every `normal` and `submenu` row of that level reserves the icon column. */
     iconSvg?: TrayIconSvg;
-    /** `nowplaying` album art: a `data:` URL, an `http(s)://` URL, or raw Base64 JPEG. With `config.autoNowPlaying` an empty value is filled from the playing track's front art (`webview` only). */
+    /** Cover for a `nowplaying` row in a WebView menu. Accepts an image data URL, an HTTP or HTTPS URL, or a Base64-encoded JPEG. Leave empty with `config.autoNowPlaying` enabled to use the current track's front cover from the in-memory cache. A placeholder appears while loading or if no cover is available. */
     cover?: string;
-    /** `nowplaying` first line, usually the track title; falls back to `label`. */
+    /** First line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current track title. Falls back to `label` when no title is available. */
     title?: string;
-    /** `nowplaying` second line, usually artist or album. */
+    /** Second line of a `nowplaying` row. Leave empty with `config.autoNowPlaying` enabled to show the current artist when available. */
     subtitle?: string;
     /** Current value: stars `0` to `max` for `rating`, a value within `min` to `max` for `slider` (clamped), the selected index for `segmented`. Reported back only for those kinds. */
     value?: number;
@@ -2019,13 +2133,13 @@ export interface TrayMenuItem {
     submenu?: TrayMenuItem[];
     /** A playback command the plugin runs natively when the row is picked, so it keeps working while the page is suspended. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only, and not together with `playbackOrder`; any other placement fails the whole call. */
     playbackAction?: "play-pause" | "previous" | "next" | "stop" | "toggle-mute" | "volume-up" | "volume-down";
-    /** A playback order the plugin activates natively when the row is picked. When the menu opens the plugin checks the row whose order is active, overriding `checked`. Such a row does not fire `tray:menuItemClicked`. Allowed on a `normal` leaf only; any other placement fails the whole call. */
+    /** Select this playback order natively without firing `tray:menuItemClicked`. The active order overrides `checked` when the menu opens. WebView menus keep the check marks in sync while open. A third-party order leaves all built-in orders unchecked. Only valid on a `normal` leaf. Any other placement fails the whole call. */
     playbackOrder?: "default" | "repeat-playlist" | "repeat-track" | "random" | "shuffle-tracks" | "shuffle-albums" | "shuffle-folders";
-    /** Host state the row follows; `states` gives its appearance per state. The plugin reads the state each time the menu opens, so the row is current even while the page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. */
+    /** Choose the state that determines the row's appearance in `states`. The host reads it when the menu opens and updates WebView menus while open, even when the main page is suspended. Allowed on `normal`, `checkbox` and `submenu` rows. */
     hostState?: "playback" | "mute" | "playbackOrder";
-    /** Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute. A key outside the state set, or `states` without `hostState`, fails the whole call. */
+    /** Appearance per state of `hostState`: `playing`, `paused` and `stopped` for `playback`; `muted` and `unmuted` for `mute`; the order names of `playbackOrder` for `playbackOrder`. A state without an entry, or a third-party playback order, keeps the row's own `label` and `iconSvg`. The `webview` backend also writes the current state name to the row's `data-state` attribute and removes it for third-party orders. A key outside the state set, or `states` without `hostState`, fails the whole call. */
     states?: Record<string, TrayStateLook>;
-    /** `'volume'` binds a `slider` to the playback volume: the plugin fills `value` when the menu opens and sets the volume natively on every change, without `tray:menuItemClicked`. The range is `0` to `100`; `min` and `max` must be omitted or equal to those. The row is disabled while the output device uses its own volume control. */
+    /** Bind a `slider` to playback volume. The host fills `value` when the menu opens and keeps WebView sliders in sync except during a drag. Releasing the slider applies its final position. Adjustments set the volume directly without firing `tray:menuItemClicked`. Omit `min` and `max` or set them to `0` and `100`. The slider is disabled while the output device controls the volume or `enabled` is `false`. */
     bind?: "volume";
     /** How a bound volume slider maps its position `p` (0 to 100) to decibels; position `0` is always muted (−100 dB). `linear` (the default): 20·log10(p / 100), the scale of `playback.setVolume`. `db`: p − 100. `perceptual`: 50·log10(0.0099·p + 0.01). Giving it without `bind` fails the whole call. */
     volumeScale?: "linear" | "db" | "perceptual";
@@ -2043,8 +2157,12 @@ export interface TrayMenuConfig {
     customPosition?: "top" | "playback" | "bottom";
     /** Menu backend: the Win32 menu, or the self-drawn WebView2 overlay that renders the rich row kinds and the styling options below. */
     render?: "native" | "webview";
-    /** Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing track when the menu opens; a value given by the caller always wins. Art is downscaled to 64 px and omitted above 256 KiB; `cover` filling is `webview` only. */
+    /** Fill empty `title`, `subtitle` and `cover` fields on `nowplaying` rows from the current track. WebView menus keep these fields in sync while open and clear them when playback stops. Nonempty values stay fixed. Native menus fill only the text when they open. Off by default. */
     autoNowPlaying?: boolean;
+    /** Longest edge in physical pixels for covers supplied by `autoNowPlaying` in the WebView menu. Initially 64. Omit to keep the current size. Smaller images are never enlarged. */
+    nowPlayingCoverSize?: number;
+    /** Preferred side for all `webview` submenus. Each submenu opens on the other side if it does not fit. Initially `auto` lets the host choose. Omit to keep the current setting. Native menus ignore this option. */
+    submenuSide?: "auto" | "left" | "right";
     /** Stylesheet injected into the `webview` menu on every opening, on top of the built-in styles; target the menu's stable class names (`.fb-menu`, `.fb-item`, `.fb-sep`, ...). */
     css?: string;
     /** `true` disables the built-in styles so only `css` and the protected structural layer apply (`webview` only). */

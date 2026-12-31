@@ -2,6 +2,7 @@ import { bridge } from '../Bridge.js';
 import { subscribe } from '../subscribe.js';
 import { call } from '../call.js';
 import { decodePcm, type DecodePcmOptions } from '../pcm/decodePcm.js';
+import { createSplice, getSplice, type Splice, type SpliceOptions } from '../pcm/splice.js';
 import type { PcmBuffer } from '../pcm/PcmBuffer.js';
 import { subscribeStream, type PcmStream, type PcmStreamOptions } from '../pcm/PcmStream.js';
 import type {
@@ -472,6 +473,9 @@ export const audio = {
      * Decode a track, or a range of it, into float32 PCM and resolve with a
      * {@link PcmBuffer} that reads the samples in place.
      *
+     * Specify a finite `end` for a network stream of unknown duration. If the
+     * stream ends early, the buffer contains the frames decoded so far.
+     *
      * The samples live in read-only shared memory: writing through
      * `getChannelView()` crashes the renderer process, so copy them with
      * `toAudioBuffer()` when you need to change them, and call `release()` when
@@ -481,7 +485,9 @@ export const audio = {
      * Rejects with `PcmDecodeError` carrying the host's `code` when the host
      * refuses the request (`INVALID_PARAMS` also covers a range too large for
      * one buffer: 256 MiB in 64-bit foobar2000, 64 MiB in 32-bit) or the task
-     * fails later; `NOT_SUPPORTED` outside a WebView2 host. `opts.signal` and
+     * fails later. Outside a WebView2 host, the code is `NOT_SUPPORTED`.
+     * For failures opening or reading the source, `reason` identifies the
+     * cause when the host can determine it. `opts.signal` and
      * `opts.timeoutMs` (default 120 s, `0` waits forever) cancel the host task
      * and reject, with an `AbortError` `DOMException` and code `TIMEOUT`
      * respectively.
@@ -507,6 +513,21 @@ export const audio = {
      */
     cancelDecodePcm: (taskId: string) =>
         call('audio.cancelDecodePcm', { taskId }),
+
+    /**
+     * Schedule a rendered stereo transition to the next track. Both tracks
+     * must be local and match the buffer's sample rate. Submit early and
+     * wait for `splice.finished` before scheduling another transition.
+     * @experimental
+     */
+    createSplice: (buffer: AudioBuffer, options: SpliceOptions): Promise<Splice> => createSplice(buffer, options),
+
+    /**
+     * Resume observing a transition after a same-origin reload in this window.
+     * Resolves to `null` when no transition is pending or playing.
+     * @experimental
+     */
+    getSplice: (): Promise<Splice | null> => getSplice(),
 
     /**
      * Shared-buffer support of this page and the state of the decode queue, for tests and diagnostics.

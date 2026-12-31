@@ -339,8 +339,9 @@ if (res.success) console.log(res.enabled ? '本曲结束后停止' : '继续播�
 - 它跟随 `playback:timeHighRes`、`playback:seeked`、`playback:stateChanged` 与 `playback:trackChanged` 事件，并在创建时、页面重新可见时和调用 `resync()` 时读取 `playback.getState` 与 `playback.getPosition`。`ready` 在首次读取完成后兑现，不会被拒绝。
 - `resync()` 默认忽略读取失败。若必须等待新快照方可恢复播放，可使用 `resync({ rejectOnFailure: true })`：两次调用均成功后才应用读数。宿主失败将以保留 `code` 的 `ApiCallError` 拒绝，bridge 通信异常亦会拒绝。当存在并发读取导致无法取得完整新快照时，严格请求可能被拒绝，在恢复媒体播放前须妥善处理该失败。
 - `position(at?)` 返回指定时间戳的估算位置（单位秒）；`at` 基于 `performance.now()` 刻度，省略时取当前时间。已知时长时不超出 `duration`。`state` 为 `paused` 时位置保持静态，为 `stopped` 时固定为 `0`。
+- 播放期间，若宿主连续报告同一位置，且这些读数的 `hostTime` 跨度达到 300 毫秒，只读属性 `stalled` 变为 `true`。此时 `state` 仍为 `playing`，`position()` 保持在宿主报告的位置。[`MediaElementFollower`](./media.md#跟随播放) 会让画面停在当前帧，位置变化后自动继续播放。
 - 当推送值与估算值偏差较小时，时钟只将估算值向推送值修正偏差的四分之一，避免宿主采样抖动引发渲染跳变。当偏差超过 `resyncThresholdSeconds`（默认 0.25 秒）时，立即对齐为最新推送值。寻轨跳转生效后到达的滞后推送将被自动忽略。
-- `onChange(listener)` 监听位置发生不连续跳变的事件：初次就绪时触发 `start`，其余触发原因包含 `seek`、`state`、`track`，以及偏差校正或 `resync()` 主动同步。跟随播放的静音伴随视频可在这些关键时刻执行精准对齐，其余时间仅调整播放速率。
+- `onChange(listener)` 监听位置发生不连续跳变的事件：初次就绪时触发 `start`，其余触发原因包含 `seek`、`state`、`track`，以及偏差校正或 `resync()` 主动同步。仅 `stalled` 的值发生变化时不会触发此回调。
 - 延迟超过 `maxDeliveryDelayMs`（默认 1000 毫秒）的过期推送、或因系统时钟调整导致的异常时间戳推送均被自动忽略。若宿主未提供 `hostTime`，将以事件到达时刻作为采样基准，估算值将比实际音频输出滞后一个投递延迟。
 - 实例不再使用时，调用 `dispose()` 释放资源。
 

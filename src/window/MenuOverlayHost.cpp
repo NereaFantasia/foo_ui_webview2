@@ -11,6 +11,8 @@
 #include "window/MenuOverlayPage.inl"
 #include "window/WindowChromeTrace.h"
 #include <sstream>
+#include <string_view>
+#include <utility>
 
 // ============================================
 // Self-drawn menu overlay host (renderer + submenu + keyboard nav).
@@ -171,6 +173,7 @@ std::string MenuOverlayHost::Show(const json& items, int screenX, int screenY,
     // 旧菜单的 dismiss 已在上面的 ForceHideImmediate 里按旧 caller 发出，这里才换成新的。
     caller_ = caller;
     windowModel_ = opts.windowModel;  // 窗口几何模型（与 ownerMode_ 正交）
+    currentSubmenuSide_ = opts.submenuSide;
     overlayModel_ = opts.overlayModel;  // DOM 输入模型（与 windowModel_ / ownerMode_ 正交）
     currentCss_ = opts.css;            // 前端样式接管（S-CSS）：本次 show 的前端 CSS（每次 show 覆盖即复位）
     currentCssReplace_ = opts.cssReplace;  // replace 模式开关（默认 false = override 叠加）
@@ -193,13 +196,7 @@ std::string MenuOverlayHost::Show(const json& items, int screenX, int screenY,
 
     currentItems_ = json::array();
     currentZones_ = json::array();
-    // Assign an opaque single-use token per actionable node and (re)build the
-    // token table BEFORE the renderer pulls state. currentItems_/currentZones_
-    // are mutated in place: each node gains a `_token`, internal `_origin` /
-    // `_builtinAction` are stripped. select / valueChanged resolve only through
-    // this table. The generator checks the GUID HRESULT; the table retries on
-    // collision. If a unique token cannot be assigned, the build fails
-    // transactionally and we abort the Show — never expose a partial token set.
+    // 先建表再允许页面拉取。任何一项无法分配唯一令牌时都放弃整份菜单
     auto guidGen = []() -> std::optional<std::string> {
         GUID guid{};
         if (FAILED(CoCreateGuid(&guid))) return std::nullopt;
@@ -347,7 +344,13 @@ std::string MenuOverlayHost::Show(const json& items, int screenX, int screenY,
                     currentMenuId_.c_str(), (int)currentItems_.size(),
                     windowModel_ == MenuWindowModel::ContentSized ? "content" : "fullscreen",
                     anchorClientX_, anchorClientY_);
-    return currentMenuId_;
+    return shownMenuId;
+}
+
+void MenuOverlayHost::DismissOwner(const std::string& reason) {
+    if (auto sink = std::exchange(dismissSink_, nullptr)) {
+        try { sink(reason); } catch (...) {}
+    }
 }
 
 void MenuOverlayHost::Hide(const std::string& reason) {
@@ -385,16 +388,21 @@ void MenuOverlayHost::Hide(const std::string& reason) {
     const bool windowOk = overlayHwnd_ && IsWindow(overlayHwnd_);
     const auto closePolicy = menu_overlay_geometry::ResolveRootClosePolicy(
         reason, windowOk, currentCloseAnimationMs_);
+    // 隐藏子窗可能同步触发失焦回调，先拒绝后续输入和保活
+    closing_ = true;
+    const auto closingMenuId = currentMenuId_;
+    DismissOwner(reason);
+    if (!ValidateMenuId(closingMenuId)) return;
     if (closePolicy.hideSubmenuImmediately) {
         HideSubmenuWindow(closePolicy.restoreRootFocus, closePolicy.notifyRootRenderer,
                           closePolicy.clearSubmenuStateImmediately);
+        if (!ValidateMenuId(closingMenuId)) return;
     }
 
     if (closePolicy.animateRoot) {
         // 进入 Closing：visible_ 仍 true；发内部事件 menu:__hide 通知渲染器播退场；ArmCloseTimer
-        // 延迟到 close-timer 收尾。此刻【不】SW_HIDE、【不】分发 dismiss（留到 FinalizeHide）。
+        // 延迟到 close-timer 收尾。此刻不执行 SW_HIDE
         // 注意：select 的 selectSink_ 已在 OnSelect 里先于 Hide("select") 派发（动作不被动画延迟）。
-        closing_ = true;
         pendingCloseReason_ = reason;
         if (overlay_ && overlay_->IsWebViewReady() && overlay_->GetBridge()) {
             overlay_->GetBridge()->EmitEvent("menu:__hide", { {"menuId", currentMenuId_} });  // 内部事件（overlay 私有 bridge→渲染器）；:__ 前缀=codegen 不进公共 events.ts
@@ -427,6 +435,12 @@ void MenuOverlayHost::FinalizeHide(const std::string& reason) {
     // 外层继续时误判为非 owner 而泄漏 menu:dismiss。先置 visible_=false 且 closing_=false 让重入早退。
     visible_ = false;
     closing_ = false;
+    DismissOwner(reason);
+    // 立即关闭和替换不播动画，池化的根页仍须停止本次菜单的保活
+    if (ownerMode_ && pendingCloseReason_.empty() &&
+        overlay_ && overlay_->IsWebViewReady() && overlay_->GetBridge()) {
+        overlay_->GetBridge()->EmitEvent("menu:__hide", {{"menuId", currentMenuId_}, {"immediate", true}});
+    }
     // 在隐藏任何菜单面之前采样前台归属：SW_HIDE 会让系统自行转移前台，之后就无从
     // 判断"关闭时前台是否还在菜单面上"。
     const HWND fgAtClose = GetForegroundWindow();
@@ -442,18 +456,15 @@ void MenuOverlayHost::FinalizeHide(const std::string& reason) {
     currentItems_ = json::array();
     currentZones_ = json::array();
     overlayModel_ = MenuOverlayModel::LegacyItems;
-    tokenTable_.Clear();             // opaque tokens are single-use per show; invalidate now
+    tokenTable_.Clear();
     currentCss_.clear();              // 前端样式接管（S-CSS）：本次 show 结束复位，防泄漏到下次
     currentCssReplace_ = false;
 
-    // owner-mode：dismiss 改走 sink（tray 默认无 sink = 原生菜单关闭不发事件），
-    // 不发公共 menu:dismiss；menu.* 普通模式把 menu:dismiss 发给本次菜单的 caller。
+    // 只有公共菜单向本次调用方发送 menu:dismiss
     // sink 与 caller 的生命周期：本次 show 结束即释放（避免泄漏到下次 menu.show）。
     const bool wasOwnerMode = ownerMode_;
-    DismissSink dismissSink = dismissSink_;
     const MenuCaller caller = caller_;
     selectSink_ = nullptr;
-    dismissSink_ = nullptr;
     valueSink_ = nullptr;
     ownerMode_ = false;
     caller_ = {};
@@ -484,11 +495,7 @@ void MenuOverlayHost::FinalizeHide(const std::string& reason) {
         CollapseWebViewSurface(overlay_.get(), overlayHwnd_);
     }
 
-    if (wasOwnerMode) {
-        if (dismissSink) {
-            try { dismissSink(reason); } catch (...) {}
-        }
-    } else {
+    if (!wasOwnerMode) {
         api::menu::DismissPayload payload;
         payload.menuId = closedId;
         payload.reason = reason;
@@ -501,8 +508,7 @@ void MenuOverlayHost::FinalizeHide(const std::string& reason) {
 void MenuOverlayHost::ForceHideImmediate() {
     // Show 取消挂起关闭复用：绕过 animate 判定，直接同步收尾。退场期 visible_&&closing_ 时，
     // 新 Hide("replaced") 会被 if(closing_) return 挡掉，故 Show 不能依赖 Hide("replaced")。
-    // 用 "replaced" 收尾（与历史 Show 调 Hide("replaced") 行为一致；tray owner-mode 无 dismiss sink，
-    // reason 仅记录用；menu.show 因 closeAnimationMs=0 永不进 Closing，此处恒等于历史立即替换路径）。
+    // 替换时直接收尾，释放旧菜单的订阅
     if (!visible_ && !closing_) {
         return;
     }
@@ -510,35 +516,29 @@ void MenuOverlayHost::ForceHideImmediate() {
 }
 
 void MenuOverlayHost::OnSelect(const std::string& token) {
-    // Reject during the exit animation (closing_): visible_ is still true then,
-    // and the token set is not cleared until final teardown, so without this a
-    // rapid repeat click could re-run the same action.
     if (!visible_ || closing_) {
         return;
     }
-    auto action = tokenTable_.ResolveSelect(token);
-    if (!action.has_value()) {
-        return;   // unknown / expired token, disabled item, submenu parent, or value control
-    }
-    // First accepted select wins: invalidate the whole token set NOW so a
-    // re-entrant / rapid second select resolves to nothing.
-    tokenTable_.Clear();
+    const auto selection = tokenTable_.AcceptSelect(token);
+    if (!selection) return;
+
+    // 动作可能同步关闭或替换菜单，回调与事件接收方都取自本次菜单
     const std::string menuId = currentMenuId_;
-    if (ownerMode_) {
-        // owner-mode：选中改走 sink（→ tray:menuItemClicked），按可信 origin 路由
-        if (selectSink_) {
-            try { selectSink_(*action); } catch (...) {}
+    const bool owner = ownerMode_;
+    if (owner) {
+        if (const auto sink = selectSink_) {
+            try { sink(selection->action); } catch (...) {}
         }
     } else {
-        // 公共 menu.show：仅发索引里的 publicId（永不回 token），发回打开菜单的页面
+        const auto caller = caller_;
         api::menu::SelectPayload payload;
         payload.menuId = menuId;
-        payload.itemId = action->publicId;
-        api::emit::ToCaller<api::menu::events::Select>(caller_.windowId, caller_.hwnd, payload);
+        payload.itemId = selection->action.publicId;
+        api::emit::ToCaller<api::menu::events::Select>(caller.windowId, caller.hwnd, payload);
     }
     console::printf("[MenuOverlayHost] Select id=%s item=%s owner=%d",
-                    menuId.c_str(), action->publicId.c_str(), (int)ownerMode_);
-    Hide("select");
+                    menuId.c_str(), selection->action.publicId.c_str(), (int)owner);
+    if (!selection->keepOpen && ValidateMenuId(menuId) && !closing_) Hide("select");
 }
 
 void MenuOverlayHost::OnValueChanged(const std::string& token, int value) {
@@ -554,8 +554,8 @@ void MenuOverlayHost::OnValueChanged(const std::string& token, int value) {
     }
     const std::string& publicId = action->publicId;
     if (ownerMode_) {
-        if (valueSink_) {
-            try { valueSink_(*action, value); } catch (...) {}
+        if (const auto sink = valueSink_) {
+            try { sink(*action, value); } catch (...) {}
         }
     } else {
         // 公共 menu.show：与 menu:select 同口径，仅发索引里的 publicId（永不回 token）。
@@ -607,7 +607,7 @@ bool MenuOverlayHost::OnContentMeasured(const menu_overlay_geometry::MeasureRepo
         *placement,
         menu_overlay_geometry::Rect{full.left, full.top,
                                     full.right - full.left, full.bottom - full.top},
-        currentAnchorPolicy_, currentDropAlignLeft_);
+        currentAnchorPolicy_, currentDropAlignLeft_, currentSubmenuSide_);
     placement->subOnLeft = anchored.subOnLeft;
     const int x = anchored.origin.x;
     const int y = anchored.origin.y;
@@ -632,6 +632,7 @@ bool MenuOverlayHost::OnContentMeasured(const menu_overlay_geometry::MeasureRepo
         overlay_->GetBridge()->EmitEvent("menu:__placed", {
             {"menuId", currentMenuId_},
             {"first", true},
+            {"keepAlive", ownerMode_ && tokenTable_.HasKeepOpen()},
             {"geometry", BuildRootGeometryJson(*placement)}
         });  // overlay-private bridge event; not part of public SDK events
     }
@@ -715,7 +716,8 @@ bool MenuOverlayHost::OnSubmenuPanelChanged(
     return true;
 }
 
-bool MenuOverlayHost::OnSubmenuSurfaceReady(HWND caller, const std::string& parentToken) {
+bool MenuOverlayHost::OnSubmenuSurfaceReady(HWND caller, const std::string& parentToken,
+                                            std::uint64_t panelSequence) {
     // 握手取证：逐条件展开，锁死 ready 回执被拒的确切原因。
     {
         std::ostringstream oss;
@@ -733,14 +735,15 @@ bool MenuOverlayHost::OnSubmenuSurfaceReady(HWND caller, const std::string& pare
     if (caller != submenuHwnd_ || !visible_ || closing_ || !openSubmenuVirtualRect_.has_value() ||
         !WindowManager::GetInstance().CanReturnFocus(focusReturn_) ||
         parentToken.empty() || parentToken != openSubmenuParentToken_ ||
-        !pendingSubmenuPanelSequence_.has_value()) {
+        pendingSubmenuPanelSequence_ != panelSequence) {
         return false;
     }
     if (!ShowSubmenuWindow(*openSubmenuVirtualRect_, openSubmenuParentToken_)) {
         WindowChromeTrace::EmitAuxiliaryLine("[MenuOverlayHost] SubReady rejected: ShowSubmenuWindow failed");
         return false;
     }
-    lastSubmenuPanelSequence_ = *pendingSubmenuPanelSequence_;
+    if (pendingSubmenuPanelSequence_ != panelSequence || parentToken != openSubmenuParentToken_) return false;
+    lastSubmenuPanelSequence_ = panelSequence;
     pendingSubmenuPanelSequence_.reset();
     if (overlay_ && overlay_->IsWebViewReady() && overlay_->GetBridge()) {
         overlay_->GetBridge()->EmitEvent("menu:__submenuOpened", {{"menuId", currentMenuId_}});
@@ -751,13 +754,14 @@ bool MenuOverlayHost::OnSubmenuSurfaceReady(HWND caller, const std::string& pare
 json MenuOverlayHost::GetMenuStateJson(HWND caller) const {
     const bool isSubmenuSurface = caller && caller == submenuHwnd_;
     json st = {
-        {"visible", visible_},
+        {"visible", visible_ && !closing_},
         {"menuId", currentMenuId_},
         {"anchorX", anchorClientX_},
         {"anchorY", anchorClientY_},
         // 窗口几何模型：渲染器据此分支（contentSized = 去 #block + placeRoot 退化 + 测量回报）。
         {"windowModel", isSubmenuSurface ? "submenu" :
             (windowModel_ == MenuWindowModel::ContentSized ? "contentSized" : "fullscreen")},
+        {"submenuSide", currentSubmenuSide_},
         {"surface", isSubmenuSurface ? "submenu" : "root"},
         // Overlay DOM 输入模型（显式，禁止由 windowModel 猜测）。
         {"overlayModel", overlayModel_ == MenuOverlayModel::TrayZones ? "trayZones" : "legacyItems"},
@@ -780,6 +784,7 @@ json MenuOverlayHost::GetMenuStateJson(HWND caller) const {
         st["zones"] = json::array();
         st["items"] = FindSubmenuItems(openSubmenuParentToken_).value_or(json::array());
         st["parentToken"] = openSubmenuParentToken_;
+        st["panelSequence"] = pendingSubmenuPanelSequence_.value_or(lastSubmenuPanelSequence_);
         if (openSubmenuVirtualRect_.has_value()) {
             st["geometry"] = {
                 {"viewportW", openSubmenuVirtualRect_->w},
@@ -886,6 +891,11 @@ void MenuOverlayHost::Shutdown() {
     KillCloseTimer();
     visible_ = false;
     closing_ = false;
+    DismissOwner("shutdown");
+    selectSink_ = nullptr;
+    valueSink_ = nullptr;
+    ownerMode_ = false;
+    caller_ = {};
     measureGate_.Cancel();
     placedGeometry_.reset();
     contentVirtualOrigin_ = POINT{};
@@ -1071,6 +1081,13 @@ void MenuOverlayHost::HideSubmenuWindow(bool restoreRootFocus, bool notifyRoot, 
         WindowChromeTrace::EmitAuxiliaryLine(oss.str());
     }
     if (clearState) {
+        if (ownerMode_ && !openSubmenuParentToken_.empty() && submenuOverlay_ &&
+            submenuOverlay_->IsWebViewReady() && submenuOverlay_->GetBridge()) {
+            submenuOverlay_->GetBridge()->EmitEvent("menu:__hide", {
+                {"menuId", currentMenuId_}, {"immediate", true}, {"parentToken", openSubmenuParentToken_},
+                {"panelSequence", pendingSubmenuPanelSequence_.value_or(lastSubmenuPanelSequence_)}
+            });
+        }
         openSubmenuVirtualRect_.reset();
         openSubmenuParentToken_.clear();
         pendingSubmenuPanelSequence_.reset();
@@ -1225,12 +1242,78 @@ std::optional<json> MenuOverlayHost::FindSubmenuItems(const std::string& parentT
     return findInItems(currentItems_);
 }
 
-void MenuOverlayHost::ArmWatchdog() {
-    if (overlayHwnd_ && IsWindow(overlayHwnd_)) {
-        KillWatchdog();
-        watchdogTimerId_ = ++nextTimerId_;
-        if (!SetTimer(overlayHwnd_, watchdogTimerId_, kWatchdogTimeoutMs, &MenuOverlayHost::WatchdogTimerProc)) watchdogTimerId_ = 0;
+void MenuOverlayHost::ApplyTrayUpdates(const std::string& menuId,
+                                       const std::unordered_map<std::string, json>& updates) {
+    if (!IsActiveTrayMenu(menuId) || updates.empty() || tokenTable_.Empty()) return;
+    json rows = json::array(), childRows = json::array();
+    const std::string parent = openSubmenuParentToken_;
+    const auto sequence = pendingSubmenuPanelSequence_.value_or(lastSubmenuPanelSequence_);
+    const auto visit = [&](auto&& self, json& items, bool inChild) -> void {
+        for (auto& item : items) {
+            const auto token = item.value("_token", std::string());
+            if (token.empty()) continue;
+            if (const auto it = updates.find(token); it != updates.end()) {
+                // 只同步显示字段，令牌、动作、子树和关闭策略始终以建表时为准
+                json row = {{"token", token}};
+                bool changed = false;
+                for (const auto* key : {"label", "state", "iconSvg", "checked", "value", "enabled",
+                                        "title", "subtitle", "cover"}) {
+                    if (!it->second.contains(key)) continue;
+                    auto value = it->second.at(key);
+                    if (std::string_view(key) == "enabled") {
+                        const auto enabled = tokenTable_.SetVolumeBlocked(token, !value.get<bool>());
+                        if (!enabled) continue;
+                        value = *enabled;
+                    }
+                    row[key] = value;
+                    if (value.is_null()) {
+                        if (item.erase(key)) changed = true;
+                    } else if (!item.contains(key) || item.at(key) != value) {
+                        item[key] = std::move(value);
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    if (inChild) childRows.push_back(row);
+                    rows.push_back(std::move(row));
+                }
+            }
+            if (item.contains("submenu")) self(self, item["submenu"], inChild || token == parent);
+        }
+    };
+    visit(visit, currentItems_, false);
+    for (auto& zone : currentZones_) visit(visit, zone["items"], false);
+    if (!rows.empty() && overlay_ && overlay_->IsWebViewReady() && overlay_->GetBridge()) {
+        overlay_->GetBridge()->EmitEvent("menu:__placed", {
+            {"menuId", menuId}, {"first", false}, {"rows", std::move(rows)}
+        });
     }
+    if (!childRows.empty() && IsActiveTrayMenu(menuId) && parent == openSubmenuParentToken_ &&
+        sequence == pendingSubmenuPanelSequence_.value_or(lastSubmenuPanelSequence_) &&
+        submenuOverlay_ && submenuOverlay_->IsWebViewReady() && submenuOverlay_->GetBridge()) {
+        submenuOverlay_->GetBridge()->EmitEvent("menu:__placed", {
+            {"menuId", menuId}, {"first", false}, {"rows", std::move(childRows)},
+            {"parentToken", parent}, {"panelSequence", sequence}
+        });
+    }
+}
+
+bool MenuOverlayHost::OnKeepAlive(HWND caller, const std::string& menuId) {
+    if (!IsRootOverlayCaller(caller) || !ValidateMenuId(menuId) || closing_ ||
+        !ownerMode_ || !placedGeometry_ || !tokenTable_.HasKeepOpen()) {
+        return false;
+    }
+    return ArmWatchdog();
+}
+
+bool MenuOverlayHost::ArmWatchdog() {
+    if (!overlayHwnd_ || !IsWindow(overlayHwnd_)) return false;
+    // 新计时器创建失败时保留旧计时器，仍能超时关闭菜单
+    const auto next = ++nextTimerId_;
+    if (!SetTimer(overlayHwnd_, next, kWatchdogTimeoutMs, &MenuOverlayHost::WatchdogTimerProc)) return false;
+    KillWatchdog();
+    watchdogTimerId_ = next;
+    return true;
 }
 
 void MenuOverlayHost::KillWatchdog() {

@@ -33,6 +33,7 @@ interface LibraryTrackChild {
     path?: string;
     absolutePath?: string;
     album?: string;
+    genre?: string;
     handle?: string;
     subsong?: number;
 }
@@ -417,6 +418,27 @@ export class FbLibraryTree extends FbBaseElement {
         frag.appendChild(childrenDiv);
     }
 
+    /**
+     * Tracks that have `genre` as one of their genre values.
+     *
+     * The query only narrows the candidates; each row's own `genre` decides. In
+     * foobar2000 queries `*` and `?` are wildcards, a double quote cannot be
+     * escaped, and a lowercase letter also matches the uppercase one.
+     */
+    private async _genreTracks(genre: string, limit: number): Promise<LibraryTrackChild[]> {
+        const query = `genre IS "${genre.replace(/"/g, '?')}"`;
+        const result = (await getFb().library.search(query, limit)) as
+            | {
+                  items?: LibraryTrackChild[];
+                  tracks?: LibraryTrackChild[];
+              }
+            | null;
+        // A row joins the values of a multi-value tag with `, `.
+        return (result?.items || result?.tracks || []).filter((t) =>
+            `, ${t.genre ?? ''}, `.includes(`, ${genre}, `),
+        );
+    }
+
     private async _loadChildren(
         key: string,
         container: HTMLElement,
@@ -467,16 +489,7 @@ export class FbLibraryTree extends FbBaseElement {
                     )
                     .join('');
             } else if (view === 'genre') {
-                const result = (await fb.library.search(
-                    'genre IS "' + key.replace(/"/g, '\\"') + '"',
-                    500,
-                )) as
-                    | {
-                          items?: LibraryTrackChild[];
-                          tracks?: LibraryTrackChild[];
-                      }
-                    | null;
-                const tracks = result?.items || result?.tracks || [];
+                const tracks = await this._genreTracks(key, 500);
                 html = tracks
                     .map(
                         (t) =>
@@ -577,18 +590,7 @@ export class FbLibraryTree extends FbBaseElement {
                         .map(trackKeyOf)
                         .filter(Boolean);
                 } else if (this._view === 'genre') {
-                    const result = (await fb.library.search(
-                        'genre IS "' + key.replace(/"/g, '\\"') + '"',
-                        5000,
-                    )) as
-                        | {
-                              items?: LibraryTrackChild[];
-                              tracks?: LibraryTrackChild[];
-                          }
-                        | null;
-                    paths = (result?.items || result?.tracks || [])
-                        .map(trackKeyOf)
-                        .filter(Boolean);
+                    paths = (await this._genreTracks(key, 5000)).map(trackKeyOf).filter(Boolean);
                 } else if (this._view === 'album') {
                     const result = (await fb.library.getAlbumTracks(
                         key,

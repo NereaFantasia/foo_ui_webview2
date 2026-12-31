@@ -40,6 +40,31 @@ function guidAt(index: number): string {
     return `{00000000-0000-0000-0000-${String(index).padStart(12, '0')}}`;
 }
 
+describe('plman playlist creation', () => {
+    it('omits the name when the host should choose it and preserves explicit names', async () => {
+        const { fb, invoke } = makeFb(() => ({ success: true, index: 4 }));
+        const plman = buildPlman(fb, createInitialCache(), () => undefined);
+
+        expect(await plman.CreatePlaylist(-1)).toBe(4);
+        await plman.CreatePlaylist(0, undefined);
+        await plman.CreatePlaylist(1, '');
+        await plman.CreatePlaylist(-1, 'New Playlist');
+        expect(await plman.CreateAutoPlaylist(-1, undefined, 'ALL', '%title%', 1)).toBe(4);
+        await plman.CreateAutoPlaylist(-1, '', 'ALL');
+        await plman.CreateAutoPlaylist(-1, 'New Autoplaylist', 'ALL');
+
+        expect(invoke.mock.calls).toStrictEqual([
+            ['playlist.create', {}],
+            ['playlist.create', { position: 0 }],
+            ['playlist.create', { name: '', position: 1 }],
+            ['playlist.create', { name: 'New Playlist' }],
+            ['playlist.createAutoplaylist', { query: 'ALL', sort: '%title%', keepSorted: true }],
+            ['playlist.createAutoplaylist', { name: '', query: 'ALL', sort: '', keepSorted: false }],
+            ['playlist.createAutoplaylist', { name: 'New Autoplaylist', query: 'ALL', sort: '', keepSorted: false }],
+        ]);
+    });
+});
+
 describe('plman.AddItemToPlaybackQueue', () => {
     it('queues a subsong with its suffix and a plain file as its path', async () => {
         const { fb, invoke } = makeFb();

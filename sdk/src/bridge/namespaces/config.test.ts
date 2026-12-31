@@ -79,6 +79,36 @@ describe('config list endpoints resolve with their envelopes', () => {
     });
 
     const ZERO_GUID = '{00000000-0000-0000-0000-000000000000}';
+    it('distinguishes missing restart hints from explicit false on both advanced reads', async () => {
+        const native = makeNative();
+        const leaf = {
+            guid: ZERO_GUID, name: 'Buffer', type: 'integer',
+            needsRestart: false, needsPlaybackRestart: true,
+        };
+        native.invoke
+            .mockResolvedValueOnce({
+                success: true, count: 1,
+                entries: [{ type: 'branch', children: [{ ...leaf, value: '5' }] }],
+            })
+            .mockResolvedValueOnce({ success: true, ...leaf, value: 5 });
+        vi.stubGlobal('window', { fb2k: native });
+        const { config } = await import('./config.js');
+        const tree = await config.getAdvancedConfig();
+        const single = await config.getAdvancedConfigValue(ZERO_GUID);
+        expectSuccess(tree);
+        expectSuccess(single);
+        const branch = tree.entries[0];
+        expect(branch).not.toHaveProperty('needsRestart');
+        expect(branch).not.toHaveProperty('needsPlaybackRestart');
+        const nested = branch?.children?.[0];
+        expect(nested?.needsRestart).toBe(false);
+        expect(nested?.needsPlaybackRestart).toBe(true);
+        expect(single.needsRestart).toBe(nested?.needsRestart);
+        expect(single.needsPlaybackRestart).toBe(nested?.needsPlaybackRestart);
+        expect(nested?.value).toBe('5');
+        expect(single.value).toBe(5);
+    });
+
     const cases = [
         {
             method: 'getOutputDevices',

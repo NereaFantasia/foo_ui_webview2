@@ -177,21 +177,17 @@ json PlaylistIsAutoplaylist(IPlaylistService* svc, const json& params) {
 
 // 10. PlaylistCreateAutoplaylist
 json PlaylistCreateAutoplaylist(IPlaylistService* svc, const json& params) {
-    std::string name = params.value("name", "New Autoplaylist");
-    std::string query = params.value("query", "");
-    std::string sort = params.value("sort", "");
-    bool keepSorted = params.value("keepSorted", false);
-
-    if (query.empty())
-        return { {"success", false}, {"error", "Query string is required"} };
-
-    uint32_t flags = keepSorted ? 1 : 0;  // autoplaylist_flag_sort == 1
+    api::playlist::CreateAutoplaylistParams p;
+    std::string error;
+    if (!api::playlist::FromJson(params, p, error)) return {{"success", false}, {"error", error}};
+    const auto name = svc->resolve_new_playlist_name(p.name, "New Autoplaylist");
+    uint32_t flags = p.keepSorted ? 1 : 0;  // autoplaylist_flag_sort == 1
     size_t idx = svc->create_playlist(name, SIZE_MAX);
     if (idx == SIZE_MAX)
         return { {"success", false}, {"error", "Failed to create playlist"} };
 
     try {
-        svc->add_autoplaylist_client(idx, query.c_str(), sort.c_str(), flags);
+        svc->add_autoplaylist_client(idx, p.query.c_str(), p.sort.c_str(), flags);
     } catch (...) {
         svc->remove_playlist(idx);
         return { {"success", false}, {"error", "Failed to configure autoplaylist"} };
@@ -199,7 +195,7 @@ json PlaylistCreateAutoplaylist(IPlaylistService* svc, const json& params) {
 
     return {
         {"success", true}, {"index", idx}, {"playlist", idx},
-        {"name", name}, {"query", query}
+        {"name", name}, {"query", p.query}
     };
 }
 
@@ -638,13 +634,39 @@ TEST_F(PlaylistHandlerP5Test, CreateAutoplaylist_EmptyQuery) {
     SetUpBasic();
     auto r = reimpl_p5::PlaylistCreateAutoplaylist(&mock, {{"name", "Test"}, {"query", ""}});
     EXPECT_FALSE(r["success"].get<bool>());
-    EXPECT_EQ(r["error"], "Query string is required");
+    EXPECT_EQ(r["error"], "query is required");
+    EXPECT_EQ(mock.createPlaylistCallCount, 0);
+}
+
+TEST_F(PlaylistHandlerP5Test, CreateAutoplaylist_ReportsFirstUnusedName) {
+    SetUpBasic();
+    mock.playlists.push_back({"new autoplaylist", 0, true, true});
+    mock.playlists.push_back({"New Autoplaylist (3)", 0, false, false});
+    auto r = reimpl_p5::PlaylistCreateAutoplaylist(&mock, {{"query", "ALL"}});
+    EXPECT_EQ(mock.lastCreateName, "New Autoplaylist (2)");
+    EXPECT_EQ(r["name"], mock.lastCreateName);
+
+    api::playlist::CreateManagedAutoplaylistParams managed;
+    std::string error;
+    ASSERT_TRUE(api::playlist::FromJson({{"query", "ALL"}}, managed, error)) << error;
+    EXPECT_EQ(mock.resolve_new_playlist_name(managed.name, "New Autoplaylist"), "New Autoplaylist (4)");
+}
+
+TEST_F(PlaylistHandlerP5Test, CreateAutoplaylist_PreservesExplicitNames) {
+    SetUpBasic();
+    mock.playlists.push_back({"New Autoplaylist", 0, false, false});
+    for (const auto* name : {"New Autoplaylist", ""}) {
+        auto r = reimpl_p5::PlaylistCreateAutoplaylist(&mock, {{"query", "ALL"}, {"name", name}});
+        EXPECT_EQ(mock.lastCreateName, name);
+        EXPECT_EQ(r["name"], name);
+    }
 }
 
 TEST_F(PlaylistHandlerP5Test, CreateAutoplaylist_NoKeepSorted) {
     SetUpBasic();
     auto r = reimpl_p5::PlaylistCreateAutoplaylist(&mock, {{"query", "test"}});
     EXPECT_TRUE(r["success"].get<bool>());
+    EXPECT_EQ(r["name"], "New Autoplaylist");
     EXPECT_EQ(mock.lastAddAutoFlags, 0u);
 }
 

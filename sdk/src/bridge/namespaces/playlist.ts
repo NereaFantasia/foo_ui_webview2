@@ -13,6 +13,7 @@ import type {
     PlaylistPlayTrackParams,
     PlaylistReplaceAllAndPlayParams,
     PlaylistSetAutoplaylistConfigParams,
+    PlaylistSetAutoplaylistQueryParams,
 } from '../../types/generated/params.js';
 import type { PlaylistGetLockInfoSuccess } from '../../types/generated/responses.js';
 
@@ -22,6 +23,15 @@ type PageLockOperation = Exclude<PlaylistGetLockInfoSuccess['blockedOperations']
 /** Whether a playlist order names its playlists by GUID; an empty order is sent as indices. */
 function isGuidOrder(order: readonly number[] | readonly string[]): order is readonly string[] {
     return typeof order[0] === 'string';
+}
+
+/** Omission preserves the current rules. An empty sort and a false flag are explicit changes. */
+function autoplaylistChanges(options: Pick<PlaylistSetAutoplaylistQueryParams, 'query' | 'sort' | 'keepSorted'>) {
+    return {
+        ...(options.query !== undefined ? { query: options.query } : {}),
+        ...(options.sort !== undefined ? { sort: options.sort } : {}),
+        ...(options.keepSorted !== undefined ? { keepSorted: options.keepSorted } : {}),
+    };
 }
 
 /** The `playlist.getTracks` request behind `getTracks` and `getTracksPage`. */
@@ -161,10 +171,13 @@ export const playlist = {
         call('playlist.getTrackCount', {
             ...playlistTarget(playlist),
         }),
-    /** Create an empty playlist with the given name and options. */
-    create: (name: string, options?: Omit<PlaylistCreateParams, 'name'>) =>
+    /**
+     * Create an empty playlist. Omit `name` to use the first available name
+     * in the sequence `New Playlist`, `New Playlist (2)`, `New Playlist (3)`, …
+     */
+    create: (name?: string, options?: Omit<PlaylistCreateParams, 'name'>) =>
         call('playlist.create', {
-            name,
+            ...(name !== undefined ? { name } : {}),
             ...(options && typeof options === 'object' ? options : {}),
         }),
     /** Delete a playlist. */
@@ -204,9 +217,9 @@ export const playlist = {
             paths,
         }),
     /**
-     * Start adding paths without waiting; `playlist:addComplete` with the
-     * returned `operationId` reports the outcome. Empty entries and entries
-     * over 2048 characters are counted in `invalidCount`.
+     * Append direct URLs, selected subsongs, files and folder contents before
+     * resolving with a receipt. Playlist files expand afterwards. Match the
+     * `playlist:addComplete` event by the receipt's `operationId`.
      */
     addAsync: (playlist: PlaylistRef, paths: string[]) =>
         call('playlist.addPathsAsync', {
@@ -429,12 +442,13 @@ export const playlist = {
     // === Autoplaylist ===
     /**
      * Create an autoplaylist with editable query and sorting rules.
+     * Pass `undefined` for `name` to use the same naming rule as {@link playlist.createAutoplaylist}.
      * It requires this component to remain installed. Success returns the
      * configuration, without waiting for track rebuilding or disk persistence.
      */
-    createManagedAutoplaylist: (name: string, query: string, sort?: string, keepSorted?: boolean) =>
+    createManagedAutoplaylist: (name: string | undefined, query: string, sort?: string, keepSorted?: boolean) =>
         call('playlist.createManagedAutoplaylist', {
-            name,
+            ...(name !== undefined ? { name } : {}),
             query,
             ...(sort !== undefined ? { sort } : {}),
             ...(keepSorted !== undefined ? { keepSorted } : {}),
@@ -458,9 +472,7 @@ export const playlist = {
     ) => call('playlist.setAutoplaylistConfig', {
         ...playlistTarget(playlist),
         expectedRevision: options.expectedRevision,
-        ...(options.query !== undefined ? { query: options.query } : {}),
-        ...(options.sort !== undefined ? { sort: options.sort } : {}),
-        ...(options.keepSorted !== undefined ? { keepSorted: options.keepSorted } : {}),
+        ...autoplaylistChanges(options),
     }),
     /**
      * Observe managed configuration changes from all component windows.
@@ -476,29 +488,44 @@ export const playlist = {
         }),
     /**
      * Inspect autoplaylist state and editor availability without opening UI.
-     * `unknown` means the provider has no capability probe. `source: 'sdk'`
-     * includes third-party clients; `source: 'dui'` identifies an Auto-named
-     * lock, not a UI mode. That lock's `keepSorted: false` is an unreadable
-     * setting's placeholder, not its actual value.
-     * configAvailability separately reports structured configuration support.
+     * `unknown` means the provider has no editor capability probe.
+     * Use `provider` to choose between built-in rules and managed configuration.
+     * `source: 'sdk'` includes third-party clients. `source: 'dui'` means only
+     * a lock name containing `Auto` matched. It cannot identify the UI that
+     * created the playlist. For such locks, `keepSorted: false` is a placeholder.
+     * `configAvailability` refers to the managed configuration methods.
      */
     getAutoplaylistInfo: (playlist: PlaylistRef) =>
         call('playlist.getAutoplaylistInfo', {
             ...playlistTarget(playlist),
         }),
     /**
-     * Read autoplaylist state with its `query` and `sort`. Both are read live
-     * from foobar2000's built-in query/sort client and are `null` for any other
-     * provider, a list managed by this component (use `getAutoplaylistConfig`),
-     * or a configuration that cannot be parsed; `note` says which. Test `query`
-     * before `sort`, which older hosts omit. Editor capability is available from
-     * `getAutoplaylistInfo`. The same provider-source and unreadable `keepSorted`
-     * rules apply here.
+     * Read the current built-in query and independent sort expression.
+     * Check both strings before editing. Older hosts may omit `sort`.
+     * Other providers and unreadable rules return `null` for both fields
+     * and a `note` for autoplaylists. Use `getAutoplaylistConfig` for managed
+     * rules and `getAutoplaylistInfo` for native editor availability.
      */
     getAutoplaylistQuery: (playlist: PlaylistRef) =>
         call('playlist.getAutoplaylistQuery', {
             ...playlistTarget(playlist),
         }),
+    /**
+     * Update a built-in autoplaylist using the last query and sort text.
+     * Pass both strings from `getAutoplaylistQuery`. A mismatch returns
+     * `STALE_TARGET` with the current rules in `details.current`. Supply at
+     * least one change. To sort in descending order, include `SORT DESCENDING BY`
+     * in `query` and set `sort` to an empty string. Tracks rebuild asynchronously.
+     */
+    setAutoplaylistQuery: (
+        playlist: PlaylistRef,
+        options: Omit<PlaylistSetAutoplaylistQueryParams, 'playlist' | 'playlistGuid'>,
+    ) => call('playlist.setAutoplaylistQuery', {
+        ...playlistTarget(playlist),
+        expectedQuery: options.expectedQuery,
+        expectedSort: options.expectedSort,
+        ...autoplaylistChanges(options),
+    }),
     /**
      * Request the native editor for an explicitly named autoplaylist.
      * A numeric index selects the playlist at that position when first handled
@@ -527,20 +554,21 @@ export const playlist = {
      * Create a playlist that foobar2000 fills from a library query and keeps up to date.
      * A query that foobar2000 cannot parse gives an empty playlist, and the call still succeeds.
      *
-     * @param name - Playlist name.
+     * @param name - Pass `undefined` for the first available name in the sequence
+     *   `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)`, …
      * @param query - foobar2000 query string (e.g. `artist HAS rock`).
      * @param sort - Title formatting pattern for sorting. When set, it overrides a `SORT BY`
      *   clause in `query`. For descending order, put `SORT DESCENDING BY` in `query` and omit this.
      * @param keepSorted - Whether to re-sort automatically when new items match.
      */
     createAutoplaylist: (
-        name: string,
+        name: string | undefined,
         query: string,
         sort?: string,
         keepSorted?: boolean,
     ) =>
         call('playlist.createAutoplaylist', {
-            name,
+            ...(name !== undefined ? { name } : {}),
             query,
             ...(sort !== undefined ? { sort } : {}),
             keepSorted: !!keepSorted,

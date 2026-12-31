@@ -6,6 +6,7 @@
 #include "media/MediaHttp.h"
 #include "media/MediaRange.h"
 #include "media/MediaService.h"
+#include <chrono>
 #include <wrl/event.h>
 #include <unordered_map>
 
@@ -166,6 +167,7 @@ struct ReadContext {
     std::string key;
     media::MediaToken token;
     ReadOptions options;
+    std::chrono::steady_clock::time_point started;
 };
 
 template<class Authorize>
@@ -180,6 +182,9 @@ void CompleteRead(const std::weak_ptr<MediaRouteState>& weak, const ReadContext&
                 !media::CanRead(token.path) || (!result.finalPath.empty() && !media::CanRead(result.finalPath))) status = 403;
             if (status == 410) media::Tokens().Revoke(context.key);
             if (status == 200 || status == 206) media::Tokens().Touch(context.key);
+            // 计入打开文件、读取与等待主线程的时间，三者都会推迟下一段
+            if (status == 206) media::Tokens().RangeServed(context.key, context.options.range,
+                std::chrono::steady_clock::now() - context.started);
             static const std::vector<std::uint8_t> empty;
             Respond(host.GetEnvironment(), pending.args.Get(), status, pending.origin, &token, &context.options.range,
                     status == 200 || status == 206 ? result.bytes : empty, context.options.head);
@@ -300,6 +305,7 @@ void WebViewHost::SetupMediaProtocol() {
 }
 
 void WebViewHost::HandleMediaRequest(ICoreWebView2WebResourceRequestedEventArgs* args) {
+    const auto started = std::chrono::steady_clock::now();
     ComPtr<ICoreWebView2WebResourceRequest> request;
     wil::unique_cotaskmem_string uri;
     if (!args || FAILED(args->get_Request(&request)) || !request || FAILED(request->get_Uri(&uri)) || !uri) return;
@@ -322,12 +328,13 @@ void WebViewHost::HandleMediaRequest(ICoreWebView2WebResourceRequestedEventArgs*
     const std::wstring cors = origin.empty() ? std::wstring() : currentOrigin;
     if (!token || token->origin != media::Utf8(currentOrigin)) { Respond(environment_.get(), args, 403, cors); return; }
     if (!media::CanRead(token->path)) { Respond(environment_.get(), args, 403, cors); return; }
-    const auto options = PrepareRead(environment_.get(), args, request.Get(), cors, *token);
+    auto options = PrepareRead(environment_.get(), args, request.Get(), cors, *token);
     if (!options) return;
+    media::Tokens().PaceRange(key, options->range);
     const auto authorize = [](WebViewHost& host, std::string_view expectedOrigin) {
         std::wstring currentSource;
         return host.IsSourceTrusted(host.webview_.get(), currentSource) &&
             media::Utf8(origin_policy::OriginOf(currentSource)) == expectedOrigin;
     };
-    QueueRead(mediaRoute_, environment_.get(), args, cors, {parentHwnd_, stamp, 0, key, *token, *options}, authorize);
+    QueueRead(mediaRoute_, environment_.get(), args, cors, {parentHwnd_, stamp, 0, key, *token, *options, started}, authorize);
 }

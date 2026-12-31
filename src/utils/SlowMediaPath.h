@@ -50,10 +50,11 @@ inline bool PathNeedsRecall(const std::string& localPath) {
     return AttributesNeedRecall(GetFileAttributesW(wide.c_str()));
 }
 
-// True for a share, a mapped network drive, or a file that is not on disk yet; reading it
-// can take seconds. The attribute probe can itself stall on a dead volume, so call this
+// True for a web address, a share, a mapped network drive, or a file that is not on disk yet;
+// reading it can take seconds. The attribute probe can itself stall on a dead volume, so call this
 // on a worker thread, never on the main thread.
 inline bool IsSlow(std::string_view apiPath) {
+    if (apiPath.starts_with("http://") || apiPath.starts_with("https://")) return true;
     const std::string path = LocalFilePath(apiPath);
     if (path.empty()) return false;
     return IsNetworkPath(path) || PathNeedsRecall(path);

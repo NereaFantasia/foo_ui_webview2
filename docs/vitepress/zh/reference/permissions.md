@@ -9,11 +9,11 @@
 | --- | ---: | --- |
 | `Read` | 0 | 普通文件系统只读校验 |
 | `Write` | 0 | 严格写入目标（配置/临时目录策略） |
-| `MediaRead` | 66 | 媒体上下文只读校验 |
-| `MediaWrite` | 10 | 媒体上下文写校验 |
-| `FileWrite` | 8 | 通用文件写入（`file.*`） |
+| `MediaRead` | 68 | 媒体上下文只读校验 |
+| `MediaWrite` | 1 | 媒体上下文写校验 |
+| `FileWrite` | 17 | 文件写入、下载与标签编辑 |
 | `FileRemove` | 5 | 删除或移走（`FileWrite`，用户文件夹本身及包含它的文件夹除外） |
-| **合计** | **89** | **83 个唯一 API** |
+| **合计** | **91** | **84 个唯一 API** |
 <!-- api-schema:end -->
 
 ## 七级权限模型
@@ -24,8 +24,8 @@
 | `Read` | 只读文件系统操作 | 禁止系统保护目录、设备路径与 `..` 遍历 |
 | `Write` | 严格写入目标 | 仅允许 PathSecurity 接受的配置/临时等写入目标 |
 | `MediaRead` | 读取媒体元数据/内容 | 先按物理落点应用 Read 规则；媒体库、播放列表与监视目录信任作为回退，仍须通过落点检查 |
-| `MediaWrite` | 修改媒体文件 | 独立校验链：保护目录黑名单，再按严格写入目标／媒体库或播放列表成员／媒体库监视目录／与受信音频同目录的伴生文件依次放行。**仅仅位于非系统盘不构成放行理由** |
-| `FileWrite` | 通用文件写入（`file.*`、`http.download`） | 独立校验链，并非 `MediaWrite` 超集：黑名单后按严格写入目标／Read 放行的系统盘用户目录（`foobar2000.exe` 所在文件夹除外）／媒体库监视目录／非系统卷（含真正远程共享；回环共享按实际本地落点）／媒体库或播放列表成员依次放行——不含伴生文件步。用户目录、监视目录与非系统卷三步让 `file.mkdir`、`file.write` 与 `http.download` 能创建新路径 |
+| `MediaWrite` | 受信媒体路径与伴生文件 | 保护目录以外，允许配置目录、临时目录、媒体库或播放列表中的文件、监视目录内的文件及与受信曲目同目录的伴生文件 |
+| `FileWrite` | 文件写入、下载与音频标签编辑 | 保护目录以外，允许配置目录、临时目录、指定的用户文件夹、媒体库监视目录、非系统卷及媒体库或播放列表中的文件 |
 | `FileRemove` | 删除或移走（`file.delete`、`file.deleteAsync`、`file.rename`，`file.move` 与 `file.moveAsync` 的源） | 即 `FileWrite`，但 Read 放行的用户文件夹本身与包含用户文件夹的文件夹除外。比较按 canonical 解析之后的落点进行，经 junction 搬到其他盘的用户文件夹同样受保护。这些文件夹里面的内容按 `FileWrite` 放行 |
 
 ::: tip 权限层级关系
@@ -34,8 +34,8 @@
 - 独立写通道：`Write`、`MediaWrite` 与 `FileWrite` 是三条平行的独立写入通道；`FileRemove` 是去掉用户文件夹本身的 `FileWrite`
 :::
 
-::: warning FileWrite 比 MediaWrite 宽
-`FileWrite` 允许写入非系统盘上的任意路径、Read 在系统盘上放行的用户目录，以及媒体库监视目录内的任意路径（包括系统盘），是当前暴露面最宽的写通道。该通道专为 `file.*` 通用文件操作与 `http.download` 下载设计（而非局限于已建库的媒体文件），若套用媒体写入规则将导致无法新建文件或目录。代码审计或审查第三方主题时，应优先审计 `file.*` 与 `http.download` 的调用点。
+::: warning 标签编辑可以修改媒体库以外的文件
+主题可以直接修改非系统盘、远程共享和指定用户文件夹中的音频标签。曲目无需先加入媒体库或播放列表。审查第三方主题时，请同时检查文件写入、下载和标签编辑操作。
 :::
 
 ## 媒体路径的解析
@@ -90,7 +90,7 @@ if (result.success === false) {
 - `saveFile` 选中的文件可以读取、写入和删除；
 - `openFolder` 选中的文件夹及其中的全部内容可以读取、写入、删除和重命名。
 
-授权只属于发起调用的页面：同一窗口里其他来源的框架不能使用，页面导航、重新加载或窗口关闭后失效。系统保护目录即使被选中也照样拒绝，用户文件夹本身与包含用户文件夹的文件夹仍不能删除或移走。授权按路径的实际落点记录，经目录联接或符号链接到达同一位置的路径同样有效。授权作用于各方法声明的路径参数与 `file.rename` 的新路径；歌词与封面写在音频旁边的伴生文件不使用它。
+授权只属于发起调用的页面：同一窗口里其他来源的框架不能使用，页面导航、重新加载或窗口关闭后失效。系统保护目录即使被选中也照样拒绝，用户文件夹本身与包含用户文件夹的文件夹仍不能删除或移走。授权按路径的实际落点记录，经目录联接或符号链接到达同一位置的路径同样有效。授权适用于方法声明的路径参数、`file.rename` 的新路径，以及 `rating.set` 省略路径时选定的标签写入目标。外挂歌词与封面文件单独校验，不使用这项授权。
 
 ## API 权限对照表
 
@@ -109,7 +109,7 @@ if (result.success === false) {
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:MediaRead -->
-### MediaRead — 读取媒体文件（66 条）
+### MediaRead — 读取媒体文件（68 条）
 
 | API | 参数 | 数组 | 嵌套键 |
 | --- | --- | --- | --- |
@@ -125,6 +125,8 @@ if (result.success === false) {
 | `artwork.getLyrics` | `path` | — | — |
 | `artwork.getMetadata` | `path` | — | — |
 | `audio.analyzeBPM` | `path` | — | — |
+| `audio.commitSplice` | `from` | — | `path` |
+| `audio.commitSplice` | `to` | — | `path` |
 | `audio.decodePcm` | `path` | — | — |
 | `audio.generateFullWaveform` | `path` | — | — |
 | `audio.getAudioStreamSelection` | `path` | — | — |
@@ -182,28 +184,15 @@ if (result.success === false) {
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:MediaWrite -->
-### MediaWrite — 修改媒体文件（10 条）
+### MediaWrite — 修改媒体文件（1 条）
 
 | API | 参数 | 数组 | 嵌套键 |
 | --- | --- | --- | --- |
-| `lyrics.save` | `path` | — | — |
-| `metadata.embedArtwork` | `path` | — | — |
-| `metadata.removeEmbeddedArt` | `path` | — | — |
-| `metadata.removeField` | `path` | — | — |
-| `metadata.removeTag` | `path` | — | — |
-| `metadata.write` | `path` | — | — |
-| `metadata.writeBatch` | `items` | 是 | `path` |
 | `playcount.set` | `path` | — | — |
-| `rating.set` | `path` | — | — |
-| `replaygain.clear` | `paths` | 是 | — |
 <!-- api-schema:end -->
 
-::: info 嵌套数组校验
-`metadata.writeBatch` 的 `items` 是对象数组，系统会提取每个元素的 `path` 字段进行校验。
-:::
-
 <!-- api-schema:begin permissions:FileWrite -->
-### FileWrite — 通用文件写入（8 条）
+### FileWrite — 通用文件写入（17 条）
 
 | API | 参数 | 数组 | 嵌套键 |
 | --- | --- | --- | --- |
@@ -215,6 +204,15 @@ if (result.success === false) {
 | `file.write` | `path` | — | — |
 | `http.download` | `saveTo` | — | — |
 | `http.fetch` | `saveTo` | — | — |
+| `lyrics.save` | `path` | — | — |
+| `metadata.embedArtwork` | `path` | — | — |
+| `metadata.removeEmbeddedArt` | `path` | — | — |
+| `metadata.removeField` | `path` | — | — |
+| `metadata.removeTag` | `path` | — | — |
+| `metadata.write` | `path` | — | — |
+| `metadata.writeBatch` | `items` | 是 | `path` |
+| `rating.set` | `path` | — | — |
+| `replaygain.clear` | `paths` | 是 | — |
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:FileRemove -->
@@ -283,40 +281,39 @@ foobar2000 的 profile 目录不受上表限制。便携版装在 `C:\Program Fi
 
 ### MediaWrite
 
-MediaWrite 不复用 Read 或 MediaRead 的入口，而是走自己的校验链。在通用拒绝规则
-之后，保护目录黑名单始终生效；随后按顺序命中其中任意一条即放行：
+`playcount.set` 的路径使用此级别。通过校验后，该方法仍返回 `NOT_SUPPORTED`，不会修改播放统计。
 
-- 严格写入目标（配置目录 / 临时目录），或
-- 位于媒体库 / 播放列表上下文中的路径，或
-- 位于媒体库监视目录之下的路径 —— 覆盖已落盘但尚未扫描入库的文件，或
-- 与受信上下文音频文件同目录的文件 —— `.lrc` 等附属文件正是据此放行。
+`lyrics.save` 与 `metadata.embedArtwork` 先按 [FileWrite](#filewrite) 校验音频路径。
+保存外挂歌词或封面时，宿主还会按 `MediaWrite` 单独校验输出文件。仅写入内嵌标签时只检查音频路径。
 
-MediaWrite 相对 MediaRead 增加的是黑名单：即使目标确实出现在媒体库或播放列表中，
-系统保护目录仍禁止写入。
+系统保护目录始终拒绝写入。其他路径符合以下任一条件即可写入。
 
-**仅仅位于非系统盘不构成 MediaWrite 的放行理由。** 读策略允许非系统盘，但把这条
-继承到写侧就等于「任何主题都能改写 `D:` 或 `E:` 上的任意音频文件」。
+- 位于 foobar2000 配置目录或临时目录。
+- 文件已在媒体库或播放列表中，或位于监视目录内且允许入库。
+- 输出文件与已在媒体库或播放列表中的源音频位于同一目录。
+
+例如，非系统盘上未入库的曲目可以写入内嵌歌词。同目录的 `.lrc` 文件仍须满足上述条件。
+两种目标一起保存时，请分别检查 `results.embedded` 和 `results.file`。
 
 ### FileWrite
 
-FileWrite 走自己的校验链，并非 MediaWrite 的超集：通用拒绝与保护目录黑名单之后，
-依次按严格写入目标（配置目录 / 临时目录）、[Read](#read) 放行的系统盘用户目录
-（`foobar2000.exe` 所在文件夹除外）、媒体库监视目录（`is_path_addable`——
-判配置而非成员性，因此新建路径与 UNC 监视目录同样放行）、非系统盘（包括远程共享；指向本机的共享按实际落点判定）、媒体库 /
-播放列表上下文放行；MediaWrite 的伴生文件步在 FileWrite 中不存在。
+写入或删除标签、编辑内嵌封面和歌词、写入评分标签、清除 ReplayGain 都采用与 `file.write` 相同的路径规则。
+`rating.set` 省略路径且需要写入文件时，宿主会检查正在播放或选中的目标曲目。
 
-::: warning FileWrite 放行任意非系统盘
-这是当前暴露面最宽的写通道，`file.delete` 与 `file.write` 会接受 `D:`、`E:`
-等盘上的任意目标。保留该放行规则以允许 `file.mkdir` 与 `file.write` 在常规数据分区
-创建新路径；由于新建路径预先不存在于媒体库或播放列表中，若仅按成员性校验将拒绝调用。
-监视目录不同：`is_path_addable` 判的是配置而非成员性，监视目录内的新建路径不依
-赖本放行即可通过。
+通过通用检查且位于系统保护目录以外的路径，符合以下任一条件即可写入。
 
-**判据是 canonical 解析之后的盘符，不是调用方传入路径字面的盘符。** 若用户目录被
-junction / 符号链接重定向到非系统盘（例如 `C:\Users\<user>` → `E:\Users\<user>`，
-迁移过用户目录的机器上很常见），该目录整棵子树都以 `E:` 形态参与判定，从而落入本
-放行面 —— 尽管传入的路径以 `C:` 开头。放行与文件扩展名无关。审查主题时不能只看字
-面盘符，需按目标机器的实际重定向情况判断。
+- 位于 foobar2000 配置目录或临时目录。
+- 位于 [Read](#read) 列出的系统盘用户文件夹中。`foobar2000.exe` 所在文件夹及其子目录不享受这项授权。
+- 文件位于监视目录内且当前媒体库设置允许入库，即使尚未扫描也可以写入。
+- 位于非系统盘或远程共享。指向本机的共享按实际本地路径判断。
+- 文件已在媒体库或任一播放列表中。
+
+宿主按目录联接和符号链接解析后的实际位置判断。系统保护目录中的文件即使已加入播放列表，仍禁止写入。
+路径校验通过后，文件系统权限和音频格式仍可能导致写入失败。
+
+::: info 批量写入
+`metadata.writeBatch` 在派发前逐项校验 `items[].path`，`replaygain.clear` 校验 `paths[]`。
+任一路径被拒，整批返回 `PERMISSION_DENIED`，不会派发任何写入。路径全部通过后，`metadata.writeBatch` 仍会逐项处理标签错误。
 :::
 
 ### FileRemove

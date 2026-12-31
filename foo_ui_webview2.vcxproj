@@ -188,6 +188,7 @@
     <ClCompile Include="src\media\MediaIoQueue.cpp" />
     <ClCompile Include="src\media\MediaService.cpp" />
     <ClCompile Include="src\media\HasVideoField.cpp" />
+    <ClCompile Include="src\media\BrowseArtwork.cpp" />
     <ClCompile Include="src\webview\WebViewHostMedia.cpp" />
     <ClCompile Include="src\api\MediaApi.cpp" />
     <ClCompile Include="src\pch.cpp">
@@ -411,6 +412,7 @@
     <ClInclude Include="src\media\MediaRange.h" />
     <ClInclude Include="src\media\MediaService.h" />
     <ClInclude Include="src\media\HasVideoField.h" />
+    <ClInclude Include="src\media\BrowseArtwork.h" />
     <ClInclude Include="src\media\MediaTokens.h" />
     <ClInclude Include="src\api\MediaApi.h" />
     <ClInclude Include="src\api\PathValidationBatch.h" />
@@ -601,6 +603,7 @@
     <ClInclude Include="src\api\WindowApi.h" />
     <ClInclude Include="src\api\WindowCallerIdentity.h" />
     <ClInclude Include="src\api\ArtworkApi.h" />
+    <ClInclude Include="src\api\ArtworkReadPath.h" />
     <ClInclude Include="src\api\ArtworkRequestParser.h" />
     <ClInclude Include="src\webview\ArtworkRequestLifecycle.h" />
     <ClInclude Include="src\webview\ArtworkRequestInstrumentation.h" />
@@ -621,8 +624,10 @@
     <ClInclude Include="src\api\LyricsApi.h" />
     <ClInclude Include="src\api\LyricsFilePolicy.h" />
     <ClInclude Include="src\api\MediaReadQueue.h" />
+    <ClInclude Include="src\api\TrackResolve.h" />
     <ClInclude Include="src\api\AsyncOperationRegistry.h" />
     <ClInclude Include="src\api\AutoplaylistEditor.h" />
+    <ClInclude Include="src\api\AutoplaylistQuery.h" />
     <ClInclude Include="src\api\ProbeFailureClassifier.h" />
     <ClInclude Include="src\api\MetadataApi.h" />
     <ClInclude Include="src\api\MetadataTagValues.h" />
@@ -631,6 +636,7 @@
     <ClInclude Include="src\api\EqualizerPreset.h" />
     <ClInclude Include="src\api\OutputApi.h" />
     <ClInclude Include="src\api\ConsoleApi.h" />
+    <ClInclude Include="src\api\ConsoleHistory.h" />
     <ClInclude Include="src\api\MiscApi.h" />
     <ClInclude Include="src\api\MenuApi.h" />
     <ClInclude Include="src\api\DndApi.h" />
@@ -726,6 +732,14 @@
   <!-- 编译前重新生成 src/api/generated 的参数头 -->
   <Import Project="$(MSBuildProjectDirectory)\scripts\api-schema\ApiSchema.targets" Condition="Exists('$(MSBuildProjectDirectory)\scripts\api-schema\ApiSchema.targets')" />
   <ItemGroup>
+    <ClCompile Include="src\api\SpliceApi.cpp" />
+    <ClCompile Include="src\api\SpliceQueue.cpp" />
+    <ClCompile Include="src\api\SplicePrepare.cpp" />
+    <ClCompile Include="src\callbacks\SpliceDsp.cpp" />
+    <ClInclude Include="src\api\SpliceApi.h" />
+    <ClInclude Include="src\api\SpliceMath.h" />
+    <ClInclude Include="src\api\SplicePlan.h" />
+    <ClInclude Include="src\api\SplicePrepare.h" />
     <ClCompile Include="src\api\AudioStreamApi.cpp" />
     <ClInclude Include="src\api\AudioStreamApi.h" />
     <ClCompile Include="src\api\DndResolveApi.cpp" />

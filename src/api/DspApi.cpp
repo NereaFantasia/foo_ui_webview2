@@ -316,8 +316,10 @@ namespace {
 
             service_enum_t<dsp_entry> e;
             dsp_entry::ptr ptr;
+            dsp_chain_config_impl presets;
 
             while (e.next(ptr)) {
+                if (ptr->enumerate_default_presets_(presets) && !presets.get_count()) continue;
                 pfc::string8 name;
                 ptr->get_name(name);
 

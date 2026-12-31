@@ -14,7 +14,7 @@ import type { JsonObject, JsonValue } from './json.js';
 import type {
     AdvancedConfigItem, ArtworkAvailableEntry, ArtworkUrlRow, ConfigComponentInfo, ConfigDspPreset,
     AlbumInfo, ArtistAlbumRef, ArtistInfo, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, KeyboardHotkey,
-    LibraryRootInfo, LibraryTrack, MenuTreeNode, PanelConfig, PlaylistColumnDefinition, SystemApiInfo, SystemPluginInfo,
+    LibraryRootInfo, LibraryTrack, MenuTreeNode, PanelConfig, PlaylistColumnDefinition, SpliceSnapshot, SystemApiInfo, SystemPluginInfo,
 } from './generated/schema-types.js';
 import type {
     ArtworkGetAvailableArtworkResponse, ArtworkGetByPathResponse, ArtworkGetByPlaylistItemResponse,
@@ -39,7 +39,7 @@ import type {
     LibraryBrowseTreeSuccess,
 } from './generated/responses.js';
 import type {
-    AudioGenerateFullWaveformParams, HttpGetParams, LyricsGetParams, LyricsSaveParams, PlaylistInsertTracksParams,
+    AudioGenerateFullWaveformParams, HttpGetParams, LyricsGetParams, LyricsSaveParams, MenuShowParams, PlaylistInsertTracksParams,
     ShellExecParams, ShellSpawnParams, WindowSetPopupBehaviorParams,
 } from './generated/params.js';
 import type { SpectrumChannels, SpectrumOutput, SpectrumScale } from './overrides/audio.js';
@@ -941,6 +941,12 @@ export type AudioOutputInfoResponse = AudioGetOutputInfoResponse;
 export type AudioStreamInfoResponse = AudioGetStreamInfoResponse;
 
 /**
+ * Identify why a transition was refused or interrupted, independently of the message.
+ * @experimental
+ */
+export type SpliceReason = NonNullable<SpliceSnapshot['reason']>;
+
+/**
  * `audio.generateFullWaveform` options: the host parameters without `path`,
  * which the method takes positionally.
  */
@@ -1207,6 +1213,8 @@ export type MenuPopupItem = {
     id?: string;
     /** Visible row text; omitted for separators. */
     label?: string;
+    /** Text to the right of a normal row's label, such as `Ctrl+O`. Does not bind the key. */
+    shortcut?: string;
     /**
      * Row kind. `'separator'` renders a divider; any other value is a normal row.
      *
@@ -1309,6 +1317,12 @@ export interface MenuPopupOptions {
      *   window hosting the menu DOM.
      */
     windowModel?: 'fullscreen' | 'contentSized';
+
+    /**
+     * Prefer the same side at every submenu level. A submenu that does not fit
+     * opens on the opposite side. The default `'auto'` lets the host choose.
+     */
+    submenuSide?: MenuShowParams['submenuSide'];
 
     /**
      * Frontend style takeover. The CSS string (at most 256 KiB) is injected into
@@ -1646,7 +1660,7 @@ export type {
     ConfigGetLibraryFilePatternsResponse, ConfigGetLibraryStatusResponse, ConfigGetOutputConfigResponse, ConfigGetOutputDevicesResponse, ConfigGetPlaybackFollowCursorResponse, ConfigGetPreferencesPagesResponse,
     ConfigGetPreferencesStandardGuidsResponse, ConfigGetReplaygainModeResponse, ConfigGetResponse, ConfigGetVersionInfoResponse, ConfigRemoveResponse, ConfigResetAdvancedConfigResponse,
     ConfigSetActiveDspPresetResponse, ConfigSetAdvancedConfigValueResponse, ConfigSetCursorFollowPlaybackResponse, ConfigSetOutputBufferResponse, ConfigSetOutputDeviceResponse, ConfigSetPlaybackFollowCursorResponse,
-    ConfigSetReplaygainModeResponse, ConfigSetResponse, ConfigShowLibraryPreferencesResponse, ConsoleErrorResponse, ConsoleLogResponse, ConsoleWarnResponse,
+    ConfigSetReplaygainModeResponse, ConfigSetResponse, ConfigShowLibraryPreferencesResponse, ConsoleErrorResponse, ConsoleLogResponse, ConsoleReadResponse, ConsoleWarnResponse,
     CursorIsHiddenResponse, CursorSetHiddenResponse,
     DialogConfirmResponse, DialogOpenFileResponse, DialogOpenFolderResponse, DialogSaveFileResponse,
     DiscoveryExecuteContextMenuByPathResponse, DiscoveryExecuteContextMenuCommandResponse, DiscoveryExecuteMainMenuCommandResponse, DiscoveryGetAllServicesResponse,

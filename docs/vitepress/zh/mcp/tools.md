@@ -11,7 +11,7 @@
 把 `FB2K_READ_ONLY` 设为 `1` 或 `true` 时只注册只读工具。
 
 <!-- mcp-tools:begin -->
-**10 个 Bridge 工具**，覆盖 93 个宿主方法，按命名空间与是否改动东西分组；页面工具见下文。每个工具接收 `action`（要调用的宿主方法），该方法的参数与它并列传入。带 `?` 的参数可以省略；参数的类型、取值范围与默认值见各工具的输入 schema。
+**10 个 Bridge 工具**，覆盖 94 个宿主方法，按命名空间与是否改动东西分组；页面工具见下文。每个工具接收 `action`（要调用的宿主方法），该方法的参数与它并列传入。带 `?` 的参数可以省略；参数的类型、取值范围与默认值见各工具的输入 schema。
 
 ### `fb2k_playback_read`
 
@@ -76,15 +76,15 @@
 | [`playlist.getSelection`](../api/playlist.md#playlist-getselection) | `playlist?`, `playlistGuid?` | 列出播放列表中被选中的行。 |
 | [`playlist.getFocusedTrack`](../api/playlist.md#playlist-getfocusedtrack) | `playlist?`, `playlistGuid?` | 报告播放列表的焦点行。 |
 | [`playlist.getLockInfo`](../api/playlist.md#playlist-getlockinfo) | `playlist?`, `playlistGuid?` | 报告一个播放列表是否带锁，以及锁拦截哪些操作。 |
-| [`playlist.getAutoplaylistInfo`](../api/playlist.md#playlist-getautoplaylistinfo) | `playlist?`, `playlistGuid?` | 描述播放列表的自动列表状态及原生编辑器可用性，不打开 UI。 |
+| [`playlist.getAutoplaylistInfo`](../api/playlist.md#playlist-getautoplaylistinfo) | `playlist?`, `playlistGuid?` | 读取自动播放列表状态和原生编辑器的可用性，不打开界面。 |
 | [`playlist.getAutoplaylistConfig`](../api/playlist.md#playlist-getautoplaylistconfig) | `playlist?`, `playlistGuid?` | 读取由本组件托管的自动播放列表配置。 |
 | [`playlist.getAvailableColumns`](../api/playlist.md#playlist-getavailablecolumns) | — | 列出 foobar2000 与已装组件为默认界面播放列表视图定义的列。 |
 
 ### `fb2k_playlist_manage`
 
-破坏性 · 10 个 action
+破坏性 · 11 个 action
 
-管理播放列表本身：新建、删除、改名、复制与重排，以及把播放列表转成由媒体库查询填充的自动播放列表，或转回普通播放列表。
+新建、删除、改名、复制和重排播放列表，在普通列表和自动播放列表之间转换，或编辑内置和托管自动播放列表的规则。
 
 | Action | 参数 | 说明 |
 |--------|--------|-------------|
@@ -96,6 +96,7 @@
 | [`playlist.createAutoplaylist`](../api/playlist.md#playlist-createautoplaylist) | `name?`, `query`, `sort?`, `keepSorted?` | 新建一个由 foobar2000 按媒体库查询填充并保持更新的播放列表。 |
 | [`playlist.createManagedAutoplaylist`](../api/playlist.md#playlist-createmanagedautoplaylist) | `name?`, `query`, `sort?`, `keepSorted?` | 创建由本组件托管查询与排序配置的自动播放列表（依赖本组件持续安装）。 |
 | [`playlist.setAutoplaylistConfig`](../api/playlist.md#playlist-setautoplaylistconfig) | `playlist?`, `playlistGuid?`, `expectedRevision`, `query?`, `sort?`, `keepSorted?` | 基于预期版本号修改托管自动播放列表的配置。 |
+| [`playlist.setAutoplaylistQuery`](../api/playlist.md#playlist-setautoplaylistquery) | `playlist?`, `playlistGuid?`, `expectedQuery`, `expectedSort`, `query?`, `sort?`, `keepSorted?` | 修改内置自动播放列表。 |
 | [`playlist.convertToAutoplaylist`](../api/playlist.md#playlist-converttoautoplaylist) | `playlist?`, `playlistGuid?`, `query`, `sort?`, `keepSorted?` | 把已有的播放列表变成自动播放列表，曲目换成查询结果。 |
 | [`playlist.removeAutoplaylist`](../api/playlist.md#playlist-removeautoplaylist) | `playlist?`, `playlistGuid?` | 解除 autoplaylist manager client（包括第三方 client），保留当前曲目。 |
 
@@ -179,7 +180,7 @@
 | [`metadata.readRaw`](../api/metadata.md#metadata-readraw) | `path`, `cueIndex?` | 绕过宿主内存缓存，直接从物理文件读取单个曲目的元数据标签与技术信息；返回结构同 `metadata.read` 且额外附带 `source: "file"` 字段；文件读取失败以 `OPERATION_FAILED` 失败 |
 | [`metadata.readBatch`](../api/metadata.md#metadata-readbatch) | `paths` | 批量读取多个曲目的扁平元数据字段，按输入路径顺序逐行返回；单项路径读取失败在对应行报告自身错误而不导致整次调用失败；在宿主主线程同步执行（大量文件推荐改用 `metadata.probeBatchAsync`）；UTF-8 字符处理规则同 `metadata.read` |
 | [`rating.get`](../api/rating.md#rating-get) | `path`, `cueIndex?` | 获取指定曲目的星级评分（范围 0 至 5；优先读取 foo_playcount 维护的 1 至 5 星 %rating% 统计数据，未找到时回退读取音频文件的 RATING 标签并夹取至 0 至 5 区间；0 表示未评分；无法读取标签或文件不存在时不返回错误，统一视作无 RATING 标签处理） |
-| [`artwork.getForTrack`](../api/artwork.md#artwork-getfortrack) | `path`, `type?` | 通过专辑封面管理器读取曲目封面（包含内嵌封面及所在目录的外置封面文件）并获取尺寸；从 PNG 头信息解析 `width` 与 `height`（其他格式返回 `0`）；`file-relative://` 路径以 `INVALID_PATH` 拒绝；仅在云端、尚未下载的文件不会被打开，按无图片处理 |
+| [`artwork.getForTrack`](../api/artwork.md#artwork-getfortrack) | `path`, `type?` | 通过专辑封面管理器读取内嵌封面或曲目所在目录的封面。 |
 | [`artwork.getCurrent`](../api/artwork.md#artwork-getcurrent) | `type?` | 读取当前正在播放曲目的封面图片；按顺序尝试三种检索策略并在 `source` 中指明胜出源；未在播放时返回 `available: false`（`reason: "no_track"`），均未查得图片时返回 `reason: "not_found"`；仅在云端、尚未下载的文件不会被打开，基于文件的检索视为无图片 |
 
 ### `fb2k_track_write`
@@ -191,7 +192,7 @@
 | Action | 参数 | 说明 |
 |--------|--------|-------------|
 | [`metadata.write`](../api/metadata.md#metadata-write) | `path`, `tags`, `cueIndex?` | 将针对单个曲目的标签写入请求加入后台队列并立即返回；foobar2000 宿主在后台线程执行物理文件写入，并在操作完成后向所有窗口广播 `metadata:writeComplete` 事件；请求中未包含有效待写标签时直接返回成功且不派发后台写入；目标为 WAV 且写入后标签含非 ASCII 文本时以 `NOT_SUPPORTED` 拒绝（`details.reason` 为 `wavInfoNonAscii`）且不改动文件，因为 foobar2000 在 WAV 的 RIFF INFO 块里只存 ASCII，其余字符一律写成 `?` |
-| [`metadata.writeBatch`](../api/metadata.md#metadata-writebatch) | `items` | 逐项提交标签写入请求。 |
+| [`metadata.writeBatch`](../api/metadata.md#metadata-writebatch) | `items` | 全部路径通过 `FileWrite` 校验后才逐项提交标签写入请求。 |
 | [`rating.set`](../api/rating.md#rating-set) | `path?`, `rating`, `cueIndex?` | 设置指定曲目的星级评分（优先通过 foo_playcount 上下文菜单写入统计，菜单不可用时回退写入音频文件的 RATING 标签；省略 path 时优先为正在播放的曲目评分，无播放曲目时回退为当前活动播放列表的选中项，两者均无时返回 NO_ACTIVE_ITEM 失败）；回退写标签时，目标是含非 ASCII 标签文本的 WAV 则与 `metadata.write` 一样以 `NOT_SUPPORTED` 失败 |
 | [`metadata.embedArtwork`](../api/metadata.md#metadata-embedartwork) | `path`, `imageData`, `type?`, `target?`, `filename?` | 将封面图片写入音频文件内嵌标签、写为同目录下的独立图片文件或两处同时写入；指定单个目标时返回该目标的写入结果；同时指定两处目标时在 `results` 下分别列出各自状态，仅当两处写入均失败时整次调用以 `OPERATION_FAILED` 失败 |
 | [`metadata.removeEmbeddedArt`](../api/metadata.md#metadata-removeembeddedart) | `path`, `type?`, `removeAll?` | 从音频文件中移除内嵌的封面图片；支持按 `type` 删除指定类型，或在省略 `type` 及设置 `removeAll: true` 时全量清空；音频格式不受专辑封面编辑器支持时以 `NOT_SUPPORTED` 失败 |

@@ -181,12 +181,19 @@ const withFiles = await fb2k.invoke('library.browseTree', {
 <!-- api-schema:begin library.createList -->
 Experimental API; it may change in future releases.
 
-Keep the tracks matching a foobar2000 query as a list in the host and return its `listId`. `query` and `sort` follow `library.query`. Read the list with `library.getListTracks` and add it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host. The list is a snapshot: later library changes do not alter it. It belongs to the calling document, which loses all its lists when it starts navigating, even if that navigation is then cancelled. A document holds at most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
+Keep tracks from a query or a library folder in the host and return the list's `listId`. Supply exactly one of `query` and `directory`. Supplying both or neither fails with `INVALID_PARAMS`. Read the list with `library.getListTracks` and add it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host. The list is a snapshot: later library changes do not alter it. It belongs to the calling document, which loses all its lists when it starts navigating, even if that navigation is then cancelled. A document holds at most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `query` | `string` | Yes | foobar2000 query expression, as for `library.query`. Must not be empty. |
-| `sort` | `string` | No | Title Formatting expression that orders the list, as for `library.query`; empty keeps library order. Default: `""`. |
+| `query` | `string` | No | foobar2000 query expression, as for `library.query`. Must not be empty. |
+| `directory` | `LibraryListDirectory` | No | Without sorting, the list matches `files` from `library.browseTree` in order, with a separate row for each CUE subsong. An unknown root or folder fails with `NOT_FOUND`. If the host cannot build the tree, the call fails with `OPERATION_FAILED`. |
+| `directory.rootId` | `string` | Yes | Root `id` from `library.getRoots`, matched case-insensitively. Must not be empty. |
+| `directory.pathId` | `string` | No | Exact `pathId` from `library.browseTree`, with folders separated by `/`. Empty selects the root. Default: `""`. |
+| `directory.recursiveFiles` | `boolean` | No | Append tracks from all subfolders in no fixed folder order. By default, a folder with no tracks of its own yields an empty list. Default: `false`. |
+| `sort` | `string` | No | Title Formatting expression for ascending order with either source, as in `library.query`. Default: `""`. |
+| `sortKeys` | `LibrarySortKey[]` | No | One to four sort keys, in priority order. Tracks equal on every key keep their source order. Cannot be combined with a non-empty `sort`. Must not be empty. At most 4 items. |
+| `sortKeys[].pattern` | `string` | Yes | Title Formatting expression whose value is compared. Must not be empty. |
+| `sortKeys[].descending` | `boolean` | No | Sort this key in descending order. Default: `false`. |
 
 **Returns**
 
@@ -198,7 +205,26 @@ Keep the tracks matching a foobar2000 query as a list in the host and return its
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
-See [Adding many tracks to a playlist](#adding-many-tracks-to-a-playlist) for the whole flow and an example.
+To append a folder and all its subfolders to the active playlist, pass the root's `id` from
+[`library.getRoots`](#library-getroots) and the folder's `pathId` from [`library.browseTree`](#library-browsetree).
+Omit `pathId` to append the entire root. This example adds the whole list in album order,
+with the highest-rated tracks first within each album.
+
+```js
+async function appendFolder(rootId, pathId = '') {
+    const directory = { rootId, pathId, recursiveFiles: true };
+    const sortKeys = [{ pattern: '%album%' }, { pattern: '%rating%', descending: true }];
+    const made = await fb2k.invoke('library.createList', { directory, sortKeys });
+    if (made.success === false) return made;
+    try {
+        return await fb2k.invoke('library.addListToPlaylist', { listId: made.listId });
+    } finally {
+        await fb2k.invoke('library.releaseList', { listId: made.listId });
+    }
+}
+```
+
+For a query or a custom track order, see [Adding many tracks to a playlist](#adding-many-tracks-to-a-playlist).
 
 ### library.getAlbumTracks
 
@@ -229,7 +255,7 @@ The tracks of one `library.getAlbums` row, named by the row's `name` and `albumA
 | `row.genre` | `string` | The first `genre` value found among the tracks; empty when none has one. |
 | `row.label` | `string` | The first `publisher` value found among the tracks, or else the first `label` value; empty when none has either. |
 | `row.firstTrackPath` | `string` | Path of the first track counted, as foobar2000 stores it; it can be a `file-relative://` URI. |
-| `row.firstTrackAbsolutePath` | `string` | `firstTrackPath` as a native file path, the form to pass to `artwork.getForTrack`; absent when there is no first track path. |
+| `row.firstTrackAbsolutePath` | `string` | Native form of `firstTrackPath`, omitted when `firstTrackPath` is empty. `artwork.getForTrack` accepts either field. |
 | `row.coverDataUrl` | `string` | Front cover as a `data:image/...` URL; only `library.getAlbums` with `includeCover` fills it, and only when a cover exists. |
 | `row.tracks` | `AlbumTrackRef[]` | Tracks in track-number order. `library.getAlbums` fills it with `includeTracks`; `library.getArtistAlbums` fills it with the tracks credited to the requested artist in this group. Use these references to keep groups with equal display names apart. |
 | `row.tracks[].subsong` | `integer` | Subsong index; combine with `path` when addressing a track in a multi-track file. |
@@ -296,7 +322,7 @@ Albums of the whole library, grouped by album name plus album artist; tracks wit
 | `albums[].genre` | `string` | The first `genre` value found among the tracks; empty when none has one. |
 | `albums[].label` | `string` | The first `publisher` value found among the tracks, or else the first `label` value; empty when none has either. |
 | `albums[].firstTrackPath` | `string` | Path of the first track counted, as foobar2000 stores it; it can be a `file-relative://` URI. |
-| `albums[].firstTrackAbsolutePath` | `string` | `firstTrackPath` as a native file path, the form to pass to `artwork.getForTrack`; absent when there is no first track path. |
+| `albums[].firstTrackAbsolutePath` | `string` | Native form of `firstTrackPath`, omitted when `firstTrackPath` is empty. `artwork.getForTrack` accepts either field. |
 | `albums[].coverDataUrl` | `string` | Front cover as a `data:image/...` URL; only `library.getAlbums` with `includeCover` fills it, and only when a cover exists. |
 | `albums[].tracks` | `AlbumTrackRef[]` | Tracks in track-number order. `library.getAlbums` fills it with `includeTracks`; `library.getArtistAlbums` fills it with the tracks credited to the requested artist in this group. Use these references to keep groups with equal display names apart. |
 | `albums[].tracks[].subsong` | `integer` | Subsong index; combine with `path` when addressing a track in a multi-track file. |
@@ -411,7 +437,7 @@ The albums an artist appears on. `trackCount`, `duration` and `discCount` count 
 | `albums[].genre` | `string` | The first `genre` value found among the tracks; empty when none has one. |
 | `albums[].label` | `string` | The first `publisher` value found among the tracks, or else the first `label` value; empty when none has either. |
 | `albums[].firstTrackPath` | `string` | Path of the first track counted, as foobar2000 stores it; it can be a `file-relative://` URI. |
-| `albums[].firstTrackAbsolutePath` | `string` | `firstTrackPath` as a native file path, the form to pass to `artwork.getForTrack`; absent when there is no first track path. |
+| `albums[].firstTrackAbsolutePath` | `string` | Native form of `firstTrackPath`, omitted when `firstTrackPath` is empty. `artwork.getForTrack` accepts either field. |
 | `albums[].coverDataUrl` | `string` | Front cover as a `data:image/...` URL; only `library.getAlbums` with `includeCover` fills it, and only when a cover exists. |
 | `albums[].tracks` | `AlbumTrackRef[]` | Tracks in track-number order. `library.getAlbums` fills it with `includeTracks`; `library.getArtistAlbums` fills it with the tracks credited to the requested artist in this group. Use these references to keep groups with equal display names apart. |
 | `albums[].tracks[].subsong` | `integer` | Subsong index; combine with `path` when addressing a track in a multi-track file. |
@@ -424,7 +450,7 @@ The albums an artist appears on. `trackCount`, `duration` and `discCount` count 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
-> Each row carries `name`, `artist`, `albumArtist`, `trackCount`, `discCount`, `duration`, `year`, `genre`, `label`, `firstTrackPath`, `firstTrackAbsolutePath` and `tracks`: the keys of a `library.getAlbums` row except `coverDataUrl` and the canonical `albumId`. `tracks` lists the tracks credited to this artist in the group. For cover art, pass `firstTrackAbsolutePath` to `artwork.getForTrack`; `firstTrackPath` can be a `file-relative://` URI, which that method rejects. A failure reported by the method itself (library disabled, failed search) still includes an empty `albums`; the response to a parameter error has no `albums`.
+> Each row carries `name`, `artist`, `albumArtist`, `trackCount`, `discCount`, `duration`, `year`, `genre`, `label`, `firstTrackPath`, `firstTrackAbsolutePath` and `tracks`: the keys of a `library.getAlbums` row except `coverDataUrl` and the canonical `albumId`. `tracks` lists the tracks credited to this artist in the group. For cover art, pass `firstTrackAbsolutePath` or `firstTrackPath` to `artwork.getForTrack`. A failure reported by the method itself (library disabled, failed search) still includes an empty `albums`; the response to a parameter error has no `albums`.
 
 > **`trackCount`, `duration` and `discCount` count only the tracks this artist appears on**, not the whole album. If the artist appears on only part of an album, values reported here are smaller than the complete album metrics from `library.getAlbums`. To render complete album cards, query `library.getAlbums` instead.
 
@@ -1027,12 +1053,15 @@ const result = await fb2k.invoke('library.isEnabled');
 ### library.query
 
 <!-- api-schema:begin library.query -->
-Tracks matching a foobar2000 query, optionally sorted by `sort`, up to `limit`. A query the parser rejects fails with `INVALID_PARAMS` and `details.param` `query`, and so does one carrying `SORT BY`; many malformed queries are not rejected but simply match nothing. The rows are written off the main thread. Fails with `LIBRARY_DISABLED` when the library is disabled.
+Return up to `limit` tracks matching a foobar2000 query. Sorting by `sort` or `sortKeys` precedes the limit. A query the parser rejects or one containing `SORT BY` fails with `INVALID_PARAMS` and `details.param` set to `query`. Some malformed queries simply match nothing. Rows are serialized off the main thread. A disabled library returns `LIBRARY_DISABLED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `query` | `string` | Yes | foobar2000 query expression. Must not be empty. |
-| `sort` | `string` | No | Title Formatting expression to sort the matches by before `limit` applies; empty keeps library order, and an expression that fails to compile is ignored. Default: `""`. |
+| `sort` | `string` | No | Title Formatting expression for ascending order. An empty expression or one that fails to compile is ignored. Default: `""`. |
+| `sortKeys` | `LibrarySortKey[]` | No | One to four sort keys, in priority order. Tracks equal on every key keep their source order. Cannot be combined with a non-empty `sort`. Must not be empty. At most 4 items. |
+| `sortKeys[].pattern` | `string` | Yes | Title Formatting expression whose value is compared. Must not be empty. |
+| `sortKeys[].descending` | `boolean` | No | Sort this key in descending order. Default: `false`. |
 | `limit` | `integer` | No | Most rows to return; `total` still counts every match. At least `0`. Default: `100`. |
 | `fields` | `string[]` | No | Keys each row carries; omitted, every key of a library track row. Names are matched case-sensitively against those keys: `index`, `handle`, `title`, `artist`, `artists`, `album`, `albumId`, `albumArtist`, `albumArtists`, `genre`, `date`, `trackNumber`, `discNumber`, `duration`, `path`, `absolutePath`, `fileSize`, `bitrate`, `sampleRate`, `channels`, `codec`, `subsong` and `rating`. An unknown name fails with `INVALID_PARAMS` and is listed in `details.unknownFields`. The optional `albumId` is omitted when the track has none, even when requested. Must not be empty. |
 
@@ -1040,7 +1069,7 @@ Tracks matching a foobar2000 query, optionally sorted by `sort`, up to `limit`. 
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `tracks` | `LibraryTrackPartial[]` | The matches, sorted by `sort` or in library order; `index` is the position in this list. Each row carries the `fields` asked for; `albumId` is omitted when unavailable. |
+| `tracks` | `LibraryTrackPartial[]` | Matches in the requested order or, by default, in library order. `index` is the position in this list. Each row carries the requested `fields`. Unavailable `albumId` values are omitted. |
 | `tracks[].handle` | `string` | Cross-endpoint unique track identifier: formatted as `absolutePath`, appended with `\|subsong:N` when `subsong` is non-zero. The same track yields the same handle from every method. Differs from standard filesystem paths; endpoints document whether handle identifiers are accepted in place of paths. |
 | `tracks[].path` | `string` | Path as foobar2000 stores it: `file://` for a local file, `file-relative://` for a path stored relative to the foobar2000 folder (a portable install), or a remote URL. No subsong suffix. |
 | `tracks[].absolutePath` | `string` | Native filesystem path without the subsong suffix; the same as `path` for a remote URL. |
@@ -1069,6 +1098,12 @@ Tracks matching a foobar2000 query, optionally sorted by `sort`, up to `limit`. 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
+Both `library.query` and `library.createList` compare keys in order. Only the first key that
+differs determines the order of two tracks. Numbers sort naturally, so 2 precedes 10 in
+ascending order. If a `sortKeys` pattern contains NUL or fails to compile, the call returns
+`INVALID_PARAMS` with `details.param` set to `sortKeys` and the zero-based key position in `details.index`.
+Supplying more than four keys returns `INVALID_PARAMS` with `details.limit` set to 4.
+
 ```js
 // Minimal call
 const res = await fb2k.invoke('library.query', {
@@ -1083,6 +1118,15 @@ const sorted = await fb2k.invoke('library.query', {
     sort: '%album% - %tracknumber%',
     limit: 50
 });
+
+// Keep album and disc order, then sort by date (newest first) and track number.
+const sortKeys = [
+    { pattern: '%album%' },
+    { pattern: '%discnumber%' },
+    { pattern: '%date%', descending: true },
+    { pattern: '%tracknumber%' }
+];
+const page = await fb2k.invoke('library.query', { query: 'ALL', sortKeys, limit: 50 });
 
 // Project a single key: rows come back as { absolutePath } only
 const paths = await fb2k.invoke('library.query', {
@@ -1310,23 +1354,17 @@ To put the result of a library query into a playlist, keep the result in the hos
 back, and the host does not check each path again. Paths that did not come from a host query, such
 as files the user picked or dropped, still go through `library.addToPlaylist`.
 
-The list follows `sort`. When the page shows the tracks in another order, pass that order as
-`indices`, the positions of the rows in the list:
-
-- A table in descending order: all positions in reverse.
-- Selected rows, a window around the clicked row, or a shuffled sample: the positions of those rows.
-- A table the page regroups itself: read the handles with `library.getListTracks` and look up each
-  row's position by its handle.
+Pass the same `query` and `sortKeys` to [`library.query`](#library-query) and `library.createList`.
+With an unchanged library and deterministic keys, the query rows match the start of the list. Omit `indices`
+to append the whole list in that order. For a selection or a custom order, pass the positions
+of those tracks in the list as `indices`.
 
 ```js
-async function sendQuery(query, sort, playlistGuid, descending = false) {
-    const made = await fb2k.invoke('library.createList', { query, sort });
+async function sendQuery(query, sortKeys, playlistGuid) {
+    const made = await fb2k.invoke('library.createList', { query, sortKeys });
     if (made.success === false) return made;
     try {
-        const indices = descending && made.total > 0
-            ? Array.from({ length: made.total }, (_, i) => made.total - 1 - i)
-            : undefined;
-        return await fb2k.invoke('library.addListToPlaylist', { listId: made.listId, indices, playlistGuid });
+        return await fb2k.invoke('library.addListToPlaylist', { listId: made.listId, playlistGuid });
     } finally {
         await fb2k.invoke('library.releaseList', { listId: made.listId });
     }

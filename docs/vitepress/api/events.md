@@ -115,7 +115,7 @@ The event carries no fields.
 ### audio:pcmFailed
 
 <!-- api-schema:begin event:audio:pcmFailed -->
-An `audio.decodePcm` task ended without samples: decoding failed, the page origin stopped being trusted, the buffer could not be allocated or posted, or the task was cancelled with `audio.cancelDecodePcm`. Delivered like `audio:pcmReady`.
+An `audio.decodePcm` task ended without samples. This includes failures to read uncached information for a remote track in the background, a buffer estimate over the limit, decoding errors, loss of trust in the page origin, buffer allocation or delivery errors, and cancellation by `audio.cancelDecodePcm`. Delivered like `audio:pcmReady`.
 
 Sent to the page that owns the subscription or task.
 
@@ -126,7 +126,28 @@ Sent to the page that owns the subscription or task.
 | `taskId` | `string` | Id from the `audio.decodePcm` answer. |
 | `path` | `string` | Source track path specified in the request. |
 | `error` | `string` | What went wrong. |
-| `code` | `"CANCELLED" \| "ORIGIN_DENIED" \| "OPERATION_FAILED" \| "INVALID_PARAMS" \| "DECODER_FAILED" \| "DECODE_FAILED" \| "NOT_SUPPORTED" \| "UNKNOWN_ERROR"` | `CANCELLED` after `audio.cancelDecodePcm`; `ORIGIN_DENIED` when the page origin stopped being trusted; `OPERATION_FAILED` when the buffer could not be allocated or posted; otherwise why decoding failed. `INVALID_PARAMS` means `start` is at or beyond the end of the track. |
+| `code` | `"CANCELLED" \| "ORIGIN_DENIED" \| "OPERATION_FAILED" \| "INVALID_PARAMS" \| "DECODER_FAILED" \| "DECODE_FAILED" \| "NOT_SUPPORTED" \| "UNKNOWN_ERROR"` | `CANCELLED` after `audio.cancelDecodePcm`, `ORIGIN_DENIED` if the page origin lost trust, or `OPERATION_FAILED` if buffer allocation or delivery failed. `INVALID_PARAMS` means `start` is at or beyond the end of the track or the buffer estimate exceeded the limit after the background read. Other codes describe why opening or decoding the track failed. |
+| `reason` | `"not-found" \| "unsupported-format" \| "read-error"` | `not-found` means the source was not found, `unsupported-format` means foobar2000 could not recognize the format, and `read-error` covers other I/O errors. Omitted for unknown causes, cancellation and failures unrelated to opening or reading the source. |
+<!-- api-schema:end -->
+
+### audio:spliceStateChanged
+
+<!-- api-schema:begin event:audio:spliceStateChanged -->
+Experimental event. It may change in future releases.
+
+The transition changed state. Only the submitting window receives updates, including after a same-origin reload.
+
+Sent to the page that owns the subscription or task.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Upload id returned by `audio.beginSplice`. |
+| `state` | `"pending" \| "playing" \| "finished" \| "aborted"` | Preparation and the wait for the first replacement frame both count as `pending`. |
+| `warnings` | `string[]` | Non-fatal differences between the uploaded audio and either join. |
+| `reason` | `"invalid-params" \| "format-mismatch" \| "unsupported-source" \| "source-mismatch" \| "next-mismatch" \| "too-late" \| "busy" \| "jit-active" \| "incompatible-chain" \| "unsupported" \| "prepare-failed" \| "cancelled" \| "next-changed" \| "playback-changed" \| "stopped" \| "seek" \| "chain-changed" \| "position-unknown" \| "source-ended"` | Machine-readable cause of an aborted transition. |
+| `message` | `string` | Explanation of the interruption, present only when aborted. |
 <!-- api-schema:end -->
 
 ### audio:pcmReady
@@ -227,6 +248,27 @@ Sent to the page that owns the subscription or task.
 | `epoch` | `integer` | The epoch that ended; its buffer has the `ended` flag set. |
 | `reason` | `"format-change"` | Always `format-change`. |
 <!-- api-schema:end -->
+
+## console events
+
+### console:lines
+
+<!-- api-schema:begin event:console:lines -->
+After the first `console.read`, the host collects new lines for 100 ms and sends them in order. A suspended page receives queued events in order when it resumes.
+
+Sent to every window.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `lines` | `ConsoleLine[]` | Up to 200 new lines in the same format as `console.read`. |
+| `lines[].seq` | `integer` | Sequence number starting at 1 for each foobar2000 session. Clearing the console does not reset it. |
+| `lines[].timestamp` | `integer` | Write time in Unix milliseconds. Omitted if the console time cannot be converted. |
+| `lines[].text` | `string` | Console text without the timestamp. |
+<!-- api-schema:end -->
+
+Writes from `console.log`, `console.warn` and `console.error` also trigger this event. Avoid calling them in the handler. To catch up, pass the last sequence number you received to [`console.read`](./console.md#console-read) as `after`.
 
 ## cursor events
 
@@ -952,13 +994,13 @@ The payload is a [Track](../reference/types.md#track).
 ### playback:itemPlayed
 
 <!-- api-schema:begin event:playback:itemPlayed -->
-foobar2000 counted the playing track as played: 60 seconds of it have been played, or it reached its end after at least a third of it was played. This is when foobar2000's playback statistics record a play.
+foobar2000 counted the playing track as played: 60 seconds of it have been played, or it reached its end after at least a third of it was played. This is when foobar2000's playback statistics record a play. Use `hostTime` for listening history even if the page receives the event later.
 
 Sent to every window.
 
 **Payload**
 
-The payload is a [Track](../reference/types.md#track).
+The payload is a [PlayedTrack](../reference/types.md#playedtrack).
 <!-- api-schema:end -->
 
 ### playback:stopAfterCurrentChanged
@@ -1441,7 +1483,7 @@ Sent to every window.
 ### playlist:addComplete
 
 <!-- api-schema:begin event:playlist:addComplete -->
-A `playlist.addPathsAsync` call finished adding its paths. Paths that need expanding (such as `.cue` or `.m3u`) are expanded first; when every path can be added directly, this follows the call at once. A call that was answered with an error sends nothing.
+Reports the outcome of `playlist.addPathsAsync` after the receipt and any playlist file expansion. Calls that return an error emit no event.
 
 Sent to every window.
 
@@ -1450,11 +1492,11 @@ Sent to every window.
 | Field | Type | Description |
 | --- | --- | --- |
 | `operationId` | `string` | Id from the call's answer. |
-| `playlistGuid` | `string` | GUID of the playlist the call added to, as the call resolved it; still that playlist when it was moved meanwhile, and no longer anyone's when it was removed. |
+| `playlistGuid` | `string` | Target GUID from the receipt. Tracks still go to the same playlist if it moves. |
 | `success` | `boolean` | Always `true`; `status` tells how the call ended. |
-| `status` | `"completed" \| "partial" \| "failed" \| "cancelled"` | `completed` when every track the paths resolved to was added. `partial` or `failed` when some or all of them were dropped, for the cause in `reason`; the dropped ones are normally the tracks expanded from playlist files and cue sheets, since plain files are added before the call returns. `cancelled` when the user cancelled the expansion; tracks added before that stay in the playlist. |
+| `status` | `"completed" \| "partial" \| "failed" \| "cancelled"` | `completed` if all resolved tracks were added, `partial` or `failed` if some or all were dropped. Cancelling a read in the progress dialog reports `cancelled` and keeps earlier additions. |
 | `reason` | `"targetRemoved" \| "locked"` | Why tracks were dropped: the playlist was removed before they could be added (`targetRemoved`), or its lock refused them (`locked`). Present with `partial` and `failed`. |
-| `addedCount` | `integer` | Tracks added, after expanding playlists and cue sheets. Tracks dropped because the playlist was removed, or its lock refused them, are not counted. |
+| `addedCount` | `integer` | Rows actually added. A single path can add several rows. |
 | `totalCount` | `integer` | Paths the call accepted. |
 <!-- api-schema:end -->
 
@@ -1675,7 +1717,7 @@ Sent to every window.
 ### tray:menuItemClicked
 
 <!-- api-schema:begin event:tray:menuItemClicked -->
-A row of the tray menu was chosen, or a rich control in it changed value. The built-in playback and system rows, and rows that declare `playbackAction`, `playbackOrder` or `bind`, run natively and send nothing. With `render: 'webview'` a rich control reports every change and the menu stays open; the default native menu closes on each pick, offers a slider as stops (see `step`) and shows a segmented row as an ordinary row, which reports no `value`.
+A custom tray item was selected or a control changed value. With `render: 'webview'`, each activation of a custom item with `keepOpen: true` reports `{ id }` and each value change reports `{ id, value }` without closing the menu. Built-in playback and system items and items with `playbackAction`, `playbackOrder` or `bind` run natively and never emit this event. Native menus close on each pick, offer slider stops (see `step`) and show a segmented control as a plain item without `value`.
 
 Sent to every window.
 

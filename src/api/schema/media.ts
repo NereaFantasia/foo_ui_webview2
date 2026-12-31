@@ -6,13 +6,14 @@ export interface Api {
    * file modification or eviction. Use crossorigin="anonymous" on media elements.
    * Requires a trusted HTTP(S) document and WebView2 ICoreWebView2_22; older
    * runtimes return NOT_SUPPORTED.
-   * GET supports one byte range, returning at most 2 MiB. GET without Range rejects
-   * files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body.
+   * GET supports one byte range. A range with an end returns at most 2 MiB; one without
+   * an end can return up to 8 MiB when it continues a slow previous response. GET without
+   * Range rejects files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body.
    * Only native local paths, UNC, foobar2000 file:// paths and file-relative:// are accepted.
    * A subsong suffix selects the container, not a chapter timeline. Network and archive
    * protocols fail with INVALID_PARAMS; denied files with PERMISSION_DENIED; missing
    * files with NOT_FOUND. File IO or resource limits fail with OPERATION_FAILED.
-   * @zh 签发供调用方文档使用的本地媒体流地址（导航、文件修改或令牌淘汰后自动失效；要求可信 HTTP(S) 文档环境与 WebView2 ICoreWebView2_22 运行时接口，旧版运行时返回 NOT_SUPPORTED；媒体标签须设置 crossorigin="anonymous"；GET 支持单段 Range 请求且每段上限 2 MiB，超过 2 MiB 的文件在无 Range 时返回 HTTP 416，HEAD 仅返回元数据头；仅接受本地盘符、UNC、foobar2000 file:// 与 file-relative:// 路径，子曲目后缀定位容器而非时间轴；网络与归档协议返回 INVALID_PARAMS，权限拒绝返回 PERMISSION_DENIED，文件不存在返回 NOT_FOUND，IO 或资源限制错误返回 OPERATION_FAILED）
+   * @zh 签发供调用方文档使用的本地媒体流地址（导航、文件修改或令牌淘汰后自动失效；要求可信 HTTP(S) 文档环境与 WebView2 ICoreWebView2_22 运行时接口，旧版运行时返回 NOT_SUPPORTED；媒体标签须设置 crossorigin="anonymous"；GET 支持单段 Range 请求，指定结束位置时每次最多返回 2 MiB，未指定结束位置且接续较慢的上一段时最多返回 8 MiB，超过 2 MiB 的文件在无 Range 时返回 HTTP 416，HEAD 仅返回元数据头；仅接受本地盘符、UNC、foobar2000 file:// 与 file-relative:// 路径，子曲目后缀定位容器而非时间轴；网络与归档协议返回 INVALID_PARAMS，权限拒绝返回 PERMISSION_DENIED，文件不存在返回 NOT_FOUND，IO 或资源限制错误返回 OPERATION_FAILED）
    * @experimental
    * @effect read
    */

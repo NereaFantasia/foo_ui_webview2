@@ -345,7 +345,7 @@ inline json ToJson(const WriteResult& v) {
 
 struct WriteParams {
     static constexpr const char* kMethod = "metadata.write";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaWrite, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::FileWrite, false, false, nullptr}}};
     using Result = WriteResult;
 
     std::string path{};
@@ -411,7 +411,7 @@ inline bool FromJson(const json& j, MetadataWriteBatchItem& out, std::string& er
 
 struct WriteBatchParams {
     static constexpr const char* kMethod = "metadata.writeBatch";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"items", api::params::PathAccess::MediaWrite, true, false, "path"}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"items", api::params::PathAccess::FileWrite, true, false, "path"}}};
     using Result = WriteBatchResult;
 
     std::vector<MetadataWriteBatchItem> items{};
@@ -428,17 +428,19 @@ struct BrowseInfoEntry {
     std::string path{};
     std::map<std::string, std::string> fields{};
     std::optional<double> duration{};
+    std::optional<std::string> artworkUrl{};
 };
 
 inline bool FromJson(const json& j, BrowseInfoEntry& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"path", "fields", "duration"})
+        && r.OnlyKeys({"path", "fields", "duration", "artworkUrl"})
         && r.Required("path", out.path)
         && r.MinLength("path", out.path, 1)
         && r.Required("fields", out.fields)
         && r.Optional("duration", out.duration)
-        && r.Range("duration", out.duration, std::optional<double>(0.0), std::nullopt);
+        && r.Range("duration", out.duration, std::optional<double>(0.0), std::nullopt)
+        && r.Optional("artworkUrl", out.artworkUrl);
 }
 
 struct SetBrowseInfoParams {
@@ -479,7 +481,7 @@ inline json ToJson(const EmbedArtworkResult& v) {
 
 struct EmbedArtworkParams {
     static constexpr const char* kMethod = "metadata.embedArtwork";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaWrite, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::FileWrite, false, false, nullptr}}};
     using Result = EmbedArtworkResult;
 
     std::string path{};
@@ -520,7 +522,7 @@ inline json ToJson(const RemoveEmbeddedArtResult& v) {
 
 struct RemoveEmbeddedArtParams {
     static constexpr const char* kMethod = "metadata.removeEmbeddedArt";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaWrite, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::FileWrite, false, false, nullptr}}};
     using Result = RemoveEmbeddedArtResult;
 
     std::string path{};
@@ -563,7 +565,7 @@ inline json ToJson(const RemoveTagResult& v) {
 
 struct RemoveTagParams {
     static constexpr const char* kMethod = "metadata.removeTag";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaWrite, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::FileWrite, false, false, nullptr}}};
     using Result = RemoveTagResult;
 
     std::string path{};
@@ -605,7 +607,7 @@ inline json ToJson(const RemoveFieldResult& v) {
 
 struct RemoveFieldParams {
     static constexpr const char* kMethod = "metadata.removeField";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaWrite, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::FileWrite, false, false, nullptr}}};
     using Result = RemoveFieldResult;
 
     std::string path{};

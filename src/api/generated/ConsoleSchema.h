@@ -18,9 +18,17 @@ using json = nlohmann::json;
 struct LogParams;
 struct WarnParams;
 struct ErrorParams;
+struct ConsoleLine;
+struct ReadResult;
+struct ReadParams;
+struct LinesPayload;
 inline bool FromJson(const json& j, LogParams& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, WarnParams& out, std::string& error, const std::string& where = {});
 inline bool FromJson(const json& j, ErrorParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const ConsoleLine& v);
+inline json ToJson(const ReadResult& v);
+inline bool FromJson(const json& j, ReadParams& out, std::string& error, const std::string& where = {});
+inline json ToJson(const LinesPayload& v);
 
 struct LogParams {
     static constexpr const char* kMethod = "console.log";
@@ -72,5 +80,73 @@ inline bool FromJson(const json& j, ErrorParams& out, std::string& error, const 
         && r.Optional("message", out.message)
         && r.Optional("args", out.args);
 }
+
+struct ConsoleLine {
+    static constexpr std::array<std::string_view, 3> kFields{{"seq", "timestamp", "text"}};
+
+    std::int64_t seq{};
+    std::optional<std::int64_t> timestamp{};
+    std::string text{};
+};
+
+inline json ToJson(const ConsoleLine& v) {
+    json j = json::object();
+    api::results::Put(j, "seq", v.seq);
+    api::results::Put(j, "timestamp", v.timestamp);
+    api::results::Put(j, "text", v.text);
+    return j;
+}
+
+struct ReadResult {
+    static constexpr std::array<std::string_view, 2> kFields{{"lines", "lastSeq"}};
+
+    std::vector<ConsoleLine> lines{};
+    std::int64_t lastSeq{};
+};
+
+inline json ToJson(const ReadResult& v) {
+    json j = json::object();
+    api::results::Put(j, "lines", v.lines);
+    api::results::Put(j, "lastSeq", v.lastSeq);
+    return j;
+}
+
+struct ReadParams {
+    static constexpr const char* kMethod = "console.read";
+    static constexpr std::array<api::params::PathParam, 0> kPathParams{};
+    using Result = ReadResult;
+
+    std::optional<std::int64_t> after{};
+};
+
+inline bool FromJson(const json& j, ReadParams& out, std::string& error, const std::string& where) {
+    api::params::Reader r(j, error, where);
+    return r.IsObject()
+        && r.OnlyKeys({"after"})
+        && r.Optional("after", out.after)
+        && r.Range("after", out.after, std::optional<std::int64_t>(0), std::nullopt);
+}
+
+struct LinesPayload {
+    static constexpr std::array<std::string_view, 1> kFields{{"lines"}};
+
+    std::vector<ConsoleLine> lines{};
+};
+
+inline json ToJson(const LinesPayload& v) {
+    json j = json::object();
+    api::results::Put(j, "lines", v.lines);
+    return j;
+}
+
+namespace events {
+
+struct Lines {
+    static constexpr const char* kName = "console:lines";
+    static constexpr bool kCustomName = false;
+    using Payload = LinesPayload;
+};
+
+}  // namespace events
 
 }  // namespace api::console

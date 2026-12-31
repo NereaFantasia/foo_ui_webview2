@@ -63,6 +63,7 @@ enum class ShareKind { Remote, Loopback, LoopbackUnresolved };
 
 struct ShareInfo {
     ShareKind kind = ShareKind::Remote;
+    bool unreachable = false;  // 只供读取方跳过离线共享，不参与回环判定或授权
     std::wstring localRoot;   // Loopback 时为本地根, 形如 X:\dir (无尾分隔符; 卷根本身为 X:\); 其余为空
 };
 
@@ -75,6 +76,33 @@ struct ObjectIdentity {
     uint64_t fileIdHigh = 0;
     bool operator==(const ObjectIdentity&) const = default;
 };
+
+struct ShareRootResult {
+    std::optional<ObjectIdentity> identity;
+    DWORD openError = ERROR_SUCCESS;
+};
+
+// 共享根拒绝访问时，其下的文件仍可能可读。只有打开根目录时的网络错误才表明共享不可达
+inline bool IsUnreachableShareError(DWORD error) {
+    switch (error) {
+    case ERROR_BAD_NETPATH:
+    case ERROR_BAD_NET_RESP:
+    case ERROR_BAD_NET_NAME:
+    case ERROR_NETNAME_DELETED:
+    case ERROR_SEM_TIMEOUT:
+    case ERROR_NETWORK_UNREACHABLE:
+    case ERROR_HOST_UNREACHABLE:
+    case ERROR_CONNECTION_REFUSED:
+    case ERROR_NO_NET_OR_BAD_PATH:
+    case ERROR_UNEXP_NET_ERR:
+    case ERROR_REM_NOT_LIST:
+    case ERROR_NO_NETWORK:
+    case ERROR_CONNECTION_UNAVAIL:
+        return true;
+    default:
+        return false;
+    }
+}
 
 struct LocalVolume {
     wchar_t letter = 0;       // 'C'..'Z'
@@ -90,8 +118,8 @@ struct MappedDrive {
 class ISystemProbe {
 public:
     virtual ~ISystemProbe() = default;
-    // 打开 \\host\share\ 取身份。共享根打不开或两种身份查询都失败 -> nullopt。
-    virtual std::optional<ObjectIdentity> QueryShareRootIdentity(std::wstring_view shareRoot) = 0;
+    // 身份查询失败与打开失败分开记录，只有后者携带 Win32 打开错误
+    virtual ShareRootResult QueryShareRootIdentity(std::wstring_view shareRoot) = 0;
     // FIXED / REMOVABLE / RAMDISK 盘符及其卷序列号 (排除 DRIVE_REMOTE, 那是映射盘)。
     virtual std::vector<LocalVolume> EnumerateLocalVolumes() = 0;
     // 在本机卷 letter 上按 fileId 打开对象并还原 DOS 路径; 失败 -> nullopt。
@@ -224,7 +252,7 @@ public:
         }
 
         const std::wstring rootWithSep = spelling + L"\\";
-        const std::optional<ObjectIdentity> identity = probe_->QueryShareRootIdentity(rootWithSep);
+        const auto [identity, openError] = probe_->QueryShareRootIdentity(rootWithSep);
         const std::wstring key = identity ? IdentityKey(*identity) : normalized;
 
         {
@@ -238,6 +266,7 @@ public:
         }
 
         ShareInfo info;
+        info.unreachable = !identity && IsUnreachableShareError(openError);
         if (identity) {
             const std::vector<LocalVolume> volumes = LocalVolumes(now);
             const auto vol = std::find_if(volumes.begin(), volumes.end(), [&](const LocalVolume& v) {
@@ -471,15 +500,15 @@ private:
 // fileIdHigh == 0 作为「回退到 64 位 id 打开」的判据。
 class Win32SystemProbe final : public ISystemProbe {
 public:
-    std::optional<ObjectIdentity> QueryShareRootIdentity(std::wstring_view shareRoot) override {
+    ShareRootResult QueryShareRootIdentity(std::wstring_view shareRoot) override {
         const std::wstring root(shareRoot);
         HANDLE h = ::CreateFileW(root.c_str(), FILE_READ_ATTRIBUTES,
                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                  nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-        if (h == INVALID_HANDLE_VALUE) return std::nullopt;
+        if (h == INVALID_HANDLE_VALUE) return {std::nullopt, ::GetLastError()};
         const auto id = IdentityOf(h);
         ::CloseHandle(h);
-        return id;
+        return {id};
     }
     std::vector<LocalVolume> EnumerateLocalVolumes() override {
         std::vector<LocalVolume> out;

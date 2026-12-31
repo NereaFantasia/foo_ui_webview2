@@ -1,10 +1,13 @@
-// test_menu_overlay_anchor.cpp - L1 tests for the ContentSized anchor policy,
+﻿// test_menu_overlay_anchor.cpp - L1 tests for the ContentSized anchor policy,
 // the shared css byte cap and the value-control resolution the public
 // menu:valueChanged event is built from.
 //
 // These drive the SAME headers the overlay host and the API layer include, so a
 // regression in product code fails here instead of only on screen.
 #include "pch.h"
+#include "compat/fb2k_types.h"
+#include "api/generated/MenuSchema.h"
+#include "api/generated/TraySchema.h"
 #include "window/MenuOverlayGeometry.h"
 #include "window/MenuResourceLimits.h"
 #include "window/MenuTokenTable.h"
@@ -192,6 +195,126 @@ TEST(MenuOverlayAnchorTest, CursorMidScreenWithSubmenuKeepsCurrentLayout) {
     EXPECT_FALSE(anchored.subOnLeft);
     EXPECT_EQ(anchored.origin.x, 400);   // 现状形态：根在左、槽在右，根左缘=光标
     EXPECT_EQ(anchored.origin.y, 300);
+}
+
+TEST(MenuOverlayAnchorTest, CursorPrefersTheRequestedSideWithoutChangingTheSystemRootAlignment) {
+    struct Case {
+        int anchorX;
+        bool dropAlignLeft;
+        const char* side;
+        int rootX;
+        bool subOnLeft;
+    };
+    constexpr Case cases[] = {
+        {1000, false, "auto", 1000, false},
+        {1000, false, "left", 1000, true},
+        {1000, false, "right", 1000, false},
+        {1000, true, "auto", 760, true},
+        {1000, true, "left", 760, true},
+        {1000, true, "right", 760, false},
+        {100, false, "left", 100, false},
+        {200, false, "left", 200, true},
+        {1600, false, "right", 1600, true},
+        {1800, false, "left", 1560, true},
+        {1800, false, "right", 1560, true},
+        {1720, true, "right", 1480, false},
+        {1721, true, "right", 1481, true},
+        {200, true, "right", 200, true},
+        {100, true, "right", 100, false},
+    };
+    for (const Rect& full : {kPrimary, kLeftMonitor}) {
+        for (const auto& c : cases) {
+            SCOPED_TRACE(::testing::Message() << c.side << " x=" << full.x + c.anchorX
+                                            << " dropAlignLeft=" << c.dropAlignLeft);
+            auto placement = PlacementWithSubmenu();
+            const auto anchored = ComputeAnchoredOrigin({full.x + c.anchorX, 1000}, placement, full,
+                                                        AnchorPolicy::Cursor, c.dropAlignLeft, c.side);
+            EXPECT_EQ(anchored.subOnLeft, c.subOnLeft);
+            placement.subOnLeft = anchored.subOnLeft;
+            EXPECT_EQ(anchored.origin.x + RootSlotX(placement), full.x + c.rootX);
+            EXPECT_EQ(anchored.origin.y, 700);
+        }
+    }
+}
+
+TEST(MenuOverlayAnchorTest, CursorClampsTheCanvasWhenNeitherSideFits) {
+    const Rect narrow{-500, 0, 500, 1080};
+    const auto placement = PlacementWithSubmenu();
+    for (bool dropAlignLeft : {false, true}) {
+        for (const auto* side : {"auto", "left", "right"}) {
+            const auto anchored = ComputeAnchoredOrigin({-350, 250}, placement, narrow,
+                                                        AnchorPolicy::Cursor, dropAlignLeft, side);
+            EXPECT_EQ(anchored.origin.x, -440);
+            EXPECT_EQ(anchored.origin.y, 250);
+            EXPECT_FALSE(anchored.subOnLeft);
+        }
+    }
+}
+
+TEST(MenuOverlayAnchorTest, SideHasNoEffectWithoutASubmenu) {
+    const auto single = ComputePlacement({{240, 300}, {}}, false, 1920, 1080);
+    ASSERT_TRUE(single);
+    for (const auto policy : {AnchorPolicy::Cursor, AnchorPolicy::BottomUp}) {
+        for (bool dropAlignLeft : {false, true}) {
+            for (int x : {10, 1000, 1900}) {
+                const Point anchor{x, 400};
+                const auto expected = ComputeAnchoredOrigin(anchor, *single, kPrimary, policy, dropAlignLeft);
+                for (const auto* side : {"auto", "left", "right"}) {
+                    const auto actual = ComputeAnchoredOrigin(anchor, *single, kPrimary, policy, dropAlignLeft, side);
+                    EXPECT_EQ(actual.origin.x, expected.origin.x);
+                    EXPECT_EQ(actual.origin.y, expected.origin.y);
+                    EXPECT_FALSE(actual.subOnLeft);
+                }
+            }
+        }
+    }
+}
+
+TEST(MenuOverlayAnchorTest, TrayPreservesBottomAnchorAndOnlyFlipsForAnExplicitPreference) {
+    const auto placement = PlacementWithSubmenu();
+    for (bool dropAlignLeft : {false, true}) {
+        for (int x : {100, 1000, 1600, 1900}) {
+            const Point anchor{x, 1040};
+            const auto legacy = LegacyBottomUpOrigin(anchor, 440, 300, kPrimary);
+            for (const auto* side : {"auto", "left", "right"}) {
+                const auto anchored = ComputeAnchoredOrigin(anchor, placement, kPrimary,
+                                                            AnchorPolicy::BottomUp, dropAlignLeft, side);
+                const bool left = std::string_view(side) == "left" ? x >= 200 :
+                                  std::string_view(side) == "right" && x > 1480;
+                EXPECT_EQ(anchored.subOnLeft, left);
+                EXPECT_EQ(anchored.origin.x, left ? std::min(x - 200, 1480) : legacy.x);
+                EXPECT_EQ(anchored.origin.y, legacy.y);
+            }
+        }
+    }
+}
+
+TEST(MenuOverlayAnchorTest, SubmenuSideDefaultsAndValidationAreSharedByBothTrayWritersAndShow) {
+    std::string error;
+    api::menu::ShowParams show;
+    ASSERT_TRUE(api::menu::FromJson(json::object(), show, error)) << error;
+    EXPECT_EQ(show.submenuSide, "auto");
+    EXPECT_EQ(TrayMenuConfig{}.submenuSide, "auto");
+    api::tray::SetMenuZonesParams partial;
+    ASSERT_TRUE(api::tray::FromJson({{"config", {{"render", "webview"}}}}, partial, error)) << error;
+    ASSERT_TRUE(partial.config);
+    EXPECT_FALSE(partial.config->submenuSide.has_value());
+
+    for (const auto& side : json::array({"auto", "left", "right", "up", "", 1, false})) {
+        const bool valid = side == "auto" || side == "left" || side == "right";
+        const json config = {{"submenuSide", side}};
+        api::tray::SetContextMenuParams one;
+        api::tray::SetMenuZonesParams all;
+        EXPECT_EQ(api::menu::FromJson(config, show, error), valid);
+        EXPECT_EQ(api::tray::FromJson({{"items", json::array()}, {"config", config}}, one, error), valid);
+        EXPECT_EQ(api::tray::FromJson({{"config", config}}, all, error), valid);
+        if (valid) {
+            ASSERT_TRUE(one.config && all.config);
+            EXPECT_EQ(show.submenuSide, side.get<std::string>());
+            EXPECT_EQ(one.config->submenuSide, show.submenuSide);
+            EXPECT_EQ(all.config->submenuSide, show.submenuSide);
+        }
+    }
 }
 
 TEST(MenuOverlayAnchorTest, ClampSubmenuRectHugsRootEdgeOnBothSides) {

@@ -10,7 +10,7 @@
 
 import type { JsonValue } from '../json.js';
 
-import type { ArtworkBatchItem, BrowseInfoEntry, CredentialField, DndReceiveRect, DndReceiveViewport, DndRowSource, DspChainSpec, FileFilter, FileOpEntry, MetadataWriteBatchItem, QueueContentRef, QueueHostList, QueueListRef, ResolveHandle, ThumbnailButton, TrayMenuConfig, TrayMenuItem, UiMenuItem, WindowRegion } from './schema-types.js';
+import type { ArtworkBatchItem, BrowseInfoEntry, CredentialField, DndReceiveRect, DndReceiveViewport, DndRowSource, DspChainSpec, FileFilter, FileOpEntry, LibraryListDirectory, LibrarySortKey, MetadataWriteBatchItem, QueueContentRef, QueueHostList, QueueListRef, ResolveHandle, SpliceFrom, SpliceTo, ThumbnailButton, TitleformatListPage, TrayMenuConfig, TrayMenuItem, UiMenuItem, WindowRegion } from './schema-types.js';
 
 /**
  * Parameters for `artwork.getAvailableArtwork`.
@@ -32,7 +32,7 @@ export interface ArtworkGetAvailableTypesParams {
 
 /**
  * Parameters for `artwork.getBatch`.
- * Read one picture type from several files with the album art extractor, one row per path in the given order; a file without the picture gets a row with `available: false`, as does a file that is only in the cloud and not yet downloaded, which is not opened.
+ * Read one picture type from several files with the album art extractor, one row per path in the given order; a file without the picture gets a row with `available: false`, as does a file that is only in the cloud and not yet downloaded, which is not opened. A URL uses the `artworkUrl` of its track as in `artwork.getByPath`.
  */
 export interface ArtworkGetBatchParams {
     /** Track paths; a `|subsong:N` suffix is dropped. */
@@ -46,10 +46,10 @@ export interface ArtworkGetBatchParams {
 
 /**
  * Parameters for `artwork.getByPath`.
- * Read a picture straight from the file at `path` with the album art extractor. The `|subsong:N` suffix is dropped, since pictures belong to the file; a `file-relative://` path is refused with `INVALID_PATH`, because only a playlist row can resolve it. A file that is only in the cloud and not yet downloaded is not opened and has no picture.
+ * Read an embedded picture from the file at `path`. The extractor ignores `|subsong:N`. If foobar2000 cannot resolve a `file-relative://` path, the call fails with `PERMISSION_DENIED`. A cloud-only file is treated as having no picture and is never opened. For a stream with an `artworkUrl` set by `metadata.setBrowseInfo`, the front cover comes from that URL. The extractor opens the stream only if the download fails.
  */
 export interface ArtworkGetByPathParams {
-    /** Track path: native, `file://`, or with a `|subsong:N` suffix. */
+    /** Track path, including native paths, `file://` and `file-relative://`. May include `|subsong:N`. */
     path: string;
     /**
      * Picture type.
@@ -153,10 +153,10 @@ export interface ArtworkGetFolderImagesParams {
 
 /**
  * Parameters for `artwork.getForTrack`.
- * Read a picture through the album art manager, which also finds folder covers, and measure it. `width` and `height` are read from the PNG header and are `0` for other formats. A `file-relative://` path is refused with `INVALID_PATH`. A file that is only in the cloud and not yet downloaded is not opened and has no picture.
+ * Read embedded or folder artwork through the album art manager. The `|subsong:N` suffix selects the subsong. If foobar2000 cannot resolve a `file-relative://` path, the call fails with `PERMISSION_DENIED`. A cloud-only file is treated as having no picture and is never opened. `width` and `height` come from the PNG header and are `0` for other formats.
  */
 export interface ArtworkGetForTrackParams {
-    /** Track path: native, `file://`, or with a `|subsong:N` suffix. */
+    /** Track path, including native paths, `file://` and `file-relative://`. May include `|subsong:N`. */
     path: string;
     /**
      * Picture type.
@@ -193,6 +193,20 @@ export interface AudioAnalyzeBPMParams {
 }
 
 /**
+ * Parameters for `audio.beginSplice`.
+ * Request a writable buffer for interleaved stereo float32 PCM. The `sharedbufferreceived` event carries the upload id in `additionalData.id`. Commit within 15 seconds of delivery.
+ * @experimental
+ */
+export interface AudioBeginSpliceParams {
+    /** Number of stereo frames, up to 64 MiB of samples. */
+    frames: number;
+    /** The buffer must have two channels. */
+    channels: number;
+    /** Sample rate of the decoded PCM from both tracks, in Hz. */
+    sampleRate: number;
+}
+
+/**
  * Parameters for `audio.cancelDecodePcm`.
  * Cancel a pending decodePcm task started by the same page.
  * @experimental
@@ -212,8 +226,34 @@ export interface AudioCancelFullWaveformParams {
 }
 
 /**
+ * Parameters for `audio.cancelSplice`.
+ * Cancel an upload or pending transition. Once the DSP starts replacing samples, playback continues.
+ * @experimental
+ */
+export interface AudioCancelSpliceParams {
+    /** Upload or transition to cancel. */
+    id: string;
+}
+
+/**
+ * Parameters for `audio.commitSplice`.
+ * Prepare a transition from the playing track to its known successor. Both tracks must be local, seekable and match the uploaded format. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
+ * @experimental
+ */
+export interface AudioCommitSpliceParams {
+    /** Upload id returned by `audio.beginSplice` in this document. */
+    id: string;
+    /** Current track and cut position. */
+    from: SpliceFrom;
+    /** Next track and return position. */
+    to: SpliceTo;
+    /** Time in the segment, in seconds, when the player switches tracks. Defaults to the midpoint. */
+    switchAt?: number;
+}
+
+/**
  * Parameters for `audio.decodePcm`.
- * Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer. Answers with a task id right away; the samples arrive as a `sharedbufferreceived` event on `chrome.webview` together with `audio:pcmReady`, or the task ends with `audio:pcmFailed`.
+ * Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer. Returns a task id immediately. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. For streams of unknown duration, specify a finite `end`. If the stream ends early, the host returns the frames decoded so far. The task fails if the range contains no frames. Samples arrive in a `sharedbufferreceived` event on `chrome.webview` along with `audio:pcmReady`. Task failures arrive as `audio:pcmFailed`.
  * @experimental
  */
 export interface AudioDecodePcmParams {
@@ -223,12 +263,17 @@ export interface AudioDecodePcmParams {
     cueIndex?: number;
     /** Start of the range, in seconds. */
     start?: number;
-    /** End of the range, in seconds; defaults to the end of the track and is cut to the track length. Must be greater than `start`. */
+    /** End of the range in seconds. Must be finite and greater than `start`. Required for streams of unknown duration. Otherwise defaults to the end of the track and is capped at its length. */
     end?: number;
     /** Sample rate to convert to with foobar2000's resampler; defaults to the source rate. */
     sampleRate?: number;
     /** Average all channels into one. */
     mono?: boolean;
+    /**
+     * Apply foobar2000's ReplayGain settings as of the request, before resampling or mixing down to mono.
+     * @default false
+     */
+    replayGain?: boolean;
 }
 
 /**
@@ -341,6 +386,16 @@ export interface AudioGetSpectrumParams {
  * Report the spectrum runtime as the host sees it, for tests and diagnostics. The shape is not a stable contract.
  */
 export type AudioGetSpectrumDebugStateParams = Record<string, never>;
+
+/**
+ * Parameters for `audio.getSpliceState`.
+ * Read the transition in the calling window. A page from the same origin can resume observation after reloading.
+ * @experimental
+ */
+export interface AudioGetSpliceStateParams {
+    /** Include the last terminal state when its id matches. Omit to query only the active transition. */
+    id?: string;
+}
 
 /**
  * Parameters for `audio.getStreamInfo`.
@@ -556,7 +611,7 @@ export type ConfigGetActiveDspPresetParams = Record<string, never>;
 
 /**
  * Parameters for `config.getAdvancedConfig`.
- * List foobar2000's Advanced preferences as a tree, from the root or from below `parentGuid`.
+ * List foobar2000's Advanced preferences from the root or below `parentGuid`. Each writable entry reports the same restart hints as `getAdvancedConfigValue` when available.
  */
 export interface ConfigGetAdvancedConfigParams {
     /** GUID of the branch to list, rendered as `{...}`; the root of the tree when omitted or empty. A well-formed GUID that names no branch lists nothing. */
@@ -565,7 +620,7 @@ export interface ConfigGetAdvancedConfigParams {
 
 /**
  * Parameters for `config.getAdvancedConfigValue`.
- * Read one Advanced preferences entry by GUID. An integer entry's value comes back as a number here, while `config.getAdvancedConfig` lists it as its decimal text.
+ * Read one Advanced preferences entry by GUID. An integer entry's value comes back as a number here, while `config.getAdvancedConfig` lists it as its decimal text. Restart hints describe what a change requires. Reading or writing the entry does not trigger a restart.
  */
 export interface ConfigGetAdvancedConfigValueParams {
     /** Entry GUID rendered as `{...}`. */
@@ -661,7 +716,7 @@ export interface ConfigRemoveParams {
 
 /**
  * Parameters for `config.resetAdvancedConfig`.
- * Return one Advanced preferences entry to its default value.
+ * Reset an Advanced preference to its default. For a `radio` entry, reset all radio entries with the same parent to their respective defaults without affecting checkboxes.
  */
 export interface ConfigResetAdvancedConfigParams {
     /** Entry GUID rendered as `{...}`. */
@@ -690,7 +745,7 @@ export interface ConfigSetActiveDspPresetParams {
 
 /**
  * Parameters for `config.setAdvancedConfigValue`.
- * Write one Advanced preferences entry. The value has to suit the entry: a boolean for a `checkbox` or `radio` entry; a string or a number for an `integer` or `string` entry, where a number is stored as its decimal text (an `integer` entry drops the fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind cannot be written. This component's security entries, which allow requests to the local network, invalid TLS certificates and insecure HTTP, can only be changed in Preferences; writing one fails with `PERMISSION_DENIED`.
+ * Write an Advanced preference. A `checkbox` or `radio` entry takes a boolean. Setting a `radio` entry to `true` first clears the other radio entries with the same parent. Setting it to `false` clears only that entry. An `integer` or `string` entry accepts a string or a number. Numbers are stored as decimal text (an `integer` entry drops the fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind cannot be written. This component's security entries, which allow requests to the local network, invalid TLS certificates and insecure HTTP, can only be changed in Preferences. Writing one fails with `PERMISSION_DENIED`.
  */
 export interface ConfigSetAdvancedConfigValueParams {
     /** Entry GUID rendered as `{...}`. */
@@ -776,6 +831,15 @@ export interface ConsoleLogParams {
     message?: JsonValue;
     /** Values to write, separated by spaces: strings as they are, other values as their JSON text. Used only when `message` is absent. */
     args?: JsonValue[];
+}
+
+/**
+ * Parameters for `console.read`.
+ * Read up to 1000 recent lines from the foobar2000 console, oldest first. The first read enables `console:lines` for all windows.
+ */
+export interface ConsoleReadParams {
+    /** Return only lines with a higher sequence number. Omit this field or pass a value above `lastSeq` to start at the oldest retained line. */
+    after?: number;
 }
 
 /**
@@ -1399,7 +1463,7 @@ export interface DspApplyPresetParams {
 
 /**
  * Parameters for `dsp.getAvailable`.
- * List every installed DSP processor.
+ * List the processors available for selection in foobar2000's DSP Manager.
  */
 export type DspGetAvailableParams = Record<string, never>;
 
@@ -1542,7 +1606,7 @@ export interface FileCopyAsyncParams {
 
 /**
  * Parameters for `file.delete`.
- * Delete a file or directory, to the Recycle Bin unless `moveToTrash` is `false`. A path that does not exist fails with `NOT_FOUND`.
+ * Delete a file or directory, to the Recycle Bin unless `moveToTrash` is `false`. A path that does not exist fails with `NOT_FOUND`. Playlist entries for deleted files stay in place.
  */
 export interface FileDeleteParams {
     /** File or directory to delete. */
@@ -1556,7 +1620,7 @@ export interface FileDeleteParams {
 
 /**
  * Parameters for `file.deleteAsync`.
- * Start a cancellable batch delete, with the same receipt and events as `file.copyAsync`; its results carry no `destination`. Recycle Bin deletes run on the main thread in batches of 16, permanent deletes on a worker thread.
+ * Start a cancellable batch delete, with the same receipt and events as `file.copyAsync`; its results carry no `destination`. Recycle Bin deletes run on the main thread in batches of 16, permanent deletes on a worker thread. Playlist entries for deleted files stay in place.
  */
 export interface FileDeleteAsyncParams {
     /** Paths to delete, reported one result each, in this order. An entry that is not a string fails the call with `INVALID_PARAMS`. Every path is checked for writing before anything starts; one refused path, an empty string included, fails the whole call with `PERMISSION_DENIED` and no `operationId`. */
@@ -1616,7 +1680,7 @@ export interface FileMkdirParams {
 
 /**
  * Parameters for `file.move`.
- * Move a file or directory, blocking until the move is done. A file can move to another volume; a directory cannot, and that fails with `NOT_SUPPORTED` and `details.reason: "cross-volume"`. A source that does not exist fails with `NOT_FOUND`.
+ * Move a file or directory, blocking until the move is done. A file can move to another volume; a directory cannot, and that fails with `NOT_SUPPORTED` and `details.reason: "cross-volume"`. A source that does not exist fails with `NOT_FOUND`. Playlist entries for moved files point to their new paths.
  */
 export interface FileMoveParams {
     /** File or directory to move. */
@@ -1627,7 +1691,7 @@ export interface FileMoveParams {
 
 /**
  * Parameters for `file.moveAsync`.
- * Start a cancellable batch move on a worker thread, with the same receipt and events as `file.copyAsync`. Within one volume a move is a rename; across volumes an entry is copied and its source then deleted.
+ * Start a cancellable batch move on a worker thread, with the same receipt and events as `file.copyAsync`. Within one volume a move is a rename; across volumes an entry is copied and its source then deleted. Playlist entries for moved files point to their new paths by the time `file:opProgress` reports the move.
  */
 export interface FileMoveAsyncParams {
     /** Entries to move, reported one result each, in this order. An entry that is not an object holding exactly the string members `source` and `destination` fails the call with `INVALID_PARAMS`. Every path is checked for writing before anything starts, `source` included, since a move deletes it; one refused path, an empty string included, fails the whole call with `PERMISSION_DENIED` and no `operationId`. */
@@ -1655,7 +1719,7 @@ export interface FileReadParams {
 
 /**
  * Parameters for `file.rename`.
- * Rename a file or directory within its parent directory. The new path must also pass the `FileWrite` check; when it does not, the call fails with `PERMISSION_DENIED`. A path that does not exist fails with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`.
+ * Rename a file or directory within its parent directory. The new path must also pass the `FileWrite` check; when it does not, the call fails with `PERMISSION_DENIED`. A path that does not exist fails with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`. Playlist entries for the renamed file or files in the renamed directory point to their new paths.
  */
 export interface FileRenameParams {
     /** File or directory to rename. */
@@ -2583,17 +2647,21 @@ export interface LibraryBrowseTreeParams {
 
 /**
  * Parameters for `library.createList`.
- * Keep the tracks matching a foobar2000 query as a list in the host and return its `listId`. `query` and `sort` follow `library.query`. Read the list with `library.getListTracks` and add it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host. The list is a snapshot: later library changes do not alter it. It belongs to the calling document, which loses all its lists when it starts navigating, even if that navigation is then cancelled. A document holds at most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
+ * Keep tracks from a query or a library folder in the host and return the list's `listId`. Supply exactly one of `query` and `directory`. Supplying both or neither fails with `INVALID_PARAMS`. Read the list with `library.getListTracks` and add it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host. The list is a snapshot: later library changes do not alter it. It belongs to the calling document, which loses all its lists when it starts navigating, even if that navigation is then cancelled. A document holds at most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
  * @experimental
  */
 export interface LibraryCreateListParams {
     /** foobar2000 query expression, as for `library.query`. */
-    query: string;
+    query?: string;
+    /** Without sorting, the list matches `files` from `library.browseTree` in order, with a separate row for each CUE subsong. An unknown root or folder fails with `NOT_FOUND`. If the host cannot build the tree, the call fails with `OPERATION_FAILED`. */
+    directory?: LibraryListDirectory;
     /**
-     * Title Formatting expression that orders the list, as for `library.query`; empty keeps library order.
+     * Title Formatting expression for ascending order with either source, as in `library.query`.
      * @default ""
      */
     sort?: string;
+    /** One to four sort keys, in priority order. Tracks equal on every key keep their source order. Cannot be combined with a non-empty `sort`. At most 4 items. */
+    sortKeys?: LibrarySortKey[];
 }
 
 /**
@@ -2897,16 +2965,18 @@ export type LibraryIsEnabledParams = Record<string, never>;
 
 /**
  * Parameters for `library.query`.
- * Tracks matching a foobar2000 query, optionally sorted by `sort`, up to `limit`. A query the parser rejects fails with `INVALID_PARAMS` and `details.param` `query`, and so does one carrying `SORT BY`; many malformed queries are not rejected but simply match nothing. The rows are written off the main thread. Fails with `LIBRARY_DISABLED` when the library is disabled.
+ * Return up to `limit` tracks matching a foobar2000 query. Sorting by `sort` or `sortKeys` precedes the limit. A query the parser rejects or one containing `SORT BY` fails with `INVALID_PARAMS` and `details.param` set to `query`. Some malformed queries simply match nothing. Rows are serialized off the main thread. A disabled library returns `LIBRARY_DISABLED`.
  */
 export interface LibraryQueryParams {
     /** foobar2000 query expression. */
     query: string;
     /**
-     * Title Formatting expression to sort the matches by before `limit` applies; empty keeps library order, and an expression that fails to compile is ignored.
+     * Title Formatting expression for ascending order. An empty expression or one that fails to compile is ignored.
      * @default ""
      */
     sort?: string;
+    /** One to four sort keys, in priority order. Tracks equal on every key keep their source order. Cannot be combined with a non-empty `sort`. At most 4 items. */
+    sortKeys?: LibrarySortKey[];
     /**
      * Most rows to return; `total` still counts every match.
      * @default 100
@@ -3050,7 +3120,7 @@ export interface LyricsGetParams {
  * Save lyrics to a sidecar file, an embedded tag, or both. A file save invalidates the read cache; an embedded save dispatches an asynchronous write and metadata changes invalidate the cache. Without `filename`, verified single-track files use the audio stem; other tracks use `<first artist> - <title>`. Missing tags in the latter case fail that target with `INVALID_PARAMS`. Existing files are overwritten, so use distinct filenames when tracks have the same artist and title. With one target the result describes that write; with several, each outcome is under `results` and `OPERATION_FAILED` means all failed.
  */
 export interface LyricsSaveParams {
-    /** Track path the lyrics belong to; a `|subsong:N` suffix selects a subsong. */
+    /** Track path, checked under `FileWrite`. A `|subsong:N` suffix selects a subsong. The `file` target also checks the lyrics file path under the `MediaWrite` rules for sidecars. */
     path: string;
     /** Lyrics text to save. An empty string fails with `INVALID_PARAMS`; to delete embedded lyrics, use `metadata.removeTag`. */
     lyrics: string;
@@ -3094,7 +3164,7 @@ export interface MediaGetKeyframesParams {
 
 /**
  * Parameters for `media.getStreamUrl`.
- * Issue a URL for a local media file, usable by the calling document until navigation, file modification or eviction. Use crossorigin="anonymous" on media elements. Requires a trusted HTTP(S) document and WebView2 ICoreWebView2_22; older runtimes return NOT_SUPPORTED. GET supports one byte range, returning at most 2 MiB. GET without Range rejects files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body. Only native local paths, UNC, foobar2000 file:// paths and file-relative:// are accepted. A subsong suffix selects the container, not a chapter timeline. Network and archive protocols fail with INVALID_PARAMS; denied files with PERMISSION_DENIED; missing files with NOT_FOUND. File IO or resource limits fail with OPERATION_FAILED.
+ * Issue a URL for a local media file, usable by the calling document until navigation, file modification or eviction. Use crossorigin="anonymous" on media elements. Requires a trusted HTTP(S) document and WebView2 ICoreWebView2_22; older runtimes return NOT_SUPPORTED. GET supports one byte range. A range with an end returns at most 2 MiB; one without an end can return up to 8 MiB when it continues a slow previous response. GET without Range rejects files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body. Only native local paths, UNC, foobar2000 file:// paths and file-relative:// are accepted. A subsong suffix selects the container, not a chapter timeline. Network and archive protocols fail with INVALID_PARAMS; denied files with PERMISSION_DENIED; missing files with NOT_FOUND. File IO or resource limits fail with OPERATION_FAILED.
  * @experimental
  */
 export interface MediaGetStreamUrlParams {
@@ -3226,10 +3296,10 @@ export interface MenuRunMainMenuCommandParams {
 
 /**
  * Parameters for `menu.show`.
- * Show a self-drawn menu. The choice arrives as `menu:select` and a dismissal as `menu:dismiss`; changing a rating, slider or segmented row reports `menu:valueChanged` and leaves the menu open. Too many rows, too deep nesting, too many segments or too much style text fail with `INVALID_PARAMS` and `details`.
+ * Show a self-drawn menu. The choice arrives as `menu:select` and a dismissal as `menu:dismiss`; changing a rating, slider or segmented row reports `menu:valueChanged` and leaves the menu open. The tray-only `keepOpen` option does not apply to `menu.show` or the SDK's `menu.popup`. Too many rows, too deep nesting, too many segments or too much style text fail with `INVALID_PARAMS` and `details`.
  */
 export interface MenuShowParams {
-    /** Menu rows; the SDK's `MenuPopupItem` describes their fields. A row icon over 32 KiB is dropped. */
+    /** Rows as described by the SDK's `MenuPopupItem`. On a normal row, `shortcut` displays a text hint to the right of the label without registering a key binding. A row icon over 32 KiB is dropped. */
     items?: JsonValue[];
     /** Screen x of the anchor in physical pixels; absent or negative uses the mouse pointer. */
     x?: number;
@@ -3237,6 +3307,11 @@ export interface MenuShowParams {
     y?: number;
     /** `contentSized` draws each panel in a window sized to its content; any other value uses one full-screen overlay window. */
     windowModel?: string;
+    /**
+     * Preferred side for all submenus. Each submenu opens on the other side if it does not fit. `auto` lets the host choose.
+     * @default "auto"
+     */
+    submenuSide?: "auto" | "left" | "right";
     /** Style sheet applied to the menu on top of the built-in styles, at most 256 KiB. */
     css?: string;
     /** Replace the built-in styles with `css` instead of adding to them. */
@@ -3281,7 +3356,7 @@ export interface MetadataCancelProbeParams {
  * Write a picture into a track's tags, into an image file next to it, or both. With one target the result describes that write; with both, each target's outcome is reported under `results` and the call fails with `OPERATION_FAILED` only when both failed.
  */
 export interface MetadataEmbedArtworkParams {
-    /** Track path; a `|subsong:N` suffix is dropped, so every track of a CUE sheet or a multi-track file shares one image. The `embedded` target writes into the file, which needs a format the album art editor supports; the `file` target writes into its directory. */
+    /** Track path; a `|subsong:N` suffix is dropped, so every track of a CUE sheet or a multi-track file shares one image. The `embedded` target writes into the file, which needs a format the album art editor supports. The track path requires `FileWrite`. The `file` target also checks the image path under the `MediaWrite` rules for sidecars. */
     path: string;
     /** The image as plain Base64, without a Data URL header or a `base64:` marker. Characters outside the Base64 alphabet are skipped and decoding stops at the first `=`; input that decodes to no bytes fails with `INVALID_PARAMS`. */
     imageData: string;
@@ -3411,7 +3486,7 @@ export interface MetadataRemoveTagParams {
 
 /**
  * Parameters for `metadata.setBrowseInfo`.
- * Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags: title formatting, foobar2000's views and other components use them for fields the tags leave empty, and tags read when a file is opened do not replace them. Setting a track again replaces all of its fields. Track rows the host returns, such as those of `queue.get`, carry only the files' own information; read these fields through title formatting. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
+ * Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags, and across restarts. Title formatting, foobar2000's views, other components and the track rows of host methods such as `queue.get` use them for fields the tags leave empty; tags read when a file is opened do not replace them. `library.*` methods and `metadata.read` report the files' own tags only. Setting a track again replaces all of its fields and its `artworkUrl`. The information belongs to the exact path, so a URL that changes has to be set again. Each call refreshes the foobar2000 views that show the tracks, so pass all tracks in one call. To show a stream's title and artist in Windows media controls, call this method before playback starts. The controls do not reflect later changes to these fields.
  */
 export interface MetadataSetBrowseInfoParams {
     /** Tracks and their fields. */
@@ -3423,7 +3498,7 @@ export interface MetadataSetBrowseInfoParams {
  * Queue a tag write to one track and return at once. foobar2000 writes the file in the background and reports the outcome as `metadata:writeComplete`, broadcast to every window. A request that leaves nothing to write succeeds without dispatching. A WAV file that would hold non-ASCII tag text after the write is refused with `NOT_SUPPORTED` (`details.reason` is `wavInfoNonAscii`) and left untouched, because foobar2000 stores WAV tag text as ASCII in the RIFF INFO chunk and turns every other character into `?`.
  */
 export interface MetadataWriteParams {
-    /** Track path; a `|subsong:N` suffix or a trailing `#N` selects a subsong. */
+    /** Track path, checked under the same `FileWrite` rules as `file.write`. A `|subsong:N` suffix or a trailing `#N` selects a subsong. */
     path: string;
     /** Tags to change, keyed by name. Names are upper-cased, so keys that differ only in case name the same tag. `null`, an empty string or an empty array removes the tag. A non-empty string array replaces all values of the tag, preserving order, duplicates and whitespace without splitting commas or semicolons. Every array element must be a non-empty string without NUL; an invalid element fails this track with `INVALID_PARAMS` before any of its tags are queued, with the tag name and zero-based element index in the error. A scalar string is written as it is; an integer or a fraction is written as its decimal text (`2.5` becomes `2.500000`). Boolean and object values are ignored. File formats and tag writers may limit multivalue support; the completion event reports the final write result. */
     tags: Record<string, JsonValue>;
@@ -3436,7 +3511,7 @@ export interface MetadataWriteParams {
 
 /**
  * Parameters for `metadata.writeBatch`.
- * Submit each entry to `metadata.write`. The count includes entries with nothing to write. Only dispatched writes produce a `metadata:writeComplete` event. A missing file can still count as dispatched. If any entry fails, the call fails with `OPERATION_FAILED` and includes `successCount`, `failCount` and `errors`. Other entries are processed independently.
+ * Submit tag writes once every path passes `FileWrite`. A refused path stops the entire batch with `PERMISSION_DENIED` before any writes are queued. After validation, an entry that fails to queue does not stop other entries. The call then returns `OPERATION_FAILED` with `successCount`, `failCount` and `errors`. Entries with nothing to write count as successes. Only dispatched writes produce a `metadata:writeComplete` event, and a missing file can still count as dispatched.
  */
 export interface MetadataWriteBatchParams {
     /** Writes to queue, one per entry, in this order. An entry that is not an object, holds a member other than `path`, `tags` and `cueIndex`, or has no string `path` fails the call with `INVALID_PARAMS`. Every path is checked before anything starts; one refused path, an empty string included, fails the whole call with `PERMISSION_DENIED`. An empty list is an empty success. */
@@ -3836,7 +3911,7 @@ export interface PlaylistAddPathsParams {
 
 /**
  * Parameters for `playlist.addPathsAsync`.
- * Start appending paths to a playlist without waiting: the call returns a receipt, and `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are expanded in the background. Entries that are empty or longer than 2048 characters are counted in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports. The expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed meanwhile, or its lock refuses them, they are dropped.
+ * Append stream URLs and `|subsong:N` tracks first, then files and folder contents in input order, including duplicates. foobar2000 reads chapters and subsongs as in Add Files and honors “Present chapters/subsongs as separate playlist items” (foobar2000 2.26+). The call returns a receipt after insertion. Playlist files (`.pls`, `.m3u`, `.cue`, etc.) expand in the background. Match `playlist:addComplete` by `operationId`. Fails with `LOCKED` if the playlist blocks additions or `INVALID_PARAMS` if no path qualifies.
  */
 export interface PlaylistAddPathsAsyncParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3899,10 +3974,7 @@ export interface PlaylistConvertToAutoplaylistParams {
  * Create an empty playlist. Fails with `OPERATION_FAILED` when foobar2000 refuses to create one.
  */
 export interface PlaylistCreateParams {
-    /**
-     * Name of the new playlist.
-     * @default "New Playlist"
-     */
+    /** If omitted, the host tries `New Playlist`, `New Playlist (2)`, `New Playlist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. */
     name?: string;
     /** Where to insert it in the playlist list; omitted, at the end. */
     position?: number;
@@ -3913,10 +3985,7 @@ export interface PlaylistCreateParams {
  * Create a playlist that foobar2000 fills from a library query and keeps up to date. An autoplaylist foobar2000 refuses to set up fails with `OPERATION_FAILED`, and the new playlist is removed again. A query that foobar2000 cannot parse gives an empty playlist, and the call still succeeds.
  */
 export interface PlaylistCreateAutoplaylistParams {
-    /**
-     * Name of the new playlist.
-     * @default "New Autoplaylist"
-     */
+    /** If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. */
     name?: string;
     /** Library query that selects the tracks, in foobar2000's query syntax. */
     query: string;
@@ -3937,10 +4006,7 @@ export interface PlaylistCreateAutoplaylistParams {
  * Create an autoplaylist whose query and sorting are managed by this component. Requires foo_ui_webview2 to remain installed. Invalid configuration is rejected before creating the playlist. Success reports the configuration snapshot, not completed track rebuilding or disk persistence.
  */
 export interface PlaylistCreateManagedAutoplaylistParams {
-    /**
-     * Name of the new playlist; at most 65536 UTF-8 bytes, without NUL.
-     * @default "New Autoplaylist"
-     */
+    /** If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. Names are limited to 65536 UTF-8 bytes and cannot contain NUL. */
     name?: string;
     /** foobar2000 library query, at most 65536 UTF-8 bytes. Blank text and NUL are rejected. */
     query: string;
@@ -4020,7 +4086,7 @@ export interface PlaylistGetAutoplaylistConfigParams {
 
 /**
  * Parameters for `playlist.getAutoplaylistInfo`.
- * Describe a playlist's autoplaylist status and native editor availability without opening UI. Provider query failures fail with `OPERATION_FAILED`; an unknown capability is not a failure.
+ * Describe a playlist's autoplaylist status and native editor availability without opening UI. If the editor probe fails, the call returns `OPERATION_FAILED`. An unknown capability is a valid result.
  */
 export interface PlaylistGetAutoplaylistInfoParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -4497,6 +4563,27 @@ export interface PlaylistSetAutoplaylistConfigParams {
 }
 
 /**
+ * Parameters for `playlist.setAutoplaylistQuery`.
+ * Update a built-in autoplaylist. Specify one target and at least one of `query`, `sort` and `keepSorted`. Omitted fields retain their values. Other providers and ordinary playlists fail with `NOT_SUPPORTED`. If the query or sort text differs from the expected text, `STALE_TARGET` returns the current rules in `details.current`. A change reverted to the original text goes undetected. Rules that foobar2000 rejects fail with `INVALID_PARAMS` before any change. An accepted query can still match no tracks. On `OPERATION_FAILED`, `details.state` is `unchanged` if the call left the rules as they were and `unknown` if that could not be confirmed. Success confirms the rules. Tracks rebuild asynchronously, so listen for `playlist:items*` events or read `playlist.getTracks` again.
+ */
+export interface PlaylistSetAutoplaylistQueryParams {
+    /** Playlist index. Required unless `playlistGuid` is given. */
+    playlist?: number;
+    /** Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. */
+    playlistGuid?: string;
+    /** Exact `query` text last read with `getAutoplaylistQuery`, including any sort clause. */
+    expectedQuery: string;
+    /** Exact `sort` text from the same read. Use an empty string if no independent sort was set. */
+    expectedSort: string;
+    /** New library query, up to 65536 UTF-8 bytes. Blank text and NUL are invalid. For descending order, include `SORT DESCENDING BY <pattern>` and set `sort` to an empty string. */
+    query?: string;
+    /** Independent Title Formatting expression, up to 65536 UTF-8 bytes without NUL. An empty string clears it. A nonempty value conflicts with an explicit sort clause in `query`. */
+    sort?: string;
+    /** Keep tracks sorted and prevent manual reordering. */
+    keepSorted?: boolean;
+}
+
+/**
  * Parameters for `playlist.setFocusedTrack`.
  * Move the focus of a playlist to a row, or remove it. A row past the last one fails with `INVALID_INDEX`.
  */
@@ -4799,7 +4886,7 @@ export interface RatingGetParams {
  * Set a track's rating through foo_playcount's context menu, or write the file's `RATING` tag when that menu is not available. Without `path` the playing track is rated, or else the active playlist's selection; with neither the call fails with `NO_ACTIVE_ITEM`. The tag fallback fails with `NOT_SUPPORTED` for a WAV file that holds non-ASCII tag text, as in `metadata.write`.
  */
 export interface RatingSetParams {
-    /** Track path; a `|subsong:N` suffix or a trailing `#N` selects a subsong. Omit it for the playing track, or else the active playlist's selection. */
+    /** Track path, checked under `FileWrite`. A `|subsong:N` suffix or a trailing `#N` selects a subsong. Omit the path for the playing track or, if stopped, the active playlist's selection. In that case the host checks the chosen file before writing its `RATING` tag. */
     path?: string;
     /** Rating from 0 to 5; `0` clears it. */
     rating: number;
@@ -4842,7 +4929,7 @@ export type ReplaygainGetPreampParams = Record<string, never>;
 
 /**
  * Parameters for `replaygain.getSettings`.
- * Read the whole ReplayGain configuration: source mode, processing mode, both preamps and whether ReplayGain is in effect.
+ * Read the ReplayGain source mode, processing mode, preamps and `active` flag.
  */
 export type ReplaygainGetSettingsParams = Record<string, never>;
 
@@ -5218,12 +5305,14 @@ export interface TitleformatEvalParams {
 
 /**
  * Parameters for `titleformat.evalBatch`.
- * Evaluate one pattern against many tracks. The pattern is compiled once.
+ * Compile one pattern once and evaluate it for each track. Supply exactly one of `paths` and `list`.
  */
 export interface TitleformatEvalBatchParams {
     /** Paths of the tracks to evaluate against; a `|subsong:N` suffix selects a subsong. */
-    paths: string[];
-    /** Title formatting pattern applied to every path. */
+    paths?: string[];
+    /** Evaluate a page of a host-held list using only cached track information. */
+    list?: TitleformatListPage;
+    /** Title formatting pattern applied to every track. */
     pattern: string;
 }
 
@@ -5240,11 +5329,13 @@ export interface TitleformatEvalFieldsParams {
 
 /**
  * Parameters for `titleformat.evalFieldsBatch`.
- * Evaluate several named patterns against many tracks. The merged pattern is compiled once.
+ * Compile the named patterns together and evaluate them for each track. Supply exactly one of `paths` and `list`. An empty `fields` map returns no rows after the host checks the source.
  */
 export interface TitleformatEvalFieldsBatchParams {
     /** Paths of the tracks to evaluate against; a `|subsong:N` suffix selects a subsong. */
-    paths: string[];
+    paths?: string[];
+    /** Evaluate a page of a host-held list using only cached track information. */
+    list?: TitleformatListPage;
     /** Map from output key to title formatting pattern. An empty pattern produces an empty string for its key. */
     fields: Record<string, string>;
 }
@@ -6500,8 +6591,14 @@ export interface ApiParamsMap {
     "artwork.getMetadata": ArtworkGetMetadataParams;
     "audio.analyzeBPM": AudioAnalyzeBPMParams;
     /** @experimental */
+    "audio.beginSplice": AudioBeginSpliceParams;
+    /** @experimental */
     "audio.cancelDecodePcm": AudioCancelDecodePcmParams;
     "audio.cancelFullWaveform": AudioCancelFullWaveformParams;
+    /** @experimental */
+    "audio.cancelSplice": AudioCancelSpliceParams;
+    /** @experimental */
+    "audio.commitSplice": AudioCommitSpliceParams;
     /** @experimental */
     "audio.decodePcm": AudioDecodePcmParams;
     "audio.generateFullWaveform": AudioGenerateFullWaveformParams;
@@ -6514,6 +6611,8 @@ export interface ApiParamsMap {
     "audio.getPcmDebugState": AudioGetPcmDebugStateParams;
     "audio.getSpectrum": AudioGetSpectrumParams;
     "audio.getSpectrumDebugState": AudioGetSpectrumDebugStateParams;
+    /** @experimental */
+    "audio.getSpliceState": AudioGetSpliceStateParams;
     "audio.getStreamInfo": AudioGetStreamInfoParams;
     "audio.getWaveform": AudioGetWaveformParams;
     "audio.isVisualizationAvailable": AudioIsVisualizationAvailableParams;
@@ -6561,6 +6660,7 @@ export interface ApiParamsMap {
     "config.showLibraryPreferences": ConfigShowLibraryPreferencesParams;
     "console.error": ConsoleErrorParams;
     "console.log": ConsoleLogParams;
+    "console.read": ConsoleReadParams;
     "console.warn": ConsoleWarnParams;
     "credential.create": CredentialCreateParams;
     "credential.get": CredentialGetParams;
@@ -6879,6 +6979,7 @@ export interface ApiParamsMap {
     "playlist.selectAll": PlaylistSelectAllParams;
     "playlist.setActive": PlaylistSetActiveParams;
     "playlist.setAutoplaylistConfig": PlaylistSetAutoplaylistConfigParams;
+    "playlist.setAutoplaylistQuery": PlaylistSetAutoplaylistQueryParams;
     "playlist.setFocusedTrack": PlaylistSetFocusedTrackParams;
     "playlist.setSelection": PlaylistSetSelectionParams;
     "playlist.showAutoplaylistUI": PlaylistShowAutoplaylistUIParams;

@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import {
   isAllowedElement,
   isAllowedAttribute,
@@ -23,6 +24,10 @@ import {
 import {
   buildMenuDocumentModel,
   buildItemStableAttrs,
+  buildSeparatorStableAttrs,
+  indexMenuItems,
+  nowPlayingCoverUrl,
+  matchesMenuSurface,
   menuDirectItems,
   menuDirectSeparators,
   menuZones,
@@ -37,6 +42,7 @@ import {
   hiddenSubmenuSlotStyle,
   visibleSubmenuStyle,
   submenuWindowPlacement,
+  fullscreenSubmenuPlacement,
   analyzeIndependentSubmenuWindowContract,
   analyzeRootCloseSubmenuPolicy,
   resolveMenuArrowLeftAction,
@@ -80,6 +86,425 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(__dirname, '..', '..');
 const OVERLAY = path.join(REPO, 'src/window/menu-overlay');
+
+// 直接加载页面脚本，保留行点击、键盘和宿主通知的实际处理函数
+function menuRuntime() {
+  const calls = [], events = new Map(), timers = new Map();
+  let timerId = 0;
+  const fb2k = {
+    on(name, handler) { events.set(name, handler); },
+    invoke(name, params) {
+      if (!params) return;
+      calls.push([name, { ...params }]);
+      return Promise.resolve({ success: true });
+    },
+  };
+  function element() {
+    const classes = new Set(), attrs = new Map();
+    let styleDirty = false;
+    return {
+      children: [], style: {
+        setProperty() {},
+        set backgroundImage(value) { this.image = value; styleDirty = true; },
+        get backgroundImage() { return this.image || ''; },
+        removeProperty(name) { if (name === 'background-image' && this.image) this.backgroundImage = ''; },
+      },
+      classList: {
+        add(...names) { for (const name of names) classes.add(name); },
+        remove(...names) { for (const name of names) classes.delete(name); },
+        toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
+        contains(name) { return classes.has(name); },
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      removeAttribute(k) { attrs.delete(k); },
+      getAttribute(k) {
+        // WebView 可在首次读取属性时才把 CSSOM 中的更改写入 style
+        if (k === 'style' && styleDirty) {
+          const image = this.style.backgroundImage;
+          attrs.set(k, image ? 'background-image: ' + image + ';' : '');
+          styleDirty = false;
+        }
+        return attrs.get(k) ?? null;
+      },
+      contains(node) { return node === this || this.children.some(child => child.contains(node)); },
+      appendChild(child) { this.children.push(child); child.parentNode = this; },
+      prepend(child) { this.children.unshift(child); child.parentNode = this; },
+      remove() { this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1); },
+      querySelector(selector) { return this.children.find(c => '.' + c.className === selector); },
+      querySelectorAll() { return this.children; },
+      addEventListener(name, fn) { this[name] = fn; },
+      focus() { page.document.activeElement = this; },
+      setPointerCapture(id) { this.captured = id; },
+      releasePointerCapture() { this.captured = null; },
+      getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 }; },
+    };
+  }
+  const page = {
+    window: { fb2k, addEventListener(name, listener) { this[name] = listener; } }, fb2k,
+    document: { createElement: element, getElementById: element },
+    buildItemStableAttrs, isExplicitCheckable, resolveNavRowRole, normalizePlacedGeometry,
+    buildSeparatorStableAttrs, indexMenuItems, nowPlayingCoverUrl, matchesMenuSurface, normalizeSliderRange,
+    sliderPaintStyles, sliderStep, sliderValueFromPointer, shouldEmitSliderValue, shouldThrottleEmit,
+    applySliderKey, sliderKeyAction, buildRichNavAriaLabel, shouldFocusOnActivate,
+    evaluateHoverIntent, resolveMenuShowDelayMs,
+    mountSanitizedSvgIcon(el, viewBox, content) { el.textContent = content; },
+    requestAnimationFrame(fn) { fn(); }, setTimeout() { return ++timerId; }, clearTimeout() {},
+    setInterval(fn, ms) { timers.set(++timerId, { fn, ms }); return timerId; },
+    clearInterval(id) { timers.delete(id); },
+  };
+  runInNewContext(fs.readFileSync(path.join(OVERLAY, 'menu-overlay.js'), 'utf8'), page);
+  page.cur = { menuId: 'm1', visible: true, surface: 'root', windowModel: 'contentSized' };
+  return { page, calls, events, timers };
+}
+
+describe('tray keepOpen', () => {
+  test('click, repeated Enter and Space preserve the active layer and return only the token', () => {
+    for (const [surface, depth] of [['root', 0], ['submenu', 0], ['submenu', 1]]) {
+      const { page, calls } = menuRuntime();
+      page.cur.surface = surface;
+      const layer = page.buildLayer(page.document.createElement(), [
+        { id: 'next', _token: 't1', _keepOpen: true }, { id: 'once', _token: 't2' },
+      ], depth);
+      layer.active = 0;
+      page.pendingRootFocus = true;
+      page.hoverIntentTimer = 11;
+      layer.rows[0].el.click();
+      assert.equal(page.hoverIntentTimer, 0);
+      let prevented = 0;
+      for (const key of ['Enter', 'Enter', 'Enter', ' ']) {
+        page.onKey({ key, repeat: prevented > 0, preventDefault() { prevented++; } });
+      }
+      assert.equal(prevented, 4);
+      assert.deepEqual(calls, Array(5).fill(['menu.__select', { menuId: 'm1', token: 't1' }]));
+      assert.equal(page.pendingRootFocus, true);
+      assert.equal(page.hoverIntentGeneration, 0);
+      assert.equal(page.layers[depth], layer);
+      assert.equal(layer.active, 0);
+      layer.rows[1].el.click();
+      assert.equal(page.pendingRootFocus, false);
+      assert.equal(page.hoverIntentGeneration, 1);
+      assert.deepEqual(calls.at(-1), ['menu.__select', { menuId: 'm1', token: 't2' }]);
+    }
+  });
+
+  test('only the placed root sends heartbeats and the old timer cannot affect another menu', () => {
+    const { page, calls, events, timers } = menuRuntime();
+    const placed = events.get('menu:__placed'), hide = events.get('menu:__hide');
+    const first = { menuId: 'm1', first: true, keepAlive: true };
+    placed({ ...first, first: false });
+    placed({ ...first, menuId: 'old' });
+    placed({ ...first, keepAlive: false });
+    page.cur.surface = 'submenu';
+    placed(first);
+    assert.equal(timers.size, 0);
+    page.cur.surface = 'root';
+    placed(first);
+    assert.equal(timers.size, 1);
+    const old = timers.get(page.keepAliveTimer);
+    assert.equal(old.ms, 10000);
+    old.fn();
+    assert.deepEqual(calls, [['menu.__getMenuState', { menuId: 'm1', alive: true }]]);
+    hide({ menuId: 'm1', immediate: true });
+    placed(first);
+    assert.equal(timers.size, 0);
+    page.cur = { menuId: 'm2', visible: true, surface: 'root' };
+    placed({ ...first, menuId: 'm2' });
+    old.fn();
+    hide({ menuId: 'm1' });
+    assert.equal(calls.length, 1);
+    assert.equal(timers.size, 1);
+    hide({ menuId: 'm2' });
+    assert.equal(timers.size, 0);
+  });
+
+  test('heartbeat failures stop only the timer that sent the request', async () => {
+    const { page, timers } = menuRuntime();
+    let finish;
+    page.fb2k.invoke = () => new Promise((resolve) => { finish = resolve; });
+    page.startKeepAlive('m1');
+    timers.get(page.keepAliveTimer).fn();
+    page.startKeepAlive('m2');
+    finish({ success: false });
+    await Promise.resolve();
+    assert.equal(timers.size, 1);
+    timers.get(page.keepAliveTimer).fn();
+    finish({ success: false });
+    await Promise.resolve();
+    assert.equal(timers.size, 0);
+  });
+});
+
+describe('tray host updates', () => {
+  test('nowplaying updates text and cover independently without recreating the focused row', () => {
+    for (const surface of ['root', 'submenu']) {
+      const { page, events, calls } = menuRuntime();
+      const item = { type: 'nowplaying', _token: 'np', label: 'Idle', title: 'A', cover: 'YQ==' };
+      const child = surface === 'submenu' ? { parentToken: 'p', panelSequence: 2 } : {};
+      Object.assign(page.cur, { surface, items: [item], ...child });
+      const layer = page.buildLayer(page.document.createElement(), page.cur.items, 0);
+      const row = layer.rows[0].el;
+      const [cover, text] = row.children;
+      const title = text.children[0];
+      page.setActive(0, 0);
+      const update = (patch, extra = {}) => events.get('menu:__placed')({
+        first: false, menuId: 'm1', ...child, ...extra, rows: [{ token: 'np', ...patch }],
+      });
+      assert.equal(cover.style.backgroundImage, 'url("data:image/jpeg;base64,YQ==")');
+      if (surface === 'submenu') update({ title: 'Stale' }, { panelSequence: 1 });
+      assert.equal(title.textContent, 'A');
+      update({ title: 'B'.repeat(200), subtitle: '<artist>', cover: null });
+      assert.equal(title.textContent, 'B'.repeat(200));
+      assert.equal(text.children[1].textContent, '<artist>');
+      assert.equal(text.children[1].getAttribute('part'), 'nowplaying-subtitle');
+      assert.equal(cover.style.backgroundImage, '');
+      assert.equal(cover.getAttribute('style'), null);
+      assert.equal('cover' in item, false);
+      const artist = text.children[1];
+      update({ cover: 'data:image/png;base64,Yg==' });
+      assert.equal(cover.style.backgroundImage, 'url("data:image/png;base64,Yg==")');
+      update({ title: 'Stream', subtitle: 'New artist' });
+      assert.equal(text.children[1], artist);
+      assert.equal(artist.textContent, 'New artist');
+      assert.equal(cover.style.backgroundImage, 'url("data:image/png;base64,Yg==")');
+      update({ cover: 'https://example.org/cover.jpg' });
+      assert.equal(cover.style.backgroundImage, 'url("https://example.org/cover.jpg")');
+      update({ cover: 'https://example.org/");color:red' });
+      assert.equal(cover.getAttribute('style'), null);
+      update({ title: null, subtitle: null, cover: null });
+      assert.equal(text.children.length, 1);
+      assert.equal(text.children[0], title);
+      assert.equal(title.textContent, 'Idle');
+      assert.equal(layer.rows[0].el, row);
+      assert.equal(layer.active, 0);
+      assert.equal(page.document.activeElement, row);
+      assert.equal(calls.length, 0);
+    }
+  });
+
+  test('a stationary pointer cannot move keyboard highlight or collapse a submenu after reflow', () => {
+    const { page, events } = menuRuntime();
+    const card = { type: 'nowplaying', _token: 'np', subtitle: 'Artist' };
+    const parent = { _token: 'p', submenu: [{ _token: 'child' }] };
+    page.cur.items = [parent, card, { _token: 'next', label: 'Next' }];
+    const root = page.buildLayer(page.document.createElement(), page.cur.items, 0);
+    const child = page.buildLayer(page.document.createElement(), parent.submenu, 1);
+    child.parentRowIdx = 0;
+    page.setActive(0, 0);
+    root.rows[0].el.setAttribute('aria-expanded', 'true');
+    const update = patch => events.get('menu:__placed')({
+      first: false, menuId: 'm1', rows: [{ token: 'np', ...patch }],
+    });
+    update({ subtitle: null });
+    root.rows[2].el.mouseenter();
+    update({ cover: 'YQ==' });
+    assert.equal(root.active, 0);
+    assert.equal(page.hoverIntentTimer, 0);
+    assert.equal(root.rows[0].el.getAttribute('aria-expanded'), 'true');
+    assert.equal(page.document.activeElement, root.rows[0].el);
+    page.layers.pop();
+    page.window.mousemove({ target: root.rows[2].labelEl });
+    assert.equal(root.active, 2);
+    assert.equal(page.document.activeElement, root.rows[0].el);
+    update({ subtitle: 'Artist' });
+    root.rows[1].el.mouseenter();
+    page.window.mousemove({ target: root.rows[1].el });
+    assert.equal(root.active, 1);
+    update({ subtitle: null });
+    root.rows[2].el.mouseenter();
+    events.get('menu:__hide')({ menuId: 'm1', immediate: true });
+    page.window.mousemove({ target: root.rows[2].el });
+    assert.equal(root.active, 1);
+  });
+
+  test('drag merges partial track and art updates by field, including unopened submenus', () => {
+    const { page, events, calls } = menuRuntime();
+    const card = { type: 'nowplaying', _token: 'np', title: 'A', subtitle: 'Artist A', cover: 'YQ==' };
+    const child = { ...card, _token: 'nested' };
+    page.cur.items = [{ _token: 'v', type: 'slider', value: 5 }, card, { _token: 'p', submenu: [child] }];
+    const layer = page.buildLayer(page.document.createElement(), page.cur.items, 0);
+    const [slider, np] = layer.rows, track = slider.controlRoot;
+    const [cover, text] = np.el.children;
+    const pointer = { pointerId: 3, clientX: 20, stopPropagation() {} };
+    const update = patch => events.get('menu:__placed')({
+      menuId: 'm1', first: false, rows: ['np', 'nested'].map(token => ({ token, ...patch })),
+    });
+    track.pointerdown(pointer);
+    update({ title: 'B', subtitle: 'Artist B', cover: null });
+    update({ cover: 'Yg==' });
+    update({ title: 'C', subtitle: null, cover: null });
+    update({ cover: 'Yw==' });
+    assert.equal(text.children[0].textContent, 'A');
+    assert.equal(child.title, 'A');
+    assert.equal(cover.style.backgroundImage, 'url("data:image/jpeg;base64,YQ==")');
+    track.pointerup({ ...pointer, type: 'pointerup', clientX: 64 });
+    assert.equal(text.children[0].textContent, 'C');
+    assert.equal(text.children.length, 1);
+    assert.equal(cover.style.backgroundImage, 'url("data:image/jpeg;base64,Yw==")');
+    assert.equal(child.title, 'C');
+    assert.equal('subtitle' in child, false);
+    assert.equal(child.cover, 'Yw==');
+    assert.equal(slider.el.children.at(-1).textContent, '64');
+    assert.deepEqual(calls.map(([, body]) => body.value), [20, 64]);
+  });
+
+  test('updates original nodes by token, including unopened submenus and the icon column', () => {
+    const { page, calls, events } = menuRuntime();
+    const rows = [
+      { _token: 'a', id: 'dup', label: 'Play', shortcut: 'Ctrl+P' },
+      { _token: 'b', id: 'dup', label: 'Order', submenu: [{ _token: 'd', checked: false }] },
+      { _token: 'c', label: 'Explicit', checked: true },
+    ];
+    page.cur.zones = [{ id: 'top', items: rows.slice(0, 1) }, { id: 'bottom', items: rows.slice(1) }];
+    const layer = page.buildZonesRoot(page.document.createElement(), page.cur.zones, 0);
+    const [play, order, plain] = layer.rows;
+    const hint = play.el.children.at(-1);
+    page.setActive(0, 1);
+    order.el.setAttribute('aria-expanded', 'true');
+    const update = changes => events.get('menu:__placed')({ first: false, menuId: 'm1', rows: changes });
+    update([
+      { token: 'a', label: 'Pause', iconSvg: { content: 'pause' }, state: 'playing', id: 'fake' },
+      { token: 'b', label: 'Random', state: 'random' }, { token: 'd', checked: true },
+    ]);
+    assert.equal(page.layers[0], layer);
+    assert.equal(layer.active, 1);
+    assert.equal(page.document.activeElement, order.el);
+    assert.equal(order.el.getAttribute('aria-expanded'), 'true');
+    assert.equal(play.labelEl.textContent, 'Pause');
+    assert.equal(play.item.id, 'dup');
+    assert.equal(play.el.getAttribute('data-state'), 'playing');
+    assert.equal(play.el.children[0].textContent, 'pause');
+    assert.equal(play.el.children.at(-1), hint);
+    assert.equal(order.el.children[0].className, 'fb-item-ico');
+    assert.equal(order.item.submenu[0].checked, true);
+    const child = page.buildLayer(page.document.createElement(), order.item.submenu, 1);
+    assert.equal(child.rows[0].el.getAttribute('aria-checked'), 'true');
+    update([{ token: 'a', iconSvg: null, label: 'Play', state: 'paused' },
+      { token: 'b', state: null }, { token: 'd', checked: false }]);
+    assert.equal(layer.el.classList.contains('has-icons'), false);
+    assert.equal(play.el.children[0], play.labelEl);
+    assert.equal(order.el.getAttribute('data-state'), null);
+    assert.equal(child.rows[0].el.getAttribute('aria-checked'), 'false');
+    assert.equal(plain.labelEl.textContent, 'Explicit');
+    assert.equal(plain.el.getAttribute('aria-checked'), 'true');
+    assert.equal(calls.length, 0);
+  });
+
+  test('ignores stale updates and hides across child reopen, replacement and close', () => {
+    const { page, events } = menuRuntime();
+    const item = { _token: 'row', label: 'Initial' };
+    Object.assign(page.cur, { surface: 'submenu', parentToken: 'p', panelSequence: 5, items: [item] });
+    const ev = { menuId: 'm1', first: false, parentToken: 'p', panelSequence: 5 };
+    const update = (label, extra) => events.get('menu:__placed')({ ...ev, ...extra, rows: [{ token: 'row', label }] });
+    update('Old', { panelSequence: 3 });
+    update('Other', { parentToken: 'other' });
+    update('Previous', { menuId: 'old' });
+    assert.equal(item.label, 'Initial');
+    events.get('menu:__hide')({ ...ev, immediate: true, panelSequence: 4 });
+    update('Current');
+    assert.equal(item.label, 'Current');
+    events.get('menu:__hide')({ ...ev, immediate: true });
+    update('Late');
+    assert.equal(item.label, 'Current');
+  });
+
+  test('drag freezes layout, commits on the original track and ignores echoes until the last reply', async () => {
+    const { page, events } = menuRuntime();
+    const replies = [], values = [];
+    page.fb2k.invoke = (name, params) => {
+      assert.equal(name, 'menu.__valueChanged');
+      values.push(params.value);
+      return new Promise(resolve => replies.push(resolve));
+    };
+    page.cur.items = [{ _token: 'v', type: 'slider', value: 20 }, { _token: 'b', label: 'Play' }];
+    const layer = page.buildLayer(page.document.createElement(), page.cur.items, 0);
+    const [slider, button] = layer.rows;
+    const track = slider.controlRoot;
+    const update = value => events.get('menu:__placed')({
+      first: false, menuId: 'm1', rows: [{ token: 'v', value, enabled: true }, { token: 'b', label: 'Pause' }],
+    });
+    const pointer = { pointerId: 7, stopPropagation() {}, clientX: 25 };
+    track.pointerdown(pointer);
+    track.getBoundingClientRect = () => ({ left: 40, width: 30 });
+    update(5);
+    update(6);
+    assert.equal(track.captured, 7);
+    assert.equal(slider.el.children.at(-1).textContent, '25');
+    assert.equal(button.labelEl.textContent, 'Play');
+    track.pointerup({ ...pointer, type: 'pointerup', clientX: 72 });
+    assert.equal(track.captured, null);
+    assert.deepEqual(values, [25, 72]);
+    assert.equal(button.labelEl.textContent, 'Pause');
+    assert.equal(slider.el.children.at(-1).textContent, '72');
+    replies[0]();
+    await Promise.resolve();
+    update(25);
+    assert.equal(slider.el.children.at(-1).textContent, '72');
+    replies[1]();
+    await Promise.resolve();
+    update(31);
+    assert.equal(slider.el.children.at(-1).textContent, '31');
+    assert.deepEqual(values, [25, 72]);
+  });
+
+  test('external volume and device changes preserve keyboard editing without sending values', () => {
+    const { page, calls, events } = menuRuntime();
+    page.cur.items = [{ _token: 'v', type: 'slider', value: 20, step: 1 }];
+    const layer = page.buildLayer(page.document.createElement(), page.cur.items, 0);
+    page.setActive(0, 0);
+    const slider = layer.rows[0];
+    const update = (value, enabled) => events.get('menu:__placed')({
+      first: false, menuId: 'm1', rows: [{ token: 'v', value, enabled }],
+    });
+    update(24, true);
+    assert.equal(slider.el.getAttribute('tabindex'), '0');
+    update(24, false);
+    assert.equal(slider.el.getAttribute('tabindex'), '-1');
+    assert.equal(page.document.activeElement, slider.el);
+    assert.equal(layer.active, 0);
+    update(24, true);
+    assert.equal(slider.el.getAttribute('tabindex'), '0');
+    page.enterEditor(0, 0);
+    const focus = page.document.activeElement;
+    update(45, false);
+    assert.equal(page.interactionMode, 'editor');
+    assert.equal(page.document.activeElement, focus);
+    assert.equal(focus.getAttribute('tabindex'), '0');
+    assert.equal(focus.getAttribute('aria-valuenow'), '45');
+    assert.equal(focus.getAttribute('aria-disabled'), 'true');
+    slider.editorKey({ key: 'ArrowRight' });
+    assert.equal(slider.navigable, false);
+    update(55, true);
+    assert.equal(slider.navigable, true);
+    assert.equal(calls.length, 0);
+    slider.editorKey({ key: 'ArrowRight' });
+    assert.equal(calls[0][1].value, 56);
+  });
+
+  test('cancellation commits the last pointer value once and closing discards pending paints', () => {
+    const { page, calls, events } = menuRuntime();
+    page.cur.items = [{ _token: 'v', type: 'slider', value: 5 }, { _token: 'a', label: 'Old' }];
+    const layer = page.buildLayer(page.document.createElement(), page.cur.items, 0);
+    const track = layer.rows[0].controlRoot;
+    const e = { pointerId: 1, clientX: 40, stopPropagation() {} };
+    const update = label => events.get('menu:__placed')({
+      first: false, menuId: 'm1', rows: [{ token: 'a', label }, { token: 'v', value: 1 }],
+    });
+    track.pointerdown(e);
+    update('First');
+    update('Latest');
+    track.pointercancel(e);
+    track.lostpointercapture(e);
+    assert.deepEqual(calls.map(([, body]) => body.value), [40, 40]);
+    assert.equal(layer.rows[1].labelEl.textContent, 'Latest');
+    assert.equal(layer.rows[0].el.children.at(-1).textContent, '40');
+    track.pointerdown(e);
+    update('After closing');
+    events.get('menu:__hide')({ menuId: 'm1', immediate: true });
+    track.pointerup({ ...e, type: 'pointerup', clientX: 75 });
+    assert.equal(layer.rows[1].labelEl.textContent, 'Latest');
+    assert.equal(calls.length, 2);
+  });
+});
 
 describe('menu overlay SVG allowlist predicates', () => {
   test('allows only the DESIGN 8.4 element set', () => {
@@ -361,6 +786,46 @@ describe('menu overlay Phase 2 DOM / CSS layout contracts', () => {
     assert.equal(rich.segmentedButtonsBoundText, true, 'long segmented labels need ellipsis bounds');
   });
 
+  test('fullscreen keeps the original right-first placement for omitted, auto and right', () => {
+    const bounds = { submenuWidth: 180, submenuHeight: 90, viewportWidth: 800, viewportHeight: 600 };
+    for (const submenuSide of [undefined, 'auto', 'right']) {
+      for (const left of [0, 200.5, 462, 463, 630]) {
+        for (const top of [0, 20.25, 550]) {
+          const parent = { left, right: left + 160, top };
+          const actual = fullscreenSubmenuPlacement({ ...bounds, parent, submenuSide });
+          assert.deepEqual(actual, {
+            x: parent.right - 2 + 180 > 800 ? Math.max(0, left - 180 + 2) : parent.right - 2,
+            y: top - 4 + 90 > 600 ? 510 : top - 4,
+          });
+        }
+      }
+    }
+  });
+
+  test('fullscreen checks the preferred side again for each parent row', () => {
+    const bounds = { submenuWidth: 180, submenuHeight: 90, viewportWidth: 800, viewportHeight: 600 };
+    const place = (left, top, submenuSide = 'left') => fullscreenSubmenuPlacement({
+      ...bounds, parent: { left, right: left + 160, top }, submenuSide,
+    });
+    const second = place(400, 40);
+    assert.deepEqual(second, { x: 222, y: 36 });
+    const third = place(second.x, 60);
+    assert.deepEqual(third, { x: 44, y: 56 });
+    assert.deepEqual(place(third.x, 550), { x: 202, y: 510 });
+    assert.deepEqual(place(178, 0), { x: 0, y: -4 });
+    assert.deepEqual(place(177.5, 40), { x: 335.5, y: 36 });
+    assert.deepEqual(place(630, 40, 'right'), { x: 452, y: 36 });
+  });
+
+  test('fullscreen clamps an oversized submenu when neither side fits', () => {
+    for (const submenuSide of ['auto', 'left', 'right']) {
+      assert.deepEqual(fullscreenSubmenuPlacement({
+        parent: { left: 70, right: 200, top: 45 }, submenuSide,
+        submenuWidth: 220, submenuHeight: 500, viewportWidth: 300, viewportHeight: 400,
+      }), { x: 0, y: 0 });
+    }
+  });
+
   test('content-sized placement separates root panel from transparent submenu slot', () => {
     const geometry = normalizePlacedGeometry({ geometry: {
       viewportW: 600, viewportH: 300, rootSlotW: 240, subSlotW: 360, rootTop: 20,
@@ -605,6 +1070,29 @@ describe('menu overlay Phase 3 orientation / ARIA / focus helpers', () => {
     assert.match(js, /if\(interactionMode==="editor"\)/);
   });
 
+  test('shortcut hints use a separate text node between the label and submenu arrow', () => {
+    const js = fs.readFileSync(path.join(OVERLAY, 'menu-overlay.js'), 'utf8');
+    const rows = js.match(/function appendItems\([^\n]+\{([\s\S]*?)\n    \}/)?.[1];
+    assert.ok(rows);
+    const lastRichControl = rows.indexOf('buildSegmented(');
+    const label = rows.indexOf('"item-label"');
+    const shortcut = rows.indexOf('"item-shortcut"');
+    const arrow = rows.indexOf('"submenu-arrow"');
+    assert.ok(lastRichControl >= 0 && lastRichControl < label && label < shortcut && shortcut < arrow);
+    const hint = rows.slice(label, arrow);
+    assert.match(hint, /typeof it\.shortcut==="string"\s*&&\s*it\.shortcut\.trim\(\)/);
+    assert.match(hint, /className="fb-shortcut"/);
+    assert.match(hint, /\.textContent=it\.shortcut/);
+    assert.doesNotMatch(hint, /innerHTML|addEventListener/);
+
+    // A percentage alone cannot limit the intrinsic width of a content-sized window.
+    const css = fs.readFileSync(path.join(OVERLAY, 'menu-overlay.css'), 'utf8');
+    const rule = css.match(/\.fb-item>\.fb-shortcut\{([^}]+)\}/)?.[1];
+    assert.ok(rule);
+    assert.match(rule, /max-width:\s*[\d.]+(?:em|rem|px)\b/);
+    assert.match(rule, /text-overflow:\s*ellipsis/);
+  });
+
   test('measureElement keeps un-ceiled CSS floats (single physical ceil)', () => {
     const js = fs.readFileSync(path.join(OVERLAY, 'menu-overlay.js'), 'utf8');
     const body = js.match(/function measureElement\(el\)\{([\s\S]*?)\n    \}/);
@@ -714,15 +1202,15 @@ describe('menu overlay Phase 3 orientation / ARIA / focus helpers', () => {
     assert.ok(withEditorGuard.length >= 5);
   });
 
-  test('runtime: hide/select/dismiss/render clean editor + pendingRootFocus', () => {
+  test('runtime: hide, closing selection, dismiss and render clear editor and pending focus', () => {
     const js = fs.readFileSync(path.join(OVERLAY, 'menu-overlay.js'), 'utf8');
     const analysis = analyzeMenuInteractionCleanup(js);
     assert.equal(analysis.hasCleanupHelper, true);
     assert.equal(analysis.hideCleans, true, 'menu:__hide must cleanup editor state, not only toggle .in/.out');
-    assert.equal(analysis.selectCleans, true);
+    assert.equal(analysis.closingSelectCleans, true);
     assert.equal(analysis.dismissCleans, true);
     assert.equal(analysis.renderCleans, true);
-    assert.equal(analysis.allPathsClean, true);
+    assert.equal(analysis.allClosingPathsClean, true);
     assert.match(js, /function cleanupMenuInteraction\s*\(/);
     assert.match(js, /pendingRootFocus\s*=\s*false/);
     // Consumes pure segmented helpers (not only local nextEnabled copy).
@@ -874,9 +1362,7 @@ describe('menu overlay hover intent + compact window chrome', () => {
     assert.equal(wiring.guardsGeneration, true,
       'timer callback must capture menuId+generation and no-op on mismatch');
     assert.equal(wiring.invalidatesGenerationOnCleanup, true);
-    // render / hide / select / dismiss all reach cleanupMenuInteraction, which
-    // cancels the pending timer and bumps the generation.
-    assert.equal(analyzeMenuInteractionCleanup(js).allPathsClean, true);
+    assert.equal(analyzeMenuInteractionCleanup(js).allClosingPathsClean, true);
     assert.match(js, /var hoverIntentGeneration = 0;/);
   });
 

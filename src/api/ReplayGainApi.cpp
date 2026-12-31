@@ -2,12 +2,27 @@
 // Provides control over foobar2000's ReplayGain settings
 
 #include "pch.h"
+#include "api/PlaybackApi.h"
 #include "api/ReplayGainApi.h"
 #include "api/TagWriteGuard.h"
 #include "api/TypedApi.h"
 #include "api/generated/ReplaygainSchema.h"
+#include "interfaces/IPlaybackService.h"
 #include "utils/SubsongUtils.h"
 #include <foobar2000/SDK/replaygain.h>
+
+PlaybackGainSettings GetPlaybackGainSettings() {
+    auto config = replaygain_manager::get()->get_core_settings();
+    std::optional<int> playbackOrder;
+    // query_scale 只在显式的单曲或专辑模式下读取增益与峰值标签
+    if (config.m_source_mode == t_replaygain_config::source_mode_byPlaybackOrder) {
+        playbackOrder = GetPlaybackService()->playback_order_get_active();
+        config.m_source_mode = PlaybackOrderUsesTrackGain(*playbackOrder)
+            ? t_replaygain_config::source_mode_track
+            : t_replaygain_config::source_mode_album;
+    }
+    return {config, playbackOrder};
+}
 
 namespace {
     namespace rg = api::replaygain;
@@ -484,7 +499,7 @@ namespace {
 // Register ReplayGain API
 //==========================================================================
 void RegisterReplayGainApi() {
-    // The path security levels of get / scan (MediaRead) and clear (MediaWrite) come from the
+    // The path security levels of get / scan (MediaRead) and clear (FileWrite) come from the
     // declaration's @security tags.
     api::RegisterApi("replaygain.getSettings", ReplayGainGetSettings);
     api::RegisterApi("replaygain.getMode", ReplayGainGetMode);

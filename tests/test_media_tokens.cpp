@@ -58,3 +58,29 @@ TEST(MediaTokens, CollidingOrInvalidRandomValuesFailWithoutReplacingEntries) {
     media::MediaTokens invalid([] { return ""; }, [] { return 1u; }, 2);
     EXPECT_FALSE(invalid.Mint(owner, "a", L"a", {1, 1}, "x"));
 }
+
+TEST(MediaTokens, PacesOnlyOpenEndedRangesAndNeverPastTheFile) {
+    using namespace std::chrono_literals;
+    constexpr auto kMin = media::kMediaSegmentBytes;
+    unsigned next = 0;
+    media::MediaTokens store([&] { return Token(++next); }, [] { return 1u; }, 2);
+    const std::uint64_t size = 2 * kMin + 100;
+    const auto token = store.Mint({1, 1, 1}, "https://app.local", L"E:\\movie.mp4", {size, 1}, "video/mp4");
+    const auto other = store.Mint({1, 1, 1}, "https://app.local", L"E:\\other.mp4", {size, 1}, "video/mp4");
+    ASSERT_TRUE(token && other);
+    const auto request = [&](const std::string& key, const std::string& header) {
+        auto range = media::SelectRange(header, size);
+        store.PaceRange(key, range);
+        return range.length;
+    };
+    const auto second = "bytes=" + std::to_string(kMin) + "-";
+    const auto slowFirst = [&] { store.RangeServed(*token, media::SelectRange("bytes=0-", size), 600ms); };
+    slowFirst();
+    EXPECT_EQ(request(*token, second), std::min(size - kMin, media::kMaxMediaSegmentBytes));
+    slowFirst();
+    EXPECT_EQ(request(*other, second), kMin);
+    EXPECT_EQ(request(*token, second + std::to_string(size - 1)), kMin);
+    store.RangeServed(*token, media::SelectRange("bytes=0-" + std::to_string(kMin - 1), size), 1ms);
+    EXPECT_EQ(request(*token, second), std::min(size - kMin, media::kMaxMediaSegmentBytes));
+    EXPECT_EQ(request("unknown", second), kMin);
+}

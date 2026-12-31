@@ -1075,7 +1075,7 @@ struct Edited {
 struct ItemPlayed {
     static constexpr const char* kName = "playback:itemPlayed";
     static constexpr bool kCustomName = false;
-    using Payload = api::common::Track;
+    using Payload = api::common::PlayedTrack;
 };
 
 }  // namespace events

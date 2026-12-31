@@ -390,25 +390,30 @@ const moreYears = await fb.library.enumerateFieldValues('date', { limit: 50 });
 
 ## query(query, sort?, limit?, fields?)
 
-Signature: `fb.library.query(query: string, sort?: string, limit?: number, fields?: string[]): Promise<LibraryQueryResponse>`
+Signature: `fb.library.query(query: string, sort?: string | LibrarySortKey[], limit?: number, fields?: string[]): Promise<LibraryQueryResponse>`
 
-Runs a foobar2000 query with an optional Title Formatting sort expression. Sorting is applied before `limit` truncation, and `total` reports the untruncated hit count.
+Runs a foobar2000 query and sorts matches before applying `limit`. With `limit` set to 0, `tracks` is empty and `total` still counts every match.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `query` | `string` | Yes | foobar2000 query expression; an empty value resolves with `success: false` |
-| `sort` | `string` | No | Title Formatting sort expression; omit to keep library order |
+| `sort` | `string` or `LibrarySortKey[]` | No | A Title Formatting expression for ascending order or one to four keys in priority order. Omit to keep library order. |
 | `limit` | `number` | No | Result cap (host default `100`) |
 | `fields` | `string[]` | No | Track keys to project; see [Field projection](#field-projection) |
 
 ```javascript
 const r = await fb.library.query('%rating% GREATER 3', '%rating%', 100);
 
+const sortKeys = [{ pattern: '%album%' }, { pattern: '%rating%', descending: true }];
+const ranked = await fb.library.query('ALL', sortKeys, 50);
+
 // Path-only projection over a large hit set
 const paths = await fb.library.query('%codec% IS FLAC', undefined, 100000, [
     'absolutePath',
 ]);
 ```
+
+The SDK sends an array as [`sortKeys`](../api/library.md#library-query). Each key defaults to ascending order. In the example, tracks within each album appear in descending order of rating. Ties keep their original order.
 
 ## Field projection
 
@@ -481,22 +486,43 @@ Appends tracks to a playlist by file path. Target paths need not exist in the li
 await fb.library.addToPlaylist(['E:\\Music\\song.flac'], 0);
 ```
 
-## createList(query, sort?)
+## createList(source, sort?) {#createlist-query-sort}
 
-Signature: `fb.library.createList(query: string, sort?: string): Promise<LibraryCreateListResponse>`
+Signature: `fb.library.createList(source: string | LibraryListDirectory, sort?: string | LibrarySortKey[]): Promise<LibraryCreateListResponse>`
 
 Experimental API; it may change in future releases.
 
-Keeps the tracks matching `query` as a list in the host and resolves with its `listId` and `total`. `sort` is a Title Formatting expression; omitted, the list keeps library order. Together with `addListToPlaylist()` it sends many tracks to a playlist without passing their paths back to the host. The list is a snapshot taken at creation. It belongs to the calling document, which loses its lists when it navigates; a document holds at most 16, and creating another releases the one used least recently.
+Creates a snapshot in the host and returns its `listId` and `total`. Pass a query string or a [library folder](../api/library.md#library-createlist). Both sources accept the same sort expression or key array as `query()`. By default, query results keep library order and folder tracks follow the order of `files` from `browseTree()`.
+
+The calling document loses its lists when it navigates. It can hold up to 16 lists. Creating another releases the least recently used one.
+
+To append a folder to the active playlist, pass the root `id` from `getRoots()` and the folder's `pathId` from `browseTree()`. Omit `pathId` for the root. Set `recursiveFiles: true` to include subfolders. With no `indices`, `addListToPlaylist()` appends the whole list without sending the tracks through the page.
 
 ```javascript
-const created = await fb.library.createList('genre HAS rock', '%album% | %tracknumber%');
-if (created.success === false) throw new Error(created.error);
-const { listId, total } = created;
-// The whole list in reverse order, appended to the active playlist
-const reversed = Array.from({ length: total }, (_, i) => total - 1 - i);
-await fb.library.addListToPlaylist(listId, reversed);
-await fb.library.releaseList(listId);
+async function appendFolder(rootId, pathId = '') {
+  const { listId } = fb.unwrap(await fb.library.createList({
+    rootId, pathId, recursiveFiles: true
+  }));
+  try {
+    return fb.unwrap(await fb.library.addListToPlaylist(listId));
+  } finally {
+    await fb.library.releaseList(listId);
+  }
+}
+```
+
+To display a page and append the entire snapshot in the same order, use one `listId` for both calls. This example sorts by date, newest first, then by track number.
+
+```javascript
+const sortKeys = [{ pattern: '%date%', descending: true }, { pattern: '%tracknumber%' }];
+const { listId } = fb.unwrap(await fb.library.createList('genre HAS rock', sortKeys));
+try {
+  const page = fb.unwrap(await fb.library.getListTracks(listId, { limit: 50 }));
+  console.log(page.tracks);
+  fb.unwrap(await fb.library.addListToPlaylist(listId));
+} finally {
+  await fb.library.releaseList(listId);
+}
 ```
 
 ## getListTracks(listId, options?)
@@ -567,7 +593,7 @@ Signature: `fb.library.getArtistAlbums(artist: string, limit?: number, options?:
 | `options.sort` | `string` | No | `name` (default), `artist`, `year` or `trackCount`; an unrecognised value falls back to `name` |
 | `options.match` | `'exact' \| 'substring'` | No | `exact` (default) requires the whole atomic value to be byte-identical; `substring` matches on containment and is looser about case; an unrecognised value is refused rather than falling back |
 
-Returns albums featuring the specified artist. Rows carry the same keys as `getAlbums` except `coverDataUrl` and canonical `albumId`, and `tracks` lists the tracks credited to this artist in the group. For cover art, pass `firstTrackAbsolutePath` to `artwork.getForTrack` (`firstTrackPath` may contain an unsupported `file-relative://` URI).
+Returns albums featuring the specified artist. Rows carry the same keys as `getAlbums` except `coverDataUrl` and canonical `albumId`, and `tracks` lists the tracks credited to this artist in the group. For cover art, pass `firstTrackAbsolutePath` or `firstTrackPath` to `artwork.getForTrack`.
 
 `trackCount`, `duration`, and `discCount` aggregate only the tracks featuring this artist rather than the complete album; these values differ from `getAlbums` when the artist participates on only part of the album. The `tracks` array identifies each participating track member by its `path` and `subsong`. Rows omit `albumId` because the grouping scope differs from `getAlbums`; see [`library.getArtistAlbums`](../api/library.md#library-getartistalbums) for detailed grouping rules.
 

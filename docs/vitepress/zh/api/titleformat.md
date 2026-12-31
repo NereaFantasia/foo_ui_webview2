@@ -1,6 +1,6 @@
 # Titleformat API
 
-提供 Titleformat 格式化表达式求值能力，支持单曲目、批量路径与具名字段映射。
+对单首曲目、路径数组或宿主列表中的一页曲目求值 Title Formatting 表达式。
 
 ## 单文件求值
 
@@ -74,26 +74,30 @@ const r = await fb2k.invoke('titleformat.evalFields', {
 ### titleformat.evalBatch
 
 <!-- api-schema:begin titleformat.evalBatch -->
-批量对多首曲目求值同一个 Titleformat 表达式（表达式在底层仅编译一次）
+只编译一次表达式，逐曲求值。`paths` 和 `list` 必须且只能传入一个
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 是 | 待求值的曲目路径列表（支持 \|subsong:N 后缀指定子曲目） |
-| `pattern` | `string` | 是 | 应用于列表中每个路径的 Titleformat 表达式。不能为空。 |
+| `paths` | `string[]` | 否 | 待求值的曲目路径列表（支持 \|subsong:N 后缀指定子曲目） |
+| `list` | `TitleformatListPage` | 否 | 按宿主列表分页求值，只使用缓存的曲目信息 |
+| `list.listId` | `string` | 是 | `library.createList` 返回的列表标识。列表已失效或属于其他文档时返回 `NOT_FOUND`，`details.param` 为 `listId` |
+| `list.offset` | `integer` | 否 | 跳过的曲目数。起点达到或超过列表长度时返回空页。不小于 `0`。默认 `0`。 |
+| `list.limit` | `integer` | 否 | 本页最多返回的行数。传入 0 时返回空页。取值 `0` 到 `5000`（含端点）。默认 `100`。 |
+| `pattern` | `string` | 是 | 应用于每首曲目的 Titleformat 表达式。不能为空。 |
 
 **返回值**
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `pattern` | `string` | 实际求值的 Titleformat 表达式 |
-| `total` | `integer` | 传入待求值的曲目路径总数 |
+| `total` | `integer` | 返回的行数，包含失败的行。按列表求值时只计当前页 |
 | `successCount` | `integer` | 成功完成格式化求值的条目数 |
 | `errorCount` | `integer` | 格式化求值失败的条目数 |
-| `results` | `EvalBatchRow[]` | 逐路径求值结果列表（保持与请求路径列表相同的顺序） |
-| `results[].path` | `string` | 当前行对应的曲目路径 |
+| `results` | `EvalBatchRow[]` | 结果按路径或列表顺序排列。当前页第 `i` 行对应列表位置 `offset + i` |
+| `results[].path` | `string` | 传入的路径。按列表求值时返回存储路径，子曲目序号非零时附加 `\|subsong:N` |
 | `results[].success` | `boolean` | 当前行是否成功完成求值 |
 | `results[].result` | `string` | 格式化后的输出文本（仅在 success 为 true 时提供） |
-| `results[].infoAvailable` | `boolean` | 曲目元数据是否可用（语义同 titleformat.eval；仅在 success 为 true 时提供） |
+| `results[].infoAvailable` | `boolean` | 成功时提供。按路径求值时含义同 `titleformat.eval`。按列表求值时，缓存信息缺失或不完整则为 `false` |
 | `results[].error` | `string` | 当前行求值失败的具体错误信息（仅在 success 为 false 时提供） |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
@@ -117,31 +121,35 @@ const r = await fb2k.invoke('titleformat.evalFields', {
 ### titleformat.evalFieldsBatch
 
 <!-- api-schema:begin titleformat.evalFieldsBatch -->
-批量对多首曲目求值多个具名 Titleformat 表达式（合并后的表达式仅编译一次）
+将各具名表达式合并编译一次，逐曲求值。`paths` 和 `list` 必须且只能传入一个。`fields` 为空时，宿主校验曲目来源后返回零行
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `paths` | `string[]` | 是 | 待求值的曲目路径列表（支持 \|subsong:N 后缀指定子曲目） |
+| `paths` | `string[]` | 否 | 待求值的曲目路径列表（支持 \|subsong:N 后缀指定子曲目） |
+| `list` | `TitleformatListPage` | 否 | 按宿主列表分页求值，只使用缓存的曲目信息 |
+| `list.listId` | `string` | 是 | `library.createList` 返回的列表标识。列表已失效或属于其他文档时返回 `NOT_FOUND`，`details.param` 为 `listId` |
+| `list.offset` | `integer` | 否 | 跳过的曲目数。起点达到或超过列表长度时返回空页。不小于 `0`。默认 `0`。 |
+| `list.limit` | `integer` | 否 | 本页最多返回的行数。传入 0 时返回空页。取值 `0` 到 `5000`（含端点）。默认 `100`。 |
 | `fields` | `Record<string, string>` | 是 | 各输出字段对应的 Titleformat 表达式。空表达式对应的字段值为空字符串 |
 
 **返回值**
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `total` | `integer` | 传入待求值的曲目路径总数（fields 为空时固定为 0） |
+| `total` | `integer` | 返回的行数，包含失败的行。按列表求值时只计当前页 |
 | `successCount` | `integer` | 成功完成格式化求值的条目数 |
 | `errorCount` | `integer` | 格式化求值失败的条目数 |
-| `results` | `(EvalFieldsBatchRow & Record<string, string>)[]` | 逐路径批量求值结果列表（保持与请求路径列表相同的顺序） |
-| `results[].path` | `string` | 当前行对应的曲目路径 |
+| `results` | `(EvalFieldsBatchRow & Record<string, string>)[]` | 结果按路径或列表顺序排列。当前页第 `i` 行对应列表位置 `offset + i` |
+| `results[].path` | `string` | 传入的路径。按列表求值时返回存储路径，子曲目序号非零时附加 `\|subsong:N` |
 | `results[].success` | `boolean` | 当前行是否成功完成求值 |
-| `results[].infoAvailable` | `boolean` | 曲目元数据是否可用（语义同 titleformat.evalFields；仅在 success 为 true 时提供） |
+| `results[].infoAvailable` | `boolean` | 成功时提供。按路径求值时含义同 `titleformat.evalFields`。按列表求值时，缓存信息缺失或不完整则为 `false` |
 | `results[].error` | `string` | 当前行求值失败的具体错误信息（仅在 success 为 false 时提供） |
 | `results[].[每个键]` | `string` | fields 映射中各字段格式化求值后的文本（键名为 path、success 或 infoAvailable 时将被丢弃以避免覆盖当前行同名属性；error 键名将被保留，当前行成功与否以行内 success 为准） |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
 
-宿主将所有字段合并为一次格式化调用：100 个路径 × 10 个字段只需执行 100 次 `format_title()`。
+宿主将所有字段合并为一个表达式，每首曲目只求值一次。
 
 响应示例：
 
@@ -196,10 +204,35 @@ const r = await fb2k.invoke('titleformat.evalFields', {
 完整字段列表包含标准标签、技术信息、文件信息、foo_playcount 字段和常用组合模式。
 :::
 
+## 按列表分页求值
+
+两个批量方法都可以通过 `list` 指定 [`library.createList`](./library.md#library-createlist) 创建的列表。循环以创建列表时返回的 `total` 为准，批量求值返回的 `total` 只计当前页。宿主在工作线程上求值，不打开媒体文件。
+
+```javascript
+const libraryList = await fb2k.invoke('library.createList', { query: 'ALL' });
+if (libraryList.success === false) throw new Error(libraryList.error);
+const { listId, total } = libraryList;
+try {
+    const limit = 5000;
+    for (let offset = 0; offset < total; offset += limit) {
+        const page = await fb2k.invoke('titleformat.evalBatch', {
+            list: { listId, offset, limit },
+            pattern: '%artist% - %title%'
+        });
+        if (page.success === false) throw new Error(page.error);
+        for (const row of page.results) {
+            console.log(row.path, row.success ? row.result : row.error);
+        }
+    }
+} finally {
+    await fb2k.invoke('library.releaseList', { listId });
+}
+```
+
 ## 求值语义
 
 - 参数在 handler 执行前校验：必填字符串缺失或为空、类型不符、传入未声明的参数键时，均返回 `success: false` 与 `code: "INVALID_PARAMS"`。
 - `titleformat.eval` 要求非空 `pattern`；未指定 `path` 时求值当前正在播放曲目，若当前无播放曲目则返回 `NO_ACTIVE_ITEM`；表达式语法错误或文件无法访问时返回带 `error` 的 `success: false`。
-- `titleformat.evalBatch` 要求非空数组 `paths` 与非空 `pattern`；单项求值失败记录在对应行的 `error` 中，批次总体通过 `successCount` 与 `errorCount` 汇总。
+- 两个批量方法同时传入 `paths` 和 `list`、两者都不传或分页参数越界时，均返回 `INVALID_PARAMS`。`paths` 可以是空数组。单曲求值失败时，错误记在对应行的 `error` 中，失败行计入 `errorCount`。
 - `titleformat.evalFields` 与 `titleformat.evalFieldsBatch` 要求对象 `fields`，其值须为表达式字符串，每个键映射为响应中的同名属性；出现非字符串值时整体返回 `INVALID_PARAMS`。
 - `titleformat.getBuiltinFields` 为运行时生成的便捷参考映射表，播放统计等部分字段依赖可选的 foo_playcount 组件。

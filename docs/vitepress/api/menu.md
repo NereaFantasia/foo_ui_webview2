@@ -277,14 +277,15 @@ async function runChosenDynamicMainCommand(node) {
 ### menu.show
 
 <!-- api-schema:begin menu.show -->
-Show a self-drawn menu. The choice arrives as `menu:select` and a dismissal as `menu:dismiss`; changing a rating, slider or segmented row reports `menu:valueChanged` and leaves the menu open. Too many rows, too deep nesting, too many segments or too much style text fail with `INVALID_PARAMS` and `details`.
+Show a self-drawn menu. The choice arrives as `menu:select` and a dismissal as `menu:dismiss`; changing a rating, slider or segmented row reports `menu:valueChanged` and leaves the menu open. The tray-only `keepOpen` option does not apply to `menu.show` or the SDK's `menu.popup`. Too many rows, too deep nesting, too many segments or too much style text fail with `INVALID_PARAMS` and `details`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `items` | `any[]` | No | Menu rows; the SDK's `MenuPopupItem` describes their fields. A row icon over 32 KiB is dropped. |
+| `items` | `any[]` | No | Rows as described by the SDK's `MenuPopupItem`. On a normal row, `shortcut` displays a text hint to the right of the label without registering a key binding. A row icon over 32 KiB is dropped. |
 | `x` | `integer` | No | Screen x of the anchor in physical pixels; absent or negative uses the mouse pointer. |
 | `y` | `integer` | No | Screen y of the anchor in physical pixels; absent or negative uses the mouse pointer. |
 | `windowModel` | `string` | No | `contentSized` draws each panel in a window sized to its content; any other value uses one full-screen overlay window. |
+| `submenuSide` | `"auto" \| "left" \| "right"` | No | Preferred side for all submenus. Each submenu opens on the other side if it does not fit. `auto` lets the host choose. Default: `"auto"`. |
 | `css` | `string` | No | Style sheet applied to the menu on top of the built-in styles, at most 256 KiB. |
 | `cssReplace` | `boolean` | No | Replace the built-in styles with `css` instead of adding to them. |
 | `backdrop` | `string` | No | Window backdrop: `acrylic` (the default), `mica`, `mica-alt` or `none`. Other values keep the default. |
@@ -303,7 +304,7 @@ Show a self-drawn menu. The choice arrives as `menu:select` and a dismissal as `
 ```js
 const res = await fb2k.invoke('menu.show', {
     items: [
-        { id: 'play', label: 'Play' },
+        { id: 'play', label: 'Play', shortcut: 'Space' },
         { type: 'separator' },
         { id: 'props', label: 'Properties' },
     ],
@@ -311,6 +312,10 @@ const res = await fb2k.invoke('menu.show', {
 if (res.success === false) throw new Error(res.error);
 const { menuId } = res;
 ```
+
+Use `shortcut` to show an existing binding on a normal row, a checkable row or a
+submenu parent. The hint is plain text. It leaves the label, selected ID and key
+handling unchanged. Style it with `.fb-shortcut` or `[part="item-shortcut"]`.
 
 ### menu.showNativePopup
 

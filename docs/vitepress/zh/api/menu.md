@@ -315,14 +315,15 @@ const result = await fb2k.invoke('menu.close', { reason: 'api' });
 ### menu.show
 
 <!-- api-schema:begin menu.show -->
-弹出自定义自绘菜单窗口；用户选中菜单项时触发 `menu:select` 事件，菜单关闭时触发 `menu:dismiss` 事件；交互调整评分、滑块或分段控件时派发 `menu:valueChanged` 事件且菜单保持打开；条目数量超出上限、嵌套层级过深、分段数量超标或自定义 CSS 文本过长时以 `INVALID_PARAMS` 失败（错误详情附带 `details`）
+打开自绘菜单。选中菜单项时触发 `menu:select`，关闭时触发 `menu:dismiss`。调整评分、滑块或分段控件时派发 `menu:valueChanged`，菜单保持打开。`menu.show` 和 SDK 的 `menu.popup` 均不支持托盘菜单专用的 `keepOpen`。条目数量、嵌套层级、分段数量或自定义 CSS 长度超限时以 `INVALID_PARAMS` 失败，错误详情见 `details`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `items` | `any[]` | 否 | 自绘菜单条目定义列表（单项字段结构详见 SDK 的 `MenuPopupItem`；超出 32 KiB 的条目图标将自动忽略） |
+| `items` | `any[]` | 否 | 自绘菜单条目，字段见 SDK 的 `MenuPopupItem`。普通项的 `shortcut` 在标签右侧显示快捷键文本，不注册按键。超过 32 KiB 的条目图标将自动忽略 |
 | `x` | `integer` | 否 | 弹出锚点屏幕横坐标 X（物理像素；缺省或传入负数时使用当前鼠标光标位置） |
 | `y` | `integer` | 否 | 弹出锚点屏幕纵坐标 Y（物理像素；缺省或传入负数时使用当前鼠标光标位置） |
 | `windowModel` | `string` | 否 | 弹窗窗口渲染模型：传入 `contentSized` 各级面板在独立自适应窗口中渲染，其他值采用全屏透明遮罩覆盖窗口 |
+| `submenuSide` | `"auto" \| "left" \| "right"` | 否 | 各级子菜单共用的优先展开方向。首选侧空间不足时改向另一侧展开。`auto` 由宿主决定方向。默认 `"auto"`。 |
 | `css` | `string` | 否 | 叠加于内置样式之上的自定义 CSS 样式表字符串（最大限制 256 KiB） |
 | `cssReplace` | `boolean` | 否 | 是否全量替换内置菜单样式（为 true 时完全使用 `css` 参数而不叠加内置样式） |
 | `backdrop` | `string` | 否 | 菜单窗口背景材质类型：`acrylic`（默认）、`mica`、`mica-alt` 或 `none`（其他值回退至默认材质） |
@@ -341,13 +342,15 @@ const result = await fb2k.invoke('menu.close', { reason: 'api' });
 ```js
 const res = await fb2k.invoke('menu.show', {
     items: [
-        { id: 'play', label: '播放' },
+        { id: 'play', label: '播放', shortcut: 'Space' },
         { id: 'enqueue', label: '加入播放列表' },
     ],
 });
 if (res.success === false) throw new Error(res.error);
 const { menuId } = res;
 ```
+
+用 `shortcut` 在普通项、勾选项和子菜单入口上显示已有的快捷键。提示按纯文本绘制，标签、选中时返回的 ID 和按键行为保持不变。可通过 `.fb-shortcut` 或 `[part="item-shortcut"]` 设置样式。
 
 <!-- phase3-supplement:menu.getContextMenu -->
 ### Contract 补充：`menu.getContextMenu`

@@ -257,14 +257,19 @@ Experimental API; it may change in future releases.
 
 Decodes a track, or a range of it, into float32 PCM and resolves with a `PcmBuffer` that reads the samples in place, the way Web Audio's `decodeAudioData` hands back an `AudioBuffer`. The host posts the samples as a shared buffer; the SDK pairs it with the `audio:pcmReady` event, so do not handle `sharedbufferreceived` for `audio.decodePcm` yourself on a page that uses this method.
 
+If your theme will play the samples, pass `{ replayGain: true }` to apply the same ReplayGain adjustment as foobar2000. The host uses the [ReplayGain settings](./replaygain.md#getsettings) and playback order in effect when you request the samples. For analysis or waveform display, leave the option off to preserve the original levels.
+
+You can pass a URL without queueing or playing the track first. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. If the stream has no known duration, the host needs a valid sample rate, channel count and a finite `end` to size the buffer. If the stream ends early, you receive the frames decoded so far. Decoding fails if the range contains no frames.
+
 | Parameter | Type | Description |
 | --- | --- | --- |
 | path | string | Track path; a `\|subsong:N` suffix selects a subsong |
 | options.cueIndex | number | Cue subsong index, 0-based; takes precedence over a subsong in `path` |
 | options.start | number | Start of the range in seconds; defaults to `0` |
-| options.end | number | End of the range in seconds; defaults to the end of the track and is cut to the track length |
+| options.end | number | End in seconds, finite and greater than `start`. Required for streams of unknown duration. Otherwise defaults to the end of the track and is capped at its length |
 | options.sampleRate | number | Sample rate to convert to, 8000 to 192000; defaults to the source rate |
 | options.mono | boolean | Average all channels into one |
+| options.replayGain | boolean | Apply ReplayGain before resampling or mixing down to mono. Defaults to `false` |
 | options.signal | AbortSignal | Aborting cancels the host task and rejects with a `DOMException` named `AbortError` |
 | options.timeoutMs | number | Wait limit in milliseconds, queueing included; defaults to `120000`, `0` waits forever |
 
@@ -289,9 +294,9 @@ Decodes a track, or a range of it, into float32 PCM and resolves with a `PcmBuff
 
 Call `release()` when finished to free shared memory. After `transfer()` is invoked, this `PcmBuffer` can no longer create new views and `release()` becomes a no-op; views obtained earlier remain readable until the buffer is transferred via `postMessage`, after which they become detached (`byteLength` 0). A Web Worker cannot release the buffer; to free it early, transfer it back to the page and pass it to `chrome.webview.releaseBuffer`. The buffer header contains audio format metadata readable via `readPcmHeader()`.
 
-**Failures** reject with a `PcmDecodeError`, whose `code` is the host's: `INVALID_PARAMS` (also for a range too large for one buffer: 256 MiB in 64-bit foobar2000, 64 MiB in 32-bit), `INVALID_PATH`, `NO_INFO`, `NOT_SUPPORTED` (outside a WebView2 host, on a runtime without shared buffers, or with no resampler for the conversion), `CANCELLED`, `DECODE_FAILED` and the other codes listed under [`audio.decodePcm`](../api/audio.md#audio-decodepcm). A timeout rejects with code `TIMEOUT`. Both an abort and a timeout cancel the host task.
+**Buffer limit.** A single buffer can hold up to 256 MiB in 64-bit foobar2000 or 64 MiB in 32-bit foobar2000. For a stream of unknown duration, the estimate covers `end - start` plus one second. A larger estimate fails with `INVALID_PARAMS`.
 
-One task decodes at a time and the rest queue; the queue time counts toward `timeoutMs`. Identical requests in flight share one decode.
+One task runs at a time. Queueing and reading track information both count toward `timeoutMs`. Identical requests in flight share one decode.
 
 ```javascript
 const pcm = await fb.audio.decodePcm('E:\\Music\\song.flac', {
@@ -310,6 +315,43 @@ try {
 }
 ```
 
+### PcmDecodeError
+
+If the host rejects the request or sends [`audio:pcmFailed`](../api/events.md#audio-pcmfailed), the promise rejects with a `PcmDecodeError`. Use its read-only fields to inspect the failure.
+
+| Field | Meaning |
+| --- | --- |
+| `code` | The [host error code](../api/audio.md#audio-decodepcm), `NOT_SUPPORTED` outside WebView2, or `TIMEOUT` when the SDK stops waiting |
+| `taskId` | Set once the host accepts the request |
+| `reason` | `'not-found'`, `'unsupported-format'` or `'read-error'` when the host can identify why opening or reading the source failed. Otherwise `undefined`, including on older hosts |
+
+Aborting with `signal` cancels the host task and rejects with a `DOMException` named `AbortError`.
+
+### Check a URL before playback {#check-url-before-playback}
+
+Decode the first 50 ms to check whether foobar2000 can open the URL and decode audio. This makes real network requests and may read more than 50 ms of data. Set `timeoutMs` because a server can accept a connection and then send no data for a long time. The SDK cancels the host task on timeout.
+
+If `reason` is `unsupported-format`, try playing the source in the page. A `read-error`, `not-found` or `TIMEOUT` only describes this attempt. Allow a retry without permanently marking the format as unsupported.
+
+```ts
+import fb, { PcmDecodeError } from 'foo-webview-sdk';
+
+async function choosePlayer(url: string) {
+    try {
+        const pcm = await fb.audio.decodePcm(url, { start: 0, end: 0.05, timeoutMs: 5000 });
+        pcm.release();
+        return 'foobar2000';
+    } catch (error) {
+        if (!(error instanceof PcmDecodeError)) throw error;
+        if (error.reason === 'unsupported-format') return 'page';
+        if (error.reason === 'read-error' || error.reason === 'not-found' || error.code === 'TIMEOUT') {
+            return 'retry';
+        }
+        throw error;
+    }
+}
+```
+
 ## cancelDecodePcm(taskId)
 
 Signature: `fb.audio.cancelDecodePcm(taskId: string): Promise<AudioCancelDecodePcmResponse>`
@@ -325,6 +367,92 @@ const res = await fb.audio.cancelDecodePcm(pending.taskId);
 if (res.success === false) throw new Error(res.error);
 const { cancelled } = res;
 ```
+
+## createSplice(buffer, options) {#createsplice}
+
+Signature: `fb.audio.createSplice(buffer: AudioBuffer, options: SpliceOptions): Promise<Splice>`
+
+Experimental API. Play a mix rendered by your theme between the current track A and its successor B. Prepare and submit it as soon as A starts because the player reads ahead. See [Blend one track into the next](../how-to/blend-tracks.md) for a complete playlist example.
+
+Suppose A lasts 180 seconds. Mix its last four seconds with the first four seconds of B to make a four-second `AudioBuffer`. All three times are in seconds, each measured from a different starting point.
+
+| Parameter | Measured from | What happens in this example |
+| --- | --- | --- |
+| `from.leaveAt` | Start of A | At 176 seconds into A, the mix begins |
+| `switchAt` | Start of the mix | Two seconds into the mix, the player displays B. Defaults to the midpoint |
+| `to.enterAt` | Start of B | When the mix ends, B resumes at four seconds so its opening plays only once |
+
+```ts
+async function playMix(buffer: AudioBuffer, aHandle: string, bHandle: string) {
+    const splice = await fb.audio.createSplice(buffer, {
+        from: { path: aHandle, leaveAt: 176 },
+        to: { path: bHandle, enterAt: 4 },
+        switchAt: 2,
+    });
+    const { warnings } = await splice.finished;
+    for (const message of warnings) console.warn(message);
+}
+```
+
+- `buffer` must be stereo, match the decoded sample rate of both tracks and fit in 64 MiB. Allow about 6 ms at each end for a short fade. Place `switchAt` between the two fades.
+- Pass the playing track as `from.path` and its known successor as `to.path`. Both must be local and seekable with a known duration. Use `track.handle` to preserve the subsong index for cue sheets.
+- Keep `leaveAt + switchAt` within A's duration and set `enterAt` to at least the duration of the mix after `switchAt`.
+- You can change the tempo in the mix, but the displayed track position advances at normal speed.
+- Pass an `AbortSignal` as `signal` to cancel the upload, preparation or wait for the cut. Once the player enters the mix, it keeps playing.
+
+`createSplice` resolves to a `Splice` when preparation finishes. If submission fails, playback continues normally. See [SpliceError](#spliceerror) for the causes. Only one transition can be scheduled at a time.
+
+| Member | Meaning |
+| --- | --- |
+| `state` | `pending` while preparing or waiting for the cut, `playing` during the mix, `finished` after returning to B, or `aborted` on interruption |
+| `finished` | Resolves to `{ warnings }` on return to B. If either end of the mix differs significantly from the original audio, `warnings` identifies the affected end. Rejects with a `SpliceError` on interruption |
+| `cancel()` | Resolves to `true` only if this call prevented the transition. It returns `false` once the player starts processing the mix, even before you hear it |
+
+## getSplice() {#getsplice}
+
+Signature: `fb.audio.getSplice(): Promise<Splice | null>`
+
+Experimental API. After a reload, a page in the same window and origin can keep observing or cancel the transition. Returns `null` if no transition is being prepared, waiting for the cut or playing. Completed transitions are no longer available.
+
+```js
+const current = await fb.audio.getSplice();
+if (current) {
+    console.log(current.state);
+    try {
+        const { warnings } = await current.finished;
+        console.log(current.state, warnings);
+    } catch (error) {
+        if (!(error instanceof fb.SpliceError)) throw error;
+        console.warn(error.reason, error.message);
+    }
+}
+```
+
+## SpliceError {#spliceerror}
+
+Experimental API. Import `SpliceError` from `foo-webview-sdk` or use `fb.SpliceError`. Branch on `reason` (the `SpliceReason` union) and read `message` for details. The error's `name` is `AbortError` for cancellation and `SpliceError` otherwise. Bridge errors such as a disconnection, a timeout or an unknown method on an older component pass through unchanged.
+
+| `reason` | When it occurs | What the theme can do |
+| --- | --- | --- |
+| `invalid-params` | A parameter is missing, a time or sample is invalid, or the mix is too short or too large | Check the field and range in the message, including times in seconds, stereo settings and sample values |
+| `format-mismatch` | A track decodes to a different sample rate or channel count than the mix | Render at the original sample rate. Skip pairs with different formats |
+| `unsupported-source` | A track is online, has no known duration, cannot seek or decodes at a different sample rate from the one reported in its track information (including DSD) | Skip the transition and let the tracks play normally |
+| `source-mismatch` | A changed or the subsong is wrong | Read the playing track again and use its `handle` |
+| `next-mismatch` | B is no longer next or the next track is uncertain | Check the queue, playback order and Stop after current |
+| `too-late` | The decoder passed the cut | Submit when A starts or choose a later cut |
+| `busy` | An upload or transition is already in progress | Find this window's transition with `getSplice()` and wait for it to end |
+| `jit-active` | A JIT session is active at submission or during preparation | Wait for the session to end |
+| `incompatible-chain` | Another DSP such as Crossfader also needs track boundaries | Skip the mix or ask the listener to disable that DSP first |
+| `unsupported` | The page or WebView2 runtime cannot use shared buffers | Open the theme in the player and check the WebView2 version |
+| `prepare-failed` | Upload, file access, memory allocation or DSP insertion failed | Check the file and DSP settings as directed by the message. Shorten the mix if needed |
+| `cancelled` | Cancellation succeeded or the page closed during preparation | Clear the pending indicator and wait for another request |
+| `next-changed` | The next track changed or the listener enabled Stop after current | Respect the new order and wait for the next track to start |
+| `playback-changed` | The listener skipped or restarted a track | Choose a new mix for the track now playing |
+| `stopped` | Playback stopped | Wait for playback to restart |
+| `seek` | Seeking invalidated the transition | Check the new position and skip any cut already passed |
+| `chain-changed` | The listener added, removed or reordered DSPs | Wait until the settings settle before preparing the next mix |
+| `position-unknown` | The player could not determine the exact playback position | Skip this pair and prepare from the start of the next track |
+| `source-ended` | A track ended early or its decoded format changed | Check the file for missing audio or format changes and skip this pair |
 
 ## subscribeStream(options?)
 

@@ -5,6 +5,26 @@ All notable changes to the foo-webview-sdk will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `metadata.setBrowseInfo(tracks)`: `artworkUrl` on each track gives the front cover of a stream.
+  The host downloads it when a picture of the track is read. Requires a foo_ui_webview2 newer than
+  2.4.0; an older host rejects the key.
+
+### Changed
+
+- Track rows from playback, playlist, queue and selection methods and events include the fields set
+  by `metadata.setBrowseInfo` where the file's tags leave them empty.
+
+### Fixed
+
+- The genre view of `<fb-library-tree>` lists only the tracks of the genre itself, and all of them. A
+  genre whose name contains `"` showed no tracks. One whose name contains `*` or `?`, or matches
+  another genre except for case, could include tracks of other genres. Adding a whole genre to a
+  playlist was affected in the same way.
+
 ## [2.4.0] - 2026-12-25
 
 Released together with foo_ui_webview2 2.4.0.

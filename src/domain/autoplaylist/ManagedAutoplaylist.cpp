@@ -34,6 +34,25 @@ struct NativeCompiled final : CompiledConfig {
     uint64_t generation = 0;
 };
 
+void CompileQuery(const Config& config, const completion_notify::ptr& notification, NativeCompiled& result) {
+    try {
+        result.filter = search_filter_manager_v2::get()->create_ex(config.query.c_str(), notification,
+            search_filter_manager_v2::KFlagAllowSort);
+    } catch (const std::exception& error) {
+        throw ValidationError("query", error.what());
+    }
+    result.filter->get_sort_pattern(result.sort, result.direction);
+    search_filter_v3::ptr extended;
+    const bool explicitSort = result.filter->service_query_t(extended) && extended->is_sort_explicit();
+    if (!config.sort.empty()) {
+        if (explicitSort) throw ValidationError("sort", "Independent sort conflicts with query SORT BY");
+        if (!titleformat_compiler::get()->compile(result.sort, config.sort.c_str())) {
+            throw ValidationError("sort", "The host rejected the sort expression");
+        }
+        result.direction = 1;
+    }
+}
+
 class ManagedClient : public autoplaylist_client_v2 {
     FB2K_MAKE_SERVICE_INTERFACE(ManagedClient, autoplaylist_client_v2);
 public:
@@ -113,22 +132,7 @@ public:
                 });
             } catch (...) { ReportCallbackFailure("queue time refresh"); }
         });
-        try {
-            result->filter = search_filter_manager_v2::get()->create_ex(config.query.c_str(), notification,
-                search_filter_manager_v2::KFlagAllowSort);
-        } catch (const std::exception& error) {
-            throw ValidationError("query", error.what());
-        }
-        result->filter->get_sort_pattern(result->sort, result->direction);
-        search_filter_v3::ptr extended;
-        const bool explicitSort = result->filter->service_query_t(extended) && extended->is_sort_explicit();
-        if (!config.sort.empty()) {
-            if (explicitSort) throw ValidationError("sort", "Independent sort conflicts with query SORT BY");
-            if (!titleformat_compiler::get()->compile(result->sort, config.sort.c_str())) {
-                throw ValidationError("sort", "The host rejected the sort expression");
-            }
-            result->direction = 1;
-        }
+        CompileQuery(config, notification, *result);
         return result;
     }
 
@@ -310,6 +314,12 @@ std::string CleanupCreated(const GUID& guid, const ManagedClient::ptr& expected)
 bool IsManaged(size_t index) {
     core_api::ensure_main_thread();
     return QueryManaged(index).is_valid();
+}
+
+void ValidateQuery(const Config& config) {
+    core_api::ensure_main_thread();
+    NativeCompiled compiled;
+    CompileQuery(config, fb2k::service_new<completion_notify_dummy>(), compiled);
 }
 
 void SetChangeCallback(ChangeCallback callback) {

@@ -125,6 +125,7 @@
     <ClCompile Include="test_autoplaylist_editor.cpp" />
     <ClCompile Include="..\src\domain\autoplaylist\AutoplaylistConfig.cpp" />
     <ClCompile Include="test_autoplaylist_config.cpp" />
+    <ClCompile Include="test_autoplaylist_query.cpp" />
     <ClCompile Include="..\src\api\QueueRebuildPlan.cpp" />
     <ClCompile Include="..\src\api\GroupRunPlan.cpp" />
     <ClCompile Include="..\src\api\SpectrumBands.cpp" />
@@ -172,11 +173,13 @@
     <ClCompile Include="test_artwork_instrumentation.cpp" />
     <ClCompile Include="test_subsong_utils.cpp" />
     <ClCompile Include="test_equalizer_preset.cpp" />
+    <ClCompile Include="test_console_history.cpp" />
     <ClCompile Include="test_lyrics_file_policy.cpp" />
     <ClCompile Include="test_keyboard_hotkey_rules.cpp" />
     <ClCompile Include="test_host_shortcut_relay.cpp" />
     <ClCompile Include="test_subsong_path.cpp" />
     <ClCompile Include="test_canonical_handle.cpp" />
+    <ClCompile Include="test_file_move_paths.cpp" />
     <ClCompile Include="test_string_utils.cpp" />
     <ClCompile Include="test_api_constants.cpp" />
     <ClCompile Include="test_detect_mime.cpp" />
@@ -303,6 +306,7 @@
     <ClCompile Include="test_pcm_layout.cpp" />
     <ClCompile Include="test_pcm_pack.cpp" />
     <ClCompile Include="test_pcm_ring.cpp" />
+    <ClCompile Include="test_splice.cpp" />
   </ItemGroup>
 
   <!-- Headers -->

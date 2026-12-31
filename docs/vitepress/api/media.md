@@ -7,7 +7,7 @@ The experimental `media` namespace provides methods to access local media bytes 
 <!-- api-schema:begin media.getStreamUrl -->
 Experimental API; it may change in future releases.
 
-Issue a URL for a local media file, usable by the calling document until navigation, file modification or eviction. Use crossorigin="anonymous" on media elements. Requires a trusted HTTP(S) document and WebView2 ICoreWebView2_22; older runtimes return NOT_SUPPORTED. GET supports one byte range, returning at most 2 MiB. GET without Range rejects files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body. Only native local paths, UNC, foobar2000 file:// paths and file-relative:// are accepted. A subsong suffix selects the container, not a chapter timeline. Network and archive protocols fail with INVALID_PARAMS; denied files with PERMISSION_DENIED; missing files with NOT_FOUND. File IO or resource limits fail with OPERATION_FAILED.
+Issue a URL for a local media file, usable by the calling document until navigation, file modification or eviction. Use crossorigin="anonymous" on media elements. Requires a trusted HTTP(S) document and WebView2 ICoreWebView2_22; older runtimes return NOT_SUPPORTED. GET supports one byte range. A range with an end returns at most 2 MiB; one without an end can return up to 8 MiB when it continues a slow previous response. GET without Range rejects files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body. Only native local paths, UNC, foobar2000 file:// paths and file-relative:// are accepted. A subsong suffix selects the container, not a chapter timeline. Network and archive protocols fail with INVALID_PARAMS; denied files with PERMISSION_DENIED; missing files with NOT_FOUND. File IO or resource limits fail with OPERATION_FAILED.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ The page must use a trusted HTTP(S) origin. Set `crossOrigin = 'anonymous'` **be
 | Request | Response |
 | --- | --- |
 | GET with one valid byte range | 206, at most 2 MiB; the browser can request the next segment |
+| GET with `bytes=N-` that continues the previous response | 206, up to 8 MiB while the source responds slowly, such as a NAS; 2 MiB again after a jump. 32-bit foobar2000 stays at 2 MiB |
 | GET without Range, file at most 2 MiB | 200 with the whole file |
 | GET without Range for a larger file, multiple ranges or an unsatisfiable range | 416 with `Content-Range: bytes */size` |
 | HEAD | 200 with full file size, no body |

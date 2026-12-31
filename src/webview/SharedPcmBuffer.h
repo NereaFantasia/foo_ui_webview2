@@ -9,8 +9,8 @@
 // SharedPcmBuffer — 一块 WebView2 共享缓冲的所有权包装（docs/audio-pcm/SPEC.md D6）
 //
 // COM 对象归 WebView 的 UI 线程：建、投递、关闭、释放都只在主线程做。
-// 写端线程只拿 Data() 的裸指针与 Size()。Close() 之后先前取得的地址失效，
-// 所以有写端在用时不能 Close()，也不能析构。
+// 工作线程可借用数据地址或文件映射句柄。两者在 Close() 后失效，
+// 读写结束前主线程必须保持缓冲打开
 // ============================================
 class SharedPcmBuffer {
 public:
@@ -33,9 +33,15 @@ public:
     std::uint8_t* Data() const { return data_; }
     std::uint64_t Size() const { return size_; }
 
+    // 在主线程取得借用的句柄，调用方只解除自己建立的视图，不关闭句柄
+    HANDLE MappingHandle() const;
+
     // 以只读方式投给 webview 的主框架；additionalDataJson 为空时页面的 additionalData 是
     // undefined。每投一次页面多一个独立视图，Close() 不影响已经投出的视图。
     HRESULT PostReadOnly(ICoreWebView2* webview, const std::wstring& additionalDataJson);
+
+    // 页面在宿主关闭视图后仍可写入，使用上传内容前须先复制再校验
+    HRESULT PostWritable(ICoreWebView2* webview, const std::wstring& additionalDataJson);
 
     // 释放宿主侧视图。
     void Close();
@@ -45,6 +51,8 @@ public:
     void Detach();
 
 private:
+    HRESULT Post(ICoreWebView2* webview, const std::wstring& additionalDataJson, COREWEBVIEW2_SHARED_BUFFER_ACCESS access);
+
     SharedPcmBuffer(wil::com_ptr<ICoreWebView2SharedBuffer> buffer, std::uint8_t* data, std::uint64_t size)
         : buffer_(std::move(buffer)), data_(data), size_(size) {}
 
