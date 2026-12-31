@@ -166,6 +166,19 @@ namespace {
     // ADVANCED CONFIG APIs
     //==========================================================================
 
+    // get_preferences_flags_() also returns zero for entries without v2. Keep that
+    // case distinct from an entry that explicitly requires neither restart.
+    template <typename EntryV2, typename Row>
+    service_ptr_t<EntryV2> ReadRestartHints(const service_ptr_t<advconfig_entry>& entry, Row& row) {
+        service_ptr_t<EntryV2> extended;
+        if (entry->service_query_t(extended)) {
+            const auto flags = extended->get_preferences_flags();
+            row.needsRestart = (flags & preferences_state::needs_restart) != 0;
+            row.needsPlaybackRestart = (flags & preferences_state::needs_restart_playback) != 0;
+        }
+        return extended;
+    }
+
     // Helper to build advconfig tree. Entries down to eleven levels below parentGuid are listed;
     // a branch on the eleventh level keeps an empty children list.
     void BuildAdvConfigTree(const GUID& parentGuid, std::vector<cfg::AdvancedConfigItem>& items, int depth = 0) {
@@ -199,8 +212,7 @@ namespace {
                         item.value = json(checkbox->get_state());
 
                         // Try to get default value
-                        service_ptr_t<advconfig_entry_checkbox_v2> cb2;
-                        if (ptr->service_query_t(cb2)) {
+                        if (auto cb2 = ReadRestartHints<advconfig_entry_checkbox_v2>(ptr, item); cb2.is_valid()) {
                             item.defaultValue = json(cb2->get_default_state());
                         }
                     }
@@ -221,8 +233,7 @@ namespace {
                             item.isFolderPath = (flags & advconfig_entry_string::flag_is_folder_path) != 0;
 
                             // Try to get default value
-                            service_ptr_t<advconfig_entry_string_v2> str2;
-                            if (ptr->service_query_t(str2)) {
+                            if (auto str2 = ReadRestartHints<advconfig_entry_string_v2>(ptr, item); str2.is_valid()) {
                                 pfc::string8 defaultVal;
                                 str2->get_default_state(defaultVal);
                                 item.defaultValue = json(defaultVal.get_ptr());
@@ -285,6 +296,7 @@ namespace {
         if (entry->service_query_t(checkbox)) {
             result.type = checkbox->is_radio() ? "radio" : "checkbox";
             result.value = checkbox->get_state();
+            ReadRestartHints<advconfig_entry_checkbox_v2>(entry, result);
             return result;
         }
 
@@ -308,6 +320,7 @@ namespace {
                 result.type = "string";
                 result.value = value.get_ptr();
             }
+            ReadRestartHints<advconfig_entry_string_v2>(entry, result);
             return result;
         }
 

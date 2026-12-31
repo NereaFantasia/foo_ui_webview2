@@ -20,9 +20,19 @@
  */
 
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 
 import { writeTaggedFlacCopy } from "./flac-fixture.mjs";
+
+/** Missing paths for empty tag edits and batches that must stop before dispatch. */
+export function tagPathProbes(runId) {
+    const windows = process.env.SystemRoot || "C:\\Windows";
+    const drive = windows.toUpperCase().startsWith("Z:") ? "Y:" : "Z:";
+    return {
+        outsidePath: `${drive}\\no-such-directory-${runId}\\absent.flac`,
+        protectedPath: win32.join(windows, `e2e-tags-${runId}.flac`),
+    };
+}
 
 /**
  * Picks the audio source from FB2K_FIXTURE_SOURCE or the supplied library page.

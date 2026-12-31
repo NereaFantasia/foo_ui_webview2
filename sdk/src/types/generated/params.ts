@@ -556,7 +556,7 @@ export type ConfigGetActiveDspPresetParams = Record<string, never>;
 
 /**
  * Parameters for `config.getAdvancedConfig`.
- * List foobar2000's Advanced preferences as a tree, from the root or from below `parentGuid`.
+ * List foobar2000's Advanced preferences from the root or below `parentGuid`. Each writable entry reports the same restart hints as `getAdvancedConfigValue` when available.
  */
 export interface ConfigGetAdvancedConfigParams {
     /** GUID of the branch to list, rendered as `{...}`; the root of the tree when omitted or empty. A well-formed GUID that names no branch lists nothing. */
@@ -565,7 +565,7 @@ export interface ConfigGetAdvancedConfigParams {
 
 /**
  * Parameters for `config.getAdvancedConfigValue`.
- * Read one Advanced preferences entry by GUID. An integer entry's value comes back as a number here, while `config.getAdvancedConfig` lists it as its decimal text.
+ * Read one Advanced preferences entry by GUID. An integer entry's value comes back as a number here, while `config.getAdvancedConfig` lists it as its decimal text. Restart hints describe what a change requires. Reading or writing the entry does not trigger a restart.
  */
 export interface ConfigGetAdvancedConfigValueParams {
     /** Entry GUID rendered as `{...}`. */
@@ -3050,7 +3050,7 @@ export interface LyricsGetParams {
  * Save lyrics to a sidecar file, an embedded tag, or both. A file save invalidates the read cache; an embedded save dispatches an asynchronous write and metadata changes invalidate the cache. Without `filename`, verified single-track files use the audio stem; other tracks use `<first artist> - <title>`. Missing tags in the latter case fail that target with `INVALID_PARAMS`. Existing files are overwritten, so use distinct filenames when tracks have the same artist and title. With one target the result describes that write; with several, each outcome is under `results` and `OPERATION_FAILED` means all failed.
  */
 export interface LyricsSaveParams {
-    /** Track path the lyrics belong to; a `|subsong:N` suffix selects a subsong. */
+    /** Track path, checked under `FileWrite`. A `|subsong:N` suffix selects a subsong. The `file` target also checks the lyrics file path under the `MediaWrite` rules for sidecars. */
     path: string;
     /** Lyrics text to save. An empty string fails with `INVALID_PARAMS`; to delete embedded lyrics, use `metadata.removeTag`. */
     lyrics: string;
@@ -3281,7 +3281,7 @@ export interface MetadataCancelProbeParams {
  * Write a picture into a track's tags, into an image file next to it, or both. With one target the result describes that write; with both, each target's outcome is reported under `results` and the call fails with `OPERATION_FAILED` only when both failed.
  */
 export interface MetadataEmbedArtworkParams {
-    /** Track path; a `|subsong:N` suffix is dropped, so every track of a CUE sheet or a multi-track file shares one image. The `embedded` target writes into the file, which needs a format the album art editor supports; the `file` target writes into its directory. */
+    /** Track path; a `|subsong:N` suffix is dropped, so every track of a CUE sheet or a multi-track file shares one image. The `embedded` target writes into the file, which needs a format the album art editor supports. The track path requires `FileWrite`. The `file` target also checks the image path under the `MediaWrite` rules for sidecars. */
     path: string;
     /** The image as plain Base64, without a Data URL header or a `base64:` marker. Characters outside the Base64 alphabet are skipped and decoding stops at the first `=`; input that decodes to no bytes fails with `INVALID_PARAMS`. */
     imageData: string;
@@ -3423,7 +3423,7 @@ export interface MetadataSetBrowseInfoParams {
  * Queue a tag write to one track and return at once. foobar2000 writes the file in the background and reports the outcome as `metadata:writeComplete`, broadcast to every window. A request that leaves nothing to write succeeds without dispatching. A WAV file that would hold non-ASCII tag text after the write is refused with `NOT_SUPPORTED` (`details.reason` is `wavInfoNonAscii`) and left untouched, because foobar2000 stores WAV tag text as ASCII in the RIFF INFO chunk and turns every other character into `?`.
  */
 export interface MetadataWriteParams {
-    /** Track path; a `|subsong:N` suffix or a trailing `#N` selects a subsong. */
+    /** Track path, checked under the same `FileWrite` rules as `file.write`. A `|subsong:N` suffix or a trailing `#N` selects a subsong. */
     path: string;
     /** Tags to change, keyed by name. Names are upper-cased, so keys that differ only in case name the same tag. `null`, an empty string or an empty array removes the tag. A non-empty string array replaces all values of the tag, preserving order, duplicates and whitespace without splitting commas or semicolons. Every array element must be a non-empty string without NUL; an invalid element fails this track with `INVALID_PARAMS` before any of its tags are queued, with the tag name and zero-based element index in the error. A scalar string is written as it is; an integer or a fraction is written as its decimal text (`2.5` becomes `2.500000`). Boolean and object values are ignored. File formats and tag writers may limit multivalue support; the completion event reports the final write result. */
     tags: Record<string, JsonValue>;
@@ -3436,7 +3436,7 @@ export interface MetadataWriteParams {
 
 /**
  * Parameters for `metadata.writeBatch`.
- * Submit each entry to `metadata.write`. The count includes entries with nothing to write. Only dispatched writes produce a `metadata:writeComplete` event. A missing file can still count as dispatched. If any entry fails, the call fails with `OPERATION_FAILED` and includes `successCount`, `failCount` and `errors`. Other entries are processed independently.
+ * Submit tag writes once every path passes `FileWrite`. A refused path stops the entire batch with `PERMISSION_DENIED` before any writes are queued. After validation, an entry that fails to queue does not stop other entries. The call then returns `OPERATION_FAILED` with `successCount`, `failCount` and `errors`. Entries with nothing to write count as successes. Only dispatched writes produce a `metadata:writeComplete` event, and a missing file can still count as dispatched.
  */
 export interface MetadataWriteBatchParams {
     /** Writes to queue, one per entry, in this order. An entry that is not an object, holds a member other than `path`, `tags` and `cueIndex`, or has no string `path` fails the call with `INVALID_PARAMS`. Every path is checked before anything starts; one refused path, an empty string included, fails the whole call with `PERMISSION_DENIED`. An empty list is an empty success. */
@@ -4799,7 +4799,7 @@ export interface RatingGetParams {
  * Set a track's rating through foo_playcount's context menu, or write the file's `RATING` tag when that menu is not available. Without `path` the playing track is rated, or else the active playlist's selection; with neither the call fails with `NO_ACTIVE_ITEM`. The tag fallback fails with `NOT_SUPPORTED` for a WAV file that holds non-ASCII tag text, as in `metadata.write`.
  */
 export interface RatingSetParams {
-    /** Track path; a `|subsong:N` suffix or a trailing `#N` selects a subsong. Omit it for the playing track, or else the active playlist's selection. */
+    /** Track path, checked under `FileWrite`. A `|subsong:N` suffix or a trailing `#N` selects a subsong. Omit the path for the playing track or, if stopped, the active playlist's selection. In that case the host checks the chosen file before writing its `RATING` tag. */
     path?: string;
     /** Rating from 0 to 5; `0` clears it. */
     rating: number;

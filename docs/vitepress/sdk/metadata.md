@@ -144,7 +144,7 @@ Signature: `fb.metadata.writeBatch(items: MetadataWriteBatchItem[]): Promise<Met
 | --- | --- | --- | --- |
 | `items` | `MetadataWriteBatchItem[]` | Yes | Per-track tag updates: `path`, `tags`, and an optional `cueIndex` |
 
-Invokes `metadata.writeBatch` and returns `successCount`, `failCount`, and per-path `errors`. When any entry fails, the call resolves as a failure envelope that still carries all three, and the other entries are dispatched all the same. It does not call either artwork endpoint.
+The host checks each `path` under the same [FileWrite](../reference/permissions.md#filewrite) rules as `write()`. A refused path stops the batch with `PERMISSION_DENIED` before any writes are queued. Once all paths pass, the host submits each tag edit and returns `successCount`, `failCount`, and per-path `errors`. This method leaves artwork unchanged.
 
 Tag values follow the same rules as `write()`. An invalid array prevents all tag changes for that entry, while valid entries are still queued; the batch failure uses `OPERATION_FAILED` and lists the affected paths in `errors`.
 

@@ -41,6 +41,17 @@
 包含 [Track](./types.md#track) 的全部字段，每个都可选。
 <!-- api-schema:end -->
 
+## PlayedTrack
+
+<!-- api-schema:begin type:PlayedTrack -->
+foobar2000 计为已播放的曲目，由 `playback:itemPlayed` 事件发送
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `…` | [Track](./types.md#track) | 包含 [Track](./types.md#track) 的全部字段。 |
+| `hostTime` | `integer` | 宿主计入这次播放时的 Unix 整数毫秒，与 `Date.now()` 使用同一时钟。起播时刻和页面接收事件的时刻可能与此不同 |
+<!-- api-schema:end -->
+
 ## LocatedTrack
 
 <!-- api-schema:begin type:LocatedTrack -->

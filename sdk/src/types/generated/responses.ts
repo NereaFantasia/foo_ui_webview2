@@ -949,6 +949,10 @@ export interface ConfigGetAdvancedConfigValueSuccess {
     type: "branch" | "checkbox" | "radio" | "integer" | "string" | "unknown";
     /** Current value: a boolean on `checkbox` and `radio`, a number on `integer` (`0` when the stored text does not start with a number), a string on `string`, `null` on `branch` and `unknown`. */
     value: JsonValue;
+    /** Whether a change requires restarting foobar2000. Omitted together with `needsPlaybackRestart` when the entry does not supply restart information. */
+    needsRestart?: boolean;
+    /** Whether a change requires restarting playback. Independent of `needsRestart`. */
+    needsPlaybackRestart?: boolean;
 }
 
 /**

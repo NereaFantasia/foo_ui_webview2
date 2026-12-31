@@ -77,10 +77,9 @@ public:
     // 这一步投递到主线程执行，最多等 5 秒；超时或 foobar2000 正在退出时拒绝
     bool ValidateMediaAccess(const std::wstring& rawPath, std::wstring& errorMsg);
 
-    // 验证媒体写入: 只允许写进用户已显式纳入媒体上下文的位置。
+    // MediaWrite 用于受信媒体上下文，包括由音频路径派生的外挂歌词和封面
     //
-    // 比 MediaRead 更严格 —— 读侧的"非系统盘默认放行"不得继承到写侧,
-    // 否则等于"只要在 D:/E: 上就能改任意音频文件"。
+    // 单凭非系统盘盘符不能授权伴生文件。音频文件本身的标签编辑由 FileWrite 校验
     //
     // 允许集合恰为四类: 严格写白名单 (profile/temp)、媒体库或播放列表中的
     // 文件、媒体库监视目录覆盖范围内的文件、以及与受信上下文音频同目录的
@@ -93,7 +92,7 @@ public:
     bool ValidateMediaWriteAccess(const std::wstring& rawPath, std::wstring& errorMsg,
                                   const std::wstring& contextMediaPath = L"");
     
-    // 验证通用文件写入 (file.* 写端点与 http.download 的 saveTo)。
+    // FileWrite 用于文件写入、下载目标和音频标签编辑
     //
     // 黑名单之后依次放行: 严格写白名单 (profile/temp)、读白名单里的用户目录
     // (宿主 exe 所在目录除外)、媒体库监视目录、非系统卷 (本地非系统盘与真远程
@@ -107,6 +106,10 @@ public:
     // 除黑名单外每步都只在命中时 return true, 步序不改变放行集合, 只决定判定
     // 归因; tests/test_path_security_write_tiers.cpp 按步断言
     bool ValidateFileWriteAccess(const std::wstring& rawPath, std::wstring& errorMsg);
+
+    // 宿主在调用后才能确定的目标没有经过桥接层校验，也要核对发起页面的写授权
+    bool ValidateFileWriteForPage(const std::wstring& path, HWND host, const std::string& origin,
+                                  std::wstring& errorMsg);
 
     // 验证删除或移走 (file.delete、file.deleteAsync、file.rename 的 path, file.move 与
     // file.moveAsync 的源)。放行集合是 FileWrite 的放行集合去掉用户文件夹本身与包含

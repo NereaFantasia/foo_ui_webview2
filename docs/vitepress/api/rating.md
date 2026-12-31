@@ -40,7 +40,7 @@ Set a track's rating through foo_playcount's context menu, or write the file's `
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | `string` | No | Track path; a `\|subsong:N` suffix or a trailing `#N` selects a subsong. Omit it for the playing track, or else the active playlist's selection. Must not be empty. |
+| `path` | `string` | No | Track path, checked under `FileWrite`. A `\|subsong:N` suffix or a trailing `#N` selects a subsong. Omit the path for the playing track or, if stopped, the active playlist's selection. In that case the host checks the chosen file before writing its `RATING` tag. Must not be empty. |
 | `rating` | `integer` | Yes | Rating from 0 to 5; `0` clears it. Between `0` and `5` inclusive. |
 | `cueIndex` | `integer` | No | Subsong index that wins over a suffix in `path`; negative values are ignored. Default: `-1`. |
 

@@ -61,11 +61,12 @@ interface GetResult {
 
 interface SetParams {
   /**
-   * Track path; a `|subsong:N` suffix or a trailing `#N` selects a subsong. Omit it for the
-   * playing track, or else the active playlist's selection.
-   * @zh 待评分曲目的文件路径（支持 |subsong:N 或末尾 #N 语法指定子曲目；省略时优先对正在播放曲目评分，无播放曲目时对活动播放列表选中项评分）
+   * Track path, checked under `FileWrite`. A `|subsong:N` suffix or a trailing `#N` selects a
+   * subsong. Omit the path for the playing track or, if stopped, the active playlist's selection.
+   * In that case the host checks the chosen file before writing its `RATING` tag.
+   * @zh 目标曲目路径按 `FileWrite` 校验，可用 `|subsong:N` 后缀或末尾的 `#N` 指定子曲目。省略路径时，宿主优先使用正在播放的曲目，未播放时使用活动播放列表的选中项。如需写入 `RATING` 标签，宿主会先校验选定文件的路径
    * @minLength 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   path?: string;
   /**

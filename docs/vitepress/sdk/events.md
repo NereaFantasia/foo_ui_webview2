@@ -52,10 +52,22 @@ fb.off('playback:time', handler);
 | `playback:edited` | Current-track metadata changes | `PlaybackEditedPayload` |
 | `playback:dynamicInfo` | Stream information changes | `{ bitrate, streamTitle? }` |
 | `playback:dynamicInfoTrack` | Dynamic stream-track metadata changes | `{ artist?, title? }` |
-| `playback:itemPlayed` | A track finishes playing | `PlaybackItemPlayedPayload` |
+| `playback:itemPlayed` | foobar2000 counts a play | [`PlayedTrack`](../reference/types.md#playedtrack) including `hostTime` |
 | `playback:stopAfterCurrentChanged` | Stop-after-current changes | `{ enabled }` |
 | `playback:followCursorChanged` | Playback-follow-cursor changes | `{ enabled }` |
 | `playback:cursorFollowChanged` | Cursor-follow-playback changes | `{ enabled }` |
+
+### Recording a play
+
+foobar2000 counts a play after 60 seconds of listening, or at the end of a track
+if at least a third of it played. Use `hostTime` for the history entry. It is the
+time of the count in whole Unix milliseconds, even if the page receives the event later.
+
+```ts
+const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
+    console.log(handle, new Date(hostTime).toISOString());
+});
+```
 
 ## Playlist events
 

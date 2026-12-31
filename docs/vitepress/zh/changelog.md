@@ -4,6 +4,12 @@
 
 ### 新功能
 
+#### 首选项
+- **更改设置前可查看是否需要重启。** [高级首选项树](./api/config.md#config-getadvancedconfig)和单项读取均可返回 `needsRestart` 和 `needsPlaybackRestart`，分别提示是否需要重启 foobar2000 和重新开始播放。
+
+#### 播放
+- **收听历史可记录实际计数时间。** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) 新增 `hostTime`，即 foobar2000 计入这次播放时的 Unix 整数毫秒。即使事件延迟送达，主题也能记录原来的时间。
+
 #### 菜单
 - **菜单标签右侧可显示快捷键。** 在[自绘菜单](./sdk/menu.md#菜单项-menupopupitem)或自绘托盘菜单的条目上设置 `shortcut` 即可显示已有的快捷键，按键行为保持不变。
 - **高分屏上的托盘封面更清晰。** 自绘托盘菜单可以通过 [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) 设置自动填充的封面最长边，取值为 1–256 物理像素，初值 64。

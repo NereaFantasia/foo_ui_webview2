@@ -816,6 +816,33 @@ async function runAdvancedConfigCases(bridge, recorder) {
         { byGuid: "equals the tree leaf" },
     );
 
+    // The same v2 entries supply their default value and their restart flags.
+    // Sample every kind and flag combination, including branches without either key.
+    const keys = ["needsRestart", "needsPlaybackRestart"];
+    const samples = new Map();
+    const mismatches = [];
+    let supported = 0;
+    for (const row of leaves) {
+        const reports = Object.hasOwn(row, "defaultValue");
+        if (reports) supported++;
+        if (!keys.every((key) => reports ? typeof row[key] === "boolean" : !Object.hasOwn(row, key))) {
+            mismatches.push(row.guid);
+        }
+        samples.set([row.type, row.needsRestart, row.needsPlaybackRestart].join("/"), row);
+    }
+    for (const row of samples.values()) {
+        const read = await invoke("config.getAdvancedConfigValue", { guid: row.guid });
+        if (!read?.success || read.type !== row.type || !keys.every((key) => read[key] === row[key])) {
+            mismatches.push(row.guid);
+        }
+    }
+    recorder.assertCase(
+        "CD-39 restart hints are paired, absent without v2 and identical in the tree and by GUID",
+        supported > 0 && mismatches.length === 0,
+        { supported, samples: [...samples.keys()], mismatches },
+        { supported: "at least one entry", mismatches: [] },
+    );
+
     const unknown = await invoke("config.getAdvancedConfigValue", {
         guid: "{00000000-0000-0000-0000-000000000000}",
     });

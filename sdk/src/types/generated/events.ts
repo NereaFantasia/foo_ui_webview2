@@ -10,7 +10,7 @@
 
 import type { JsonValue } from '../json.js';
 
-import type { FileOpResultItem, HostColourScheme, JitSessionOperation, JitSessionSnapshot, LibraryTrack, LocatedTrack, MetadataProbeResultItem, MetadbChangedTrackItem, SystemApiInfo, SystemPluginInfo, Track, WindowPopupBehaviorState } from './schema-types.js';
+import type { FileOpResultItem, HostColourScheme, JitSessionOperation, JitSessionSnapshot, LibraryTrack, LocatedTrack, MetadataProbeResultItem, MetadbChangedTrackItem, PlayedTrack, SystemApiInfo, SystemPluginInfo, Track, WindowPopupBehaviorState } from './schema-types.js';
 
 /**
  * Payload of the `api:registered` event.
@@ -1043,9 +1043,9 @@ export interface PlaybackFollowCursorChangedPayload {
 
 /**
  * Payload of the `playback:itemPlayed` event.
- * foobar2000 counted the playing track as played: 60 seconds of it have been played, or it reached its end after at least a third of it was played. This is when foobar2000's playback statistics record a play.
+ * foobar2000 counted the playing track as played: 60 seconds of it have been played, or it reached its end after at least a third of it was played. This is when foobar2000's playback statistics record a play. Use `hostTime` for listening history even if the page receives the event later.
  */
-export type PlaybackItemPlayedPayload = Track;
+export type PlaybackItemPlayedPayload = PlayedTrack;
 
 /**
  * Payload of the `playback:orderChanged` event.

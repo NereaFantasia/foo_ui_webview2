@@ -77,11 +77,11 @@ function id3Body(frames) {
 }
 
 /**
- * Writes a 0.1 s silent 16-bit stereo WAV.
+ * Writes a silent 44.1 kHz, 16-bit stereo WAV. The default frame count gives 0.1 s.
  * `info` is [[subchunkId, text]] stored as GBK in a LIST/INFO chunk, `id3` is [[frameId, text]]
  * stored as UTF-16 in an `id3 ` chunk. Either may be omitted.
  */
-export function writeWav(path, { info, id3 } = {}) {
+export function writeWav(path, { info, id3, frames = FRAMES } = {}) {
     const format = Buffer.alloc(16);
     format.writeUInt16LE(1, 0);
     format.writeUInt16LE(2, 2);
@@ -92,7 +92,7 @@ export function writeWav(path, { info, id3 } = {}) {
     const body = Buffer.concat([
         Buffer.from("WAVE", "latin1"),
         chunk("fmt ", format),
-        chunk("data", Buffer.alloc(FRAMES * 4)),
+        chunk("data", Buffer.alloc(frames * 4)),
         ...(info ? [infoChunk(info)] : []),
         ...(id3 ? [chunk("id3 ", id3Body(id3))] : []),
     ]);

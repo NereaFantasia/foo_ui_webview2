@@ -4,6 +4,12 @@
 
 ### New features
 
+#### Preferences
+- **Show restart requirements before changing a setting.** The [Advanced preferences tree](./api/config.md#config-getadvancedconfig) and individual entries report `needsRestart` for foobar2000 and `needsPlaybackRestart` for playback when available.
+
+#### Playback
+- **Record when foobar2000 counts a play.** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) includes `hostTime` in whole Unix milliseconds, so a late event keeps its original time in listening history.
+
 #### Menus
 - **Show shortcut hints beside menu labels.** Set `shortcut` on [self-drawn menu rows](./sdk/menu.md#menupopupitem) or WebView tray items. The hint displays an existing binding without changing keyboard behavior.
 - **Sharper tray artwork on high-DPI displays.** Set [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) to change the longest edge of automatically supplied covers from the initial 64 physical pixels to a value from 1 to 256.

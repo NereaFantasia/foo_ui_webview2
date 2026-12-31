@@ -1020,7 +1020,8 @@ TEST(ApiSchemaEvents, TrackEventsSendTheSharedTrackAndEmptyEventsAnObject) {
     static_assert(std::is_same_v<pb::events::TrackChanged::Payload, api::common::LocatedTrack>);
     static_assert(std::is_base_of_v<api::common::Track, api::common::LocatedTrack>);
     static_assert(std::is_same_v<pb::events::Edited::Payload, api::common::Track>);
-    static_assert(std::is_same_v<pb::events::ItemPlayed::Payload, api::common::Track>);
+    static_assert(std::is_same_v<pb::events::ItemPlayed::Payload, api::common::PlayedTrack>);
+    static_assert(std::is_base_of_v<api::common::Track, api::common::PlayedTrack>);
     EXPECT_EQ(std::string_view(pb::events::ItemPlayed::kName), "playback:itemPlayed");
 
     // 旧的曲目载荷带 id 与 fullPath；Track 用 handle 代替两者。
@@ -1031,6 +1032,16 @@ TEST(ApiSchemaEvents, TrackEventsSendTheSharedTrackAndEmptyEventsAnObject) {
     EXPECT_EQ(row.at("handle"), "D:/m/a.cue|subsong:2");
     EXPECT_FALSE(row.contains("id"));
     EXPECT_FALSE(row.contains("fullPath"));
+
+    pb::events::ItemPlayed::Payload played;
+    static_cast<api::common::Track&>(played) = track;
+    played.hostTime = 1798297596169LL;
+    json counted = ToJson(played);
+    EXPECT_TRUE(counted.at("hostTime").is_number_integer());
+    EXPECT_EQ(counted.at("hostTime"), 1798297596169LL);
+    counted.erase("hostTime");
+    EXPECT_EQ(counted, row);
+    EXPECT_FALSE(row.contains("hostTime"));
 
     // trackChanged 的位置三个键只在有位置时写出，其余键与 Track 相同
     api::common::LocatedTrack located;

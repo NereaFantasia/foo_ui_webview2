@@ -112,6 +112,14 @@ export interface TrackPartial {
 }
 
 /**
+ * A track counted as played by foobar2000, delivered through `playback:itemPlayed`.
+ */
+export interface PlayedTrack extends Track {
+    /** Time foobar2000 counted this play, in whole Unix milliseconds on the same clock as `Date.now()`. This is independent of when playback started or the page received the event. */
+    hostTime: number;
+}
+
+/**
  * A track row with the location of the playlist row the track started playing from.
  */
 export interface LocatedTrack extends Track {
@@ -398,6 +406,10 @@ export interface AdvancedConfigItem {
     value?: JsonValue;
     /** Default value in the same form as `value`; present only when the entry reports one. */
     defaultValue?: JsonValue;
+    /** Whether a change requires restarting foobar2000. Omitted together with `needsPlaybackRestart` when the entry does not supply restart information. */
+    needsRestart?: boolean;
+    /** Whether a change requires restarting playback. Independent of `needsRestart`. */
+    needsPlaybackRestart?: boolean;
     /** Whether the entry is flagged as a signed integer; present on `integer` and `string`. */
     isSigned?: boolean;
     /** Whether the entry is flagged as holding a file path; present on `integer` and `string`. */

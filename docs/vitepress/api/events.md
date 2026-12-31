@@ -952,13 +952,13 @@ The payload is a [Track](../reference/types.md#track).
 ### playback:itemPlayed
 
 <!-- api-schema:begin event:playback:itemPlayed -->
-foobar2000 counted the playing track as played: 60 seconds of it have been played, or it reached its end after at least a third of it was played. This is when foobar2000's playback statistics record a play.
+foobar2000 counted the playing track as played: 60 seconds of it have been played, or it reached its end after at least a third of it was played. This is when foobar2000's playback statistics record a play. Use `hostTime` for listening history even if the page receives the event later.
 
 Sent to every window.
 
 **Payload**
 
-The payload is a [Track](../reference/types.md#track).
+The payload is a [PlayedTrack](../reference/types.md#playedtrack).
 <!-- api-schema:end -->
 
 ### playback:stopAfterCurrentChanged

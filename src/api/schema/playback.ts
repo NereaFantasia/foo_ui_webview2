@@ -1,4 +1,4 @@
-import type { ContentVersion, Int, LocatedTrack, ReportedPlaylistGuid, Track } from './common.js';
+import type { ContentVersion, Int, LocatedTrack, PlayedTrack, ReportedPlaylistGuid, Track } from './common.js';
 
 export interface Api {
   /**
@@ -361,11 +361,12 @@ export interface Events {
   /**
    * foobar2000 counted the playing track as played: 60 seconds of it have been played, or it
    * reached its end after at least a third of it was played. This is when foobar2000's playback
-   * statistics record a play.
-   * @zh foobar2000 把正在播放的曲目记为已播放：播满了 60 秒，或播到结尾且至少播过三分之一。foobar2000 的播放统计就在这时记一次播放。
+   * statistics record a play. Use `hostTime` for listening history even if the page receives
+   * the event later.
+   * @zh 曲目播满 60 秒，或播到结尾且至少播过三分之一时，foobar2000 计为一次播放。记录收听历史时使用 `hostTime`，页面可能稍后才收到事件。
    * @delivery broadcast
    */
-  itemPlayed: Track;
+  itemPlayed: PlayedTrack;
 }
 
 interface OrderChangedPayload {

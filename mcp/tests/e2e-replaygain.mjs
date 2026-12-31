@@ -39,12 +39,12 @@ import {
     requireResponsiveBridge,
     resolvePort,
 } from "./lib/e2e-harness.mjs";
-import { resolveFixtureArea } from "./lib/fixture-area.mjs";
+import { resolveFixtureArea, tagPathProbes } from "./lib/fixture-area.mjs";
 
 const invokeTimeoutMs = envInt("FB2K_E2E_TIMEOUT_MS", 20000);
 const runId = new Date().toISOString().replace(/[-:.TZ]/g, "");
 
-const OUTSIDE_PATH = `Z:\\no-such-directory-${runId}\\absent.flac`;
+const { outsidePath, protectedPath } = tagPathProbes(runId);
 /** t_replaygain_config::source_mode_*, in declaration order. */
 const MODE_NUMBERS = { none: 0, track: 1, album: 2, auto: 3 };
 /** What setMode accepts, paired with what getMode answers. */
@@ -333,14 +333,14 @@ async function runFileReadCases(bridge, recorder, tagged, bare) {
         { hasReplayGain: false, keys: ["hasReplayGain", "path", "success"] },
     );
 
-    const batch = await invoke("replaygain.get", { paths: [tagged, bare, OUTSIDE_PATH] });
-    const outsideRow = resultFor(batch, OUTSIDE_PATH);
+    const batch = await invoke("replaygain.get", { paths: [tagged, bare, outsidePath] });
+    const outsideRow = resultFor(batch, outsidePath);
     recorder.assertCase(
         "RG-11 a batch answers one row per path in the order it was given, and the envelope succeeds however the individual rows turned out",
         batch?.success === true &&
             batch.count === 3 &&
             batch.results.map((entry) => entry.path).join("|") ===
-                [tagged, bare, OUTSIDE_PATH].join("|") &&
+                [tagged, bare, outsidePath].join("|") &&
             batch.results.filter((entry) => entry.success === true).length === 2,
         {
             count: batch?.count,
@@ -351,7 +351,7 @@ async function runFileReadCases(bridge, recorder, tagged, bare) {
     );
 
     recorder.assertCase(
-        "RG-12 a path the host cannot read is a per-path failure, not an envelope failure - the read tier does not refuse it the way the write tier does",
+        "RG-12 a missing file on a non-system drive fails only its own row",
         outsideRow?.success === false &&
             /failed to get track info/i.test(outsideRow.error ?? "") &&
             !("code" in outsideRow),
@@ -442,20 +442,18 @@ async function runClearCases(bridge, recorder, tagged) {
         },
     );
 
-    // The refusal here belongs to the path-security tier, not to this namespace,
-    // and that tier is under active change - the code and the parameter it names
-    // are pinned, the wording is only recorded.
-    const outside = await invoke("replaygain.clear", { paths: [OUTSIDE_PATH] });
+    // Neither path exists. The second path must stop the batch before any write is dispatched.
+    const outside = await invoke("replaygain.clear", { paths: [outsidePath, protectedPath] });
     recorder.assertCase(
-        "RG-16 clearing a path outside the trusted media context is refused by the write tier before the handler runs, unlike the same path under get",
+        "RG-16 clear accepts the non-system path and rejects the whole batch at the protected path",
         outside?.success === false &&
             outside.code === "PERMISSION_DENIED" &&
-            /paths\[0\]/.test(outside.error ?? ""),
+            /paths\[1\]/.test(outside.error ?? ""),
         { outside },
         {
             success: false,
             code: "PERMISSION_DENIED",
-            error: "names paths[0]; the wording belongs to the path-security tier and is not pinned here",
+            error: "names paths[1]",
         },
     );
 }

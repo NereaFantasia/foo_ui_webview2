@@ -952,13 +952,13 @@ DUI 元素可见性发生切换时派发（例如选项卡容器中切换标签�
 ### playback:itemPlayed
 
 <!-- api-schema:begin event:playback:itemPlayed -->
-foobar2000 把正在播放的曲目记为已播放：播满了 60 秒，或播到结尾且至少播过三分之一。foobar2000 的播放统计就在这时记一次播放。
+曲目播满 60 秒，或播到结尾且至少播过三分之一时，foobar2000 计为一次播放。记录收听历史时使用 `hostTime`，页面可能稍后才收到事件。
 
 发给所有窗口。
 
 **载荷**
 
-载荷是一个 [Track](../reference/types.md#track)。
+载荷是一个 [PlayedTrack](../reference/types.md#playedtrack)。
 <!-- api-schema:end -->
 
 ### playback:stopAfterCurrentChanged

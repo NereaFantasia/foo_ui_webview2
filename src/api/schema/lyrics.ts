@@ -145,10 +145,11 @@ interface ExistsResult {
 
 interface SaveParams {
   /**
-   * Track path the lyrics belong to; a `|subsong:N` suffix selects a subsong.
-   * @zh 歌词所归属的目标曲目路径（支持使用 `|subsong:N` 后缀指定子曲目）
+   * Track path, checked under `FileWrite`. A `|subsong:N` suffix selects a subsong.
+   * The `file` target also checks the lyrics file path under the `MediaWrite` rules for sidecars.
+   * @zh 目标曲目路径按 `FileWrite` 校验，可用 `|subsong:N` 后缀指定子曲目。`file` 目标另按 `MediaWrite` 校验外挂歌词文件的路径
    * @minLength 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   path: string;
   /**

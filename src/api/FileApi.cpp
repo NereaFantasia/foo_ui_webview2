@@ -630,9 +630,7 @@ namespace {
             // 被放行的用户文件夹本身改名后落在它的上一级目录。对话框授权同样适用于新位置
             auto& security = PathSecurity::Instance();
             std::wstring pathError;
-            if (!security.ValidateFileWriteAccess(dest.wstring(), pathError) &&
-                !security.IsGranted(caller.callerHwnd, caller.origin, dest.wstring(),
-                                    PathSecurity::GrantNeed::Write)) {
+            if (!security.ValidateFileWriteForPage(dest.wstring(), caller.callerHwnd, caller.origin, pathError)) {
                 return api::Fail(WideToUtf8(pathError), ApiErrorCode::PERMISSION_DENIED);
             }
 
@@ -1788,10 +1786,8 @@ void RegisterFileApi() {
     
     // file.write - Write content to file
     //
-    // 以下六个写端点在声明里用 FileWrite 而非 MediaWrite: 它们操作的是任意文件,
-    // 不是媒体上下文中的文件, "非系统盘直通"这一通用文件写策略不应混进媒体写入语义。
-    // 目标态是归入 Write (profile/temp) 严格写白名单; 那会拒绝非系统盘任意路径的写入,
-    // 属破坏性变更, 须单独决策。
+    // 新文件还没有媒体库或播放列表记录。FileWrite 允许在用户目录和非系统卷创建它们，
+    // 编辑现有音频文件的标签也遵循相同的路径规则
     api::RegisterApi("file.write", FileWrite);
     
     // file.exists - Check if file/directory exists

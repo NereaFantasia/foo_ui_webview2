@@ -52,10 +52,20 @@ fb.off('playback:time', handler);
 | playback:edited | 当前曲目元数据被编辑 | {title, artist, album, duration, path, ...} |
 | playback:dynamicInfo | 动态信息变化（网络流） | {bitrate, streamTitle?} |
 | playback:dynamicInfoTrack | 动态曲目信息变化 | {artist?, title?} |
-| playback:itemPlayed | 曲目播放完成 | {title, artist, album, duration, path, ...} (完整 track info) |
+| `playback:itemPlayed` | foobar2000 计入一次播放 | [`PlayedTrack`](../reference/types.md#playedtrack)，包含 `hostTime` |
 | playback:stopAfterCurrentChanged | "当前曲目后停止"状态变化 | {enabled} |
 | playback:followCursorChanged | "播放跟随光标"变化 | {enabled} |
 | playback:cursorFollowChanged | "光标跟随播放"变化 | {enabled} |
+
+### 记录播放时间
+
+播满 60 秒，或播到结尾且至少播过全曲的三分之一时，foobar2000 计入一次播放。写入收听历史时使用 `hostTime`。即使页面稍后才收到事件，该值仍是宿主计数时的 Unix 整数毫秒。
+
+```ts
+const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
+    console.log(handle, new Date(hostTime).toISOString());
+});
+```
 
 ## 播放列表事件
 

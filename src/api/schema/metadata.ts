@@ -71,11 +71,13 @@ export interface Api {
   write(params: WriteParams): WriteResult;
 
   /**
-   * Submit each entry to `metadata.write`. The count includes entries with nothing to write.
-   * Only dispatched writes produce a `metadata:writeComplete` event. A missing file can still
-   * count as dispatched. If any entry fails, the call fails with `OPERATION_FAILED` and includes
-   * `successCount`, `failCount` and `errors`. Other entries are processed independently.
-   * @zh 逐项提交标签写入请求。无需写入的条目也计入成功数，只有实际派发的写入才会产生 `metadata:writeComplete` 事件。文件不存在时，请求仍可能成功派发。任一条目失败时，整次调用以 `OPERATION_FAILED` 失败并返回 `successCount`、`failCount` 和 `errors`。其他条目照常处理
+   * Submit tag writes once every path passes `FileWrite`. A refused path stops the entire
+   * batch with `PERMISSION_DENIED` before any writes are queued. After validation, an entry
+   * that fails to queue does not stop other entries. The call then returns `OPERATION_FAILED`
+   * with `successCount`, `failCount` and `errors`. Entries with nothing to write count as
+   * successes. Only dispatched writes produce a `metadata:writeComplete` event, and a missing
+   * file can still count as dispatched.
+   * @zh 全部路径通过 `FileWrite` 校验后才逐项提交标签写入请求。任一路径被拒，整批返回 `PERMISSION_DENIED`，不派发写入。校验通过后，单项提交失败不影响其他条目，整批返回 `OPERATION_FAILED` 及 `successCount`、`failCount` 和 `errors`。无需写入的条目也计入成功数。只有实际派发的写入才会产生 `metadata:writeComplete` 事件。文件不存在时，请求仍可能成功派发
    * @effect destructive
    * @idempotent
    */
@@ -570,10 +572,11 @@ interface CancelProbeResult {
 
 interface WriteParams {
   /**
-   * Track path; a `|subsong:N` suffix or a trailing `#N` selects a subsong.
-   * @zh 目标曲目路径；支持 `|subsong:N` 后缀或尾部 `#N` 指定子曲目
+   * Track path, checked under the same `FileWrite` rules as `file.write`. A `|subsong:N` suffix
+   * or a trailing `#N` selects a subsong.
+   * @zh 目标曲目路径，按与 `file.write` 相同的 `FileWrite` 规则校验。可用 `|subsong:N` 后缀或末尾的 `#N` 指定子曲目
    * @minLength 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   path: string;
   /**
@@ -652,7 +655,7 @@ interface WriteBatchParams {
    * string included, fails the whole call with `PERMISSION_DENIED`. An empty list is an empty
    * success.
    * @zh 待批量排入的写入条目列表；条目结构非法以 `INVALID_PARAMS` 失败；开始前预检全部路径，任一路径受拒整次调用以 `PERMISSION_DENIED` 失败；空列表返回空成功
-   * @security MediaWrite
+   * @security FileWrite
    * @pathKey path
    */
   items: MetadataWriteBatchItem[];
@@ -726,10 +729,11 @@ interface EmbedArtworkParams {
   /**
    * Track path; a `|subsong:N` suffix is dropped, so every track of a CUE sheet or a
    * multi-track file shares one image. The `embedded` target writes into the file, which needs
-   * a format the album art editor supports; the `file` target writes into its directory.
-   * @zh 目标曲目路径；剥离 `|subsong:N` 后缀，同一 CUE 或多曲目文件的各曲目共享一张图。`embedded` 目标写入该文件（须为专辑封面编辑器支持的格式），`file` 目标写入所在目录
+   * a format the album art editor supports. The track path requires `FileWrite`. The `file`
+   * target also checks the image path under the `MediaWrite` rules for sidecars.
+   * @zh 目标曲目路径按 `FileWrite` 校验。去掉 `|subsong:N` 后缀后，同一 CUE 或多曲目文件的各曲目共享一张图。`embedded` 写入音频文件，格式须受专辑封面编辑器支持。`file` 将图片保存到音频所在目录，另按 `MediaWrite` 校验图片路径
    * @minLength 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   path: string;
   /**
@@ -800,7 +804,7 @@ interface RemoveEmbeddedArtParams {
    * supports.
    * @zh 目标曲目路径；剥离 `|subsong:N` 后缀。音频格式须受专辑封面编辑器支持
    * @minLength 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   path: string;
   /**
@@ -838,7 +842,7 @@ interface RemoveTagParams {
    * Track path; a `|subsong:N` suffix or a trailing `#N` selects a subsong.
    * @zh 目标曲目路径；支持 `|subsong:N` 后缀或尾部 `#N` 指定子曲目
    * @minLength 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   path: string;
   /**

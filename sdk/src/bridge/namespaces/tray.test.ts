@@ -5,6 +5,8 @@
 // when the caller omits it.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TrayMenuConfig, TrayMenuItem } from '../../index.js';
+import type { TrayMenuConfig as BridgeMenuConfig, TrayMenuItem as BridgeMenuItem } from '../index.js';
 
 type Handler = (data: unknown) => void;
 
@@ -73,8 +75,9 @@ describe('tray.setContextMenu layoutMode', () => {
         native.invoke.mockResolvedValue({ success: true });
         vi.stubGlobal('window', { fb2k: native });
         const { tray } = await import('./tray.js');
-        const items = [{ type: 'nowplaying' as const }];
-        await tray.setContextMenu(items, { autoNowPlaying: true, nowPlayingCoverSize: 160 });
+        const items: TrayMenuItem[] = [{ type: 'nowplaying' }];
+        const config: TrayMenuConfig = { autoNowPlaying: true, nowPlayingCoverSize: 160 };
+        await tray.setContextMenu(items, config);
         await tray.setMenuZones({ top: items }, { nowPlayingCoverSize: 256 });
         await tray.setMenuZones({ top: items }, { autoNowPlaying: true });
 
@@ -90,13 +93,14 @@ describe('tray.setContextMenu layoutMode', () => {
         native.invoke.mockResolvedValue({ success: true });
         vi.stubGlobal('window', { fb2k: native });
         const { tray } = await import('./tray.js');
-        const items = [{ label: 'Tools', submenu: [{ id: 'lib', label: 'Library', shortcut: 'Ctrl+L' }] }];
+        const items: BridgeMenuItem[] = [{ label: 'Tools', submenu: [{ id: 'lib', label: 'Library', shortcut: 'Ctrl+L' }] }];
+        const config: BridgeMenuConfig = { render: 'webview' };
         await tray.setContextMenu(items);
-        await tray.setMenuZones({ bottom: items });
+        await tray.setMenuZones({ bottom: items }, config);
         await tray.appendMenuItems(items, 'bottom');
         expect(native.invoke.mock.calls).toEqual([
             ['tray.setContextMenu', { items }],
-            ['tray.setMenuZones', { bottom: items }],
+            ['tray.setMenuZones', { bottom: items, config }],
             ['tray.appendMenuItems', { items, position: 'bottom' }],
         ]);
     });

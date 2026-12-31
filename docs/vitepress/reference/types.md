@@ -41,6 +41,17 @@ Track representation containing a subset of fields requested by the caller.
 Every field of [Track](./types.md#track), each optional.
 <!-- api-schema:end -->
 
+## PlayedTrack
+
+<!-- api-schema:begin type:PlayedTrack -->
+A track counted as played by foobar2000, delivered through `playback:itemPlayed`.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `…` | [Track](./types.md#track) | Every field of [Track](./types.md#track). |
+| `hostTime` | `integer` | Time foobar2000 counted this play, in whole Unix milliseconds on the same clock as `Date.now()`. This is independent of when playback started or the page received the event. |
+<!-- api-schema:end -->
+
 ## LocatedTrack
 
 <!-- api-schema:begin type:LocatedTrack -->

@@ -105,7 +105,7 @@ const check = await fb.lyrics.exists('C:\\Music\\song.flac');
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | `string` | 是 | 歌词所归属的目标曲目路径（支持使用 `\|subsong:N` 后缀指定子曲目）。不能为空。 |
+| `path` | `string` | 是 | 目标曲目路径按 `FileWrite` 校验，可用 `\|subsong:N` 后缀指定子曲目。`file` 目标另按 `MediaWrite` 校验外挂歌词文件的路径。不能为空。 |
 | `lyrics` | `string` | 是 | 待保存的完整歌词文本内容。空字符串以 `INVALID_PARAMS` 失败；删除内嵌歌词用 `metadata.removeTag`。不能为空。 |
 | `target` | `string[]` | 否 | 保存目标位置数组：`file`（音频同目录下的外挂文件）、`embedded`（音频文件内嵌标签）或 `all`（两处均写）；指定多项时分别写入各处（省略时默认 `["file"]`，传入非法值以 `INVALID_PARAMS` 失败）。不能为空。 |
 | `filename` | `string` | 否 | `file` 目标写入的精确文件名（包含扩展名；非空时覆盖自动推导名称并忽略 `format`，空字符串代表采用默认命名；文件名校验规则同 `lyrics.get`，非法格式以 `INVALID_PARAMS` 失败） |

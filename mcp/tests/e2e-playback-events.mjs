@@ -19,6 +19,9 @@
  * playback.getCurrentTrackIndex for a track started from a playlist row, including a track that
  * follows the previous one to its end.
  *
+ * PT-09 plays a short silent WAV all the way through. Seeking to the end of a library
+ * track as in PT-06 does not guarantee that foobar2000 will count the play.
+ *
  * Several cases record what foobar2000 does rather than a choice this component made:
  * which stop reason a transition reports, and whether a stopped state comes between two
  * tracks. They are pinned so a change shows up here before it surprises a page.
@@ -27,6 +30,10 @@
  * Environment: FB2K_CDP_PORT, FB2K_E2E_TIMEOUT_MS, FB2K_EVENT_TIMEOUT_MS.
  */
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeWav } from "./lib/wav-fixture.mjs";
 import {
     closeClient,
     connectBridgePage,
@@ -47,6 +54,7 @@ const EVENT_NAMES = [
     "playback:starting",
     "playback:stateChanged",
     "playback:trackChanged",
+    "playback:itemPlayed",
     "playback:paused",
     "playback:stopped",
 ];
@@ -54,6 +62,7 @@ const EVENT_NAMES = [
 const MIN_TRACK_SECONDS = 30;
 // How far before the end of the last track PT-06 seeks.
 const END_LEAD_SECONDS = 2;
+const COUNT_TRACK_SECONDS = 4;
 // Where PT-07 seeks to; well inside every track the suite picks.
 const SEEK_TARGET_SECONDS = 10;
 // Date.now() has whole milliseconds and hostTime a fraction, so a reading taken between two
@@ -358,6 +367,38 @@ async function runTransitions(bridge, recorder, collector, scratch, tracks) {
     );
 }
 
+async function checkCountTime(bridge, collector, playlistGuid, index, path) {
+    const { invoke } = bridge;
+    const added = await invoke("playlist.addHandles", { playlistGuid, handles: [path] });
+    const from = collector.received.length;
+    const start = await invoke("playlist.playTrack", { playlistGuid, index });
+    const countAfterStart = (events) => {
+        const changed = indexOf(events, "playback:trackChanged");
+        return changed >= 0 ? events[indexOf(events, "playback:itemPlayed", changed + 1)] : undefined;
+    };
+    const received = await collector.waitFor(
+        (all) => countAfterStart(all.slice(from)),
+        { timeoutMs: eventTimeoutMs + COUNT_TRACK_SECONDS * 1000 },
+    );
+    const events = received.slice(from);
+    const changed = trackOf(events);
+    const counted = countAfterStart(events);
+    const sameTrack = Boolean(changed?.handle) && changed.handle === counted?.payload?.handle;
+    recorder.assertCase(
+        "PT-09 itemPlayed preserves the track and stamps the count in whole Unix milliseconds",
+        added?.success === true &&
+            start?.success === true &&
+            sameTrack &&
+            changed.index === index &&
+            changed.playlistGuid === playlistGuid &&
+            !Object.hasOwn(changed, "hostTime") &&
+            Number.isSafeInteger(counted.payload.hostTime) &&
+            deliveredInTime(counted),
+        { index: changed?.index, sameTrack, hostTime: counted?.payload?.hostTime, receivedAt: counted?.at },
+        { index, sameTrack: true, timestamp: "integer milliseconds within one second of delivery" },
+    );
+}
+
 let client;
 let bridge;
 let collector;
@@ -365,6 +406,7 @@ let blocked = false;
 let fatalError;
 let entry;
 let scratch;
+let countDir;
 
 try {
     const connection = await connectBridgePage();
@@ -384,7 +426,7 @@ try {
 
     if (entry.state?.state !== "stopped") {
         recorder.addCase(
-            "PT-01 to PT-08 playback transitions: skipped, not run",
+            "PT-01 to PT-09 playback transitions: skipped, not run",
             true,
             { skipped: `playback was ${entry.state?.state} on entry` },
         );
@@ -417,6 +459,10 @@ try {
             });
             collector = await createEventCollector(bridge, EVENT_NAMES, { collectorId: runId });
             await runTransitions(bridge, recorder, collector, scratch, picked);
+            countDir = mkdtempSync(join(tmpdir(), "fb2k-play-count-"));
+            const path = join(countDir, "count.wav");
+            writeWav(path, { frames: COUNT_TRACK_SECONDS * 44100 });
+            await checkCountTime(bridge, collector, scratch.guid, picked.length, path);
         }
     }
 } catch (error) {
@@ -437,6 +483,7 @@ try {
         await quiet("playback.mute", { muted: entry.volume?.muted === true });
     }
     await closeClient(client);
+    if (countDir) rmSync(countDir, { recursive: true, force: true });
 }
 
 process.exit(

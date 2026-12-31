@@ -329,7 +329,7 @@ Change track files: write tags to one file or many (a `null` value removes a tag
 | Action | Params | Description |
 |--------|--------|-------------|
 | `metadata.write` | `path`, `tags`, `cueIndex?` | Queue a tag write to one track and return at once. |
-| `metadata.writeBatch` | `items` | Submit each entry to `metadata.write`. |
+| `metadata.writeBatch` | `items` | Submit tag writes once every path passes `FileWrite`. |
 | `rating.set` | `path?`, `rating`, `cueIndex?` | Set a track's rating through foo_playcount's context menu, or write the file's `RATING` tag when that menu is not available. |
 | `metadata.embedArtwork` | `path`, `imageData`, `type?`, `target?`, `filename?` | Write a picture into a track's tags, into an image file next to it, or both. |
 | `metadata.removeEmbeddedArt` | `path`, `type?`, `removeAll?` | Remove embedded pictures from a file: one type, or every picture when `type` is omitted or `removeAll` is set. |

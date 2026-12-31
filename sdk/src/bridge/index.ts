@@ -152,6 +152,9 @@ export { system } from './namespaces/system.js';
 export { taskbar } from './namespaces/taskbar.js';
 export { titleformat } from './namespaces/titleformat.js';
 export { tray } from './namespaces/tray.js';
+export type {
+    TrayIconSvg, TrayMenuConfig, TrayMenuItem, TrayMenuPosition, TraySegment, TrayStateLook,
+} from './namespaces/tray.js';
 export { ui } from './namespaces/ui.js';
 export { OPEN_CHILD_WINDOW_TIMEOUT_MS } from './namespaces/childWindow.js';
 export type { ChildWindowHandle, ChildWindowOptions } from './namespaces/childWindow.js';

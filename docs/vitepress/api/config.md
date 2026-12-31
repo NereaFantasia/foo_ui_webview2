@@ -78,7 +78,7 @@ const result = await fb2k.invoke('config.getActiveDspPreset');
 ### config.getAdvancedConfig
 
 <!-- api-schema:begin config.getAdvancedConfig -->
-List foobar2000's Advanced preferences as a tree, from the root or from below `parentGuid`.
+List foobar2000's Advanced preferences from the root or below `parentGuid`. Each writable entry reports the same restart hints as `getAdvancedConfigValue` when available.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -95,6 +95,8 @@ List foobar2000's Advanced preferences as a tree, from the root or from below `p
 | `entries[].type` | `"branch" \| "checkbox" \| "radio" \| "integer" \| "string" \| "unknown"` | Kind of an Advanced preferences entry: `branch` holds other entries, `checkbox` and `radio` hold a boolean, `integer` and `string` hold text, `unknown` is any other kind. |
 | `entries[].value` | `any` | Current value: a boolean on `checkbox` and `radio`; the stored text on `integer` and `string`, so an integer entry reads as its decimal text here while `config.getAdvancedConfigValue` reports a number; absent on `branch` and `unknown`. |
 | `entries[].defaultValue` | `any` | Default value in the same form as `value`; present only when the entry reports one. |
+| `entries[].needsRestart` | `boolean` | Whether a change requires restarting foobar2000. Omitted together with `needsPlaybackRestart` when the entry does not supply restart information. |
+| `entries[].needsPlaybackRestart` | `boolean` | Whether a change requires restarting playback. Independent of `needsRestart`. |
 | `entries[].isSigned` | `boolean` | Whether the entry is flagged as a signed integer; present on `integer` and `string`. |
 | `entries[].isFilePath` | `boolean` | Whether the entry is flagged as holding a file path; present on `integer` and `string`. |
 | `entries[].isFolderPath` | `boolean` | Whether the entry is flagged as holding a folder path; present on `integer` and `string`. |
@@ -111,7 +113,7 @@ const entries = await fb2k.invoke('config.getAdvancedConfig');
 ### config.getAdvancedConfigValue
 
 <!-- api-schema:begin config.getAdvancedConfigValue -->
-Read one Advanced preferences entry by GUID. An integer entry's value comes back as a number here, while `config.getAdvancedConfig` lists it as its decimal text.
+Read one Advanced preferences entry by GUID. An integer entry's value comes back as a number here, while `config.getAdvancedConfig` lists it as its decimal text. Restart hints describe what a change requires. Reading or writing the entry does not trigger a restart.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -125,6 +127,8 @@ Read one Advanced preferences entry by GUID. An integer entry's value comes back
 | `guid` | `string` | The GUID as it was sent; its letter case is not normalized. |
 | `type` | `"branch" \| "checkbox" \| "radio" \| "integer" \| "string" \| "unknown"` | Kind of an Advanced preferences entry: `branch` holds other entries, `checkbox` and `radio` hold a boolean, `integer` and `string` hold text, `unknown` is any other kind. |
 | `value` | `any` | Current value: a boolean on `checkbox` and `radio`, a number on `integer` (`0` when the stored text does not start with a number), a string on `string`, `null` on `branch` and `unknown`. |
+| `needsRestart` | `boolean` | Whether a change requires restarting foobar2000. Omitted together with `needsPlaybackRestart` when the entry does not supply restart information. |
+| `needsPlaybackRestart` | `boolean` | Whether a change requires restarting playback. Independent of `needsRestart`. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->

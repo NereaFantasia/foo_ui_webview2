@@ -143,7 +143,7 @@ inline json ToJson(const SaveResult& v) {
 
 struct SaveParams {
     static constexpr const char* kMethod = "lyrics.save";
-    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::MediaWrite, false, false, nullptr}}};
+    static constexpr std::array<api::params::PathParam, 1> kPathParams{{{"path", api::params::PathAccess::FileWrite, false, false, nullptr}}};
     using Result = SaveResult;
 
     std::string path{};

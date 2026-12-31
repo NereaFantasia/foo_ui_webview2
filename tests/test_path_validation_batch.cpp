@@ -3,8 +3,12 @@
 #include "api/PathValidationBatch.h"
 #include "api/TypedApi.h"
 #include "api/generated/FileSchema.h"
+#include "api/generated/LyricsSchema.h"
+#include "api/generated/MetadataSchema.h"
 #include "api/generated/PlaybackSchema.h"
 #include "api/generated/PlaylistSchema.h"
+#include "api/generated/RatingSchema.h"
+#include "api/generated/ReplaygainSchema.h"
 
 // 直接验证同步与 deferred 共用的规格转换、校验汇总及参数过滤 helper。
 // 校验器替身只提供判定结果；不覆盖 BridgeCore 实际派发、CallerContext 解析或 Win32 路径授权。
@@ -70,6 +74,34 @@ TEST(TypedPathSecuritySpecs, ScalarMediaPathKeepsItsAccessLevel) {
     EXPECT_FALSE(specs[0].skipInvalid);
     EXPECT_TRUE(specs[0].nestedKey.empty());
     EXPECT_FALSE(specs[0].stringElements);
+}
+
+namespace {
+template <class Params>
+void ExpectFileWritePath(const char* key = "path", bool array = false, const char* nestedKey = "") {
+    SCOPED_TRACE(Params::kMethod);
+    const auto specs = api::PathSecuritySpecsOf<Params>();
+    ASSERT_EQ(specs.size(), 1u);
+    EXPECT_EQ(specs[0].level, SecurityLevel::FileWrite);
+    EXPECT_EQ(specs[0].paramKey, key);
+    EXPECT_EQ(specs[0].isArray, array);
+    EXPECT_EQ(specs[0].nestedKey, nestedKey);
+    EXPECT_FALSE(specs[0].skipInvalid);
+    EXPECT_FALSE(specs[0].stringElements);
+}
+}
+
+TEST(TypedPathSecuritySpecs, TagEditsUseTheSamePathPolicyAsFileWrite) {
+    ExpectFileWritePath<api::file::WriteParams>();
+    ExpectFileWritePath<api::metadata::WriteParams>();
+    ExpectFileWritePath<api::metadata::WriteBatchParams>("items", true, "path");
+    ExpectFileWritePath<api::metadata::RemoveTagParams>();
+    ExpectFileWritePath<api::metadata::RemoveFieldParams>();
+    ExpectFileWritePath<api::metadata::EmbedArtworkParams>();
+    ExpectFileWritePath<api::metadata::RemoveEmbeddedArtParams>();
+    ExpectFileWritePath<api::lyrics::SaveParams>();
+    ExpectFileWritePath<api::rating::SetParams>();
+    ExpectFileWritePath<api::replaygain::ClearParams>("paths", true);
 }
 
 TEST(TypedPathSecuritySpecs, StringArrayKeepsSkipInvalid) {

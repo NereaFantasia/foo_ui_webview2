@@ -484,7 +484,7 @@ namespace {
 // Register ReplayGain API
 //==========================================================================
 void RegisterReplayGainApi() {
-    // The path security levels of get / scan (MediaRead) and clear (MediaWrite) come from the
+    // The path security levels of get / scan (MediaRead) and clear (FileWrite) come from the
     // declaration's @security tags.
     api::RegisterApi("replaygain.getSettings", ReplayGainGetSettings);
     api::RegisterApi("replaygain.getMode", ReplayGainGetMode);

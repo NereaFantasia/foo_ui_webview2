@@ -205,6 +205,14 @@ bool PathSecurity::ValidateFileWriteAccess(const std::wstring& rawPath, std::wst
     return AdmitFileWrite(t, rawPath, errorMsg);
 }
 
+bool PathSecurity::ValidateFileWriteForPage(const std::wstring& path, HWND host, const std::string& origin,
+                                            std::wstring& errorMsg) {
+    if (ValidateFileWriteAccess(path, errorMsg)) return true;
+    if (!IsGranted(host, origin, path, GrantNeed::Write)) return false;
+    errorMsg.clear();
+    return true;
+}
+
 bool PathSecurity::ValidateFileRemoveAccess(const std::wstring& rawPath, std::wstring& errorMsg) {
     ResolvedTarget t;
     if (!PassBasicPathSafetyChecks(rawPath, t, errorMsg)) return false;

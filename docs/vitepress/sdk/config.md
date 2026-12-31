@@ -143,13 +143,28 @@ await fb.config.setOutputBuffer({ bufferLength: 0.5 }); // seconds
 
 Signature: `fb.config.getAdvancedConfig(parentGuid?: string): Promise<ConfigGetAdvancedConfigResponse>`
 
-Resolves with `{ entries, count }`, the top-level `AdvancedConfigItem[]`; branch entries expose nested `children`.
+On success, `entries` contains the top-level items below the requested branch and
+`count` is their number. Branches contain nested `children`. Omit `parentGuid` to
+start at the root.
 
 ### getAdvancedConfigValue(guid)
 
 Signature: `fb.config.getAdvancedConfigValue(guid: string): Promise<ConfigGetAdvancedConfigValueResponse>`
 
-Returns one `AdvancedConfigValueResponse`.
+Reads one entry. Both this method and the tree report two independent hints
+when the entry supports them. `needsRestart` means the change requires restarting
+foobar2000. `needsPlaybackRestart` means it requires restarting playback.
+An explicit `false` rules out that restart. If the entry does not provide this
+information, both fields are absent. The SDK leaves restarting to the user.
+
+```ts
+async function readRestartHints(guid: string) {
+    const entry = await fb.config.getAdvancedConfigValue(guid);
+    if (entry.success === false) throw new Error(entry.error);
+    if (entry.needsRestart === undefined) return null;
+    return { application: entry.needsRestart, playback: entry.needsPlaybackRestart };
+}
+```
 
 ### setAdvancedConfigValue(guid, value)
 

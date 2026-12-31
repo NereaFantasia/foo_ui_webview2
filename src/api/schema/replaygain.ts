@@ -260,7 +260,7 @@ interface ClearParams {
    * one track of a CUE sheet; a path without it means the first track.
    * @zh 待清除 ReplayGain 信息的曲目路径列表（支持 |subsong:N 后缀指定子曲目；缺省后缀时指首个音轨）
    * @minItems 1
-   * @security MediaWrite
+   * @security FileWrite
    */
   paths: string[];
 }

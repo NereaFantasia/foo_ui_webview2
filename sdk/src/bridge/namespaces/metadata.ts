@@ -217,9 +217,9 @@ export const metadata = {
             operationId,
         }),
     /**
-     * Queue tag updates and signal completion via
-     * `metadata:writeComplete`. The returned receipt describes the dispatch;
-     * the final outcome is on the event payload.
+     * Queue tag updates under the same path rules as `file.write`.
+     * The receipt describes the dispatch. Listen for `metadata:writeComplete`
+     * to learn whether the file was updated.
      *
      * String arrays replace all values of a tag; an empty array removes it.
      * Non-string, empty or NUL-containing array elements fail the entire track
@@ -236,10 +236,10 @@ export const metadata = {
             ...(opts || {}),
         }),
     /**
-     * Queue one write per entry. When any entry fails (for example one
-     * without `tags` or with an invalid tag array), the call resolves as a
-     * failure envelope that still carries `successCount`, `failCount` and
-     * `errors`; the other entries were dispatched all the same.
+     * Queue one write per entry after every path passes `FileWrite`.
+     * A refused path stops the batch with `PERMISSION_DENIED` before any writes
+     * are queued. A tag error affects only its entry and returns
+     * `OPERATION_FAILED` with `successCount`, `failCount` and `errors`.
      */
     writeBatch: (items: MetadataWriteBatchItem[]) =>
         call('metadata.writeBatch', {

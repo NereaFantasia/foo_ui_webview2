@@ -144,7 +144,7 @@ await fb.metadata.write('E:\\Music\\album.cue', { TITLE: 'Track three' }, {
 | --- | --- | --- | --- |
 | `items` | `MetadataWriteBatchItem[]` | 是 | 逐曲目的标签修改：`path`、`tags`，以及可选的 `cueIndex` |
 
-调用 `metadata.writeBatch`，返回 `successCount`、`failCount` 和逐路径的 `errors`。有任何条目失败时，调用以失败信封返回，信封里仍带这三个字段，其他条目照常派发。本方法不调用任何封面端点。
+宿主先按 [FileWrite](../reference/permissions.md#filewrite) 校验每一项的 `path`，与 `write()` 相同。任一路径被拒，整批返回 `PERMISSION_DENIED`，不会派发写入。全部路径通过后，宿主逐项提交标签修改，返回 `successCount`、`failCount` 和逐路径的 `errors`。此方法不修改封面。
 
 标签值规则与 `write()` 相同。非法数组使该条目的全部字段都不写入，其他合法条目照常派发；批量失败码为 `OPERATION_FAILED`，受影响路径列在 `errors` 中。
 

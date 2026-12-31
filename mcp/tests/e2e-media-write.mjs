@@ -8,10 +8,9 @@
  * test share no implementation - a value-loss bug in the write path cannot hide
  * behind a fixture built through the same code.
  *
- * The copies live inside the monitored library root rather than %TEMP%, because
- * rating and playcount are keyed on library membership: a file outside every root
- * is not addressable by them at all. lib/fixture-area.mjs creates the directory
- * and deletes it afterwards, which also drops the copies from the library.
+ * The copies live in a monitored root so the suite can compare library-backed
+ * ratings with file tags. lib/fixture-area.mjs removes the copies afterwards.
+ * The path checks outside this area use empty edits that cannot queue a write.
  *
  * A write is dispatched, not applied: metadata.write returns once the request is
  * queued and the outcome arrives later as metadata:writeComplete. Every write
@@ -19,7 +18,7 @@
  * sleeping for a guessed interval.
  *
  * Left out: playcount.set has no implementation to exercise (it is a hardcoded
- * refusal, pinned by MW-16), and artwork removal on formats the album_art_editor
+ * refusal, pinned by MW-18), and artwork removal on formats the album_art_editor
  * workflow does not support, which would assert on the host's format support
  * rather than on this component.
  *
@@ -41,7 +40,7 @@ import {
     requireResponsiveBridge,
     resolvePort,
 } from "./lib/e2e-harness.mjs";
-import { resolveFixtureArea, waitForLibraryEntry } from "./lib/fixture-area.mjs";
+import { resolveFixtureArea, tagPathProbes, waitForLibraryEntry } from "./lib/fixture-area.mjs";
 
 const invokeTimeoutMs = envInt("FB2K_E2E_TIMEOUT_MS", 30000);
 const runId = new Date().toISOString().replace(/[-:.TZ]/g, "");
@@ -90,6 +89,35 @@ async function awaitWriteComplete(
     );
     const found = matching(seen);
     return { event: found[alreadySeen], count: found.length };
+}
+
+async function runTagPathCases({ invoke }, recorder) {
+    // Empty changes exercise the real path check without queuing a write outside the fixture area.
+    const { outsidePath: path, protectedPath } = tagPathProbes(runId);
+    const [write, batch, remove, removeField] = await Promise.all([
+        invoke("metadata.write", { path, tags: {} }),
+        invoke("metadata.writeBatch", { items: [{ path, tags: {} }] }),
+        invoke("metadata.removeTag", { path, tags: [] }),
+        invoke("metadata.removeField", { path, tags: [] }),
+    ]);
+    recorder.assertCase(
+        "MW-32 tag edits on a non-system drive need no playlist or library entry",
+        [write, remove, removeField].every((r) => r?.success === true && !r.dispatched) &&
+            batch?.success === true && batch.successCount === 1 && batch.failCount === 0,
+        { write, batch, remove, removeField },
+        { success: true, dispatched: false, successCount: 1 },
+    );
+
+    const denied = await invoke("metadata.writeBatch", {
+        items: [{ path, tags: {} }, { path: protectedPath, tags: {} }],
+    });
+    recorder.assertCase(
+        "MW-33 a protected second path rejects the batch before individual tag edits run",
+        denied?.success === false && denied.code === "PERMISSION_DENIED" &&
+            /items\[1\]\.path/.test(denied.error ?? "") && !("successCount" in denied),
+        { denied },
+        { code: "PERMISSION_DENIED", parameter: "items[1].path" },
+    );
 }
 
 async function runTagWriteCases(bridge, recorder, area, collector) {
@@ -412,10 +440,7 @@ async function runRatingCases(bridge, recorder, area, collector) {
     ]);
     const path = subject.targetPath;
 
-    // Rating and playcount answer for library members, so the copy has to be
-    // indexed before it can be rated. Without this the endpoints fall back to
-    // the now-playing track or the current selection and would silently rate
-    // whatever the session happened to have open.
+    // Wait until the library can identify the copy for the statistics comparisons.
     const arrival = await waitForLibraryEntry(bridge, path);
     recorder.assertCase(
         "MW-13 a fixture dropped into a monitored root becomes library-addressable",
@@ -795,6 +820,7 @@ try {
         collectorId: runId,
     });
 
+    await runTagPathCases(bridge, recorder);
     await runTagWriteCases(bridge, recorder, area, collector);
     await runRemoveTagCases(bridge, recorder, area, collector);
     await runRatingCases(bridge, recorder, area, collector);

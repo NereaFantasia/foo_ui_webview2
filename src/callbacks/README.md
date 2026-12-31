@@ -40,7 +40,7 @@ Callbacks have two registration paths:
 | `LibraryCallback.*` | Manual `InitLibraryCallbacks` | Library add/remove/modify, initialization (and triggers cache invalidation) | `library:itemsAdded` `library:itemsRemoved` `library:itemsModified` `library:initialized` |
 | `MetadbCallback.*` | Manual `InitMetadbCallbacks` | Metadata changes (rating, tags, playback statistics) | `metadb:changed` |
 | `QueueCallback.*` | Automatic `service_factory_single_t` | Playback queue changes | `playback:queueChanged` |
-| `PlaybackStatsCallback.*` | Automatic `playback_statistics_collector_factory_t` | A track is deemed "played" (>=60s, or it ended after playing >1/3) | `playback:itemPlayed` |
+| `PlaybackStatsCallback.*` | Automatic `playback_statistics_collector_factory_t` | 60 seconds played or the track ended after at least a third played | `playback:itemPlayed` with the track and the count time in `hostTime` |
 | `DspCallback.*` | Automatic `service_factory_single_t` | DSP preset changes | `audio:dspPresetChanged` |
 | `ConfigCallback.*` | Automatic `service_factory_single_t` (`config_object_notify`, listening to 4 standard config objects) | Always on top, stop after current, playback follows cursor, cursor follows playback | `window:alwaysOnTopChanged` `playback:stopAfterCurrentChanged` `playback:followCursorChanged` `playback:cursorFollowChanged` |
 | `AudioConfigCallback.*` | Dynamic `initquit` | Output device, ReplayGain mode changes | `audio:outputDeviceChanged` `audio:replaygainModeChanged` |

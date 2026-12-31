@@ -127,11 +127,16 @@ to the right of the label. It does not register the key. Style it with `.fb-shor
 For sharper artwork on high-DPI displays, set `nowPlayingCoverSize` in physical pixels
 (1–256, initially 64). Both menu setters keep the last size when you omit it.
 Only the WebView menu fills an empty cover from the in-memory cache. It never enlarges a small image.
+Import the menu types from `foo-webview-sdk` or `foo-webview-sdk/bridge`.
 
 ```ts
-await fb.tray.setContextMenu([{ type: 'nowplaying' }], {
+import type { TrayMenuConfig, TrayMenuItem } from 'foo-webview-sdk';
+
+const items: TrayMenuItem[] = [{ type: 'nowplaying' }];
+const config: TrayMenuConfig = {
     render: 'webview', autoNowPlaying: true, nowPlayingCoverSize: 160,
-});
+};
+await fb.tray.setContextMenu(items, config);
 ```
 
 ## setIcon(icon?)

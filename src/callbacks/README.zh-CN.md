@@ -40,7 +40,7 @@ foobar2000 SDK 回调 (on_playback_new_track / on_items_added / ...)
 | `LibraryCallback.*` | 手动 `InitLibraryCallbacks` | 媒体库增删改、初始化（并触发缓存失效） | `library:itemsAdded` `library:itemsRemoved` `library:itemsModified` `library:initialized` |
 | `MetadbCallback.*` | 手动 `InitMetadbCallbacks` | 元数据变化（评分、标签、播放统计） | `metadb:changed` |
 | `QueueCallback.*` | 自动 `service_factory_single_t` | 播放队列变化 | `playback:queueChanged` |
-| `PlaybackStatsCallback.*` | 自动 `playback_statistics_collector_factory_t` | 曲目被认定「已播放」（>=60s 或结束且已播 >1/3） | `playback:itemPlayed` |
+| `PlaybackStatsCallback.*` | 自动 `playback_statistics_collector_factory_t` | 播满 60 秒，或播到结尾且至少播过三分之一 | `playback:itemPlayed`，含曲目行及计数时刻 `hostTime` |
 | `DspCallback.*` | 自动 `service_factory_single_t` | DSP 预设变化 | `audio:dspPresetChanged` |
 | `ConfigCallback.*` | 自动 `service_factory_single_t`（`config_object_notify`，监听 4 个标准配置对象） | 总在最前、停在当前曲、播放跟随光标、光标跟随播放 | `window:alwaysOnTopChanged` `playback:stopAfterCurrentChanged` `playback:followCursorChanged` `playback:cursorFollowChanged` |
 | `AudioConfigCallback.*` | 动态 `initquit` | 输出设备、ReplayGain 模式变化 | `audio:outputDeviceChanged` `audio:replaygainModeChanged` |

@@ -272,7 +272,7 @@ await fb2k.invoke('config.setOutputDevice', { outputId: '{...}', deviceId: '{...
 ### config.getAdvancedConfig
 
 <!-- api-schema:begin config.getAdvancedConfig -->
-获取 foobar2000 高级首选项树；可从根节点遍历或从指定的 `parentGuid` 分支节点展开
+从根节点或 `parentGuid` 指定的分支读取高级首选项树。可写条目如提供重启提示，内容与 `getAdvancedConfigValue` 一致
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -289,6 +289,8 @@ await fb2k.invoke('config.setOutputDevice', { outputId: '{...}', deviceId: '{...
 | `entries[].type` | `"branch" \| "checkbox" \| "radio" \| "integer" \| "string" \| "unknown"` | 高级首选项条目类别：`branch` 容纳子条目，`checkbox` 与 `radio` 存储布尔值，`integer` 与 `string` 存储文本，`unknown` 为其他类型 |
 | `entries[].value` | `any` | 条目当前值；`checkbox`/`radio` 为布尔值，`integer`/`string` 为存储的原始文本（整数条目在此为十进制文本格式，而 `config.getAdvancedConfigValue` 返回数字），`branch` 与 `unknown` 省略此字段 |
 | `entries[].defaultValue` | `any` | 条目的默认值，数据类型与 `value` 相同；仅在条目提供默认值时出现 |
+| `entries[].needsRestart` | `boolean` | 修改后是否需要重启 foobar2000。条目不提供重启信息时与 `needsPlaybackRestart` 一起省略 |
+| `entries[].needsPlaybackRestart` | `boolean` | 修改后是否需要重新开始播放。与 `needsRestart` 分别判断 |
 | `entries[].isSigned` | `boolean` | 是否标记为有符号整数；仅在 `integer` 与 `string` 类型条目上提供 |
 | `entries[].isFilePath` | `boolean` | 是否标记为文件路径属性；仅在 `integer` 与 `string` 类型条目上提供 |
 | `entries[].isFolderPath` | `boolean` | 是否标记为文件夹路径属性；仅在 `integer` 与 `string` 类型条目上提供 |
@@ -301,7 +303,7 @@ await fb2k.invoke('config.setOutputDevice', { outputId: '{...}', deviceId: '{...
 ### config.getAdvancedConfigValue
 
 <!-- api-schema:begin config.getAdvancedConfigValue -->
-根据 GUID 读取单个高级首选项条目；整数类型条目在此方法中直接以数字格式返回，而非十进制文本
+按 GUID 读取单个高级首选项。整数条目在此返回数字，在树中返回十进制文本。重启提示说明改动生效的条件，接口不会主动重启应用或播放
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -315,6 +317,8 @@ await fb2k.invoke('config.setOutputDevice', { outputId: '{...}', deviceId: '{...
 | `guid` | `string` | 请求中传入的 GUID 原样回显，未做大小写归一化 |
 | `type` | `"branch" \| "checkbox" \| "radio" \| "integer" \| "string" \| "unknown"` | 高级首选项条目类别：`branch` 容纳子条目，`checkbox` 与 `radio` 存储布尔值，`integer` 与 `string` 存储文本，`unknown` 为其他类型 |
 | `value` | `any` | 目标条目当前值；`checkbox`/`radio` 为布尔值，`integer` 为数字（文本不以数字开头时为 `0`），`string` 为字符串，`branch`/`unknown` 为 `null` |
+| `needsRestart` | `boolean` | 修改后是否需要重启 foobar2000。条目不提供重启信息时与 `needsPlaybackRestart` 一起省略 |
+| `needsPlaybackRestart` | `boolean` | 修改后是否需要重新开始播放。与 `needsRestart` 分别判断 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->

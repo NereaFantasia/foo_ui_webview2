@@ -10,8 +10,8 @@ Counts are taken from the `@security` and `@pathKey` declarations in `src/api/sc
 | `Read` | 0 | Ordinary filesystem read checks |
 | `Write` | 0 | Strict write destinations (config/temp style policy) |
 | `MediaRead` | 66 | Media-context read checks |
-| `MediaWrite` | 10 | Media-context write checks |
-| `FileWrite` | 8 | General file writes (`file.*`) |
+| `MediaWrite` | 1 | Media-context write checks |
+| `FileWrite` | 17 | File writes, downloads and tag edits |
 | `FileRemove` | 5 | Deleting or moving away (`FileWrite`, except a user folder itself or a folder that contains one) |
 | **Total** | **89** | **83 unique APIs** |
 <!-- api-schema:end -->
@@ -24,8 +24,8 @@ Counts are taken from the `@security` and `@pathKey` declarations in `src/api/sc
 | `Read` | Read-only filesystem operations | Blocks system protected directories, device paths, and `..` traversal |
 | `Write` | Write destinations under the strict write policy | Allowed only under foobar2000 profile / temp destinations enforced by PathSecurity |
 | `MediaRead` | Media metadata/content reads | Read rules apply to the physical location first; media-library, playlist and watch-folder trust provide a fallback that still checks the resolved target |
-| `MediaWrite` | Media mutation (tags, lyrics, artwork, counts) | Own chain: protected-directory blacklist, then strict write destination, media-library / playlist membership, media-library watch folders, or a sidecar sharing the directory of a trusted audio file. A non-system drive alone does **not** grant write access |
-| `FileWrite` | General file writes (`file.*`, `http.download`) | Own chain, not a superset of `MediaWrite`: blacklist, then strict write destination, the system-drive user folders that Read allows (except the folder that contains `foobar2000.exe`), media-library watch folders, a non-system volume (including a true remote share; loopback shares follow their local target), or media-library / playlist membership — no sidecar step. The user-folder, watch-folder and non-system-volume steps let `file.mkdir`, `file.write` and `http.download` create brand-new paths |
+| `MediaWrite` | Trusted media paths and sidecars | Outside protected directories, allows the profile and temp directories, library and playlist entries, watched paths and sidecars next to trusted tracks |
+| `FileWrite` | File writes, downloads and audio tag edits | Outside protected directories, allows the profile and temp directories, designated user folders, watch folders, non-system volumes and files in the library or a playlist |
 | `FileRemove` | Deleting or moving away (`file.delete`, `file.deleteAsync`, `file.rename`, the source of `file.move` and `file.moveAsync`) | `FileWrite`, except a user folder that Read allows or a folder that contains one. The comparison uses the location after canonicalization, so a user folder that a junction places on another drive is protected too. The contents of those folders are admitted as under `FileWrite` |
 
 ::: tip Level relationships
@@ -34,8 +34,8 @@ Counts are taken from the `@security` and `@pathKey` declarations in `src/api/sc
 - Independent write channels: `Write`, `MediaWrite`, and `FileWrite` form three separate write channels; `FileRemove` is `FileWrite` with the user folders themselves taken out
 :::
 
-::: warning FileWrite is broader than MediaWrite
-`FileWrite` permits writes to arbitrary paths on non-system drives, to the user folders that Read allows on the system drive, and to any path inside a media-library watch folder (including on the system drive). It constitutes the widest write channel exposed by the component, intentionally designed for arbitrary file operations via `file.*` and downloads via `http.download` (where imposing media-membership rules would prevent creating new files or folders). Security audits of third-party themes should prioritize reviewing `file.*` and `http.download` invocations.
+::: warning Tag edits can affect files outside the media library
+Themes can edit audio tags on non-system drives, on remote shares and in designated user folders without first adding tracks to the library or a playlist. When reviewing a third-party theme, check its tag edits alongside its file writes and downloads.
 :::
 
 ## Media path resolution
@@ -95,7 +95,7 @@ A path that the user chooses for a page in [`dialog.openFile`](../api/dialog.md#
 - a file chosen in `saveFile` can be read, written and deleted;
 - a folder chosen in `openFolder`, and everything in it, can be read, written, deleted and renamed.
 
-The grant belongs to the page that made the call: a frame of another origin in the same window cannot use it, and it ends when the page navigates or reloads or the window closes. System directories stay refused even when chosen, and a user folder itself, or a folder that contains one, still cannot be deleted or moved. The grant is recorded at the path's actual location, so a path that reaches the same place through a junction or symbolic link is covered too. It applies to the path parameters that methods declare and to the new path of `file.rename`; the sidecar files that lyrics and artwork write next to audio do not use it.
+The grant belongs to the page that made the call: a frame of another origin in the same window cannot use it, and it ends when the page navigates or reloads or the window closes. System directories stay refused even when chosen, and a user folder itself, or a folder that contains one, still cannot be deleted or moved. The grant is recorded at the path's actual location, so a path that reaches the same place through a junction or symbolic link is covered too. It covers declared path parameters, the new path of `file.rename` and the file selected for a `rating.set` tag write when the caller omits the path. Lyrics and artwork sidecars have a separate check that does not use this grant.
 
 ## API permission matrix
 
@@ -187,28 +187,15 @@ The grant belongs to the page that made the call: a frame of another origin in t
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:MediaWrite -->
-### MediaWrite — media mutation (10 specs)
+### MediaWrite — media mutation (1 spec)
 
 | API | Parameter | Array | Nested key |
 | --- | --- | --- | --- |
-| `lyrics.save` | `path` | — | — |
-| `metadata.embedArtwork` | `path` | — | — |
-| `metadata.removeEmbeddedArt` | `path` | — | — |
-| `metadata.removeField` | `path` | — | — |
-| `metadata.removeTag` | `path` | — | — |
-| `metadata.write` | `path` | — | — |
-| `metadata.writeBatch` | `items` | yes | `path` |
 | `playcount.set` | `path` | — | — |
-| `rating.set` | `path` | — | — |
-| `replaygain.clear` | `paths` | yes | — |
 <!-- api-schema:end -->
 
-::: info Nested array validation
-`metadata.writeBatch` validates each object in `items` by reading the nested `path` key.
-:::
-
 <!-- api-schema:begin permissions:FileWrite -->
-### FileWrite — general file writes (8 specs)
+### FileWrite — general file writes (17 specs)
 
 | API | Parameter | Array | Nested key |
 | --- | --- | --- | --- |
@@ -220,6 +207,15 @@ The grant belongs to the page that made the call: a frame of another origin in t
 | `file.write` | `path` | — | — |
 | `http.download` | `saveTo` | — | — |
 | `http.fetch` | `saveTo` | — | — |
+| `lyrics.save` | `path` | — | — |
+| `metadata.embedArtwork` | `path` | — | — |
+| `metadata.removeEmbeddedArt` | `path` | — | — |
+| `metadata.removeField` | `path` | — | — |
+| `metadata.removeTag` | `path` | — | — |
+| `metadata.write` | `path` | — | — |
+| `metadata.writeBatch` | `items` | yes | `path` |
+| `rating.set` | `path` | — | — |
+| `replaygain.clear` | `paths` | yes | — |
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:FileRemove -->
@@ -292,55 +288,46 @@ admits the path:
 
 ### MediaWrite
 
-MediaWrite does not delegate to the Read or MediaRead entry points; it runs its
-own chain. After the common rejections, a protected-directory blacklist check
-always applies, then the first of these to match admits the path:
+`playcount.set` checks its path at this level. Even when the path passes, the method returns
+`NOT_SUPPORTED` and leaves playback statistics unchanged.
 
-- a strict write destination (profile / temp), or
-- a path in media-library / playlist context, or
-- a path under a media-library watch folder, which covers files already on disk
-  but not yet scanned into the library, or
-- a file in the same directory as a trusted context media file, which is how
-  sidecar writes such as `.lrc` are permitted.
+`lyrics.save` and `metadata.embedArtwork` first check the audio path under [FileWrite](#filewrite).
+When saving a lyrics or artwork sidecar, the host also checks the output path under `MediaWrite`.
+Embedding tags alone requires only the audio path check.
 
-The blacklist is what MediaWrite adds over MediaRead: a protected system
-directory stays blocked even when the item does appear in a library or playlist.
+Protected system directories are always off limits. Elsewhere, any of the following permits a write.
 
-Being on a non-system drive does **not** by itself admit a MediaWrite path. The
-read policy allows non-system drives, but inheriting that on the write side
-would mean any theme could rewrite arbitrary audio files on `D:` or `E:`.
+- The file is in the foobar2000 profile or temporary directory.
+- The file is in the media library or a playlist, or it is eligible for indexing in a watch folder.
+- The output file shares a directory with a source track in the library or a playlist.
+
+For example, you can embed lyrics in an unindexed track on a non-system drive. A sibling `.lrc`
+file still has to meet one of the conditions above. When saving both targets, check
+`results.embedded` and `results.file` separately.
 
 ### FileWrite
 
-FileWrite runs its own chain and is not a superset of MediaWrite. After the
-common rejections and the protected-directory blacklist, the first of these to
-match admits the path: a strict write destination (profile / temp), a
-system-drive user folder that [Read](#read) allows other than the folder that
-contains `foobar2000.exe`, a
-media-library watch folder (`is_path_addable` — configuration, not membership,
-so it admits brand-new paths and UNC folders), a non-system volume (including a
-remote share; a share on this computer follows its local target), or
-media-library / playlist context. MediaWrite's sidecar step is absent here.
+Tag writes and removals, embedded artwork and lyrics, rating tag writes and ReplayGain
+removal all use the same path rules as `file.write`. If you omit the path from `rating.set` and
+the rating needs to be written to a file, the host checks the playing or selected track.
 
-::: warning FileWrite accepts any non-system drive
-This is the widest write channel currently exposed; `file.delete` and
-`file.write` accept arbitrary destinations on other drives such as `D:` or `E:`.
-This allowance is maintained to permit `file.mkdir` and `file.write` to create
-new paths on data volumes, which by definition cannot yet exist in a library
-or playlist and would otherwise be rejected by membership checks alone.
-Watch folders are different: since `is_path_addable` checks configuration rather
-than membership, new paths inside a configured folder are admitted without
-needing this allowance.
+A path that passes the common checks and lies outside protected system directories is allowed
+if any of the following applies.
 
-**The test applies to the drive letter after canonicalization, not to the one in
-the path as passed in.** If a user directory is redirected onto a non-system
-drive by a junction or symbolic link (for example `C:\Users\<user>` →
-`E:\Users\<user>`, common on machines whose user profiles have been relocated),
-its entire subtree is evaluated in its `E:` form and therefore falls inside this
-allowance — even though the caller passed a path beginning with `C:`. The
-allowance is independent of file extension. When reviewing a theme, do not rely
-on the literal drive letter; check how the target machine actually redirects
-these directories.
+- The file is in the foobar2000 profile or temporary directory.
+- The file is in a system-drive user folder listed under [Read](#read). This allowance excludes the folder containing `foobar2000.exe` and its subfolders.
+- The file is eligible for indexing in a watch folder, even if the library has yet to scan it.
+- The file is on a non-system drive or a remote share. Shares on this computer follow their local targets.
+- The file is in the library or any playlist.
+
+The host checks the actual location after resolving junctions and symbolic links. Playlist
+membership does not grant write access to protected system directories. Filesystem permissions
+and audio format support can still prevent a write after the path check succeeds.
+
+::: info Batch writes
+Before dispatch, `metadata.writeBatch` checks every `items[].path` and `replaygain.clear` checks
+every entry in `paths[]`. A single refused path rejects the batch with `PERMISSION_DENIED` and
+no writes are queued. Once all paths pass, `metadata.writeBatch` handles tag errors per entry.
 :::
 
 ### FileRemove
