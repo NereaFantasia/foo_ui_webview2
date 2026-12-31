@@ -19,10 +19,16 @@
 
 ### 变更
 
+#### 音频
+- **在线点播曲目无需先入队或播放即可分析。** [`audio.decodePcm`](./api/audio.md#audio-decodepcm) 会在后台读取尚未缓存的曲目技术信息。直接调用桥接接口的页面应监听 [`audio:pcmFailed`](./api/events.md#audio-pcmfailed)，以便处理返回 `pending` 后发生的错误。
+
 #### 元数据
 - **曲目行包含 `metadata.setBrowseInfo` 设置的字段**：播放、播放列表、队列与选择的方法和事件返回的曲目行，以及 `metadb:changed` 里的标题，在文件标签缺少某个字段时使用它们，与 foobar2000 自己的视图一致。此前没有标签的流在这些行里标题为空。foobar2000 从网络播放列表文件读到的标题同样包含在内。`library.*` 方法与 `metadata.read` 仍然只返回文件自身的标签。
 
 ### 修复
+
+#### 音频
+- 使用某些第三方重采样器时，给 [`audio.decodePcm`](./api/audio.md#audio-decodepcm) 指定 `sampleRate` 后，解码某些片段或整首曲目可能会报 `NOT_SUPPORTED`。现在无需调整区间起止位置来避开这个错误。
 
 #### 文件
 - 在主题中移动或重命名文件或文件夹后，各播放列表中的相关曲目会在原位置指向新路径，无需重新添加即可播放。

@@ -34,6 +34,7 @@
 #include <cmath>
 #include <algorithm>
 #include <atomic>
+#include <format>
 #include <iomanip>
 #include <memory>
 #include <mutex>
@@ -42,6 +43,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <variant>
 
 namespace {
     using json = nlohmann::json;
@@ -2263,7 +2265,7 @@ namespace {
     // 离线 PCM 解码（audio.decodePcm，docs/audio-pcm/SPEC.md §4.2–§4.4）
     //
     // 任务骨架同整轨波形：队列只出决策，请求、取消、收尾、关窗与退出都在主线程，不加锁。
-    // 不同之处：结果不进缓存；样本由 worker 直接写进任务启动时建好的共享缓冲；投递前
+    // 不同之处：结果不进缓存；样本由 worker 直接写进主线程建好的共享缓冲；投递前
     // 逐个等待者复核它的页面是不是发起请求的那份文档，事件与缓冲只经那个页面的 host 发。
     //=========================================================================
 
@@ -2277,8 +2279,13 @@ namespace {
         // 请求没给 sampleRate 时为 0，按解码器实际输出的采样率写
         std::uint32_t sampleRate = 0;
         bool mono = false;
-        // 请求时按技术信息估算的缓冲字节数（D8），任务启动时照它建缓冲
-        std::uint64_t bufferBytes = 0;
+        // 远程曲目的技术信息不全时，等后台读取完成再确定大小（D8）
+        std::optional<std::uint64_t> bufferBytes;
+
+        fb2k_pcm::OneShotEstimate EstimateBuffer(const AudioTechnicalInfo& info) const {
+            return fb2k_pcm::EstimateOneShotBuffer(info.duration, static_cast<std::uint32_t>(info.sampleRate),
+                                                    static_cast<std::uint32_t>(info.channels), start, end, sampleRate, mono);
+        }
     };
 
     struct PcmDecodeResult {
@@ -2292,11 +2299,47 @@ namespace {
         bool resampled = false;
     };
 
+    using PcmInfoResult = std::variant<AudioTechnicalInfo, PcmDecodeResult>;
+
+    // 只把估算容量所需的值带回主线程，读取器与文件信息都留在后台线程
+    PcmInfoResult ReadRemotePcmInfo(const std::string& path, abort_callback& abort) {
+        PcmDecodeResult failure;
+        failure.code = ApiErrorCode::DECODER_FAILED;
+        try {
+            input_info_reader::ptr reader;
+            input_entry::g_open_for_info_read(reader, nullptr, path.c_str(), abort);
+            if (!reader.is_valid()) {
+                failure.error = "Failed to open the remote track";
+                return failure;
+            }
+            failure.code = ApiErrorCode::DECODE_FAILED;
+            file_info_impl info;
+            reader->get_info(0, info, abort);
+            AudioTechnicalInfo audioInfo;
+            if (TryExtractAudioTechnicalInfo(info, audioInfo) && std::isfinite(audioInfo.duration)) return audioInfo;
+
+            if (!std::isfinite(audioInfo.duration) || audioInfo.duration <= 0) {
+                failure.error = "The remote track has no finite positive duration";
+            } else if (audioInfo.sampleRate <= 0) {
+                failure.error = "The remote track has no valid sample rate";
+            } else {
+                failure.error = "The remote track has no valid channel count";
+            }
+        } catch (const exception_aborted&) {
+            failure.outcome = fb2k_waveform::JobOutcome::Aborted;
+        } catch (const std::exception& e) {
+            failure.error = e.what();
+        } catch (...) {
+            failure.error = "Failed to read remote track information";
+        }
+        return failure;
+    }
+
     // 在 worker 线程里跑：解码、裁到区间、按需重采样与混单声道，样本直接写进 base 起的共享缓冲，
     // 写完样本再填头部（D8）。只碰自己的 spec、中止令牌与这 size 字节；缓冲的 COM 对象留在主线程（D6）
     PcmDecodeResult DecodePcm(const PcmJobSpec& spec, std::uint8_t* base, std::uint64_t size, abort_callback& abort) {
         PcmDecodeResult result;
-        auto fail = [&result](const char* code, const char* error) {
+        auto fail = [&result](const char* code, const std::string& error) {
             result.outcome = fb2k_waveform::JobOutcome::Failed;
             result.code = code;
             result.error = error;
@@ -2348,14 +2391,16 @@ namespace {
 
             // 重采样器按 resampler.h 的约定输出目标采样率；输出别的格式就当不支持
             dsp_chunk_list_impl list;
-            bool resamplerMismatch = false;
+            std::string resamplerError;
             auto runResampler = [&](int flags) {
                 resampler->run_abortable(&list, spec.handle, flags, abort);
                 bool more = true;
                 for (t_size i = 0; more && i < list.get_count(); ++i) {
                     const audio_chunk* out = list.get_item(i);
                     if (out->get_srate() != outputRate || out->get_channels() != sourceChannels) {
-                        resamplerMismatch = true;
+                        resamplerError = std::format(
+                            "Expected resampler output of {} Hz, {} channels, got {} Hz, {} channels",
+                            outputRate, sourceChannels, out->get_srate(), out->get_channels());
                         more = false;
                     } else {
                         more = packer.Append(out->get_data(), out->get_sample_count());
@@ -2364,14 +2409,16 @@ namespace {
                 list.remove_all();
                 return more;
             };
-            // 喂一段源帧；数据区写满或重采样器输出不对时返回假，调用方就此停下
-            auto feed = [&](const audio_sample* frames, std::uint64_t count) {
-                if (!resampler.is_valid()) return packer.Append(frames, count);
-                list.add_item(static_cast<t_size>(count) * sourceChannels)
-                    ->set_data(frames, static_cast<t_size>(count), sourceChannels, sourceRate, channelConfig);
+            std::uint64_t submittedFrames = 0;
+            auto feed = [&](const audio_sample* frames, std::size_t count) {
+                abort.check();
+                list.add_item(count * sourceChannels)->set_data(frames, count, sourceChannels, sourceRate, channelConfig);
+                submittedFrames += count;
                 return runResampler(0);
             };
 
+            std::optional<fb2k_pcm::ResamplerInput<audio_sample>> resamplerInput;
+            if (resampler.is_valid()) resamplerInput.emplace(sourceChannels, feed);
             bool formatChanged = false;
             bool more = true;
             do {
@@ -2382,14 +2429,25 @@ namespace {
                 }
                 const fb2k_pcm::RangeClipper::Span span = clipper.Next(chunk.get_sample_count());
                 if (span.take > 0) {
-                    more = feed(chunk.get_data() + static_cast<t_size>(span.skip) * sourceChannels, span.take);
+                    const auto* frames = chunk.get_data() + static_cast<t_size>(span.skip) * sourceChannels;
+                    more = resamplerInput ? resamplerInput->Append(frames, static_cast<std::size_t>(span.take))
+                                          : packer.Append(frames, span.take);
                 }
                 if (span.done) break;
             } while (more && decoder->run(chunk, abort));
-            if (more && resampler.is_valid()) runResampler(dsp::END_OF_TRACK | dsp::FLUSH);
+            if (more && resamplerInput && resamplerInput->Finish()) runResampler(dsp::END_OF_TRACK | dsp::FLUSH);
 
-            if (resamplerMismatch) {
-                return fail(ApiErrorCode::NOT_SUPPORTED, "The resampler did not convert to the requested sample rate");
+            if (!resamplerError.empty()) return fail(ApiErrorCode::NOT_SUPPORTED, resamplerError);
+            if (submittedFrames > 0) {
+                // 整段都不足一个最小块时，即使输出格式正确，重采样器也可能多返回数千帧
+                const double expected = static_cast<double>(submittedFrames) * outputRate / sourceRate;
+                const bool shortRange = submittedFrames < fb2k_pcm::kMinResamplerFrames;
+                if (packer.frames() == 0 || (shortRange && std::abs(packer.frames() - expected) > 2.0)) {
+                    return fail(ApiErrorCode::NOT_SUPPORTED,
+                                std::format("Resampler input was {} Hz, {} channels. Expected about {:.3f} frames at "
+                                            "{} Hz, {} channels, got {} frames",
+                                            sourceRate, sourceChannels, expected, outputRate, sourceChannels, packer.frames()));
+                }
             }
             if (packer.frames() == 0) return failWithoutFrames();
 
@@ -2437,7 +2495,7 @@ namespace {
         // 按 taskId 记等过这个任务的全部请求，取消或丢弃的也留着，任务结束时一起清掉
         std::unordered_map<std::string, PcmWaiterDocument> documents;
         std::shared_ptr<abort_callback_impl> token;
-        // 任务启动时建。有 worker 在写时不能关，只在 worker 返回后的收尾里关（D6）
+        // 有 worker 在写时不能关，只在 worker 返回后的收尾里关（D6）
         std::unique_ptr<SharedPcmBuffer> buffer;
     };
 
@@ -2576,33 +2634,70 @@ namespace {
         return nullptr;
     }
 
+    void StartPcmDecode(uint64_t jobId, PcmJob& job) {
+        HRESULT hr = S_OK;
+        job.buffer = SharedPcmBuffer::Create(FindPcmJobEnvironment(job), *job.spec.bufferBytes, &hr);
+        if (!job.buffer) {
+            // 按任务失败收尾（D8）。经 inMainThread 走与 worker 返回相同的路径，免得在收尾里递归启动
+            FB2K_console_print("[TaskLifecycle] audio.decodePcm status=failed job=", std::to_string(jobId).c_str(),
+                               " bytes=", std::to_string(*job.spec.bufferBytes).c_str(),
+                               " reason=buffer-allocation hr=0x", pfc::format_hex(static_cast<std::uint32_t>(hr), 8));
+            PcmDecodeResult failed;
+            failed.code = ApiErrorCode::OPERATION_FAILED;
+            failed.error = "Buffer allocation failed";
+            fb2k::inMainThread([jobId, failed = std::move(failed)]() { OnPcmJobFinished(jobId, failed); });
+            return;
+        }
+        FB2K_console_print("[TaskLifecycle] audio.decodePcm status=decoding job=", std::to_string(jobId).c_str(),
+                           " bytes=", std::to_string(job.buffer->Size()).c_str(),
+                           " path=", job.spec.canonicalPath.c_str());
+        fb2k::inCpuWorkerThread([jobId, spec = job.spec, token = job.token, data = job.buffer->Data(),
+                                 size = job.buffer->Size()]() {
+            PcmDecodeResult result = DecodePcm(spec, data, size, *token);
+            fb2k::inMainThread([jobId, result = std::move(result)]() { OnPcmJobFinished(jobId, result); });
+        });
+    }
+
+    void OnPcmInfoRead(uint64_t jobId, const PcmInfoResult& result) {
+        auto& state = GetPcmJobs();
+        auto it = state.jobs.find(jobId);
+        if (state.shuttingDown || it == state.jobs.end()) return;
+        PcmJob& job = it->second;
+        // 读完信息到主线程接手之间，最后一个等待者也可能已经取消
+        if (job.token->is_aborting()) {
+            PcmDecodeResult cancelled;
+            cancelled.outcome = fb2k_waveform::JobOutcome::Aborted;
+            return OnPcmJobFinished(jobId, cancelled);
+        }
+        if (const auto* failure = std::get_if<PcmDecodeResult>(&result)) {
+            return OnPcmJobFinished(jobId, *failure);
+        }
+        const auto estimate = job.spec.EstimateBuffer(std::get<AudioTechnicalInfo>(result));
+        if (!estimate.bufferBytes) {
+            PcmDecodeResult failed;
+            failed.code = ApiErrorCode::INVALID_PARAMS;
+            failed.error = std::format("Estimated buffer size {:.0f} bytes exceeds the limit of {} bytes",
+                                       estimate.estimatedBytes, fb2k_pcm::kOneShotLimitBytes);
+            return OnPcmJobFinished(jobId, failed);
+        }
+        job.spec.bufferBytes = estimate.bufferBytes;
+        StartPcmDecode(jobId, job);
+    }
+
     void StartPcmJobs(const std::vector<uint64_t>& jobIds) {
         auto& state = GetPcmJobs();
         for (uint64_t jobId : jobIds) {
             auto it = state.jobs.find(jobId);
             if (it == state.jobs.end()) continue;
             PcmJob& job = it->second;
-            HRESULT hr = S_OK;
-            job.buffer = SharedPcmBuffer::Create(FindPcmJobEnvironment(job), job.spec.bufferBytes, &hr);
-            if (!job.buffer) {
-                // 按任务失败收尾（D8）。经 inMainThread 走与 worker 返回相同的路径，免得在收尾里递归启动
-                FB2K_console_print("[TaskLifecycle] audio.decodePcm status=failed job=", std::to_string(jobId).c_str(),
-                                   " bytes=", std::to_string(job.spec.bufferBytes).c_str(),
-                                   " reason=buffer-allocation hr=0x", pfc::format_hex(static_cast<std::uint32_t>(hr), 8));
-                PcmDecodeResult failed;
-                failed.code = ApiErrorCode::OPERATION_FAILED;
-                failed.error = "Buffer allocation failed";
-                fb2k::inMainThread([jobId, failed = std::move(failed)]() { OnPcmJobFinished(jobId, failed); });
+            job.token = std::make_shared<abort_callback_impl>();
+            if (job.spec.bufferBytes) {
+                StartPcmDecode(jobId, job);
                 continue;
             }
-            job.token = std::make_shared<abort_callback_impl>();
-            FB2K_console_print("[TaskLifecycle] audio.decodePcm status=decoding job=", std::to_string(jobId).c_str(),
-                               " bytes=", std::to_string(job.buffer->Size()).c_str(),
-                               " path=", job.spec.canonicalPath.c_str());
-            fb2k::inCpuWorkerThread([jobId, spec = job.spec, token = job.token, data = job.buffer->Data(),
-                                     size = job.buffer->Size()]() {
-                PcmDecodeResult result = DecodePcm(spec, data, size, *token);
-                fb2k::inMainThread([jobId, result = std::move(result)]() { OnPcmJobFinished(jobId, result); });
+            fb2k::splitTask([jobId, path = job.spec.canonicalPath, token = job.token]() {
+                auto result = ReadRemotePcmInfo(path, *token);
+                fb2k::inMainThread([jobId, result = std::move(result)]() { OnPcmInfoRead(jobId, result); });
             });
         }
     }
@@ -2707,7 +2802,7 @@ namespace {
                 }
             }
 
-            // 技术信息在请求时取（D8）：远程或未识别的路径只用缓存，读不了文件抛异常
+            // 主线程只读本地文件或缓存，避免等待网络（D8）
             AudioTechnicalInfo info;
             bool hasInfo = false;
             try {
@@ -2716,20 +2811,22 @@ namespace {
             } catch (const std::exception&) {
                 hasInfo = false;
             }
-            if (!hasInfo) {
+            if (!hasInfo && (subsong != 0 || !filesystem::g_is_recognized_and_remote(canonicalPath.c_str()))) {
                 return reject(ApiErrorCode::NO_INFO, "Failed to get audio info");
             }
 
             const bool mono = p.mono.value_or(false);
-            const auto rate = static_cast<std::uint32_t>(p.sampleRate.value_or(info.sampleRate));
-            const auto channels = mono ? 1u : static_cast<std::uint32_t>(info.channels);
-            const double end = p.end ? std::min(*p.end, info.duration) : info.duration;
-            const double estimatedBytes = fb2k_pcm::OneShotBufferBytes(start, end, rate, channels);
-            if (!fb2k_pcm::WithinOneShotLimit(estimatedBytes)) {
-                return reject(ApiErrorCode::INVALID_PARAMS, "The decoded range would exceed the buffer size limit",
-                              json{{"estimatedBytes", estimatedBytes},
-                                   {"limitBytes", fb2k_pcm::kOneShotLimitBytes},
-                                   {"suggestion", "Lower sampleRate, set mono, or decode a shorter range"}});
+            PcmJobSpec spec{canonicalPath, subsong, handle, start, p.end,
+                            static_cast<std::uint32_t>(p.sampleRate.value_or(0)), mono, std::nullopt};
+            if (hasInfo) {
+                const auto estimate = spec.EstimateBuffer(info);
+                if (!estimate.bufferBytes) {
+                    return reject(ApiErrorCode::INVALID_PARAMS, "The decoded range would exceed the buffer size limit",
+                                  json{{"estimatedBytes", estimate.estimatedBytes},
+                                       {"limitBytes", fb2k_pcm::kOneShotLimitBytes},
+                                       {"suggestion", "Lower sampleRate, set mono, or decode a shorter range"}});
+                }
+                spec.bufferBytes = estimate.bufferBytes;
             }
 
             const std::string taskId = "pcm_" + std::to_string(state.nextTaskNumber++);
@@ -2746,14 +2843,7 @@ namespace {
             const auto submitted = state.queue.Submit(decodeKey, std::move(waiter));
             PcmJob& job = state.jobs[submitted.jobId];
             if (!submitted.merged) {
-                job.spec = PcmJobSpec{canonicalPath,
-                                      subsong,
-                                      handle,
-                                      start,
-                                      p.end,
-                                      static_cast<std::uint32_t>(p.sampleRate.value_or(0)),
-                                      mono,
-                                      static_cast<std::uint64_t>(estimatedBytes)};
+                job.spec = std::move(spec);
             }
             job.documents[taskId] = PcmWaiterDocument{caller.callerHwnd, host->CaptureDocument()};
 

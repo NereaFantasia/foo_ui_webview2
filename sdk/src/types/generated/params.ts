@@ -213,7 +213,7 @@ export interface AudioCancelFullWaveformParams {
 
 /**
  * Parameters for `audio.decodePcm`.
- * Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer. Answers with a task id right away; the samples arrive as a `sharedbufferreceived` event on `chrome.webview` together with `audio:pcmReady`, or the task ends with `audio:pcmFailed`.
+ * Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer. Returns a task id immediately. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. Samples arrive in a `sharedbufferreceived` event on `chrome.webview` along with `audio:pcmReady`. Task failures, including errors reading the track information, arrive as `audio:pcmFailed`.
  * @experimental
  */
 export interface AudioDecodePcmParams {

@@ -115,7 +115,7 @@ The event carries no fields.
 ### audio:pcmFailed
 
 <!-- api-schema:begin event:audio:pcmFailed -->
-An `audio.decodePcm` task ended without samples: decoding failed, the page origin stopped being trusted, the buffer could not be allocated or posted, or the task was cancelled with `audio.cancelDecodePcm`. Delivered like `audio:pcmReady`.
+An `audio.decodePcm` task ended without samples. This includes failures to read uncached information for a remote track in the background, a buffer estimate over the limit, decoding errors, loss of trust in the page origin, buffer allocation or delivery errors, and cancellation by `audio.cancelDecodePcm`. Delivered like `audio:pcmReady`.
 
 Sent to the page that owns the subscription or task.
 
@@ -126,7 +126,7 @@ Sent to the page that owns the subscription or task.
 | `taskId` | `string` | Id from the `audio.decodePcm` answer. |
 | `path` | `string` | Source track path specified in the request. |
 | `error` | `string` | What went wrong. |
-| `code` | `"CANCELLED" \| "ORIGIN_DENIED" \| "OPERATION_FAILED" \| "INVALID_PARAMS" \| "DECODER_FAILED" \| "DECODE_FAILED" \| "NOT_SUPPORTED" \| "UNKNOWN_ERROR"` | `CANCELLED` after `audio.cancelDecodePcm`; `ORIGIN_DENIED` when the page origin stopped being trusted; `OPERATION_FAILED` when the buffer could not be allocated or posted; otherwise why decoding failed. `INVALID_PARAMS` means `start` is at or beyond the end of the track. |
+| `code` | `"CANCELLED" \| "ORIGIN_DENIED" \| "OPERATION_FAILED" \| "INVALID_PARAMS" \| "DECODER_FAILED" \| "DECODE_FAILED" \| "NOT_SUPPORTED" \| "UNKNOWN_ERROR"` | `CANCELLED` after `audio.cancelDecodePcm`, `ORIGIN_DENIED` if the page origin lost trust, or `OPERATION_FAILED` if buffer allocation or delivery failed. `INVALID_PARAMS` means `start` is at or beyond the end of the track or the buffer estimate exceeded the limit after the background read. Other codes describe why opening or decoding the track failed. |
 <!-- api-schema:end -->
 
 ### audio:pcmReady

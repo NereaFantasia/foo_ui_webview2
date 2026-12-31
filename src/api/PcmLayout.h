@@ -206,6 +206,22 @@ inline double OneShotBufferBytes(double startSeconds, double endSeconds, std::ui
     return kHeaderBytes + OneShotCapacityFrames(startSeconds, endSeconds, rate) * channels * kBytesPerSample;
 }
 
+struct OneShotEstimate {
+    double estimatedBytes;
+    // Only a size within the platform limit can be passed to WebView2.
+    std::optional<std::uint64_t> bufferBytes;
+};
+
+inline OneShotEstimate EstimateOneShotBuffer(double duration, std::uint32_t sourceRate, std::uint32_t sourceChannels,
+                                             double start, std::optional<double> end, std::uint32_t requestedRate,
+                                             bool mono) {
+    const auto rate = requestedRate != 0 ? requestedRate : sourceRate;
+    const auto channels = mono ? 1u : sourceChannels;
+    const double bytes = OneShotBufferBytes(start, std::min(end.value_or(duration), duration), rate, channels);
+    if (!WithinOneShotLimit(bytes)) return {bytes, std::nullopt};
+    return {bytes, static_cast<std::uint64_t>(bytes)};
+}
+
 // Frames for `bufferSeconds` of audio, reduced so that the whole buffer stays
 // within kRingLimitBytes. Never 0 for a valid format.
 inline std::uint32_t RingCapacityFrames(double bufferSeconds, std::uint32_t sampleRate, std::uint32_t channels) {

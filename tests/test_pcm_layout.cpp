@@ -1,4 +1,4 @@
-// test_pcm_layout.cpp - 共享 PCM 缓冲头的编解码、数据区偏移与容量上限
+﻿// test_pcm_layout.cpp - 共享 PCM 缓冲头的编解码、数据区偏移与容量上限
 // （docs/audio-pcm/SPEC.md §4.1、D9、§10 A-B1）。
 #include "pch.h"
 #include "../src/api/PcmLayout.h"
@@ -178,6 +178,33 @@ TEST(PcmLayout, OneShotBufferBytesStaysOverTheLimitForAbsurdDurations) {
     EXPECT_FALSE(WithinOneShotLimit(OneShotBufferBytes(0.0, std::numeric_limits<double>::infinity(), 44100, 2)));
     EXPECT_FALSE(WithinOneShotLimit(std::numeric_limits<double>::quiet_NaN()));
     EXPECT_TRUE(WithinOneShotLimit(OneShotBufferBytes(0.0, 300.0, 44100, 2)));
+}
+
+TEST(PcmLayout, OneShotEstimateClampsTheEndAndUsesTheRequestedFormat) {
+    const auto whole = EstimateOneShotBuffer(20.0, 48000, 2, 0.0, std::nullopt, 0, false);
+    EXPECT_EQ(whole.bufferBytes, BufferBytes(21 * 48000, 2));
+    const auto clamped = EstimateOneShotBuffer(20.0, 48000, 2, 5.0, 25.0, 0, false);
+    EXPECT_EQ(clamped.bufferBytes, BufferBytes(16 * 48000, 2));
+    const auto range = EstimateOneShotBuffer(20.0, 48000, 2, 5.0, 7.0, 22050, true);
+    EXPECT_EQ(range.bufferBytes, BufferBytes(3 * 22050, 1));
+    // 起点超长由解码器确认，估算时仍保留一秒余量
+    const auto pastEnd = EstimateOneShotBuffer(20.0, 48000, 2, 25.0, std::nullopt, 0, false);
+    EXPECT_EQ(pastEnd.bufferBytes, BufferBytes(48000, 2));
+}
+
+TEST(PcmLayout, OneShotEstimateChecksTheLimitBeforeConvertingToBytes) {
+    const double maxDuration = static_cast<double>(CapacityFramesFor(kOneShotLimitBytes, 2)) / 8192 - 1;
+    const auto exact = EstimateOneShotBuffer(maxDuration, 8192, 2, 0.0, std::nullopt, 0, false);
+    EXPECT_EQ(exact.bufferBytes, kOneShotLimitBytes);
+    const auto over = EstimateOneShotBuffer(maxDuration + 1.0 / 8192, 8192, 2, 0.0, std::nullopt, 0, false);
+    EXPECT_FALSE(over.bufferBytes);
+    EXPECT_EQ(over.estimatedBytes, static_cast<double>(kOneShotLimitBytes + 8));
+    const auto converted = EstimateOneShotBuffer(200.0, 8000, 2, 0.0, std::nullopt, 192000, false);
+    EXPECT_FALSE(converted.bufferBytes);
+    EXPECT_EQ(converted.estimatedBytes, 308736064.0);
+    const auto huge = EstimateOneShotBuffer(1e30, 44100, 2, 0.0, std::nullopt, 0, false);
+    EXPECT_FALSE(huge.bufferBytes);
+    EXPECT_GT(huge.estimatedBytes, 1e30);
 }
 
 // 环形容量按 bufferSeconds 取帧数，整块超过 64 MiB 时按上限折算。

@@ -98,7 +98,7 @@ if (pending.status === 'pending') {
 <!-- api-schema:begin audio.decodePcm -->
 Experimental API; it may change in future releases.
 
-Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer. Answers with a task id right away; the samples arrive as a `sharedbufferreceived` event on `chrome.webview` together with `audio:pcmReady`, or the task ends with `audio:pcmFailed`.
+Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer. Returns a task id immediately. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. Samples arrive in a `sharedbufferreceived` event on `chrome.webview` along with `audio:pcmReady`. Task failures, including errors reading the track information, arrive as `audio:pcmFailed`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -126,17 +126,22 @@ The samples do not travel through the JSON channel. When decoding finishes, the 
 
 A task that fails sends one `audio:pcmFailed` (`{ taskId, path, code, error }`) instead. The SDK method `fb.audio.decodePcm` pairs the two messages and returns a `PcmBuffer`; a page that uses it should not also handle these buffers itself.
 
+You can decode an on-demand URL without queueing or playing it first. If foobar2000 recognizes the remote URL and the subsong is 0, missing technical information is read in the background after the request returns `pending`. Subscribe to `audio:pcmFailed` before calling the bridge. An address that cannot be opened produces `DECODER_FAILED`. A missing or invalid duration, sample rate or channel count produces `DECODE_FAILED`. Even with an explicit `end`, the track must have a finite, positive duration.
+
+For local tracks, unrecognized protocols and nonzero subsongs, missing technical information still produces an immediate `NO_INFO` response.
+
 The buffer starts with a 64-byte little-endian header followed by float32 samples, one run of `capacityFrames` samples per channel: sample `i` of channel `c` is at byte `64 + (c × capacityFrames + i) × 4`. `capacityFrames` is the u32 at byte 24 of the header; only the first `frames` samples of each run are audio (`frames` is also the u32 at byte 32).
 
 - The buffer is **read-only shared memory**; do not write to it: writing crashes the page's renderer process, and with it the whole foobar2000 window. Copy the samples first (for example into an `AudioBuffer`) if modification is required.
 - Every listener of one `sharedbufferreceived` event gets the same `ArrayBuffer`. Call `chrome.webview.releaseBuffer(buffer)` once, after the last use; any access after that throws `TypeError`.
-- One buffer holds at most 256 MiB in 64-bit foobar2000 and 64 MiB in 32-bit. The host estimates the size from the track length before decoding, adding one second of slack, and rejects a larger request with `INVALID_PARAMS`, `details.estimatedBytes` and `details.limitBytes`. Five minutes of 44.1 kHz stereo take about 106 MB; lower `sampleRate`, set `mono` or decode shorter ranges to stay under the limit.
+- One buffer holds at most 256 MiB in 64-bit foobar2000 and 64 MiB in 32-bit. The estimate includes one extra second of audio. If the estimate exceeds the limit, the host returns `INVALID_PARAMS` with `details.estimatedBytes` and `details.limitBytes` when the size is known at request time. After a background read, `audio:pcmFailed` carries the same code and both sizes in `error`. Five minutes of 44.1 kHz stereo take about 106 MB. Lower `sampleRate`, set `mono` or decode shorter ranges to stay under the limit.
 - `truncated` is `true` when the audio ran past that estimate (the file is longer than its reported length) or its format changed partway, as in chained Ogg streams; the buffer holds the part before the cut.
 - One task decodes at a time and the rest wait in submission order. Identical requests (same file, range, `sampleRate` and `mono`) that arrive while one is in flight share its decode; each still gets its own `taskId`, buffer and events.
-- Errors known at request time come back in the answer: `INVALID_PARAMS`, `INVALID_PATH`, `INVALID_HANDLE`, `NO_INFO`, `NOT_SUPPORTED` (the WebView2 runtime cannot share buffers, or the calling page cannot be located) and `OPERATION_FAILED` (foobar2000 is shutting down). Later ones arrive as `audio:pcmFailed`: `CANCELLED`, `INVALID_PARAMS` (`start` is at or past the end of the track), `NOT_SUPPORTED` (no resampler handles the conversion), `DECODER_FAILED`, `DECODE_FAILED`, `ORIGIN_DENIED` (the page's origin is no longer trusted), `OPERATION_FAILED` (the buffer could not be allocated or posted) and `UNKNOWN_ERROR`.
+- Errors known at request time come back in the answer: `INVALID_PARAMS`, `INVALID_PATH`, `INVALID_HANDLE`, `NO_INFO`, `NOT_SUPPORTED` (the WebView2 runtime cannot share buffers, or the calling page cannot be located) and `OPERATION_FAILED` (foobar2000 is shutting down). Later ones arrive as `audio:pcmFailed`: `CANCELLED`, `INVALID_PARAMS` (`start` is at or past the end of the track or the buffer would be too large), `NOT_SUPPORTED` (no resampler handles the conversion), `DECODER_FAILED`, `DECODE_FAILED`, `ORIGIN_DENIED` (the page's origin is no longer trusted), `OPERATION_FAILED` (the buffer could not be allocated or posted) and `UNKNOWN_ERROR`.
 - Nothing is sent to a page that navigated away or whose window or panel closed before the result was ready, nor when foobar2000 exits.
 
 ```js
+fb2k.on('audio:pcmFailed', ({ taskId, code, error }) => console.error(taskId, code, error));
 const pending = await fb2k.invoke('audio.decodePcm', {
     path: 'C:\\Music\\song.flac',
     start: 30,

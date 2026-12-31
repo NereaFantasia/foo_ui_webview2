@@ -255,6 +255,8 @@ if (pending.status === 'pending') {
 
 把曲目或其中一段解成 float32 PCM，返回一个原地读取样本的 `PcmBuffer`，用法类似 Web Audio 的 `decodeAudioData` 交回 `AudioBuffer`。宿主经共享缓冲投递样本，SDK 负责把它与 `audio:pcmReady` 事件配对；用了这个方法的页面不要再自己处理 `audio.decodePcm` 的 `sharedbufferreceived`。
 
+可直接传入在线点播地址，无需先将曲目入队或播放。对于 foobar2000 能识别的远程地址，子曲目序号为 0 且缓存的技术信息不全时，宿主会在后台读取信息。SDK 会处理 `audio:pcmFailed`，以 `PcmDecodeError` 拒绝 Promise。地址打不开时，`code` 为 `DECODER_FAILED`。时长不是有限正数，或缺少有效采样率、声道数时，`code` 为 `DECODE_FAILED`。估算的缓冲大小超限时，`code` 为 `INVALID_PARAMS`。
+
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
 | path | string | 曲目路径；带 `\|subsong:N` 后缀时选子曲目 |
@@ -289,7 +291,7 @@ if (pending.status === 'pending') {
 
 **失败**时以 `PcmDecodeError` reject，其 `code` 取宿主的错误码：`INVALID_PARAMS`（区间超出单块缓冲上限时也是它：64 位 foobar2000 为 256 MiB，32 位为 64 MiB）、`INVALID_PATH`、`NO_INFO`、`NOT_SUPPORTED`（不在 WebView2 宿主里、运行时不支持共享缓冲，或没有重采样器支持这次转换）、`CANCELLED`、`DECODE_FAILED`，以及 [`audio.decodePcm`](../api/audio.md#audio-decodepcm) 列出的其他错误码。超时以 `code: 'TIMEOUT'` reject。中止与超时都会取消宿主任务。
 
-同一时间只解一个任务，其余排队，排队时间计入 `timeoutMs`。相同的请求在途时共用一次解码。
+同一时间只运行一个任务，排队与后台读取信息的时间都计入 `timeoutMs`。相同的请求在途时共用一次解码。
 
 ```javascript
 const pcm = await fb.audio.decodePcm('E:\\Music\\song.flac', {

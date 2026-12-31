@@ -1,4 +1,4 @@
-// test_pcm_pack.cpp - 解码块转成平面 f32、混单声道、区间裁剪与截断
+﻿// test_pcm_pack.cpp - 解码块转成平面 f32、混单声道、区间裁剪与截断
 // （docs/audio-pcm/SPEC.md §4.2、D8、D16、§10 A-B2）。
 //
 // 样本类型在 x64 是 double、Win32 是 float，两种都跑一遍。
@@ -10,6 +10,7 @@
 using fb2k_pcm::ConvertSamples;
 using fb2k_pcm::PlanarPacker;
 using fb2k_pcm::RangeClipper;
+using fb2k_pcm::ResamplerInput;
 
 namespace {
 
@@ -109,6 +110,85 @@ TYPED_TEST(PcmPackTest, ConvertSamplesKeepsOrder) {
     std::vector<float> dst(3, kSentinel);
     ConvertSamples(src.data(), src.size(), dst.data());
     EXPECT_EQ(dst, (std::vector<float>{0.5f, -1.0f, 0.125f}));
+}
+
+namespace {
+
+template <class Sample>
+void CheckResamplerInput(const std::vector<std::uint32_t>& chunks, std::uint32_t channels, bool expectStreaming = false) {
+    std::vector<Sample> output;
+    std::vector<std::size_t> blocks;
+    ResamplerInput<Sample> input(channels, [&](const Sample* data, std::size_t frames) {
+        blocks.push_back(frames);
+        output.insert(output.end(), data, data + frames * channels);
+        return true;
+    });
+    std::uint32_t total = 0;
+    for (const auto frames : chunks) {
+        const auto chunk = Interleaved<Sample>(frames, channels, total);
+        ASSERT_TRUE(input.Append(chunk.data(), frames));
+        total += frames;
+    }
+    if (expectStreaming) EXPECT_FALSE(blocks.empty());
+    ASSERT_TRUE(input.Finish());
+    EXPECT_EQ(output, Interleaved<Sample>(total, channels));
+    if (total < fb2k_pcm::kMinResamplerFrames) {
+        ASSERT_EQ(blocks.size(), 1u);
+        EXPECT_EQ(blocks.front(), total);
+    } else {
+        for (const auto frames : blocks) EXPECT_GE(frames, fb2k_pcm::kMinResamplerFrames);
+    }
+}
+
+}  // namespace
+
+TYPED_TEST(PcmPackTest, ResamplerMergesShortFirstMiddleAndLastBlocks) {
+    CheckResamplerInput<TypeParam>({1, 1024, 1024}, 2);
+    CheckResamplerInput<TypeParam>({1024, 1, 1024}, 6);
+    CheckResamplerInput<TypeParam>({1024, 1024, 1}, 2);
+    CheckResamplerInput<TypeParam>({1, 0, 1024, 2, 1}, 1);
+}
+
+TYPED_TEST(PcmPackTest, ResamplerStreamsLongRunsOfShortBlocksAndOversizedInput) {
+    CheckResamplerInput<TypeParam>({1, 1, 1, 1, 1}, 2);
+    CheckResamplerInput<TypeParam>(std::vector<std::uint32_t>(16385, 1), 2, true);
+    CheckResamplerInput<TypeParam>({16385, 1}, 2, true);
+}
+
+TYPED_TEST(PcmPackTest, ResamplerPassesAnIsolatedShortRangeWithoutPadding) {
+    CheckResamplerInput<TypeParam>({1}, 2);
+    CheckResamplerInput<TypeParam>({1, 1}, 2);
+}
+
+TYPED_TEST(PcmPackTest, ResamplerPropagatesRejectionOfTheFinalBlockOnlyOnce) {
+    std::size_t calls = 0;
+    ResamplerInput<TypeParam> input(1, [&](const TypeParam* data, std::size_t frames) {
+        ++calls;
+        EXPECT_EQ(frames, 1u);
+        EXPECT_EQ(data[0], TypeParam(0.5));
+        return false;
+    });
+    const TypeParam sample = TypeParam(0.5);
+    EXPECT_TRUE(input.Append(&sample, 1));
+    EXPECT_FALSE(input.Finish());
+    EXPECT_FALSE(input.Finish());
+    EXPECT_EQ(calls, 1u);
+}
+
+TYPED_TEST(PcmPackTest, ResamplerStopsOnRejectionAndDoesNotReplayPendingFrames) {
+    std::vector<TypeParam> output;
+    ResamplerInput<TypeParam> input(2, [&](const TypeParam* data, std::size_t frames) {
+        output.insert(output.end(), data, data + frames * 2);
+        return false;
+    });
+    const auto chunk = Interleaved<TypeParam>(17, 2);
+    ASSERT_TRUE(input.Append(chunk.data(), 8));
+    ASSERT_TRUE(input.Append(chunk.data() + 16, 1));
+    EXPECT_TRUE(output.empty());
+    EXPECT_FALSE(input.Append(chunk.data() + 18, 8));
+    EXPECT_FALSE(input.Finish());
+    EXPECT_FALSE(input.Append(chunk.data(), 8));
+    EXPECT_EQ(output, Interleaved<TypeParam>(9, 2));
 }
 
 // 从头解码时，start 落在块中间：前面的整块全丢，跨 start 的那块只丢到 start 为止。

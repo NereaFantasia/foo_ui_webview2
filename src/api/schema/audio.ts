@@ -119,9 +119,11 @@ export interface Api {
 
   /**
    * Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer.
-   * Answers with a task id right away; the samples arrive as a `sharedbufferreceived` event on
-   * `chrome.webview` together with `audio:pcmReady`, or the task ends with `audio:pcmFailed`.
-   * @zh 把曲目或其中一段解成 float32 平面 PCM，经共享缓冲交给页面。先回任务 id；样本随 `chrome.webview` 的 `sharedbufferreceived` 事件与 `audio:pcmReady` 一起到达，失败时收到 `audio:pcmFailed`。
+   * Returns a task id immediately. For a recognized remote URL with subsong 0, the host reads
+   * missing technical information in the background. Samples arrive in a `sharedbufferreceived`
+   * event on `chrome.webview` along with `audio:pcmReady`. Task failures, including errors reading
+   * the track information, arrive as `audio:pcmFailed`.
+   * @zh 将整首曲目或指定区间解码为 float32 平面 PCM，经共享缓冲交给页面。受理后立即返回任务 ID。对于可识别的远程地址，子曲目序号为 0 且缓存的技术信息不全时，宿主在后台读取信息。样本随 `chrome.webview` 的 `sharedbufferreceived` 事件与 `audio:pcmReady` 一起到达。读取信息或解码失败时，页面收到 `audio:pcmFailed`
    * @experimental
    */
   decodePcm(params: DecodePcmParams): DecodePcmResult;
@@ -205,10 +207,11 @@ export interface Events {
   pcmReady: PcmReadyPayload;
 
   /**
-   * An `audio.decodePcm` task ended without samples: decoding failed, the page origin stopped
-   * being trusted, the buffer could not be allocated or posted, or the task was cancelled with
-   * `audio.cancelDecodePcm`. Delivered like `audio:pcmReady`.
-   * @zh `audio.decodePcm` 任务没有得到样本就结束了：解码失败、页面来源不再可信、缓冲分配或投递失败，或被 `audio.cancelDecodePcm` 取消。投递范围同 `audio:pcmReady`。
+   * An `audio.decodePcm` task ended without samples. This includes failures to read uncached
+   * information for a remote track in the background, a buffer estimate over the limit, decoding
+   * errors, loss of trust in the page origin, buffer allocation or delivery errors, and cancellation
+   * by `audio.cancelDecodePcm`. Delivered like `audio:pcmReady`.
+   * @zh `audio.decodePcm` 任务结束且未交付样本。原因包括在线曲目的技术信息未缓存且后台读取失败、估算的缓冲大小超限、解码失败、页面来源不再可信、缓冲分配或投递失败，以及被 `audio.cancelDecodePcm` 取消。投递范围同 `audio:pcmReady`
    * @delivery owner
    */
   pcmFailed: PcmFailedPayload;
@@ -1737,10 +1740,11 @@ interface PcmFailedPayload {
    */
   error: string;
   /**
-   * `CANCELLED` after `audio.cancelDecodePcm`; `ORIGIN_DENIED` when the page origin stopped being
-   * trusted; `OPERATION_FAILED` when the buffer could not be allocated or posted; otherwise why
-   * decoding failed. `INVALID_PARAMS` means `start` is at or beyond the end of the track.
-   * @zh 被 `audio.cancelDecodePcm` 取消时为 `CANCELLED`；页面来源不再可信时为 `ORIGIN_DENIED`；缓冲分配或投递失败时为 `OPERATION_FAILED`；否则是解码失败的原因。`INVALID_PARAMS` 表示 `start` 到了或越过了曲目末尾。
+   * `CANCELLED` after `audio.cancelDecodePcm`, `ORIGIN_DENIED` if the page origin lost trust, or
+   * `OPERATION_FAILED` if buffer allocation or delivery failed. `INVALID_PARAMS` means `start` is at
+   * or beyond the end of the track or the buffer estimate exceeded the limit after the background
+   * read. Other codes describe why opening or decoding the track failed.
+   * @zh 取消任务时为 `CANCELLED`，页面来源不再可信时为 `ORIGIN_DENIED`，缓冲分配或投递失败时为 `OPERATION_FAILED`。`INVALID_PARAMS` 表示 `start` 到达或越过曲目末尾，或后台读取信息后估算的缓冲大小超限。其他错误码说明打开曲目或解码失败的原因
    */
   code:
     | 'CANCELLED'

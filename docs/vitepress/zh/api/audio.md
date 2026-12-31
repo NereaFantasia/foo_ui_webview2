@@ -523,7 +523,7 @@ if (pending.status === 'pending') {
 <!-- api-schema:begin audio.decodePcm -->
 实验性 API，后续版本可能发生变化。
 
-把曲目或其中一段解成 float32 平面 PCM，经共享缓冲交给页面。先回任务 id；样本随 `chrome.webview` 的 `sharedbufferreceived` 事件与 `audio:pcmReady` 一起到达，失败时收到 `audio:pcmFailed`。
+将整首曲目或指定区间解码为 float32 平面 PCM，经共享缓冲交给页面。受理后立即返回任务 ID。对于可识别的远程地址，子曲目序号为 0 且缓存的技术信息不全时，宿主在后台读取信息。样本随 `chrome.webview` 的 `sharedbufferreceived` 事件与 `audio:pcmReady` 一起到达。读取信息或解码失败时，页面收到 `audio:pcmFailed`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -551,17 +551,22 @@ if (pending.status === 'pending') {
 
 任务失败时改为收到一次 `audio:pcmFailed`（`{ taskId, path, code, error }`）。SDK 的 `fb.audio.decodePcm` 会替你配对两条消息并返回 `PcmBuffer`；用了它的页面不要再自己处理这些缓冲。
 
+在线点播曲目无需先入队或播放即可解码。若 foobar2000 能识别远程地址，且子曲目序号为 0，缓存的技术信息不全时，请求先返回 `pending`，宿主在后台读取信息。直接调用桥接接口的页面应在调用前监听 `audio:pcmFailed`。地址打不开时，事件报告 `DECODER_FAILED`。时长、采样率或声道数缺失或无效时，事件报告 `DECODE_FAILED`。即使指定了 `end`，曲目时长也必须是有限正数。
+
+本地曲目、未识别的协议与非零子曲目缺少技术信息时，仍同步返回 `NO_INFO`。
+
 缓冲开头是 64 字节的小端头部，其后是 float32 样本，每个声道占连续的 `capacityFrames` 个：声道 `c` 的第 `i` 个样本在字节 `64 + (c × capacityFrames + i) × 4`。`capacityFrames` 是头部字节 24 处的 u32；每段只有前 `frames` 个样本是音频（`frames` 也是头部字节 32 处的 u32）。
 
 - 缓冲是**只读共享内存**。写入会让页面的渲染进程崩溃，整个 foobar2000 窗口随之失效。要改样本，先拷出来，例如拷进 `AudioBuffer`。
 - 同一个 `sharedbufferreceived` 事件的所有监听者拿到的是同一个 `ArrayBuffer`。最后一处用完后调用一次 `chrome.webview.releaseBuffer(buffer)`，之后再访问会抛 `TypeError`。
-- 单块缓冲上限：64 位 foobar2000 为 256 MiB，32 位为 64 MiB。宿主在解码前按曲目长度加一秒余量估算大小，超出上限时回 `INVALID_PARAMS`，并在 `details.estimatedBytes`、`details.limitBytes` 给出估算值与上限。五分钟 44.1 kHz 立体声约 106 MB；降低 `sampleRate`、设 `mono` 或分段解码可以压到上限以内。
+- 单块缓冲在 64 位 foobar2000 中上限为 256 MiB，32 位为 64 MiB。估算大小包含一秒余量。请求时就能判定超限的，同步返回 `INVALID_PARAMS`，并在 `details.estimatedBytes`、`details.limitBytes` 给出估算值与上限。后台读取信息后才发现超限的，`audio:pcmFailed` 携带相同错误码，`error` 写明估算值与上限。五分钟 44.1 kHz 立体声约 106 MB。可降低 `sampleRate`、设 `mono` 或分段解码。
 - `truncated` 为 `true` 表示音频超出了上述估算（文件比它报出的时长长），或中途换了格式（如链式 Ogg）；缓冲里是截断处之前的部分。
 - 同一时间只解一个任务，其余按提交顺序排队。相同的请求（同一文件、区间、`sampleRate` 与 `mono`）在已有任务解码期间到达时共用那次解码，各自仍有自己的 `taskId`、缓冲与事件。
-- 请求时就能判定的错误在应答里返回：`INVALID_PARAMS`、`INVALID_PATH`、`INVALID_HANDLE`、`NO_INFO`、`NOT_SUPPORTED`（WebView2 运行时不支持共享缓冲，或找不到发起调用的页面）、`OPERATION_FAILED`（foobar2000 正在退出）。之后的错误经 `audio:pcmFailed` 到达：`CANCELLED`、`INVALID_PARAMS`（`start` 不小于曲目长度）、`NOT_SUPPORTED`（没有重采样器支持这次转换）、`DECODER_FAILED`、`DECODE_FAILED`、`ORIGIN_DENIED`（页面来源不再可信）、`OPERATION_FAILED`（缓冲分配或投递失败）与 `UNKNOWN_ERROR`。
+- 请求时就能判定的错误在应答里返回：`INVALID_PARAMS`、`INVALID_PATH`、`INVALID_HANDLE`、`NO_INFO`、`NOT_SUPPORTED`（WebView2 运行时不支持共享缓冲，或找不到发起调用的页面）、`OPERATION_FAILED`（foobar2000 正在退出）。之后的错误经 `audio:pcmFailed` 到达：`CANCELLED`、`INVALID_PARAMS`（`start` 不小于曲目长度或缓冲大小超限）、`NOT_SUPPORTED`（没有重采样器支持这次转换）、`DECODER_FAILED`、`DECODE_FAILED`、`ORIGIN_DENIED`（页面来源不再可信）、`OPERATION_FAILED`（缓冲分配或投递失败）与 `UNKNOWN_ERROR`。
 - 结果就绪前页面已导航走、所在窗口或面板已关闭，或 foobar2000 退出时，不发任何消息。
 
 ```js
+fb2k.on('audio:pcmFailed', ({ taskId, code, error }) => console.error(taskId, code, error));
 const pending = await fb2k.invoke('audio.decodePcm', {
     path: 'C:\\Music\\song.flac',
     start: 30,

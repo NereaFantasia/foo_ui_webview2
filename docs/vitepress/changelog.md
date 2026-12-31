@@ -19,10 +19,16 @@
 
 ### Changes
 
+#### Audio
+- **Analyze on-demand tracks without queueing or playing them first.** [`audio.decodePcm`](./api/audio.md#audio-decodepcm) reads missing track information in the background. Pages that call the bridge directly should listen for [`audio:pcmFailed`](./api/events.md#audio-pcmfailed) to catch errors after the request returns `pending`.
+
 #### Metadata
 - **Track rows include the fields set by `metadata.setBrowseInfo`**: rows returned by playback, playlist, queue and selection methods and events, and the titles in `metadb:changed`, use them for fields the file's tags leave empty, as foobar2000's own views do. Before, a stream without tags had an empty title in these rows. Titles that foobar2000 takes from internet playlists are included as well. `library.*` methods and `metadata.read` still report the files' own tags only.
 
 ### Fixed
+
+#### Audio
+- With some third-party resamplers, [`audio.decodePcm`](./api/audio.md#audio-decodepcm) could fail with `NOT_SUPPORTED` for certain ranges or entire tracks when you specified `sampleRate`. You no longer need to adjust the range boundaries to avoid this error.
 
 #### Files
 - When a theme moves or renames a file or folder, every playlist entry for the affected tracks now points to the new location. The tracks stay in place and play without being added again.

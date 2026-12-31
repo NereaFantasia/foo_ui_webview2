@@ -2,6 +2,7 @@
 #include "api/PcmPack.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace fb2k_pcm {
 
@@ -31,6 +32,46 @@ RangeClipper::Span RangeClipper::Next(std::uint64_t chunkFrames) {
     }
     span.done = end_.has_value() && chunkEnd >= *end_;
     return span;
+}
+
+// Even a stream of single frames must leave a complete block after each split.
+constexpr std::size_t kBatchFrames = 4096;
+constexpr std::size_t kBufferFrames = kBatchFrames + kMinResamplerFrames;
+
+template <class Sample>
+ResamplerInput<Sample>::ResamplerInput(std::uint32_t channels, Sink sink)
+    : channels_(channels), sink_(std::move(sink)), pending_(kBufferFrames * channels_) {}
+
+template <class Sample>
+bool ResamplerInput<Sample>::Append(const Sample* data, std::size_t frames) {
+    if (stopped_) return false;
+    if (buffered_ >= kMinResamplerFrames && frames >= kMinResamplerFrames && !Send(buffered_)) return false;
+
+    while (frames > 0) {
+        const auto take = std::min(frames, kBufferFrames - buffered_);
+        std::copy_n(data, take * channels_, pending_.data() + buffered_ * channels_);
+        buffered_ += take;
+        data += take * channels_;
+        frames -= take;
+        if (buffered_ == kBufferFrames && !Send(kBatchFrames)) return false;
+    }
+    return true;
+}
+
+template <class Sample>
+bool ResamplerInput<Sample>::Send(std::size_t frames) {
+    if (!sink_(pending_.data(), frames)) {
+        stopped_ = true;
+        return false;
+    }
+    buffered_ -= frames;
+    if (buffered_ > 0) std::copy_n(pending_.data() + frames * channels_, buffered_ * channels_, pending_.data());
+    return true;
+}
+
+template <class Sample>
+bool ResamplerInput<Sample>::Finish() {
+    return !stopped_ && (buffered_ == 0 || Send(buffered_));
 }
 
 template <class Sample>
@@ -66,6 +107,8 @@ bool PlanarPacker<Sample>::Append(const Sample* interleaved, std::uint64_t frame
 
 template void ConvertSamples<float>(const float*, std::size_t, float*);
 template void ConvertSamples<double>(const double*, std::size_t, float*);
+template class ResamplerInput<float>;
+template class ResamplerInput<double>;
 template class PlanarPacker<float>;
 template class PlanarPacker<double>;
 

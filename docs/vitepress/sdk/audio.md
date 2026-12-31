@@ -257,6 +257,8 @@ Experimental API; it may change in future releases.
 
 Decodes a track, or a range of it, into float32 PCM and resolves with a `PcmBuffer` that reads the samples in place, the way Web Audio's `decodeAudioData` hands back an `AudioBuffer`. The host posts the samples as a shared buffer; the SDK pairs it with the `audio:pcmReady` event, so do not handle `sharedbufferreceived` for `audio.decodePcm` yourself on a page that uses this method.
 
+You can pass an on-demand URL without queueing or playing the track first. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. The SDK handles `audio:pcmFailed` and rejects the promise with a `PcmDecodeError`. Its `code` is `DECODER_FAILED` if the URL cannot be opened, `DECODE_FAILED` if the track lacks a finite positive duration, sample rate or channel count, or `INVALID_PARAMS` if the estimated buffer is too large.
+
 | Parameter | Type | Description |
 | --- | --- | --- |
 | path | string | Track path; a `\|subsong:N` suffix selects a subsong |
@@ -291,7 +293,7 @@ Call `release()` when finished to free shared memory. After `transfer()` is invo
 
 **Failures** reject with a `PcmDecodeError`, whose `code` is the host's: `INVALID_PARAMS` (also for a range too large for one buffer: 256 MiB in 64-bit foobar2000, 64 MiB in 32-bit), `INVALID_PATH`, `NO_INFO`, `NOT_SUPPORTED` (outside a WebView2 host, on a runtime without shared buffers, or with no resampler for the conversion), `CANCELLED`, `DECODE_FAILED` and the other codes listed under [`audio.decodePcm`](../api/audio.md#audio-decodepcm). A timeout rejects with code `TIMEOUT`. Both an abort and a timeout cancel the host task.
 
-One task decodes at a time and the rest queue; the queue time counts toward `timeoutMs`. Identical requests in flight share one decode.
+One task runs at a time. Queueing and reading track information both count toward `timeoutMs`. Identical requests in flight share one decode.
 
 ```javascript
 const pcm = await fb.audio.decodePcm('E:\\Music\\song.flac', {
