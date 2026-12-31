@@ -328,6 +328,7 @@
     <ClCompile Include="src\utils\MediaMembershipIndex.cpp" />
     <ClCompile Include="src\utils\PathCanonicalCache.cpp" />
     <ClCompile Include="src\utils\PathExpansion.cpp" />
+    <ClCompile Include="src\utils\ConsoleLog.cpp" />
     <ClCompile Include="src\utils\Encoding.cpp" />
     <ClCompile Include="src\utils\PlaylistFormatUtils.cpp" />
     <ClCompile Include="src\utils\I18n.cpp" />
@@ -682,6 +683,7 @@
     <ClInclude Include="src\utils\WaveformCacheKey.h" />
     <ClInclude Include="src\utils\CanonicalHandle.h" />
     <ClInclude Include="src\utils\PathExpansion.h" />
+    <ClInclude Include="src\utils\ConsoleLog.h" />
     <ClInclude Include="src\utils\Encoding.h" />
     <ClInclude Include="src\utils\PlaylistFormatUtils.h" />
     <ClInclude Include="src\utils\WindowUtils.h" />

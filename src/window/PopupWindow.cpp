@@ -289,7 +289,7 @@ bool PopupWindow::RegisterWindowClass() {
     if (!RegisterClassExW(&wc)) {
         DWORD error = GetLastError();
         if (error != ERROR_CLASS_ALREADY_EXISTS) {
-            console::printf("[PopupWindow] Failed to register window class, error: %u", error);
+            console_log::printf("[PopupWindow] Failed to register window class, error: %u", error);
             return false;
         }
     }
@@ -401,7 +401,7 @@ HWND PopupWindow::Create(const CreateParams& params, const std::string& windowId
     );
     
     if (!hwnd_) {
-        console::printf("[PopupWindow] Failed to create window, error: %u", GetLastError());
+        console_log::printf("[PopupWindow] Failed to create window, error: %u", GetLastError());
         return nullptr;
     }
 
@@ -1051,7 +1051,7 @@ LRESULT PopupWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 // beforeClose 超时，强制关闭
                 KillTimer(hwnd_, CLOSE_TIMER_ID);
                 pendingClose_ = false;
-                console::printf("[PopupWindow] beforeClose timeout, force closing: %s",
+                console_log::printf("[PopupWindow] beforeClose timeout, force closing: %s",
                                GetWindowId().c_str());
                 DestroyWindow(hwnd_);
             }
@@ -1080,7 +1080,7 @@ LRESULT PopupWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             else if (wParam == STARTUP_REVEAL_TIMER_ID) {
                 KillTimer(hwnd_, STARTUP_REVEAL_TIMER_ID);
-                console::printf("[PopupWindow] Startup reveal fallback timer fired: %s",
+                console_log::printf("[PopupWindow] Startup reveal fallback timer fired: %s",
                                GetWindowId().c_str());
                 if (!startupRevealCommitted_) {
                     TryCommitStartupReveal();
@@ -1519,7 +1519,7 @@ bool PopupWindow::IsPointInNoDragRegion(int clientX, int clientY) const {
 // ============================================
 
 void PopupWindow::OnCreate() {
-    console::printf("[PopupWindow] OnCreate: %s", GetWindowId().c_str());
+    console_log::printf("[PopupWindow] OnCreate: %s", GetWindowId().c_str());
 
     isActive_ = (::GetForegroundWindow() == hwnd_);
     chromeBackdropBroadcastReady_ = false;
@@ -1527,7 +1527,7 @@ void PopupWindow::OnCreate() {
     
     // 初始化 WebView2（基类方法）
     if (!InitializeWebView(hwnd_, WebViewPanelMode::Standalone)) {
-        console::printf("[PopupWindow] ERROR: Failed to start WebView2 initialization");
+        console_log::printf("[PopupWindow] ERROR: Failed to start WebView2 initialization");
         if (createParams_.childContent) {
             // 子窗口没有可交给 window.open 的 WebView，拦下请求后关闭
             AbandonPendingNewWindow();
@@ -1578,7 +1578,7 @@ void PopupWindow::HandOffChildWebView() {
     pendingNewWindowDeferral_.reset();
 
     if (FAILED(hr)) {
-        console::printf("[PopupWindow] Child window hand-off failed (hr=0x%08X): %s",
+        console_log::printf("[PopupWindow] Child window hand-off failed (hr=0x%08X): %s",
                         static_cast<unsigned>(hr), GetWindowId().c_str());
         PostMessageW(hwnd_, WM_CLOSE, 0, 0);
         return;
@@ -1654,7 +1654,7 @@ void PopupWindow::OnClose() {
     // 启动超时计时器
     SetTimer(hwnd_, CLOSE_TIMER_ID, CLOSE_TIMEOUT_MS, nullptr);
     
-    console::printf("[PopupWindow] beforeClose emitted, waiting for response: %s",
+    console_log::printf("[PopupWindow] beforeClose emitted, waiting for response: %s",
                    GetWindowId().c_str());
     // 不调用 DefWindowProc — 阻止立即关闭
 }
@@ -1676,7 +1676,7 @@ void PopupWindow::InstallMoveFocusGuard() {
         return;
     }
     if (!webView_ || !webView_->GetController()) {
-        console::printf("[PopupWindow] InstallMoveFocusGuard: WebView2 controller not ready for %s",
+        console_log::printf("[PopupWindow] InstallMoveFocusGuard: WebView2 controller not ready for %s",
                        GetWindowId().c_str());
         return;
     }
@@ -1711,10 +1711,10 @@ void PopupWindow::InstallMoveFocusGuard() {
         &moveFocusRequestedToken_);
 
     if (moveFocusRequestedToken_.value != 0) {
-        console::printf("[PopupWindow] InstallMoveFocusGuard: installed for %s",
+        console_log::printf("[PopupWindow] InstallMoveFocusGuard: installed for %s",
                        GetWindowId().c_str());
     } else {
-        console::printf("[PopupWindow] InstallMoveFocusGuard: FAILED for %s",
+        console_log::printf("[PopupWindow] InstallMoveFocusGuard: FAILED for %s",
                        GetWindowId().c_str());
     }
 }
@@ -1722,7 +1722,7 @@ void PopupWindow::InstallMoveFocusGuard() {
 void PopupWindow::RemoveMoveFocusGuard() {
     if (moveFocusRequestedToken_.value != 0 && webView_ && webView_->GetController()) {
         webView_->GetController()->remove_MoveFocusRequested(moveFocusRequestedToken_);
-        console::printf("[PopupWindow] RemoveMoveFocusGuard: removed for %s",
+        console_log::printf("[PopupWindow] RemoveMoveFocusGuard: removed for %s",
                        GetWindowId().c_str());
     }
     moveFocusRequestedToken_ = {};
@@ -1773,7 +1773,7 @@ void PopupWindow::InstallWebViewSubclass() {
     // 此模式下 WM_MOUSEACTIVATE 发到 popup 顶层窗口，子类化不可行也不必要。
     // 改用 MoveFocusRequested 拦截方案（见 OnWebViewReady 中的 InstallMoveFocusGuard）。
     if (webView_ && webView_->GetCompositionController()) {
-        console::printf("[PopupWindow] InstallWebViewSubclass: Visual Hosting mode, "
+        console_log::printf("[PopupWindow] InstallWebViewSubclass: Visual Hosting mode, "
                        "no child HWND to subclass for %s - using MoveFocusRequested guard instead",
                        GetWindowId().c_str());
         return;
@@ -1796,7 +1796,7 @@ void PopupWindow::InstallWebViewSubclass() {
     }
 
     if (!child) {
-        console::printf("[PopupWindow] InstallWebViewSubclass: no child HWND found for %s",
+        console_log::printf("[PopupWindow] InstallWebViewSubclass: no child HWND found for %s",
                        GetWindowId().c_str());
         return;
     }
@@ -1807,10 +1807,10 @@ void PopupWindow::InstallWebViewSubclass() {
     BOOL ok = SetWindowSubclass(child, WebViewSubclassProc, webViewSubclassId_,
         (DWORD_PTR)hwnd_);  // dwRefData = popup HWND，供子类回调诊断日志使用
     if (ok) {
-        console::printf("[PopupWindow] InstallWebViewSubclass: installed on child HWND 0x%s for %s",
+        console_log::printf("[PopupWindow] InstallWebViewSubclass: installed on child HWND 0x%s for %s",
                        pfc::format_hex((size_t)child).c_str(), GetWindowId().c_str());
     } else {
-        console::printf("[PopupWindow] InstallWebViewSubclass: FAILED for %s",
+        console_log::printf("[PopupWindow] InstallWebViewSubclass: FAILED for %s",
                        GetWindowId().c_str());
         webViewChildHwnd_ = nullptr;
         webViewSubclassId_ = 0;
@@ -1820,7 +1820,7 @@ void PopupWindow::InstallWebViewSubclass() {
 void PopupWindow::RemoveWebViewSubclass() {
     if (webViewChildHwnd_ && webViewSubclassId_ && IsWindow(webViewChildHwnd_)) {
         RemoveWindowSubclass(webViewChildHwnd_, WebViewSubclassProc, webViewSubclassId_);
-        console::printf("[PopupWindow] RemoveWebViewSubclass: removed from 0x%s for %s",
+        console_log::printf("[PopupWindow] RemoveWebViewSubclass: removed from 0x%s for %s",
                        pfc::format_hex((size_t)webViewChildHwnd_).c_str(), GetWindowId().c_str());
     }
     webViewChildHwnd_ = nullptr;
@@ -1830,7 +1830,7 @@ void PopupWindow::RemoveWebViewSubclass() {
 void PopupWindow::OnDestroy() {
     WindowManager::GetInstance().UnregisterActivationTarget(hwnd_);
     pendingActivationUndoId_ = 0;
-    console::printf("[PopupWindow] OnDestroy: %s", GetWindowId().c_str());
+    console_log::printf("[PopupWindow] OnDestroy: %s", GetWindowId().c_str());
 
     // 子窗口：WebView 还没交出时拦下 window.open；DestroyWindow 不经 OnClose 时也恢复归属窗口
     AbandonPendingNewWindow();
@@ -1991,7 +1991,7 @@ void PopupWindow::CancelClose() {
     KillTimer(hwnd_, CLOSE_TIMER_ID);
     pendingClose_ = false;
     
-    console::printf("[PopupWindow] Close cancelled: %s", GetWindowId().c_str());
+    console_log::printf("[PopupWindow] Close cancelled: %s", GetWindowId().c_str());
 }
 
 void PopupWindow::ConfirmClose() {
@@ -2000,7 +2000,7 @@ void PopupWindow::ConfirmClose() {
     KillTimer(hwnd_, CLOSE_TIMER_ID);
     pendingClose_ = false;
     
-    console::printf("[PopupWindow] Close confirmed: %s", GetWindowId().c_str());
+    console_log::printf("[PopupWindow] Close confirmed: %s", GetWindowId().c_str());
     DestroyWindow(hwnd_);
 }
 
@@ -2017,7 +2017,7 @@ void PopupWindow::SetFrameless(bool frameless) {
     createParams_.frame = !frameless;
     ApplyResolvedChrome(true);
     
-    console::printf("[PopupWindow] SetFrameless(%s): %s",
+    console_log::printf("[PopupWindow] SetFrameless(%s): %s",
                    frameless ? "true" : "false", GetWindowId().c_str());
 }
 
@@ -2026,7 +2026,7 @@ void PopupWindow::SetClickThrough(bool enabled) {
     clickThrough_ = enabled;
     if (enabled) overlayIntent_ = true;
     
-    console::printf("[PopupWindow] SetClickThrough(%s): %s",
+    console_log::printf("[PopupWindow] SetClickThrough(%s): %s",
                    enabled ? "true" : "false", GetWindowId().c_str());
     
     if (hwnd_ && IsWindow(hwnd_)) {
@@ -2087,13 +2087,13 @@ void PopupWindow::SetClickThroughExcludeRegions(const std::vector<RECT>& regions
     std::ostringstream line;
     line << "[PopupWindow] SetClickThroughExcludeRegions: " << GetWindowId()
          << ", count=" << clickThroughExcludeRegions_.size();
-    console::print(line.str().c_str());
+    console_log::print(line.str().c_str());
     UpdateClickThroughEffective();
 }
 
 void PopupWindow::ClearClickThroughExcludeRegions() {
     clickThroughExcludeRegions_.clear();
-    console::printf("[PopupWindow] ClearClickThroughExcludeRegions: %s", GetWindowId().c_str());
+    console_log::printf("[PopupWindow] ClearClickThroughExcludeRegions: %s", GetWindowId().c_str());
     UpdateClickThroughEffective();
 }
 
@@ -2251,7 +2251,7 @@ static bool HasDevServerUrl() {
 // ============================================
 
 void PopupWindow::OnWebViewReady() {
-    console::printf("[PopupWindow] OnWebViewReady: %s", GetWindowId().c_str());
+    console_log::printf("[PopupWindow] OnWebViewReady: %s", GetWindowId().c_str());
 
     if (createParams_.childContent) {
         HandOffChildWebView();
@@ -2336,7 +2336,7 @@ void PopupWindow::OnNavigationCompleted(bool success) {
             ArmStartupFallbackTimer();
         }
     } else {
-        console::printf("[PopupWindow] Navigation failed, fallback reveal: %s",
+        console_log::printf("[PopupWindow] Navigation failed, fallback reveal: %s",
                        GetWindowId().c_str());
         TryCommitStartupReveal();
     }
@@ -2350,7 +2350,7 @@ void PopupWindow::OnWindowReadySignal(const std::string& source) {
         source == "auto-ready-state" ||
         source == "auto-ready-state-interactive";
     if (ignoreEarlyAutomaticSignal) {
-        console::printf("[PopupWindow] Ignoring automatic windowReady during startup reveal, source=%s: %s",
+        console_log::printf("[PopupWindow] Ignoring automatic windowReady during startup reveal, source=%s: %s",
                        source.c_str(),
                        GetWindowId().c_str());
         return;
@@ -2376,7 +2376,7 @@ void PopupWindow::MaybeCommitStartupRevealAfterChromeReady(const char* reason) {
         return;
     }
 
-    console::printf("[PopupWindow] Chrome prepared during startup reveal, reason=%s, activeEffect=%s, inactiveEffect=%s, transparent=%s, startupReadySignaled=%s: %s",
+    console_log::printf("[PopupWindow] Chrome prepared during startup reveal, reason=%s, activeEffect=%s, inactiveEffect=%s, transparent=%s, startupReadySignaled=%s: %s",
                    reason,
                    resolvedChromeState_.effectiveActiveEffect.c_str(),
                    resolvedChromeState_.effectiveInactiveEffect.c_str(),
@@ -2481,7 +2481,7 @@ bool PopupWindow::EnsureAuthoritativeNativeChrome(const char* reason) {
         return false;
     }
 
-    console::printf("[PopupWindow] Authoritative native chrome reapply, reason=%s, activeEffect=%s, inactiveEffect=%s, transparent=%s: %s",
+    console_log::printf("[PopupWindow] Authoritative native chrome reapply, reason=%s, activeEffect=%s, inactiveEffect=%s, transparent=%s: %s",
                    reason,
                    resolvedChromeState_.effectiveActiveEffect.c_str(),
                    resolvedChromeState_.effectiveInactiveEffect.c_str(),
@@ -2589,7 +2589,7 @@ void PopupWindow::TryCommitStartupReveal() {
     bool postShowSurfaceSynchronized = false;
     bool postShowNativeChromeReapplied = false;
     if (canRefreshSurface && !isMinimized_) {
-        console::printf("[PopupWindow] Synchronizing WebView surface after startup reveal (%s, showCmd=%d): %s",
+        console_log::printf("[PopupWindow] Synchronizing WebView surface after startup reveal (%s, showCmd=%d): %s",
                        startupReadySignaled_ ? "ready" : "fallback",
                        showCmd,
                        GetWindowId().c_str());
@@ -2604,7 +2604,7 @@ void PopupWindow::TryCommitStartupReveal() {
 
     needsAuthoritativeChromeReapply_ = false;
 
-    console::printf("[PopupWindow] Startup reveal committed (%s, showCmd=%d, postShowSurfaceSynchronized=%s, postShowNativeChromeReapplied=%s): %s",
+    console_log::printf("[PopupWindow] Startup reveal committed (%s, showCmd=%d, postShowSurfaceSynchronized=%s, postShowNativeChromeReapplied=%s): %s",
                    startupReadySignaled_ ? "ready" : "fallback",
                    showCmd,
                    postShowSurfaceSynchronized ? "true" : "false",
@@ -3197,7 +3197,7 @@ bool PopupWindow::NavigateToPage(bool viaDevServer) {
     if (trust && webView_) {
         webView_->AddTrustedOrigin(url);
     }
-    console::printf("[PopupWindow] Navigating to: %s",
+    console_log::printf("[PopupWindow] Navigating to: %s",
                    pfc::stringcvt::string_utf8_from_wide(url.c_str()).get_ptr());
     if (!Navigate(url)) return false;
     frontendOrigin_ = std::move(origin);

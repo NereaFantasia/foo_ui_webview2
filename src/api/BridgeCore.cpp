@@ -35,10 +35,10 @@ static std::string PathSuffix(const std::string& pathArgument) {
 
 static void ReportApiDuration(const std::string& method, const std::string& pathArgument, int duration) {
     if (duration >= kWarnThresholdMs) {
-        console::printf("[Perf] !!! SLOW API: %s took %d ms (threshold: %d ms)%s",
+        console_log::printf("[Perf] !!! SLOW API: %s took %d ms (threshold: %d ms)%s",
                         method.c_str(), duration, kWarnThresholdMs, PathSuffix(pathArgument).c_str());
     } else if (duration >= kInfoThresholdMs) {
-        console::printf("[Perf] <<< END: %s took %d ms%s", method.c_str(), duration,
+        console_log::printf("[Perf] <<< END: %s took %d ms%s", method.c_str(), duration,
                         PathSuffix(pathArgument).c_str());
     }
 }
@@ -58,7 +58,7 @@ public:
 
         // 超过阻塞阈值时严重警告
         if (duration >= kBlockThresholdMs) {
-            console::printf("[Perf] *** BLOCKING API: %s BLOCKED UI for %d ms! Consider async operation.%s",
+            console_log::printf("[Perf] *** BLOCKING API: %s BLOCKED UI for %d ms! Consider async operation.%s",
                             method_.c_str(), duration, PathSuffix(pathArgument_).c_str());
         }
     }
@@ -176,7 +176,7 @@ void BridgeCore::RegisterApiDeferred(const std::string& method, DeferredApiHandl
     }
     std::lock_guard lock(mutex_);
     if (handlers_.contains(method)) {
-        console::printf("[Bridge] RegisterApiDeferred: '%s' is already a synchronous API; "
+        console_log::printf("[Bridge] RegisterApiDeferred: '%s' is already a synchronous API; "
                         "dispatch keeps using the synchronous handler", method.c_str());
     }
     deferredHandlers_[method] = std::move(wrapped);
@@ -318,7 +318,7 @@ void BridgeCore::HandleMessage(const std::wstring& message, WebViewHost* respons
                 deferredHandler = deferredIt->second;
                 methodFound = true;
             } else {
-                console::printf("[Bridge] Method not found: %s", method.c_str());
+                console_log::printf("[Bridge] Method not found: %s", method.c_str());
             }
         }
 
@@ -350,7 +350,7 @@ void BridgeCore::HandleMessage(const std::wstring& message, WebViewHost* respons
 
     } catch (const json::exception& e) {
         // JSON parse error
-        console::printf("Bridge: JSON parse error: %s", e.what());
+        console_log::printf("Bridge: JSON parse error: %s", e.what());
     }
 }
 
@@ -378,13 +378,13 @@ void BridgeCore::DispatchApiCall(const std::string& id, const std::string& metho
             SendResponse(id, std::move(result), responseTarget);
         }
     } catch (const std::exception& e) {
-        console::printf("[Bridge] Handler error: %s", e.what());
+        console_log::printf("[Bridge] Handler error: %s", e.what());
         if (!id.empty()) {
             SendError(id, -1, e.what(), responseTarget,
                       ApiErrorCode::INTERNAL_ERROR, method);
         }
     } catch (...) {
-        console::printf("[Bridge] Handler error: unknown exception");
+        console_log::printf("[Bridge] Handler error: unknown exception");
         if (!id.empty()) {
             SendError(id, -1, "Unknown internal error", responseTarget,
                       ApiErrorCode::INTERNAL_ERROR, method);
@@ -412,10 +412,10 @@ void BridgeCore::DispatchDeferredApiCall(const std::string& method,
         const window_behavior_trace::InvokeScope traceScope(method, params);
         handler(params, responder);
     } catch (const std::exception& e) {
-        console::printf("[Bridge] Handler error: %s", e.what());
+        console_log::printf("[Bridge] Handler error: %s", e.what());
         responder.SendError(e.what(), ApiErrorCode::INTERNAL_ERROR, method);
     } catch (...) {
-        console::printf("[Bridge] Handler error: unknown exception");
+        console_log::printf("[Bridge] Handler error: unknown exception");
         responder.SendError("Unknown internal error", ApiErrorCode::INTERNAL_ERROR, method);
     }
 }
@@ -450,7 +450,7 @@ void BridgeCore::SendResponse(const std::string& id, json result, WebViewHost* t
         // WebView 崩溃重建（browserProcessExited）会在请求与响应之间销毁旧 host，
         // 悬垂指针解引用曾致 AV（failure_00000195）。目标页面已死，响应丢弃即可。
         if (!WebViewContext::GetInstance().IsLiveHost(target)) {
-            console::printf("[Bridge] SendResponse dropped: target WebViewHost no longer live (id=%s)", id.c_str());
+            console_log::printf("[Bridge] SendResponse dropped: target WebViewHost no longer live (id=%s)", id.c_str());
             return;
         }
         std::string jsonStr = response.dump();
@@ -508,7 +508,7 @@ void BridgeCore::SendResponseRaw(const std::string& id, const std::string& resul
         // 与 SendResponse 同一守卫：deferred 路径的 target 在请求与响应之间可能随
         // WebView 崩溃重建被销毁，IsLiveHost 只做指针相等判定不解引用（悬垂必判负）。
         if (!WebViewContext::GetInstance().IsLiveHost(target)) {
-            console::printf("[Bridge] SendResponseRaw dropped: target WebViewHost no longer live (id=%s)", id.c_str());
+            console_log::printf("[Bridge] SendResponseRaw dropped: target WebViewHost no longer live (id=%s)", id.c_str());
             return;
         }
         std::wstring wideStr = Utf8ToWide(envelope);
@@ -545,7 +545,7 @@ void BridgeCore::SendError(const std::string& id, int /*numericCode*/, const std
     if (target) {
         // 与 SendResponse 同一守卫：目标 host 已随 WebView 重建销毁时丢弃错误响应。
         if (!WebViewContext::GetInstance().IsLiveHost(target)) {
-            console::printf("[Bridge] SendError dropped: target WebViewHost no longer live (id=%s)", id.c_str());
+            console_log::printf("[Bridge] SendError dropped: target WebViewHost no longer live (id=%s)", id.c_str());
             return;
         }
         std::string jsonStr = response.dump();
@@ -590,7 +590,7 @@ bool DeferredResponder::PassGate(State& state) {
 
     bool expected = false;
     if (!state.responded.compare_exchange_strong(expected, true)) {
-        console::printf("[Bridge] Deferred response dropped: already responded (id=%s)",
+        console_log::printf("[Bridge] Deferred response dropped: already responded (id=%s)",
                         state.id.c_str());
         return false;
     }
@@ -606,7 +606,7 @@ bool DeferredResponder::PassGate(State& state) {
     // 目标页面已随 WebView 崩溃重建被销毁（failure_00000195 修复模式）：丢弃即可。
     // 这一步先于 bridge / target 解引用，SendResponse* 内部的同名守卫是第二道。
     if (state.target && !WebViewContext::GetInstance().IsLiveHost(state.target)) {
-        console::printf("[Bridge] Deferred response dropped: target WebViewHost no longer live (id=%s)",
+        console_log::printf("[Bridge] Deferred response dropped: target WebViewHost no longer live (id=%s)",
                         state.id.c_str());
         return false;
     }
@@ -634,10 +634,10 @@ void DeferredResponder::PostGated(std::function<void(const State&)> dispatch) co
             // 送达段自身能抛的是 dump 遇非法 UTF-8（type_error.316）与 bad_alloc 一类。
             // 此时闸门已消耗，不补发第二包（重复响应是同等坏的语义），页面侧落到超时
             // 兜底；异常若逸出到主线程回调派发器则是整体崩溃，更坏。
-            console::printf("[Bridge] Deferred response send failed (id=%s): %s",
+            console_log::printf("[Bridge] Deferred response send failed (id=%s): %s",
                             state->id.c_str(), e.what());
         } catch (...) {
-            console::printf("[Bridge] Deferred response send failed (id=%s): unknown exception",
+            console_log::printf("[Bridge] Deferred response send failed (id=%s): unknown exception",
                             state->id.c_str());
         }
     });

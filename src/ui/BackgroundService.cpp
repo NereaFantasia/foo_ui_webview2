@@ -43,18 +43,18 @@ static void DoInitialize() {
     
     // Check if background mode is enabled
     if (!IsBackgroundModeEnabled()) {
-        console::print("[WebView2 UI] Background mode disabled in settings");
+        console_log::print("[WebView2 UI] Background mode disabled in settings");
         return;
     }
     
     // Check if WebView2 UI is already the active interface
     // If so, we don't need the background service
     if (IsWebViewUIActive()) {
-        console::print("[WebView2 UI] WebView2 UI is active interface, background service not needed");
+        console_log::print("[WebView2 UI] WebView2 UI is active interface, background service not needed");
         return;
     }
     
-    console::print("[WebView2 UI] Initializing background service...");
+    console_log::print("[WebView2 UI] Initializing background service...");
     
     try {
         // 启动可见性决策：偏好与持久化状态双条件合取
@@ -75,26 +75,26 @@ static void DoInitialize() {
         g_backgroundHwnd = g_backgroundWindow->Create(nullptr);
 
         if (!g_backgroundHwnd) {
-            console::print("[WebView2 UI] ERROR: Failed to create background window");
+            console_log::print("[WebView2 UI] ERROR: Failed to create background window");
             g_backgroundWindow.reset();
             return;
         }
 
-        console::printf("[WebView2 UI] Background window created (startWithFoobar=%s, lastVisible=%s, showOnStartup=%s)",
+        console_log::printf("[WebView2 UI] Background window created (startWithFoobar=%s, lastVisible=%s, showOnStartup=%s)",
             startWithFoobar ? "true" : "false",
             lastVisible ? "true" : "false",
             showOnStartup ? "true" : "false");
 
         g_initialized = true;
-        console::print("[WebView2 UI] Background service initialized successfully");
-        console::print("[WebView2 UI] APIs are available via JavaScript bridge");
+        console_log::print("[WebView2 UI] Background service initialized successfully");
+        console_log::print("[WebView2 UI] APIs are available via JavaScript bridge");
         
     } catch (const std::exception& e) {
-        console::printf("[WebView2 UI] ERROR: Background service init failed: %s", e.what());
+        console_log::printf("[WebView2 UI] ERROR: Background service init failed: %s", e.what());
         g_backgroundWindow.reset();
         g_backgroundHwnd = nullptr;
     } catch (...) {
-        console::print("[WebView2 UI] ERROR: Unknown exception during background service init");
+        console_log::print("[WebView2 UI] ERROR: Unknown exception during background service init");
         g_backgroundWindow.reset();
         g_backgroundHwnd = nullptr;
     }
@@ -114,7 +114,7 @@ void Shutdown() {
         return;
     }
     
-    console::print("[WebView2 UI] Shutting down background service...");
+    console_log::print("[WebView2 UI] Shutting down background service...");
     
     // 前置通知（允许失败，不阻断关键清理）。与本插件另一个 initquit 的 on_quit 谁先跑都只发一次。
     app_quit::AnnounceBeforeQuit();
@@ -122,9 +122,9 @@ void Shutdown() {
     try {
         ShutdownAudioVisualizationRuntime();
     } catch (const std::exception& e) {
-        console::printf("[WebView2 UI] WARNING: Audio visualization shutdown failed: %s", e.what());
+        console_log::printf("[WebView2 UI] WARNING: Audio visualization shutdown failed: %s", e.what());
     } catch (...) {
-        console::print("[WebView2 UI] WARNING: Unknown exception during audio visualization shutdown");
+        console_log::print("[WebView2 UI] WARNING: Unknown exception during audio visualization shutdown");
     }
     
     // 关键清理（窗口销毁 + 状态复位，必须执行）。与 WebViewUI::shutdown 同一
@@ -133,17 +133,17 @@ void Shutdown() {
     try {
         MenuOverlayHost::GetInstance().Shutdown();
     } catch (const std::exception& e) {
-        console::printf("[WebView2 UI] WARNING: MenuOverlayHost shutdown failed: %s", e.what());
+        console_log::printf("[WebView2 UI] WARNING: MenuOverlayHost shutdown failed: %s", e.what());
     } catch (...) {
-        console::print("[WebView2 UI] WARNING: Unknown exception during MenuOverlayHost shutdown");
+        console_log::print("[WebView2 UI] WARNING: Unknown exception during MenuOverlayHost shutdown");
     }
 
     try {
         WindowManager::GetInstance().Shutdown();
     } catch (const std::exception& e) {
-        console::printf("[WebView2 UI] WARNING: WindowManager shutdown failed: %s", e.what());
+        console_log::printf("[WebView2 UI] WARNING: WindowManager shutdown failed: %s", e.what());
     } catch (...) {
-        console::print("[WebView2 UI] WARNING: Unknown exception during WindowManager shutdown");
+        console_log::print("[WebView2 UI] WARNING: Unknown exception during WindowManager shutdown");
     }
 
     try {
@@ -152,17 +152,17 @@ void Shutdown() {
             g_backgroundWindow.reset();
         }
     } catch (const std::exception& e) {
-        console::printf("[WebView2 UI] ERROR: Background window destroy failed: %s", e.what());
+        console_log::printf("[WebView2 UI] ERROR: Background window destroy failed: %s", e.what());
         g_backgroundWindow.reset();
     } catch (...) {
-        console::print("[WebView2 UI] ERROR: Unknown exception during background window destroy");
+        console_log::print("[WebView2 UI] ERROR: Unknown exception during background window destroy");
         g_backgroundWindow.reset();
     }
     
     g_backgroundHwnd = nullptr;
     g_initialized = false;
     
-    console::print("[WebView2 UI] Background service shutdown complete");
+    console_log::print("[WebView2 UI] Background service shutdown complete");
 }
 
 MainWindow* GetBackgroundWindow() {
@@ -182,7 +182,7 @@ void ShowWindow() {
         WindowManager::GetInstance().RequestForeground(g_backgroundHwnd, "background.show");
         // 持久化状态：下次启动时恢复“可见”
         window_config::SetBackgroundWindowVisible(true);
-        console::print("[WebView2 UI] Background window shown");
+        console_log::print("[WebView2 UI] Background window shown");
     }
 }
 
@@ -192,7 +192,7 @@ void HideWindow() {
         g_backgroundWindow->HideWindowNatively("background-hide");
         // 持久化状态：下次启动时保持“隐藏”
         window_config::SetBackgroundWindowVisible(false);
-        console::print("[WebView2 UI] Background window hidden");
+        console_log::print("[WebView2 UI] Background window hidden");
     }
 }
 

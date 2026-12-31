@@ -189,6 +189,9 @@
     <ClCompile Include="src\domain\library\LibraryTreeIndex.cpp">
       <Filter>src\domain\library</Filter>
     </ClCompile>
+    <ClCompile Include="src\utils\ConsoleLog.cpp">
+      <Filter>src\utils</Filter>
+    </ClCompile>
     <ClCompile Include="src\utils\Encoding.cpp">
       <Filter>src\utils</Filter>
     </ClCompile>
@@ -589,6 +592,9 @@
     </ClInclude>
     <ClInclude Include="src\api\MetadataText.h">
       <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\utils\ConsoleLog.h">
+      <Filter>src\utils</Filter>
     </ClInclude>
     <ClInclude Include="src\utils\StringUtils.h">
       <Filter>src\utils</Filter>

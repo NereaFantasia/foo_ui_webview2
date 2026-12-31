@@ -413,10 +413,10 @@ static std::optional<api::Failure> ClassifyTagValue(
   case metadata_tags::Action::Remove:
     tagsToRemove.push_back(upperKey);
     appliedTags[upperKey] = nullptr;
-    console::printf("metadata.write: Will remove [%s]", upperKey.c_str());
+    console_log::printf("metadata.write: Will remove [%s]", upperKey.c_str());
     break;
   case metadata_tags::Action::Set:
-    console::printf("metadata.write: Will set [%s] (%u values)", upperKey.c_str(),
+    console_log::printf("metadata.write: Will set [%s] (%u values)", upperKey.c_str(),
                     static_cast<unsigned>(parsed.values.size()));
     tagsToSet[upperKey] = std::move(parsed.values);
     appliedTags[upperKey] = std::move(parsed.appliedValue);
@@ -585,7 +585,7 @@ static std::optional<api::Failure> CheckWavInfoSafe(const metadb_handle_ptr &han
   if (!field) {
     return std::nullopt;
   }
-  console::printf("metadata: refused WAV tag write, non-ASCII text in %s (%s)",
+  console_log::printf("metadata: refused WAV tag write, non-ASCII text in %s (%s)",
                   field->c_str(), path.c_str());
   return api::tag_guard::Refusal(path, *field);
 }
@@ -609,7 +609,7 @@ public:
     const char* status = (code == 0) ? "success" :
                          (code == 1) ? "aborted" : "error";
 
-    console::printf("metadata.%s: completion code=%u (%s) path=%s subsong=%d",
+    console_log::printf("metadata.%s: completion code=%u (%s) path=%s subsong=%d",
                     m_operation.c_str(), code, status,
                     m_path.c_str(), m_subsong);
 
@@ -649,25 +649,25 @@ static std::variant<md::WriteResult, api::Failure> WriteTagsCore(const md::Write
     pfc::string8 canonicalPath;
     filesystem::g_get_canonical_path(parsed.cleanPath.c_str(), canonicalPath);
     
-    console::printf("metadata.write: path=%s, cleanPath=%s, subsong=%d",
+    console_log::printf("metadata.write: path=%s, cleanPath=%s, subsong=%d",
                     path.c_str(), parsed.cleanPath.c_str(), parsed.subsongIndex);
-    console::printf("metadata.write: Canonical path = %s", canonicalPath.c_str());
+    console_log::printf("metadata.write: Canonical path = %s", canonicalPath.c_str());
 
     metadb_handle_ptr handle;
     
     // Use parsed.subsongIndex instead of hardcoded 0
     auto mdb = metadb::get();
     handle = mdb->handle_create(canonicalPath.c_str(), parsed.subsongIndex);
-    console::printf("metadata.write: Created handle via handle_create (subsong=%d)",
+    console_log::printf("metadata.write: Created handle via handle_create (subsong=%d)",
                     parsed.subsongIndex);
 
     if (!handle.is_valid()) {
-      console::printf("metadata.write: Failed to get handle for %s", canonicalPath.c_str());
+      console_log::printf("metadata.write: Failed to get handle for %s", canonicalPath.c_str());
       return api::Fail("Failed to open file", ApiErrorCode::OPERATION_FAILED,
                        {{"path", path}, {"canonicalPath", canonicalPath.c_str()}});
     }
     
-    console::printf("metadata.write: Got valid handle, path = %s, subsong_index = %u",
+    console_log::printf("metadata.write: Got valid handle, path = %s, subsong_index = %u",
                     handle->get_path(), handle->get_subsong_index());
 
     // Prepare tag updates
@@ -704,7 +704,7 @@ static std::variant<md::WriteResult, api::Failure> WriteTagsCore(const md::Write
     metadb_handle_list handles;
     handles.add_item(handle);
 
-    console::printf("metadata.write: Calling update_info_async (%u set, %u remove)",
+    console_log::printf("metadata.write: Calling update_info_async (%u set, %u remove)",
                     (unsigned)tagsToSet.size(), (unsigned)tagsToRemove.size());
 
     // Async completion with event notification
@@ -723,7 +723,7 @@ static std::variant<md::WriteResult, api::Failure> WriteTagsCore(const md::Write
                               metadb_io_v2::op_flag_silent,
                           notify);
 
-    console::printf("metadata.write: update_info_async dispatched");
+    console_log::printf("metadata.write: update_info_async dispatched");
 
     md::WriteResult result;
     result.path = path;
@@ -736,10 +736,10 @@ static std::variant<md::WriteResult, api::Failure> WriteTagsCore(const md::Write
     result.note = "Write dispatched. Listen for metadata:writeComplete event for final result.";
     return result;
   } catch (const std::exception &e) {
-    console::printf("metadata.write: Exception: %s", e.what());
+    console_log::printf("metadata.write: Exception: %s", e.what());
     return api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED);
   } catch (...) {
-    console::printf("metadata.write: Unknown exception");
+    console_log::printf("metadata.write: Unknown exception");
     return api::Fail("Unknown error", ApiErrorCode::OPERATION_FAILED);
   }
 }
@@ -1025,7 +1025,7 @@ api::Result<R> RemoveTags(const std::string &path, const std::vector<std::string
     pfc::string8 canonicalPath;
     filesystem::g_get_canonical_path(parsed.cleanPath.c_str(), canonicalPath);
 
-    console::printf("metadata.removeTag: path=%s, cleanPath=%s, subsong=%d",
+    console_log::printf("metadata.removeTag: path=%s, cleanPath=%s, subsong=%d",
                     path.c_str(), parsed.cleanPath.c_str(), parsed.subsongIndex);
 
     auto mdb = metadb::get();
@@ -1079,7 +1079,7 @@ api::Result<R> RemoveTags(const std::string &path, const std::vector<std::string
                               metadb_io_v2::op_flag_silent,
                           notify);
 
-    console::printf("metadata.removeTag: update_info_async dispatched");
+    console_log::printf("metadata.removeTag: update_info_async dispatched");
 
     result.dispatched = true;
     result.subsong = parsed.subsongIndex;
@@ -1851,10 +1851,10 @@ api::Result<md::ProbeBatchAsyncResult> MetadataProbeBatchAsync(
           }
         } catch (const std::exception &e) {
           // 探测循环失败：仍要发 probeComplete，否则页面永远等不到收尾。
-          console::printf("metadata.probeBatchAsync: worker failed (%s) op=%s",
+          console_log::printf("metadata.probeBatchAsync: worker failed (%s) op=%s",
                           e.what(), operationId.c_str());
         } catch (...) {
-          console::printf("metadata.probeBatchAsync: worker failed (unknown) op=%s",
+          console_log::printf("metadata.probeBatchAsync: worker failed (unknown) op=%s",
                           operationId.c_str());
         }
 
@@ -1876,7 +1876,7 @@ api::Result<md::ProbeBatchAsyncResult> MetadataProbeBatchAsync(
         // console::printf 没有 noexcept，写日志失败就把宿主
         // 拖去 terminate 是本末倒置。
         try {
-          console::printf("metadata.probeBatchAsync: outer guard, no probeComplete "
+          console_log::printf("metadata.probeBatchAsync: outer guard, no probeComplete "
                           "emitted for op=%s", operationId.c_str());
         } catch (...) {
         }
@@ -1941,7 +1941,7 @@ public:
     try {
       const size_t cancelledCount = GetProbeRegistry().CancelAll();
       if (cancelledCount > 0) {
-        console::printf("metadata.probeBatchAsync: cancelled %u in-flight "
+        console_log::printf("metadata.probeBatchAsync: cancelled %u in-flight "
                         "probe(s) on quit",
                         static_cast<unsigned>(cancelledCount));
       }
@@ -1983,7 +1983,7 @@ void CancelAllProbesForWindow(const std::string& windowId) {
   try {
     const size_t cancelledCount = GetProbeRegistry().CancelAllForWindow(windowId);
     if (cancelledCount > 0) {
-      console::printf("metadata.probeBatchAsync: cancelled %u in-flight probe(s) "
+      console_log::printf("metadata.probeBatchAsync: cancelled %u in-flight probe(s) "
                       "for a closing window",
                       static_cast<unsigned>(cancelledCount));
     }

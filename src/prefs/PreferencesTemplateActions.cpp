@@ -94,7 +94,7 @@ void WebViewPreferencesInstance::OnCreateTemplate(HWND hwnd) {
         draft().SetString(overview::Template, name);
         RefreshTemplateList(hwnd);
         UpdateState();
-        console::printf("[WebView2 UI] Created template: %s", name.c_str());
+        console_log::printf("[WebView2 UI] Created template: %s", name.c_str());
         return;
     }
     
@@ -179,7 +179,7 @@ void WebViewPreferencesInstance::OnRenameTemplate(HWND hwnd) {
     if (draft().GetString(overview::Template) == oldName) draft().SetString(overview::Template, newName);
     RefreshTemplateList(hwnd);
     UpdateState();
-    console::printf("[WebView2 UI] Renamed template: %s -> %s", oldName.c_str(), newName.c_str());
+    console_log::printf("[WebView2 UI] Renamed template: %s -> %s", oldName.c_str(), newName.c_str());
 }
 
 void WebViewPreferencesInstance::OnDeleteTemplate(HWND hwnd) {
@@ -241,7 +241,7 @@ void WebViewPreferencesInstance::OnDeleteTemplate(HWND hwnd) {
         }
         RefreshTemplateList(hwnd);
         UpdateState();
-        console::printf("[WebView2 UI] Deleted template: %s", templateName.c_str());
+        console_log::printf("[WebView2 UI] Deleted template: %s", templateName.c_str());
         return;
     }
     
@@ -298,7 +298,7 @@ void WebViewPreferencesInstance::OnOpenAdvancedPreferences() {
     try {
         static_api_ptr_t<ui_control>()->show_preferences(preferences_page::guid_advanced);
     } catch (...) {
-        console::printf("[WebView2 UI] Failed to open Advanced Preferences");
+        console_log::printf("[WebView2 UI] Failed to open Advanced Preferences");
     }
 }
 

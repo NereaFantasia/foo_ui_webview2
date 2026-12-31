@@ -269,7 +269,7 @@ void PreferencesPageBase::apply() {
     initial_ = ReadSnapshotFromConfig();
     draft_ = initial_;
     UpdateState();
-    console::printf("[WebView2 UI] Preferences applied (%u field(s))", static_cast<unsigned>(edited.size()));
+    console_log::printf("[WebView2 UI] Preferences applied (%u field(s))", static_cast<unsigned>(edited.size()));
 
     // 5. 运行时刷新交给派生页；导航是异步的，配置已保存与导航完成是两回事。
     AfterApply(edited);
@@ -536,7 +536,7 @@ void PreferencesPageBase::LogLayoutMetrics(int clientWidth, int clientHeight, bo
                             contentHeight_, frame.left, frame.top + scrollY_, frame.right, placed};
     if (current == lastLayoutLog_) return;
     lastLayoutLog_ = current;
-    console::printf("[WebView2 UI] Preferences layout: dpi=%d base=%dx%d client=%dx%d content=%d "
+    console_log::printf("[WebView2 UI] Preferences layout: dpi=%d base=%dx%d client=%dx%d content=%d "
                     "firstFrame=%d,%d-%d placed=%d",
         current.dpi, current.baseUnitX, current.baseUnitY, current.clientWidth, current.clientHeight,
         current.contentHeight, current.frameLeft, current.frameTop, current.frameRight, current.placed ? 1 : 0);

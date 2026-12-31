@@ -46,12 +46,12 @@ namespace window_config {
         maximized = cfg_window_maximized.get();
         
         // 调试日志
-        console::printf("[WindowConfig] GetWindowPosition: x=%d, y=%d, w=%d, h=%d, max=%d",
+        console_log::printf("[WindowConfig] GetWindowPosition: x=%d, y=%d, w=%d, h=%d, max=%d",
             x, y, width, height, maximized ? 1 : 0);
     }
     
     void SetWindowPosition(int x, int y, int width, int height, bool maximized) {
-        console::printf("[WindowConfig] SetWindowPosition: x=%d, y=%d, w=%d, h=%d, max=%d",
+        console_log::printf("[WindowConfig] SetWindowPosition: x=%d, y=%d, w=%d, h=%d, max=%d",
             x, y, width, height, maximized ? 1 : 0);
         
         cfg_window_x.set(x);
@@ -63,7 +63,7 @@ namespace window_config {
     
     bool HasSavedPosition() {
         bool hasSaved = cfg_window_x.get() != INT_MIN;
-        console::printf("[WindowConfig] HasSavedPosition: %s (x=%d)",
+        console_log::printf("[WindowConfig] HasSavedPosition: %s (x=%d)",
             hasSaved ? "true" : "false", static_cast<int>(cfg_window_x.get()));
         return hasSaved;
     }
@@ -75,7 +75,7 @@ namespace window_config {
 
     void SetBackgroundWindowVisible(bool visible) {
         cfg_background_window_visible.set(visible);
-        console::printf("[WindowConfig] SetBackgroundWindowVisible: %s",
+        console_log::printf("[WindowConfig] SetBackgroundWindowVisible: %s",
             visible ? "true" : "false");
     }
 }

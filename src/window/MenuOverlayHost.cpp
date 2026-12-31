@@ -132,7 +132,7 @@ bool MenuOverlayHost::EnsureCreated() {
     if (!hwnd) {
         overlay_.reset();
         overlayHwnd_ = nullptr;
-        console::print("[MenuOverlayHost] EnsureCreated failed: Create returned null");
+        console_log::print("[MenuOverlayHost] EnsureCreated failed: Create returned null");
         return false;
     }
     overlayHwnd_ = hwnd;
@@ -143,7 +143,7 @@ bool MenuOverlayHost::EnsureCreated() {
     });
 
     ShowWindow(overlayHwnd_, SW_HIDE);
-    console::print("[MenuOverlayHost] overlay created and hidden (pooled)");
+    console_log::print("[MenuOverlayHost] overlay created and hidden (pooled)");
     return true;
 }
 
@@ -225,7 +225,7 @@ std::string MenuOverlayHost::Show(const json& items, int screenX, int screenY,
         valueSink_ = nullptr;
         ownerMode_ = false;
         caller_ = {};
-        console::print("[MenuOverlayHost] Show aborted: opaque token assignment failed");
+        console_log::print("[MenuOverlayHost] Show aborted: opaque token assignment failed");
         return std::string();
     }
 
@@ -343,7 +343,7 @@ std::string MenuOverlayHost::Show(const json& items, int screenX, int screenY,
         overlay_->GetBridge()->EmitEvent("menu:show", { {"menuId", currentMenuId_} });
     }
 
-    console::printf("[MenuOverlayHost] Show id=%s items=%d model=%s anchorClient=(%d,%d)",
+    console_log::printf("[MenuOverlayHost] Show id=%s items=%d model=%s anchorClient=(%d,%d)",
                     currentMenuId_.c_str(), (int)currentItems_.size(),
                     windowModel_ == MenuWindowModel::ContentSized ? "content" : "fullscreen",
                     anchorClientX_, anchorClientY_);
@@ -400,7 +400,7 @@ void MenuOverlayHost::Hide(const std::string& reason) {
             overlay_->GetBridge()->EmitEvent("menu:__hide", { {"menuId", currentMenuId_} });  // 内部事件（overlay 私有 bridge→渲染器）；:__ 前缀=codegen 不进公共 events.ts
         }
         ArmCloseTimer(currentCloseAnimationMs_);
-        console::printf("[MenuOverlayHost] Hide(animate) id=%s reason=%s ms=%d",
+        console_log::printf("[MenuOverlayHost] Hide(animate) id=%s reason=%s ms=%d",
                         currentMenuId_.c_str(), reason.c_str(), currentCloseAnimationMs_);
         return;
     }
@@ -494,7 +494,7 @@ void MenuOverlayHost::FinalizeHide(const std::string& reason) {
         payload.reason = reason;
         api::emit::ToCaller<api::menu::events::Dismiss>(caller.windowId, caller.hwnd, payload);
     }
-    console::printf("[MenuOverlayHost] FinalizeHide id=%s reason=%s owner=%d",
+    console_log::printf("[MenuOverlayHost] FinalizeHide id=%s reason=%s owner=%d",
                     closedId.c_str(), reason.c_str(), (int)wasOwnerMode);
 }
 
@@ -536,7 +536,7 @@ void MenuOverlayHost::OnSelect(const std::string& token) {
         payload.itemId = action->publicId;
         api::emit::ToCaller<api::menu::events::Select>(caller_.windowId, caller_.hwnd, payload);
     }
-    console::printf("[MenuOverlayHost] Select id=%s item=%s owner=%d",
+    console_log::printf("[MenuOverlayHost] Select id=%s item=%s owner=%d",
                     menuId.c_str(), action->publicId.c_str(), (int)ownerMode_);
     Hide("select");
 }
@@ -566,7 +566,7 @@ void MenuOverlayHost::OnValueChanged(const std::string& token, int value) {
         payload.value = value;
         api::emit::ToCaller<api::menu::events::ValueChanged>(caller_.windowId, caller_.hwnd, payload);
     }
-    console::printf("[MenuOverlayHost] ValueChanged item=%s value=%d owner=%d",
+    console_log::printf("[MenuOverlayHost] ValueChanged item=%s value=%d owner=%d",
                     publicId.c_str(), value, (int)ownerMode_);
 }
 
@@ -617,7 +617,7 @@ bool MenuOverlayHost::OnContentMeasured(const menu_overlay_geometry::MeasureRepo
     // and do not depend on SetWindowRgn to hide a DWM system backdrop: Windows
     // 11 composes DWMSBT_TRANSIENTWINDOW across the HWND rectangle.
     if (!ApplyRootContentWindow(*placement)) {
-        console::printf("[MenuOverlayHost] ContentMeasured root window failed id=%s",
+        console_log::printf("[MenuOverlayHost] ContentMeasured root window failed id=%s",
                         currentMenuId_.c_str());
         return false;
     }
@@ -635,7 +635,7 @@ bool MenuOverlayHost::OnContentMeasured(const menu_overlay_geometry::MeasureRepo
             {"geometry", BuildRootGeometryJson(*placement)}
         });  // overlay-private bridge event; not part of public SDK events
     }
-    console::printf("[MenuOverlayHost] ContentMeasured root id=%s win=(%d,%d) pos=(%d,%d) virtual=(%d,%d)",
+    console_log::printf("[MenuOverlayHost] ContentMeasured root id=%s win=(%d,%d) pos=(%d,%d) virtual=(%d,%d)",
                     currentMenuId_.c_str(), placement->rootSlotW, placement->rootVisibleH,
                     x, y + placement->rootTop, virtualW, virtualH);
     return true;

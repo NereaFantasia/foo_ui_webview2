@@ -20,9 +20,9 @@ void AnnounceBeforeQuit() noexcept {
         // Queued to each page's WebView; the host does not wait for handlers.
         api::emit::Broadcast<api::app::events::BeforeQuit>({});
     } catch (const std::exception& e) {
-        console::printf("[WebView2 UI] WARNING: beforeQuit broadcast failed: %s", e.what());
+        console_log::printf("[WebView2 UI] WARNING: beforeQuit broadcast failed: %s", e.what());
     } catch (...) {
-        console::print("[WebView2 UI] WARNING: Unknown exception during beforeQuit broadcast");
+        console_log::print("[WebView2 UI] WARNING: Unknown exception during beforeQuit broadcast");
     }
 }
 

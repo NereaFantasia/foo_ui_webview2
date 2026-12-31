@@ -98,7 +98,7 @@ namespace {
             std::ostringstream line;
             line << "[UiApi] showCustomMenu: x=" << p.x << ", y=" << p.y
                  << ", items=" << itemCount << ", has_callerHwnd=" << (caller.callerHwnd ? "true" : "false");
-            console::print(line.str().c_str());
+            console_log::print(line.str().c_str());
         }
 
         // 面板模式: 调用方 HWND 是面板 HWND（DOM 坐标相对于此窗口）
@@ -106,7 +106,7 @@ namespace {
         HWND panelHwnd = (caller.callerHwnd && IsWindow(caller.callerHwnd)) ? caller.callerHwnd : nullptr;
         HWND hwnd = panelHwnd ? panelHwnd : GetMainWindowHandle();
         if (!hwnd) {
-            console::print("[UiApi] showCustomMenu: NO HWND available!");
+            console_log::print("[UiApi] showCustomMenu: NO HWND available!");
             return api::Fail("Window not available", ApiErrorCode::OPERATION_FAILED);
         }
 
@@ -119,7 +119,7 @@ namespace {
             line << "[UiApi] showCustomMenu: panelHwnd=0x" << std::hex << reinterpret_cast<UINT_PTR>(panelHwnd)
                  << ", hwnd=0x" << reinterpret_cast<UINT_PTR>(hwnd)
                  << ", topLevel=0x" << reinterpret_cast<UINT_PTR>(topLevel);
-            console::print(line.str().c_str());
+            console_log::print(line.str().c_str());
         }
 
         // Clear previous menu items
@@ -152,7 +152,7 @@ namespace {
         const int w = static_cast<int>(p.w);
         const int h = static_cast<int>(p.h);
 
-        console::printf("[UiApi] showCustomMenu: screen pt=(%d,%d), menuItemCount=%d",
+        console_log::printf("[UiApi] showCustomMenu: screen pt=(%d,%d), menuItemCount=%d",
             (int)pt.x, (int)pt.y, GetMenuItemCount(hMenu));
 
         // TrackPopupMenu 要求窗口为前台窗口，否则可能静默失败

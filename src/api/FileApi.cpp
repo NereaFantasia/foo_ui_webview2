@@ -1501,7 +1501,7 @@ namespace {
         } catch (...) {
             if (!FileOpShuttingDown()) {
                 try {
-                    console::printf("file.*Async: outer guard, no opComplete emitted for op=%s",
+                    console_log::printf("file.*Async: outer guard, no opComplete emitted for op=%s",
                                     request.operationId.c_str());
                 } catch (...) {
                 }
@@ -1733,7 +1733,7 @@ namespace {
                 g_fileOpShuttingDown.store(true);
                 const size_t cancelledCount = GetFileOpRegistry().CancelAll();
                 if (cancelledCount > 0) {
-                    console::printf("file.*Async: cancelled %u in-flight file operation(s) on quit",
+                    console_log::printf("file.*Async: cancelled %u in-flight file operation(s) on quit",
                                     static_cast<unsigned>(cancelledCount));
                 }
             } catch (...) {
@@ -1769,7 +1769,7 @@ void CancelAllFileOpsForWindow(const std::string& windowId) {
     try {
         const size_t cancelledCount = GetFileOpRegistry().CancelAllForWindow(windowId);
         if (cancelledCount > 0) {
-            console::printf("file.*Async: cancelled %u in-flight file operation(s) for a "
+            console_log::printf("file.*Async: cancelled %u in-flight file operation(s) for a "
                             "closing window",
                             static_cast<unsigned>(cancelledCount));
         }

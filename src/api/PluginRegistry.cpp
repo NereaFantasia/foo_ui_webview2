@@ -94,7 +94,7 @@ bool PluginRegistry::RegisterPlugin(
 ) {
     // 检查是否为保留命名空间
     if (RESERVED_NAMESPACES.count(pluginNamespace)) {
-        console::printf("[PluginRegistry] Error: Namespace '%s' is reserved", pluginNamespace.c_str());
+        console_log::printf("[PluginRegistry] Error: Namespace '%s' is reserved", pluginNamespace.c_str());
         return false;
     }
     
@@ -102,7 +102,7 @@ bool PluginRegistry::RegisterPlugin(
     // unsigned char 转型：外部插件传入非 ASCII 字节时 isalnum(负值) 是 UB（Debug CRT 断言）
     for (char c : pluginNamespace) {
         if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') {
-            console::printf("[PluginRegistry] Error: Invalid namespace format '%s'", pluginNamespace.c_str());
+            console_log::printf("[PluginRegistry] Error: Invalid namespace format '%s'", pluginNamespace.c_str());
             return false;
         }
     }
@@ -111,7 +111,7 @@ bool PluginRegistry::RegisterPlugin(
     
     // 检查是否已注册
     if (plugins_.count(pluginNamespace)) {
-        console::printf("[PluginRegistry] Plugin '%s' already registered, updating...", pluginNamespace.c_str());
+        console_log::printf("[PluginRegistry] Plugin '%s' already registered, updating...", pluginNamespace.c_str());
         // 更新信息但保留已注册的 API
         auto& existing = plugins_[pluginNamespace];
         existing.name = name;
@@ -131,7 +131,7 @@ bool PluginRegistry::RegisterPlugin(
     
     plugins_[pluginNamespace] = info;
     
-    console::printf("[PluginRegistry] Plugin registered: %s (%s) v%s", 
+    console_log::printf("[PluginRegistry] Plugin registered: %s (%s) v%s", 
         name.c_str(), pluginNamespace.c_str(), version.c_str());
     
     // 发送插件注册事件
@@ -168,7 +168,7 @@ void PluginRegistry::UnregisterPlugin(const std::string& pluginNamespace) {
     
     plugins_.erase(it);
     
-    console::printf("[PluginRegistry] Plugin unregistered: %s", pluginNamespace.c_str());
+    console_log::printf("[PluginRegistry] Plugin unregistered: %s", pluginNamespace.c_str());
     
     // 发送插件注销事件
     api::emit::Broadcast<api::plugin::events::Unregistered>(ToDeclared(info));
@@ -208,7 +208,7 @@ bool PluginRegistry::RegisterExternalApi(
     // 检查插件是否已注册
     auto pluginIt = plugins_.find(pluginNamespace);
     if (pluginIt == plugins_.end()) {
-        console::printf("[PluginRegistry] Error: Plugin '%s' not registered", pluginNamespace.c_str());
+        console_log::printf("[PluginRegistry] Error: Plugin '%s' not registered", pluginNamespace.c_str());
         return false;
     }
     
@@ -217,13 +217,13 @@ bool PluginRegistry::RegisterExternalApi(
     
     // Prevent overriding built-in APIs
     if (BridgeCore::GetInstance().HasApi(fullName) && !externalHandlers_.count(fullName)) {
-        console::printf("[PluginRegistry] Error: '%s' conflicts with built-in API", fullName.c_str());
+        console_log::printf("[PluginRegistry] Error: '%s' conflicts with built-in API", fullName.c_str());
         return false;
     }
     
     // 检查是否已存在（外部插件覆盖自己的 API 是允许的）
     if (externalHandlers_.count(fullName)) {
-        console::printf("[PluginRegistry] Warning: API '%s' already exists, replacing...", fullName.c_str());
+        console_log::printf("[PluginRegistry] Warning: API '%s' already exists, replacing...", fullName.c_str());
     }
     
     // 存储处理器
@@ -263,7 +263,7 @@ bool PluginRegistry::RegisterExternalApi(
         throw std::runtime_error("External API not found: " + fullName);
     });
     
-    console::printf("[PluginRegistry] API registered: %s", fullName.c_str());
+    console_log::printf("[PluginRegistry] API registered: %s", fullName.c_str());
     
     // 发送 API 注册事件
     api::emit::Broadcast<api::api_::events::Registered>(ToDeclared(apiInfo));
@@ -305,7 +305,7 @@ void PluginRegistry::UnregisterExternalApi(
         apis.erase(std::remove(apis.begin(), apis.end(), fullName), apis.end());
     }
     
-    console::printf("[PluginRegistry] API unregistered: %s", fullName.c_str());
+    console_log::printf("[PluginRegistry] API unregistered: %s", fullName.c_str());
     
     // 发送 API 注销事件
     api::emit::Broadcast<api::api_::events::Unregistered>(ToDeclared(apiInfo));
@@ -525,7 +525,7 @@ namespace {
 
 void PluginRegistry::Initialize() {
     RegisterDiscoveryApis();
-    console::print("[PluginRegistry] Initialized");
+    console_log::print("[PluginRegistry] Initialized");
 }
 
 void PluginRegistry::RegisterDiscoveryApis() {
@@ -548,5 +548,5 @@ void PluginRegistry::RegisterDiscoveryApis() {
     api::RegisterApi("system.isPluginRegistered", SystemIsPluginRegistered);
     RegisterInternalApi("system.isPluginRegistered", "Check if a plugin is registered");
 
-    console::print("[PluginRegistry] Discovery APIs registered");
+    console_log::print("[PluginRegistry] Discovery APIs registered");
 }

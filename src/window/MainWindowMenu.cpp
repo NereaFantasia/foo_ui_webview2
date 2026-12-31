@@ -60,7 +60,7 @@ void MainWindow::OnContextMenu(int x, int y) {
             managers[i]->generate_menu_win32(sub, 1 + static_cast<UINT>(i) * kMainMenuIdSpan, kMainMenuIdSpan,
                                              mainmenu_manager::flag_show_shortcuts);
         } catch (const std::exception& e) {
-            console::printf("[WebView2 UI] Context menu: failed to build %s: %s",
+            console_log::printf("[WebView2 UI] Context menu: failed to build %s: %s",
                             pfc::stringcvt::string_utf8_from_wide(kTopMenus[i].en).get_ptr(), e.what());
             managers[i].release();
         }
@@ -107,6 +107,6 @@ void MainWindow::ReloadFrontendForTemplateChange() {
         return;
     }
 
-    console::printf("[WebView2 UI] Reloading frontend due to template change...");
+    console_log::printf("[WebView2 UI] Reloading frontend due to template change...");
     webView_->ClearBrowserCacheThen([this] { NavigateToLocalFrontend(); });
 }

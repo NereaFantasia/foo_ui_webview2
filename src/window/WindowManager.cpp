@@ -160,7 +160,7 @@ HWND EnsureActivationSink() {
         if (!RegisterClassExW(&wc)) {
             DWORD err = GetLastError();
             if (err != ERROR_CLASS_ALREADY_EXISTS) {
-                console::printf("[WindowManager] ActivationSink class register failed: %u", err);
+                console_log::printf("[WindowManager] ActivationSink class register failed: %u", err);
                 return nullptr;
             }
         }
@@ -174,7 +174,7 @@ HWND EnsureActivationSink() {
         -32000, -32000, 1, 1,
         nullptr, nullptr, hInst, nullptr);
     if (!g_activationSinkHwnd) {
-        console::printf("[WindowManager] ActivationSink create failed: %u", GetLastError());
+        console_log::printf("[WindowManager] ActivationSink create failed: %u", GetLastError());
         return nullptr;
     }
     // 全透明：用户不可感知，但仍是「可见态」窗口。
@@ -420,7 +420,7 @@ void WindowManager::Shutdown() {
     mainWindow_ = nullptr;
     initialized_ = false;
     
-    console::printf("[WindowManager] Shutdown complete");
+    console_log::printf("[WindowManager] Shutdown complete");
 }
 
 std::string WindowManager::GenerateId() {
@@ -434,12 +434,12 @@ std::string WindowManager::CreatePopup(const PopupWindow::CreateParams& params) 
     
     // 数量限制检查
     if (static_cast<int>(popups_.size()) >= MAX_POPUPS) {
-        console::printf("[WindowManager] CreatePopup failed: max popups reached (%d)", MAX_POPUPS);
+        console_log::printf("[WindowManager] CreatePopup failed: max popups reached (%d)", MAX_POPUPS);
         return "";
     }
     
     if (!initialized_) {
-        console::printf("[WindowManager] CreatePopup failed: not initialized");
+        console_log::printf("[WindowManager] CreatePopup failed: not initialized");
         return "";
     }
     
@@ -449,7 +449,7 @@ std::string WindowManager::CreatePopup(const PopupWindow::CreateParams& params) 
     HWND ownerHwnd = mainWindow_ ? mainWindow_->GetHwnd() : nullptr;
     HWND hwnd = popup->Create(params, windowId, ownerHwnd);
     if (!hwnd) {
-        console::printf("[WindowManager] CreatePopup failed: window creation failed");
+        console_log::printf("[WindowManager] CreatePopup failed: window creation failed");
         return "";
     }
     
@@ -562,7 +562,7 @@ void WindowManager::OpenChildWindow(const ChildWindowOpen& open, ICoreWebView2Ne
 
     std::lock_guard<std::mutex> lock(mutex_);
     if (static_cast<int>(popups_.size()) >= MAX_POPUPS) {
-        console::printf("[WindowManager] OpenChildWindow failed: max popups reached (%d)", MAX_POPUPS);
+        console_log::printf("[WindowManager] OpenChildWindow failed: max popups reached (%d)", MAX_POPUPS);
         args->put_Handled(TRUE);
         return;
     }
@@ -577,7 +577,7 @@ void WindowManager::OpenChildWindow(const ChildWindowOpen& open, ICoreWebView2Ne
     auto popup = std::make_unique<PopupWindow>();
     popup->SetPendingNewWindow(args, deferral);
     if (!popup->Create(cp, windowId, owner)) {
-        console::printf("[WindowManager] OpenChildWindow failed: window creation failed");
+        console_log::printf("[WindowManager] OpenChildWindow failed: window creation failed");
         args->put_Handled(TRUE);
         deferral->Complete();
         return;

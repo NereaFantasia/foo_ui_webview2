@@ -1345,7 +1345,7 @@ void Install() {
         const HANDLE file = CreateFileW(logPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
                                         FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE) {
-            console::print("[WebView2 UI] window behavior trace: cannot open the log file");
+            console_log::print("[WebView2 UI] window behavior trace: cannot open the log file");
             return;
         }
         auto* s = new State();
@@ -1359,7 +1359,7 @@ void Install() {
         AppendLine(*s, true, 0, "note",
                    "trace-begin v=1 patched=" + Dec(patched) + " cbt=" + (s->cbt ? "1" : "0"));
         detail::g_active.store(true, std::memory_order_release);
-        console::print("[WebView2 UI] window behavior trace on: ",
+        console_log::print("[WebView2 UI] window behavior trace on: ",
                        pfc::stringcvt::string_utf8_from_wide(logPath.c_str()).get_ptr());
     } catch (...) {
     }
