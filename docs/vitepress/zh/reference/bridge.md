@@ -122,7 +122,7 @@ async function addPathsAndWait(paths) {
 
 - **错过的事件。** 方法提供状态查询时（`dnd.getResolveState`、`dnd.getCopyState`、`jitSession.getOperation`），页面重载后、或事件可能早于订阅到达时，用它补查。
 - **命令不回报结果。** 菜单命令的应答带 `completion: 'unknown'`：foobar2000 宿主不提供菜单命令的完成状态回报，亦不报告其弹出的对话框是否被取消。
-- **超时后操作结果未知。** `fb2k.invoke()` 默认等待 30 秒，超时后以 `code: 'TIMEOUT'` 拒绝并丢弃迟到的响应。宿主可能仍在执行操作。模态对话框或菜单打开期间（2.3.0 起），以及 [`playlist.addPathsAsync`](../api/playlist.md#playlist-addpathsasync) 读取文件和文件夹期间（2.4.1 起），宿主会定期通知页面重新计时。
+- **超时后操作结果未知。** `fb2k.invoke()` 默认等待 30 秒，超时后以 `code: 'TIMEOUT'` 拒绝并丢弃迟到的响应。宿主可能仍在执行操作。模态对话框或菜单打开期间（2.3.0 起），以及 [`playlist.addPathsAsync`](../api/playlist.md#playlist-addpathsasync) 读取文件和文件夹期间（2.5.0 起），宿主会定期通知页面重新计时。
 
 ## 重要注意事项
 

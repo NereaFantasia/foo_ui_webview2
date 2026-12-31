@@ -149,6 +149,7 @@ npm --prefix docs/vitepress run build
 
 ## Pull Request
 
+- 请基于 `main` 提交。`main` 包含尚未发布的改动，最新正式版对应最近的版本标签；文档站只随正式版更新。
 - 每个 Pull Request 只包含一项改动；声明、生成文件与实现须位于同一个提交中。
 - 说明中须列出已运行与未运行的检查（例如实机测试）。
 - `sdk/src/` 中的注释随 npm 包发布，须使用英文，不得包含 TODO 或内部任务编号，每个导出符号须有至少一行 JSDoc 摘要。

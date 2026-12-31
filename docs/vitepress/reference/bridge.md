@@ -122,7 +122,7 @@ async function addPathsAndWait(paths) {
 
 - **Missed events.** Where a method offers a state query (`dnd.getResolveState`, `dnd.getCopyState`, `jitSession.getOperation`), use it after a reload, or when the event may have arrived before subscription.
 - **Commands do not report completion.** Menu command responses include `completion: 'unknown'`: foobar2000 does not report whether a command completed execution or whether a dialog it opened was cancelled.
-- **A timeout leaves the outcome unknown.** By default, `fb2k.invoke()` waits 30 seconds, then rejects with `code: 'TIMEOUT'` and discards late responses. The operation may still be running. The page restarts the timer on periodic notifications from the host while a modal dialog or menu is open (2.3.0+) and while [`playlist.addPathsAsync`](../api/playlist.md#playlist-addpathsasync) reads files and folders (2.4.1+).
+- **A timeout leaves the outcome unknown.** By default, `fb2k.invoke()` waits 30 seconds, then rejects with `code: 'TIMEOUT'` and discards late responses. The operation may still be running. The page restarts the timer on periodic notifications from the host while a modal dialog or menu is open (2.3.0+) and while [`playlist.addPathsAsync`](../api/playlist.md#playlist-addpathsasync) reads files and folders (2.5.0+).
 
 ## Important notes
 
