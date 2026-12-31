@@ -503,6 +503,9 @@
     <ClInclude Include="src\core\FrontendDirectoryResolver.h">
       <Filter>src\core</Filter>
     </ClInclude>
+    <ClInclude Include="src\domain\MediaContextWait.h">
+      <Filter>src\domain</Filter>
+    </ClInclude>
     <ClInclude Include="src\domain\PathSecurity.h">
       <Filter>src\domain</Filter>
     </ClInclude>

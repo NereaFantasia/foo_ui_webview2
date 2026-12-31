@@ -131,9 +131,34 @@ static void RecordNegativeCacheMiss(const std::string& negCacheKey) {
     s_artworkMissCache.Record(negCacheKey, std::chrono::steady_clock::now());
 }
 
-// WorkItem::prepare of the resource handler: the lookup and the three cache answers
-// the main thread gave before queueing, in the same order. A scaled-cache hit leaves
-// cacheKey empty so the completion does not write the entry back.
+// Authorize the original track spelling, including its container and subsong.
+// A share that cannot be reached must not populate the missing-cover cache.
+static artwork_worker::Access AuthorizeArtworkOnWorker(
+    const artwork_worker::WorkItem& item, abort_callback& abort) {
+    auto& security = PathSecurity::Instance();
+    const std::wstring pathWide = pfc::stringcvt::string_wide_from_utf8(item.pathUtf8.c_str()).get_ptr();
+    std::wstring permissionError;
+    if (!security.ValidateMediaAccess(pathWide, permissionError, abort)) {
+        return artwork_worker::Access::Denied;
+    }
+    const auto& physicalPath = item.nativePath.empty() ? item.pathUtf8 : item.nativePath;
+    if (abort.is_aborting() || security.IsShareUnreachable(physicalPath)) {
+        return artwork_worker::Access::Unavailable;
+    }
+    return artwork_worker::Access::Allowed;
+}
+
+static wil::com_ptr<ICoreWebView2WebResourceResponse> ArtworkForbiddenResponse(
+    ICoreWebView2Environment* environment) {
+    wil::com_ptr<ICoreWebView2WebResourceResponse> response;
+    const HRESULT hr = environment->CreateWebResourceResponse(
+        nullptr, 403, L"Forbidden", L"Access-Control-Allow-Origin: *\r\n", &response);
+    LOG("Artwork resource denied by MediaRead");
+    if (FAILED(hr)) return {};
+    return response;
+}
+
+// A scaled-cache hit leaves cacheKey empty so the completion does not write the entry back.
 static std::optional<artwork_worker::ArtworkResult> PrepareArtworkOnWorker(
     artwork_worker::WorkItem& item, abort_callback& abort) {
     const ArtworkLookup lookup =
@@ -327,29 +352,10 @@ void WebViewHost::SetupCustomProtocol() {
                     lifecycleCapture->hostGeneration,
                     pathUtf8, artworkType, static_cast<uint32_t>(maxSize),
                 });
-                const std::wstring pathWide =
-                    pfc::stringcvt::string_wide_from_utf8(pathUtf8.c_str()).get_ptr();
-                std::wstring permissionError;
-                if (!PathSecurity::Instance().ValidateMediaAccess(pathWide, permissionError)) {
-                    instrumentation.SetPermissionResult("denied");
-                    instrumentation.Complete("denied", "permission-denied");
-                    artworkLifecycle_.Complete(*lifecycleCapture);
-                    wil::com_ptr<ICoreWebView2WebResourceResponse> response;
-                    if (SUCCEEDED(environment_->CreateWebResourceResponse(
-                            nullptr, 403, L"Forbidden", L"Access-Control-Allow-Origin: *\r\n",
-                            &response))) {
-                        args->put_Response(response.get());
-                    }
-                    LOG("Artwork resource denied by MediaRead");
-                    return S_OK;
-                }
-                instrumentation.SetPermissionResult("allowed");
-
-                // === Async: GetDeferral + worker queue ===
-                // Nothing past the permission check runs here: the source lookup opens
-                // the media file, and the ETag and both caches depend on its result.
+                // MediaRead may probe a network share, so defer it along with extraction.
                 wil::com_ptr<ICoreWebView2Deferral> deferral;
                 if (SUCCEEDED(args->GetDeferral(&deferral)) && deferral) {
+                    instrumentation.SetPermissionResult("deferred");
                     // Capture everything needed for owner-thread completion.
                     // artworkHostAlive_ guards against WebViewHost destruction.
                     auto aliveFlag   = artworkHostAlive_;
@@ -372,7 +378,8 @@ void WebViewHost::SetupCustomProtocol() {
 
                     artwork_worker::WorkItem workItem;
                     workItem.pathUtf8        = pathUtf8;
-                    // Resolved here: file-relative:// goes through the SDK, main thread only.
+                    // Lane selection needs the native spelling. Only file-relative://
+                    // needs the SDK to expand the portable base directory.
                     if (SubsongUtils::TryResolveNativeMediaPath(pathUtf8, workItem.nativePath)) {
                         workItem.nativePath =
                             fb2k_paths::SplitSubsongPath(workItem.nativePath).path;
@@ -385,6 +392,7 @@ void WebViewHost::SetupCustomProtocol() {
                     workItem.navGen          = lifecycleCapture->navigationGeneration;
                     workItem.hostGen         = lifecycleCapture->hostGeneration;
                     workItem.abort           = std::make_shared<abort_callback_impl>();
+                    workItem.authorize       = AuthorizeArtworkOnWorker;
                     workItem.prepare         = PrepareArtworkOnWorker;
                     // Capture deferral by copy (wil::com_ptr is refcounted). Do NOT move it:
                     // Submit(std::move(workItem)) always takes ownership of the WorkItem, even when
@@ -427,6 +435,8 @@ void WebViewHost::SetupCustomProtocol() {
                             const std::wstring h304 = ArtworkNotModifiedHeaders(result.etag);
                             envCapture->CreateWebResourceResponse(
                                 nullptr, 304, L"Not Modified", h304.c_str(), &response);
+                        } else if (result.statusCode == 403) {
+                            response = ArtworkForbiddenResponse(envCapture.get());
                         } else if (result.statusCode == 404) {
                             if (result.isNegative && !result.negCacheKey.empty()) {
                                 RecordNegativeCacheMiss(result.negCacheKey);
@@ -436,7 +446,7 @@ void WebViewHost::SetupCustomProtocol() {
                                 L"Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n",
                                 &response);
                         } else {
-                            // 503 (queue-full/cancelled) or 500
+                            // 503 (unreachable share or cancellation) or 500
                             const int sc = result.statusCode;
                             const wchar_t* reason = sc == 503
                                 ? L"Service Unavailable" : L"Internal Server Error";
@@ -478,8 +488,20 @@ void WebViewHost::SetupCustomProtocol() {
                     return S_OK;
                 }
 
-                // No deferral — fall through to inline sync extraction below.
-                // === Sync fallback (GetDeferral failed or async path unavailable) ===
+                // Without a deferral, authorize synchronously before the first lookup.
+                const std::wstring pathWide =
+                    pfc::stringcvt::string_wide_from_utf8(pathUtf8.c_str()).get_ptr();
+                std::wstring permissionError;
+                if (!PathSecurity::Instance().ValidateMediaAccess(pathWide, permissionError)) {
+                    instrumentation.SetPermissionResult("denied");
+                    instrumentation.Complete("denied", "permission-denied");
+                    artworkLifecycle_.Complete(*lifecycleCapture);
+                    if (auto response = ArtworkForbiddenResponse(environment_.get())) {
+                        args->put_Response(response.get());
+                    }
+                    return S_OK;
+                }
+                instrumentation.SetPermissionResult("allowed");
                 instrumentation.RecordSourceResolve();
                 const ArtworkLookup lookup =
                     ResolveArtworkLookup(pathUtf8, artworkType, maxSize, fb2k::noAbort);

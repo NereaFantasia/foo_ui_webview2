@@ -51,6 +51,7 @@
 #### 媒体库
 - [`library.query`](./api/library.md#library-query) 指定 `limit: 0` 时，即使启用排序且恰好匹配一首曲目，`tracks` 也会返回空数组，`total` 仍为 1。
 - 曲库在 NAS 上时，主题按路径批量读取不再让窗口停止响应。[`titleformat.*`](./api/titleformat.md) 的求值方法、[`library.getTracks`](./api/library.md#library-gettracks)、[`playcount.get` 与 `playcount.getBatch`](./api/playcount.md) 现在于后台访问文件。NAS 离线时窗口仍可操作，媒体库里的曲目照常返回结果。
+- NAS 离线或正在唤醒时，加载[封面](./api/artwork.md#使用说明)不再让窗口停止响应。无法连接网络共享时，封面请求返回 `503 Service Unavailable`，主题可稍后重试。
 
 #### 播放列表
 - [`playlist.addPathsAsync`](./api/playlist.md#playlist-addpathsasync) 现在加入文件夹中的曲目，并按 foobar2000 的设置展开章节和子曲目。此前文件夹会成为无法播放的条目，含章节或内嵌 CUE 的文件可能显示为时长为零的整轨，跳转时从头播放。

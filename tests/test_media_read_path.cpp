@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "api/ArtworkReadPath.h"
+#include "domain/MediaContextWait.h"
 #include "utils/MediaReadPath.h"
 #include "utils/PathProtocolScheme.h"
 #include <stdexcept>
@@ -15,6 +16,40 @@ auto NoNativeResolution() {
         return false;
     };
 }
+}
+
+TEST(MediaContextWait, CancelledRequestDoesNotWaitForTheMainThread) {
+    media_context::WaitForResult([](std::chrono::milliseconds) {
+        ADD_FAILURE() << "cancelled before the first wait";
+        return false;
+    }, [] { return true; });
+}
+
+TEST(MediaContextWait, CancellationDuringAWaitStopsAtTheNextSlice) {
+    int waits = 0;
+    const auto wait = [&](std::chrono::milliseconds slice) {
+        EXPECT_EQ(slice, std::chrono::milliseconds(100));
+        ++waits;
+        return false;
+    };
+    media_context::WaitForResult(wait, [&] { return waits != 0; });
+    EXPECT_EQ(waits, 1);
+}
+
+TEST(MediaContextWait, ResultAndTimeoutEndTheWait) {
+    std::chrono::milliseconds elapsed{};
+    const auto wait = [&](std::chrono::milliseconds slice) {
+        elapsed += slice;
+        return elapsed == std::chrono::milliseconds(200);
+    };
+    media_context::WaitForResult(wait, [] { return false; });
+    EXPECT_EQ(elapsed, std::chrono::milliseconds(200));
+    elapsed = {};
+    media_context::WaitForResult([&](std::chrono::milliseconds slice) {
+        elapsed += slice;
+        return false;
+    }, [] { return false; });
+    EXPECT_EQ(elapsed, std::chrono::seconds(30));
 }
 
 TEST(ArtworkReadPath, NormalizesOnlyTheSchemeAndPreservesTheSubsong) {

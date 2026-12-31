@@ -4,6 +4,7 @@
 // ============================================
 #include "pch.h"
 #include "domain/PathSecurity.h"
+#include "domain/MediaContextWait.h"
 #include "utils/MediaContainerPath.h"
 #include "utils/MediaReadPath.h"
 #include "utils/SubsongUtils.h"
@@ -53,7 +54,7 @@ bool PathSecurity::ValidateWritePath(const std::wstring& rawPath, std::wstring& 
     return false;
 }
 
-bool PathSecurity::ValidateMediaAccess(const std::wstring& rawPath, std::wstring& errorMsg) {
+bool PathSecurity::ValidateMediaAccess(const std::wstring& rawPath, std::wstring& errorMsg, abort_callback& abort) {
     std::wstring accessPath;
     try {
         if (rawPath.find(L'\0') != std::wstring::npos) {
@@ -84,7 +85,7 @@ bool PathSecurity::ValidateMediaAccess(const std::wstring& rawPath, std::wstring
         return false;
     }
     if (core_api::is_main_thread()) return AdmitByMediaContext(t, rawPath, errorMsg);
-    return AdmitByMediaContextOnMainThread(t, rawPath, errorMsg);
+    return AdmitByMediaContextOnMainThread(t, rawPath, errorMsg, abort);
 }
 
 bool PathSecurity::IsShareUnreachable(const std::string& path) {
@@ -102,7 +103,7 @@ bool PathSecurity::IsShareUnreachable(const std::string& path) {
 }
 
 bool PathSecurity::AdmitByMediaContextOnMainThread(const ResolvedTarget& t, const std::wstring& rawPath,
-                                                   std::wstring& errorMsg) {
+                                                   std::wstring& errorMsg, abort_callback& abort) {
     struct Outcome {
         bool admitted = false;
         std::wstring errorMsg;
@@ -137,17 +138,18 @@ bool PathSecurity::AdmitByMediaContextOnMainThread(const ResolvedTarget& t, cons
             // 交不出结果时，后台线程等到超时后拒绝
         }
     });
-    // 主线程可能正忙于别的同步操作；等不到就拒绝，退出期间不再等待
-    constexpr auto kSlice = std::chrono::milliseconds(100);
-    constexpr auto kSlices = std::chrono::seconds(30) / kSlice;
     std::unique_lock lock(handoff->mutex);
-    for (int i = 0; i < kSlices; ++i) {
-        handoff->ready.wait_for(lock, kSlice, [&handoff] { return handoff->outcome.has_value(); });
-        if (const std::optional<Outcome>& outcome = handoff->outcome; outcome.has_value()) {
-            errorMsg = outcome->errorMsg;
-            return outcome->admitted;
-        }
-        if (core_api::is_shutting_down()) break;
+    const auto wait = [&](std::chrono::milliseconds slice) {
+        return handoff->ready.wait_for(lock, slice, [&handoff] { return handoff->outcome.has_value(); });
+    };
+    media_context::WaitForResult(wait, [&abort] { return abort.is_aborting() || core_api::is_shutting_down(); });
+    if (abort.is_aborting()) {
+        errorMsg = L"Path validation cancelled";
+        return false;
+    }
+    if (const auto& outcome = handoff->outcome; outcome.has_value()) {
+        errorMsg = outcome->errorMsg;
+        return outcome->admitted;
     }
     errorMsg = L"Path validation timed out waiting for the main thread";
     return false;

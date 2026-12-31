@@ -51,6 +51,7 @@
 #### Media library
 - [`library.query`](./api/library.md#library-query) with `limit: 0` now returns an empty `tracks` array even when sorting is enabled and exactly one track matches. `total` remains 1.
 - Reading many tracks by path no longer freezes the window when the music is on a NAS. The [`titleformat.*`](./api/titleformat.md) evaluation methods, [`library.getTracks`](./api/library.md#library-gettracks), and [`playcount.get` and `playcount.getBatch`](./api/playcount.md) now access files in the background. If the NAS is offline, the window stays usable and tracks in the media library still return results.
+- Loading [album covers](./api/artwork.md#usage-notes) no longer freezes the window while a NAS is offline or waking up. If the network share is unreachable, cover requests return `503 Service Unavailable` so the theme can retry later.
 
 #### Playlists
 - [`playlist.addPathsAsync`](./api/playlist.md#playlist-addpathsasync) now adds the tracks inside folders and follows foobar2000's settings for chapters and subsongs. Previously, folders appeared as unplayable entries. Files with chapters or embedded cue sheets could appear as a single track with zero duration, and seeking could restart playback from the beginning.

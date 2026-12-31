@@ -443,6 +443,7 @@
     <ClInclude Include="src\api\generated\CredentialSchema.h" />
     <ClInclude Include="src\settings\WindowStateConfig.h" />
     <ClInclude Include="src\ComponentDescription.inc" />
+    <ClInclude Include="src\domain\MediaContextWait.h" />
     <ClInclude Include="src\domain\PathSecurity.h" />
     <ClInclude Include="src\core\QueueManager.h" />
     <ClInclude Include="src\core\QueueManagerInternal.h" />

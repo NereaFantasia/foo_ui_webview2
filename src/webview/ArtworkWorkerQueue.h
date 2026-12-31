@@ -43,6 +43,8 @@ struct ArtworkResult {
 
 using CompletionFn = std::function<void(ArtworkResult)>;
 struct WorkItem;
+enum class Access { Allowed, Denied, Unavailable };
+using AuthorizeFn = Access (*)(const WorkItem&, abort_callback&);
 // Runs on the worker before extraction and may answer the request itself.
 using PrepareFn = std::function<std::optional<ArtworkResult>(WorkItem&, abort_callback&)>;
 
@@ -64,6 +66,7 @@ struct WorkItem {
     uint64_t hostGen = 0;
 
     std::shared_ptr<abort_callback_impl> abort;
+    AuthorizeFn authorize = nullptr;
     PrepareFn prepare;
     CompletionFn complete;
 };
@@ -263,8 +266,28 @@ private:
     ArtworkResult Execute(WorkItem& item) {
         ArtworkResult result;
 
-        if (item.abort && item.abort->is_aborting()) {
+        // The same aborter interrupts both the main-thread permission query
+        // and the SDK reads when CancelStale or DrainAll cancels this item.
+        abort_callback& abort = item.abort
+            ? static_cast<abort_callback&>(*item.abort)
+            : static_cast<abort_callback&>(fb2k::noAbort);
+        if (!item.authorize || abort.is_aborting()) {
             result.statusCode = 503;
+            return result;
+        }
+
+        Access access = Access::Unavailable;
+        try {
+            access = item.authorize(item, abort);
+        } catch (...) {
+            LOG("[ArtworkWorker] authorization failed");
+        }
+        if (abort.is_aborting() || access == Access::Unavailable) {
+            result.statusCode = 503;
+            return result;
+        }
+        if (access == Access::Denied) {
+            result.statusCode = 403;
             return result;
         }
 
@@ -275,11 +298,6 @@ private:
                 return result;
             }
 
-            // The item's aborter reaches the SDK calls, so CancelStale/DrainAll
-            // interrupt an in-flight item instead of waiting for it to finish.
-            abort_callback& abort = item.abort
-                ? static_cast<abort_callback&>(*item.abort)
-                : static_cast<abort_callback&>(fb2k::noAbort);
             if (item.prepare) {
                 if (auto answered = item.prepare(item, abort)) {
                     return std::move(*answered);

@@ -1,12 +1,12 @@
 /** 只读 API 的容器、便携路径与落点拒绝回归；媒体内容来自隔离的 FLAC 副本。 */
-import { readFileSync, writeFileSync, symlinkSync, unlinkSync } from "node:fs";
+import { linkSync, readFileSync, realpathSync, writeFileSync, symlinkSync, unlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { isIPv4 } from "node:net";
 import { dirname, join, resolve, win32 } from "node:path";
 import { blockedError, closeClient, connectBridgePage, createBridge, createRecorder, report } from "./lib/e2e-harness.mjs";
 import { resolveFixtureArea, waitForLibraryEntry } from "./lib/fixture-area.mjs";
 import { storedZip, unpackPath } from "./lib/archive-fixture.mjs";
-import { parseFlac } from "./lib/flac-fixture.mjs";
+import { makeSolidPng, parseFlac, PICTURE_TYPE_FRONT_COVER } from "./lib/flac-fixture.mjs";
 
 const recorder = createRecorder();
 const runId = `media-read-paths-${Date.now()}`;
@@ -58,14 +58,9 @@ async function checkBatchReads(first, second, portable) {
 }
 
 // 在页面内计时，避免把 CDP 往返算进宿主响应时间
-async function measureRead(method, params, concurrent) {
-    const start = performance.now();
+async function measurePending(request, start) {
     let elapsedMs;
-    const pending = window.fb2k.invoke(method, params).finally(() => { elapsedMs = performance.now() - start; });
-    const others = concurrent.map(async (args) => {
-        const result = await window.fb2k.invoke("titleformat.evalBatch", args);
-        return { elapsedMs: performance.now() - start, success: result.success, rows: result.successCount };
-    });
+    const pending = request.finally(() => { elapsedMs = performance.now() - start; });
     let pings = 0;
     let maxPingMs = 0;
     do {
@@ -76,7 +71,17 @@ async function measureRead(method, params, concurrent) {
         ++pings;
         if (elapsedMs === undefined) await new Promise((resolve) => setTimeout(resolve, 1));
     } while (elapsedMs === undefined);
-    const result = await pending;
+    return { elapsedMs, pings, maxPingMs, result: await pending };
+}
+
+async function measureRead(measure, method, params, concurrent) {
+    const start = performance.now();
+    const pending = window.fb2k.invoke(method, params);
+    const others = concurrent.map(async (args) => {
+        const result = await window.fb2k.invoke("titleformat.evalBatch", args);
+        return { elapsedMs: performance.now() - start, success: result.success, rows: result.successCount };
+    });
+    const { elapsedMs, pings, maxPingMs, result } = await measure(pending, start);
     return {
         elapsedMs, pings, maxPingMs, concurrent: await Promise.all(others),
         success: result.success, code: result.code, error: result.error,
@@ -87,13 +92,16 @@ async function measureRead(method, params, concurrent) {
     };
 }
 
+function timeOnPage(task, ...args) {
+    return bridge.evaluateValue(`(${task})(${measurePending}, ...${JSON.stringify(args)})`, true, 60000);
+}
+
 function timedRead(method, paths, concurrent = []) {
     let params = { paths };
     if (method === "titleformat.evalBatch") params.pattern = "%title%|%codec%|%length%|%play_count%|%rating%";
     if (method === "titleformat.evalFieldsBatch") params.fields = { title: "%title%", codec: "%codec%" };
     if (method === "library.getTracks") params = { handles: paths, fields: ["handle"] };
-    const args = [method, params, concurrent].map((value) => JSON.stringify(value)).join(",");
-    return bridge.evaluateValue(`(${measureRead})(${args})`, true, 60000);
+    return timeOnPage(measureRead, method, params, concurrent);
 }
 
 // 只向显式指定且没有链路层地址的内网目标发送离线读取请求
@@ -150,6 +158,80 @@ async function checkBatchResponsiveness(first, second) {
         cold.unavailable === 200 && warm.unavailable === 200 && missing.missing === 200 && warm.elapsedMs < 1000 &&
         cold.concurrent.every((r) => r.success && r.rows === 1 && r.elapsedMs < 1000),
         { cold, warm, missing, counts }, { rows: 200, maxPingMs: 20, unavailable: 200 });
+}
+
+async function measureArtwork(measure, paths, localPath) {
+    const start = performance.now();
+    const read = async (path) => {
+        const url = "https://fb2k-routes.invalid/fb2k-artwork/?path=" + encodeURIComponent(path) + "&type=front&maxSize=256";
+        const response = await fetch(url, { cache: "no-store" });
+        const bytes = (await response.arrayBuffer()).byteLength;
+        return { status: response.status, reason: response.statusText, bytes, elapsedMs: performance.now() - start };
+    };
+    const batch = Promise.all(paths.map(read));
+    const local = localPath && read(localPath);
+    const { result, ...timing } = await measure(batch, start);
+    return { ...timing, rows: result, local: await local };
+}
+
+async function checkArtworkAccess(bare, protectedPath, portable) {
+    const size = { width: 48, height: 32 };
+    const data = makeSolidPng(size);
+    const cover = area.taggedAudio("cover.flac", [["TITLE", runId]], [
+        { ...size, type: PICTURE_TYPE_FRONT_COVER, data },
+    ]).targetPath;
+    const paths = [cover, bare, join(process.env.SystemRoot, "win.ini"), protectedPath, portable(protectedPath)];
+    const { rows } = await timeOnPage(measureArtwork, paths);
+    const expected = [200, 404, 403, 403, 403];
+    recorder.assertCase("MRP-14 封面地址区分有图、缺图和无权读取，原生与便携路径都检查 junction 落点",
+        rows.length === expected.length && rows.every((r, i) =>
+            r.status === expected[i] && r.bytes === (i === 0 ? data.length : 0) &&
+            (r.status !== 403 || r.reason === "Forbidden")),
+        rows, { status: expected, coverBytes: data.length });
+    return { cover, bytes: data.length };
+}
+
+async function checkArtworkResponsiveness({ cover, bytes }) {
+    // 每个地址对应独立路径，避免请求合并。硬链接共用夹具的音频数据
+    const loopback = Array.from({ length: 200 }, (_, i) => {
+        const path = join(area.dir, "front-" + i + ".flac");
+        linkSync(cover, path);
+        return "\\\\localhost\\" + path[0] + "$" + path.slice(2);
+    });
+    const batch = await timeOnPage(measureArtwork, loopback);
+    recorder.assertCase("MRP-15 回环共享并发读取 200 张封面时，窗口持续响应",
+        batch.rows.length === 200 && batch.rows.every((r) => r.status === 200 && r.bytes === bytes) &&
+        batch.pings > 1 && batch.maxPingMs <= 20,
+        batch, { covers: 200, bytes, maxPingMs: 20 });
+
+    const host = process.env.FB2K_E2E_OFFLINE_HOST;
+    if (!host) return;
+    checkOfflineHost(host);
+    // 用新的共享根和本地路径，避免命中上一次探测或取图的缓存
+    const offline = Array.from({ length: 50 }, (_, i) => `\\\\${host}\\${runId}\\t${i}.flac`);
+    const local = join(area.dir, "concurrent.flac");
+    linkSync(cover, local);
+    const cold = await timeOnPage(measureArtwork, offline, local);
+    const warm = await timeOnPage(measureArtwork, offline);
+    recorder.assertCase("MRP-16 共享离线时封面返回 503，普通封面不等待共享，重试复用探测结果",
+        [cold, warm].every((r) => r.rows.length === 50 && r.rows.every((row) => row.status === 503 && !row.bytes) &&
+            r.pings > 0 && r.maxPingMs <= 20) && cold.pings > 1 && warm.elapsedMs < 1000 &&
+        cold.local.status === 200 && cold.local.bytes === bytes && cold.local.elapsedMs < 1000,
+        { cold, warm }, { status: 503, perBatch: 50, maxPingMs: 20, localAndRetryMs: 1000 });
+}
+
+// FB2K_E2E_SYSTEM_ARTWORK 指向系统盘读白名单之外、已入库且含正面封面的曲目
+async function checkSystemArtwork() {
+    const path = process.env.FB2K_E2E_SYSTEM_ARTWORK;
+    if (!path) return;
+    const physical = realpathSync.native(path);
+    const entry = await bridge.invoke("library.getByPath", { path });
+    if (!entry.found || win32.parse(physical).root.toLowerCase() !== win32.parse(process.env.SystemRoot).root.toLowerCase()) {
+        throw blockedError("封面夹具须位于系统盘且已入库");
+    }
+    const { rows } = await timeOnPage(measureArtwork, [path]);
+    recorder.assertCase("MRP-17 系统盘上依赖媒体库授权的曲目仍可读取封面",
+        rows[0].status === 200 && rows[0].bytes > 0, rows, { status: 200, hasBytes: true });
 }
 
 try {
@@ -260,10 +342,13 @@ try {
     recorder.assertCase("MRP-08 监视目录中的便携路径不能绕过 junction 实际落点检查",
         denied.code === "PERMISSION_DENIED" && nativeDenied.code === "PERMISSION_DENIED",
         { denied, nativeDenied }, { code: "PERMISSION_DENIED" });
+    const picture = await checkArtworkAccess(first, protectedPath, portable);
     unlinkSync(junction);
     junction = undefined;
     await checkBatchReads(first, second, portable);
     await checkBatchResponsiveness(first, second);
+    await checkArtworkResponsiveness(picture);
+    await checkSystemArtwork();
 } catch (error) {
     fatalError = error;
     blocked = Boolean(error?.blocked);
