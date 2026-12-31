@@ -67,6 +67,9 @@
 - [`artwork.getByPath`](./api/artwork.md#artwork-getbypath) and [`artwork.getForTrack`](./api/artwork.md#artwork-getfortrack) now read covers from `file-relative://` paths that foobar2000 can resolve. Both return the original `path`.
 - High-bitrate videos play more smoothly from sources that respond slowly, such as a NAS. Each response of a [`media.getStreamUrl`](./api/media.md#media-getstreamurl) address was limited to 2 MiB, so a source that took 0.6 seconds per response delivered about 3.5 MB/s at most, whatever its bandwidth. Consecutive responses now grow to 8 MiB while the source is slow. 32-bit foobar2000 keeps the 2 MiB limit.
 
+#### Windows
+- After a theme restores the main window from the tray with [`window.focus`](./api/window.md#window-focus), the page now goes to the background the next time the window is hidden. Before, it kept running as if visible and kept using the CPU and GPU.
+
 #### SDK and components
 - While an online track is loading or buffering, [`PlaybackClock`](./sdk/player.md#playbackclock) holds the reported position so progress bars and word-timed lyrics no longer jump back repeatedly. [`MediaElementFollower`](./sdk/media.md#following-playback) holds the current video frame and resumes when playback advances.
 - The genre view of `<fb-library-tree>` lists only the tracks of the genre itself, and all of them. A genre whose name contains `"` showed no tracks. One whose name contains `*` or `?`, or matches another genre except for case, could include tracks of other genres. Adding a whole genre to a playlist was affected in the same way.

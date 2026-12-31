@@ -67,6 +67,9 @@
 - [`artwork.getByPath`](./api/artwork.md#artwork-getbypath) 和 [`artwork.getForTrack`](./api/artwork.md#artwork-getfortrack) 现可通过 foobar2000 能解析的 `file-relative://` 路径读取封面。两个方法均原样返回 `path`。
 - 从 NAS 等响应较慢的位置播放高码率视频更流畅。[`media.getStreamUrl`](./api/media.md#media-getstreamurl) 的地址此前每次响应最多 2 MiB，如果来源每次响应耗时 0.6 秒，无论带宽多高，读取速度最多约 3.5 MB/s。现在连续读取较慢时，每次响应会逐步加大到 8 MiB。32 位 foobar2000 仍为 2 MiB。
 
+#### 窗口
+- 主题用 [`window.focus`](./api/window.md#window-focus) 把主窗口从托盘恢复后，再次隐藏时页面会照常进入后台。此前页面仍按可见状态运行，继续占用处理器和显卡。
+
 #### SDK 与组件
 - 在线曲目起播等待或缓冲时，[`PlaybackClock`](./sdk/player.md#playbackclock) 会停在宿主报告的位置，进度条和逐词歌词不再反复回跳。[`MediaElementFollower`](./sdk/media.md#跟随播放) 会让视频停在当前帧，待音频恢复播放后自动跟随。
 - `<fb-library-tree>` 的流派视图完整列出该流派的曲目，不混入其他流派。此前流派名含 `"` 时列不出曲目；流派名含 `*` 或 `?`，或与另一流派只有大小写不同时，可能混入其他流派的曲目。把整个流派加入播放列表时同样如此。

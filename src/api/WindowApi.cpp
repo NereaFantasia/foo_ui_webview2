@@ -1179,14 +1179,17 @@ api::Result<void> WindowFocus(const wn::FocusParams& p, const CallerContext& cal
     auto intent = WindowManager::GetInstance().BeginExplicitActivation(hwnd, "window.focus");
     if (!intent) return WindowNotFound();
 
-    // SWP_SHOWWINDOW will reveal a hidden window, so snapshot the hidden state
-    // up front and reuse RestoreSurfaceAfterHidden to converge the WebView
-    // surface, matching WebViewUI::activate / background_service::ShowWindow.
+    // Snapshot the hidden state before the window is shown, then reuse
+    // RestoreSurfaceAfterHidden to converge the WebView surface, matching
+    // WebViewUI::activate / background_service::ShowWindow.
     const bool wasHidden = !IsWindowVisible(hwnd);
 
-    // 先恢复最小化窗口
+    // 隐藏的窗口必须用 ShowWindow 显示：SetWindowPos 的 SWP_SHOWWINDOW 不发 WM_SHOWWINDOW，
+    // 主窗口靠该消息清除托盘隐藏状态，收不到时页面会一直按后台处理
     if (IsIconic(hwnd)) {
         ShowWindow(hwnd, SW_RESTORE);
+    } else if (wasHidden) {
+        ShowWindow(hwnd, SW_SHOW);
     }
 
     // 绕过 Windows 前台锁超时 (ForegroundLockTimeout)
@@ -1199,7 +1202,7 @@ api::Result<void> WindowFocus(const wn::FocusParams& p, const CallerContext& cal
         ? (AttachThreadInput(currentTid, foregroundTid, TRUE) != 0) : false;
 
     // 使用 SetWindowPos 确保窗口在 Z 序最前，然后激活
-    SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
     WindowManager::GetInstance().RequestForeground(hwnd, "window.focus");
     BringWindowToTop(hwnd);
 
