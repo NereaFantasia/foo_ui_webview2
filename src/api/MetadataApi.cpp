@@ -20,7 +20,9 @@
 #include "api/TypedApi.h"
 #include "api/generated/MetadataSchema.h"
 #include "api/generated/RatingSchema.h"
+#include "core/HttpFetchRules.h"
 #include "domain/PathSecurity.h"
+#include "media/BrowseArtwork.h"
 #include "utils/PathTraversalSegments.h"
 #include "utils/StringUtils.h"
 #include "utils/SubsongUtils.h"
@@ -820,6 +822,13 @@ api::Result<void> MetadataSetBrowseInfo(const md::SetBrowseInfoParams &p) {
       if (!value.empty()) entry.info.meta_set(name.c_str(), value.c_str());
     }
     if (track.duration) entry.info.set_length(*track.duration);
+    if (track.artworkUrl) {
+      if (!http_fetch::IsHttpUrl(*track.artworkUrl)) {
+        return api::Fail(where + ".artworkUrl is not an http:// or https:// URL", ApiErrorCode::INVALID_PARAMS,
+                         {{"details", json{{"param", where + ".artworkUrl"}}}});
+      }
+      entry.info.info_set(media::browse_artwork::kUrlField, track.artworkUrl->c_str());
+    }
     entry.track = SubsongUtils::CreateTrackHandle(track.path);
     if (!entry.track.is_valid()) {
       return api::Fail("No track can be made from " + where + ".path", ApiErrorCode::INVALID_PARAMS,

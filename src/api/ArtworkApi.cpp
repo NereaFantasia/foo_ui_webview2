@@ -24,14 +24,14 @@
 #include <sstream>
 #include <iomanip>
 #include <array>
+#include "media/BrowseArtwork.h"
 #include "utils/Base64.h"
 #include "utils/StringUtils.h"
 #include "utils/SubsongUtils.h"
 
 using json = nlohmann::json;
 
-// Detect image MIME type from magic bytes
-static const char* DetectMimeType(const uint8_t* data, size_t len) {
+const char* artwork_internal::DetectMimeType(const uint8_t* data, size_t len) {
     if (len < 2) return "application/octet-stream";
     
     const unsigned char* bytes = data;
@@ -66,6 +66,7 @@ static const char* DetectMimeType(const uint8_t* data, size_t len) {
     
     return "application/octet-stream";
 }
+using artwork_internal::DetectMimeType;
 
 // ==========================================================================
 // URL Encoding helper for fb2k:// protocol
@@ -365,6 +366,15 @@ bool QueryManagerArtwork(const metadb_handle_ptr& track, const GUID& artType, al
     return extractor->query(artType, data, abort) && data.is_valid() && data->get_size() > 0;
 }
 
+// The front cover metadata.setBrowseInfo gave the track of a URL. Asked before the extractor,
+// which would open the stream to look for an embedded picture. Null for a file.
+album_art_data::ptr RemoteFrontCover(const std::string& path, const GUID& artType, abort_callback& abort) {
+    if (artType != album_art_ids::cover_front || !filesystem::g_is_remote_or_unrecognized(path.c_str())) {
+        return nullptr;
+    }
+    return media::browse_artwork::Fetch(SubsongUtils::CreateTrackHandle(path), abort);
+}
+
 api::Failure FileRelativeRefused(const std::string& path, const char* apiName) {
     LOG("[PATH_HOOK] api=%s inputPath=%s pathKind=file-relative:// canonicalPath=null sink=extractor usedNowPlayingShortcut=false resultKind=extractor-rejected",
         apiName, path.c_str());
@@ -494,6 +504,11 @@ api::Result<art::GetByPathResult> ArtworkGetByPath(const art::GetByPathParams& p
 
     try {
         abort_callback_dummy abort;
+        if (const auto cover = RemoteFrontCover(p.path, artType, abort); cover.is_valid()) {
+            PutPicture(result, static_cast<const uint8_t*>(cover->data()), cover->get_size());
+            result.available = true;
+            return result;
+        }
         auto extractor = album_art_extractor::g_open(nullptr, canonicalPath.c_str(), abort);
         if (!extractor.is_valid()) {
             LOG("[PATH_HOOK] api=artwork.getByPath resultKind=extractor-invalid (no extractor for path)");
@@ -874,6 +889,12 @@ api::Result<art::GetBatchResult> ArtworkGetBatch(const art::GetBatchParams& p) {
         }
         try {
             abort_callback_dummy abort;
+            if (const auto cover = RemoteFrontCover(path, artType, abort); cover.is_valid()) {
+                PutPicture(row, static_cast<const uint8_t*>(cover->data()), cover->get_size());
+                row.available = true;
+                result.artworks.push_back(std::move(row));
+                continue;
+            }
             auto [filePath, subsong] = ArtworkParseSubsongPath(path);
             auto extractor = album_art_extractor::g_open(nullptr, filePath.c_str(), abort);
             if (extractor.is_valid()) {

@@ -166,6 +166,16 @@ TEST(HttpFetchRules, SameOrigin) {
     EXPECT_FALSE(hf::SameOrigin("/relative", "/relative"));
 }
 
+TEST(HttpFetchRules, HttpUrl) {
+    EXPECT_TRUE(hf::IsHttpUrl("https://p1.example.com/cover.jpg?param=300y300"));
+    EXPECT_TRUE(hf::IsHttpUrl("HTTP://127.0.0.1:3000/cover"));
+    EXPECT_FALSE(hf::IsHttpUrl("http:///cover.jpg"));
+    EXPECT_FALSE(hf::IsHttpUrl("//example.com/cover.jpg"));
+    EXPECT_FALSE(hf::IsHttpUrl("file:///C:/cover.jpg"));
+    EXPECT_FALSE(hf::IsHttpUrl("data:image/png;base64,AAAA"));
+    EXPECT_FALSE(hf::IsHttpUrl(""));
+}
+
 TEST(HttpFetchRules, LoopbackOrigin) {
     const auto origin = [](std::string_view text) { return hf::LoopbackOrigin(text).value_or("<nullopt>"); };
     EXPECT_EQ(origin("http://127.0.0.1:11434"), "http://127.0.0.1:11434");

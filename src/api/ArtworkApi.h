@@ -19,6 +19,10 @@ struct BinaryArtwork {
     std::string mimeType;
 };
 
+// MIME type of a JPEG, PNG, GIF, WebP or BMP picture, told from its first bytes;
+// "application/octet-stream" for anything else
+const char* DetectMimeType(const uint8_t* data, size_t len);
+
 // Get artwork bytes for current playing track
 bool GetCurrentArtworkBinary(const std::string& type, BinaryArtwork& out);
 

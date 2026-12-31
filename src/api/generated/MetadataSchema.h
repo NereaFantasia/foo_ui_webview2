@@ -428,17 +428,19 @@ struct BrowseInfoEntry {
     std::string path{};
     std::map<std::string, std::string> fields{};
     std::optional<double> duration{};
+    std::optional<std::string> artworkUrl{};
 };
 
 inline bool FromJson(const json& j, BrowseInfoEntry& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"path", "fields", "duration"})
+        && r.OnlyKeys({"path", "fields", "duration", "artworkUrl"})
         && r.Required("path", out.path)
         && r.MinLength("path", out.path, 1)
         && r.Required("fields", out.fields)
         && r.Optional("duration", out.duration)
-        && r.Range("duration", out.duration, std::optional<double>(0.0), std::nullopt);
+        && r.Range("duration", out.duration, std::optional<double>(0.0), std::nullopt)
+        && r.Optional("artworkUrl", out.artworkUrl);
 }
 
 struct SetBrowseInfoParams {

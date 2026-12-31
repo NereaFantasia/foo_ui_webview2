@@ -84,12 +84,13 @@ export interface Api {
   /**
    * Set fields of tracks that do not come from their files, such as the title and artist of a
    * stream that a web service lists. foobar2000 keeps them as browse info, apart from the files'
-   * own tags: title formatting, foobar2000's views and other components use them for fields the
-   * tags leave empty, and tags read when a file is opened do not replace them. Setting a track
-   * again replaces all of its fields. Track rows the host returns, such as those of `queue.get`,
-   * carry only the files' own information; read these fields through title formatting. Each call
-   * refreshes every view that shows the tracks, so pass all tracks in one call.
-   * @zh 为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开：标题格式化、foobar2000 的视图与其他组件在标签缺少某个字段时使用它，打开文件时读到的标签不会替换它。再次设置同一曲目时替换它的全部字段。宿主返回的曲目行（如 `queue.get` 的结果）只含文件自身的信息，这些字段要经标题格式化读取。每次调用都会刷新显示这些曲目的视图，所以全部曲目放在一次调用里传入。
+   * own tags, and across restarts. Title formatting, foobar2000's views, other components and the
+   * track rows of host methods such as `queue.get` use them for fields the tags leave empty; tags
+   * read when a file is opened do not replace them. `library.*` methods and `metadata.read` report
+   * the files' own tags only. Setting a track again replaces all of its fields and its
+   * `artworkUrl`. The information belongs to the exact path, so a URL that changes has to be set
+   * again. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
+   * @zh 为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开，重启后仍然保留。标签缺少某个字段时，标题格式化、foobar2000 的视图、其他组件以及 `queue.get` 等宿主方法返回的曲目行都使用它；打开文件时读到的标签不会替换它。`library.*` 方法与 `metadata.read` 只返回文件自身的标签。再次设置同一曲目时，替换它的全部字段与 `artworkUrl`。信息按完整路径保存，URL 变化后需要重新设置。每次调用都会刷新显示这些曲目的视图，所以全部曲目放在一次调用里传入。
    * @effect write
    * @idempotent
    */
@@ -918,4 +919,15 @@ interface BrowseInfoEntry {
    * @minimum 0
    */
   duration?: number;
+  /**
+   * `http://` or `https://` URL of the front cover, used when foobar2000 finds no other picture
+   * for the track. The host downloads it each time the picture is read, for foobar2000's own
+   * views and its Windows media controls as well as for `artwork.*` methods and
+   * `fb2k://artwork/` URLs. The response has to be a JPEG, PNG, GIF, WebP or BMP image of at most
+   * 20 MB. A local network address is fetched only when local network access is enabled in
+   * Advanced Settings. Any other kind of URL fails the call with `INVALID_PARAMS` before any
+   * track changes.
+   * @zh 正面封面的 `http://` 或 `https://` URL，在 foobar2000 找不到该曲目的其他图片时使用。宿主在每次读取图片时下载它，foobar2000 自己的视图、Windows 媒体控件、`artwork.*` 方法与 `fb2k://artwork/` URL 都能取到。响应须为 JPEG、PNG、GIF、WebP 或 BMP 图片，不超过 20 MB。只有在高级设置里允许访问本地网络后，才会下载本地网络地址。其他形式的 URL 使整次调用以 `INVALID_PARAMS` 失败，任何曲目都不改动
+   */
+  artworkUrl?: string;
 }

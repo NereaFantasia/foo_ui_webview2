@@ -32,7 +32,7 @@ export interface ArtworkGetAvailableTypesParams {
 
 /**
  * Parameters for `artwork.getBatch`.
- * Read one picture type from several files with the album art extractor, one row per path in the given order; a file without the picture gets a row with `available: false`, as does a file that is only in the cloud and not yet downloaded, which is not opened.
+ * Read one picture type from several files with the album art extractor, one row per path in the given order; a file without the picture gets a row with `available: false`, as does a file that is only in the cloud and not yet downloaded, which is not opened. A URL uses the `artworkUrl` of its track as in `artwork.getByPath`.
  */
 export interface ArtworkGetBatchParams {
     /** Track paths; a `|subsong:N` suffix is dropped. */
@@ -46,7 +46,7 @@ export interface ArtworkGetBatchParams {
 
 /**
  * Parameters for `artwork.getByPath`.
- * Read a picture straight from the file at `path` with the album art extractor. The `|subsong:N` suffix is dropped, since pictures belong to the file; a `file-relative://` path is refused with `INVALID_PATH`, because only a playlist row can resolve it. A file that is only in the cloud and not yet downloaded is not opened and has no picture.
+ * Read a picture straight from the file at `path` with the album art extractor. The `|subsong:N` suffix is dropped, since pictures belong to the file; a `file-relative://` path is refused with `INVALID_PATH`, because only a playlist row can resolve it. A file that is only in the cloud and not yet downloaded is not opened and has no picture. For a URL whose track has an `artworkUrl` from `metadata.setBrowseInfo`, the front cover comes from there; the stream is opened only when that download fails.
  */
 export interface ArtworkGetByPathParams {
     /** Track path: native, `file://`, or with a `|subsong:N` suffix. */
@@ -3411,7 +3411,7 @@ export interface MetadataRemoveTagParams {
 
 /**
  * Parameters for `metadata.setBrowseInfo`.
- * Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags: title formatting, foobar2000's views and other components use them for fields the tags leave empty, and tags read when a file is opened do not replace them. Setting a track again replaces all of its fields. Track rows the host returns, such as those of `queue.get`, carry only the files' own information; read these fields through title formatting. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
+ * Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags, and across restarts. Title formatting, foobar2000's views, other components and the track rows of host methods such as `queue.get` use them for fields the tags leave empty; tags read when a file is opened do not replace them. `library.*` methods and `metadata.read` report the files' own tags only. Setting a track again replaces all of its fields and its `artworkUrl`. The information belongs to the exact path, so a URL that changes has to be set again. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
  */
 export interface MetadataSetBrowseInfoParams {
     /** Tracks and their fields. */

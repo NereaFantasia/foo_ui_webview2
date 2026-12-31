@@ -331,7 +331,7 @@ await fb2k.invoke('metadata.removeTag', {
 ### metadata.setBrowseInfo
 
 <!-- api-schema:begin metadata.setBrowseInfo -->
-Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags: title formatting, foobar2000's views and other components use them for fields the tags leave empty, and tags read when a file is opened do not replace them. Setting a track again replaces all of its fields. Track rows the host returns, such as those of `queue.get`, carry only the files' own information; read these fields through title formatting. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
+Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags, and across restarts. Title formatting, foobar2000's views, other components and the track rows of host methods such as `queue.get` use them for fields the tags leave empty; tags read when a file is opened do not replace them. `library.*` methods and `metadata.read` report the files' own tags only. Setting a track again replaces all of its fields and its `artworkUrl`. The information belongs to the exact path, so a URL that changes has to be set again. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -339,6 +339,7 @@ Set fields of tracks that do not come from their files, such as the title and ar
 | `tracks[].path` | `string` | Yes | Path or URL of the track; a `\|subsong:N` suffix selects a subsong. Must not be empty. |
 | `tracks[].fields` | `Record<string, string>` | Yes | Field values keyed by name, such as `title`, `artist` and `album`. Names are case-insensitive; empty values are left out. A name that foobar2000 does not accept as a field name fails the call with `INVALID_PARAMS` before any track changes. |
 | `tracks[].duration` | `number` | No | Length in seconds, used until foobar2000 reads the file's own length. At least `0`. |
+| `tracks[].artworkUrl` | `string` | No | `http://` or `https://` URL of the front cover, used when foobar2000 finds no other picture for the track. The host downloads it each time the picture is read, for foobar2000's own views and its Windows media controls as well as for `artwork.*` methods and `fb2k://artwork/` URLs. The response has to be a JPEG, PNG, GIF, WebP or BMP image of at most 20 MB. A local network address is fetched only when local network access is enabled in Advanced Settings. Any other kind of URL fails the call with `INVALID_PARAMS` before any track changes. |
 
 **Returns**
 

@@ -69,7 +69,9 @@ TEST(SlowMediaPath, OnlyAFileOnLocalDiskCanBeOnlineOnly) {
     std::filesystem::remove(file);
 }
 
-TEST(SlowMediaPath, NonFilePathsAreNotSlow) {
-    EXPECT_FALSE(IsSlow("http://example.com/a.flac"));
+TEST(SlowMediaPath, AWebAddressIsSlowAndOtherNonFilePathsAreNot) {
+    EXPECT_TRUE(IsSlow("http://example.com/a.flac"));
+    EXPECT_TRUE(IsSlow("https://example.com/a.flac|subsong:0"));
+    EXPECT_FALSE(IsSlow("cdda://1"));
     EXPECT_FALSE(IsSlow(""));
 }

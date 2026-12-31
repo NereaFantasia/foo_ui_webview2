@@ -2,6 +2,16 @@
 
 ## v2.4.1（未发布）
 
+### 新功能
+
+#### 元数据
+- **流媒体曲目可以有封面**：[`metadata.setBrowseInfo`](./api/metadata.md#metadata-setbrowseinfo) 的每首曲目可以带 `artworkUrl`。曲目没有其他图片时，foobar2000 从这个地址下载正面封面，用于它自己的视图、Windows 媒体控件、`artwork.*` 方法与 `fb2k://artwork/` URL。
+
+### 变更
+
+#### 元数据
+- **曲目行包含 `metadata.setBrowseInfo` 设置的字段**：播放、播放列表、队列与选择的方法和事件返回的曲目行，以及 `metadb:changed` 里的标题，在文件标签缺少某个字段时使用它们，与 foobar2000 自己的视图一致。此前没有标签的流在这些行里标题为空。foobar2000 从网络播放列表文件读到的标题同样包含在内。`library.*` 方法与 `metadata.read` 仍然只返回文件自身的标签。
+
 ### 修复
 
 #### SDK 与组件

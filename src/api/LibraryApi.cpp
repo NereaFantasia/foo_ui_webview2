@@ -280,7 +280,10 @@ void KeepAllTracks(std::shared_ptr<const std::vector<lb::LibraryTrack>> rows, st
 // list, as its declaration says.
 lb::LibraryTrack LibraryTrackRow(const metadb_handle_ptr &track, size_t index) {
   lb::LibraryTrack row;
-  static_cast<api::common::Track &>(row) = BuildTrackRow(track);
+  // Tags only, as in the album, artist and genre lists and the rows of library.query
+  const metadb_info_container::ptr info = track->get_info_ref();
+  static_cast<api::common::Track &>(row) =
+      BuildTrackRow(track, info.is_valid() ? &info->info() : nullptr);
   row.index = static_cast<std::int64_t>(index);
   return row;
 }

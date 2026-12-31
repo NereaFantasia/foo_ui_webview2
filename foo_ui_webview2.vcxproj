@@ -188,6 +188,7 @@
     <ClCompile Include="src\media\MediaIoQueue.cpp" />
     <ClCompile Include="src\media\MediaService.cpp" />
     <ClCompile Include="src\media\HasVideoField.cpp" />
+    <ClCompile Include="src\media\BrowseArtwork.cpp" />
     <ClCompile Include="src\webview\WebViewHostMedia.cpp" />
     <ClCompile Include="src\api\MediaApi.cpp" />
     <ClCompile Include="src\pch.cpp">
@@ -411,6 +412,7 @@
     <ClInclude Include="src\media\MediaRange.h" />
     <ClInclude Include="src\media\MediaService.h" />
     <ClInclude Include="src\media\HasVideoField.h" />
+    <ClInclude Include="src\media\BrowseArtwork.h" />
     <ClInclude Include="src\media\MediaTokens.h" />
     <ClInclude Include="src\api\MediaApi.h" />
     <ClInclude Include="src\api\PathValidationBatch.h" />

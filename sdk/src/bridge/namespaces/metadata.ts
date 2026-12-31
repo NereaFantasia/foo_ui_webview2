@@ -247,7 +247,8 @@ export const metadata = {
         }),
     /**
      * Set fields that do not come from the tracks' files, such as a stream's title. foobar2000
-     * uses them for fields the files' tags leave empty; host track rows do not include them.
+     * and host track rows use them for fields the files' tags leave empty. `artworkUrl` gives the
+     * front cover, which the host downloads when a picture is read.
      */
     setBrowseInfo: (tracks: BrowseInfoEntry[]) =>
         call('metadata.setBrowseInfo', {

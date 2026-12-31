@@ -430,7 +430,7 @@ std::vector<plrow::PlaylistTrackPartial> BuildPlaylistRows(
         const metadb_handle_ptr& track = items[i];
         metadb_info_container::ptr container;
         if (track.is_valid() && (!fields.projected || (mask & (kInfoFieldMask | TrackField::kRating)))) {
-            container = track->get_info_ref();
+            container = TrackInfoOf(track);
         }
         const file_info* info = container.is_valid() ? &container->info() : nullptr;
 
@@ -549,7 +549,7 @@ plrow::GetSelectedTracksResult Fb2kPlaylistService::get_selected_tracks(size_t p
         // 无效句柄没有可写的身份，跳过
         if (!track.is_valid()) continue;
 
-        metadb_info_container::ptr container = track->get_info_ref();
+        metadb_info_container::ptr container = TrackInfoOf(track);
         const file_info* info = container.is_valid() ? &container->info() : nullptr;
         plrow::PlaylistTrack row;
         static_cast<api::common::Track&>(row) = BuildTrackRow(track, info);

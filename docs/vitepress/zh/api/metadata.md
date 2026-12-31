@@ -220,7 +220,7 @@ const { cancelled } = res;
 ### metadata.setBrowseInfo
 
 <!-- api-schema:begin metadata.setBrowseInfo -->
-为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开：标题格式化、foobar2000 的视图与其他组件在标签缺少某个字段时使用它，打开文件时读到的标签不会替换它。再次设置同一曲目时替换它的全部字段。宿主返回的曲目行（如 `queue.get` 的结果）只含文件自身的信息，这些字段要经标题格式化读取。每次调用都会刷新显示这些曲目的视图，所以全部曲目放在一次调用里传入。
+为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开，重启后仍然保留。标签缺少某个字段时，标题格式化、foobar2000 的视图、其他组件以及 `queue.get` 等宿主方法返回的曲目行都使用它；打开文件时读到的标签不会替换它。`library.*` 方法与 `metadata.read` 只返回文件自身的标签。再次设置同一曲目时，替换它的全部字段与 `artworkUrl`。信息按完整路径保存，URL 变化后需要重新设置。每次调用都会刷新显示这些曲目的视图，所以全部曲目放在一次调用里传入。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -228,6 +228,7 @@ const { cancelled } = res;
 | `tracks[].path` | `string` | 是 | 曲目的路径或 URL；`\|subsong:N` 后缀指定子曲目。不能为空。 |
 | `tracks[].fields` | `Record<string, string>` | 是 | 按字段名给出的值，如 `title`、`artist`、`album`。字段名不区分大小写；空值不设置。foobar2000 不接受的字段名使整次调用以 `INVALID_PARAMS` 失败，任何曲目都不改动 |
 | `tracks[].duration` | `number` | 否 | 时长，单位秒；foobar2000 读到文件自身的时长之前使用它。不小于 `0`。 |
+| `tracks[].artworkUrl` | `string` | 否 | 正面封面的 `http://` 或 `https://` URL，在 foobar2000 找不到该曲目的其他图片时使用。宿主在每次读取图片时下载它，foobar2000 自己的视图、Windows 媒体控件、`artwork.*` 方法与 `fb2k://artwork/` URL 都能取到。响应须为 JPEG、PNG、GIF、WebP 或 BMP 图片，不超过 20 MB。只有在高级设置里允许访问本地网络后，才会下载本地网络地址。其他形式的 URL 使整次调用以 `INVALID_PARAMS` 失败，任何曲目都不改动 |
 
 **返回值**
 

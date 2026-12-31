@@ -193,7 +193,7 @@ const { available, dataUrl, source } = res;
 ### artwork.getByPath
 
 <!-- api-schema:begin artwork.getByPath -->
-使用专辑封面提取器直接从指定文件路径中读取内嵌图片；自动剥离 `|subsong:N` 子曲目后缀（图片归属于物理文件本身）；`file-relative://` 相对路径以 `INVALID_PATH` 拒绝（仅播放列表行可解析该协议）；仅在云端、尚未下载的文件不会被打开，按无图片处理
+使用专辑封面提取器直接从指定文件路径中读取内嵌图片；自动剥离 `|subsong:N` 子曲目后缀（图片归属于物理文件本身）；`file-relative://` 相对路径以 `INVALID_PATH` 拒绝（仅播放列表行可解析该协议）；仅在云端、尚未下载的文件不会被打开，按无图片处理；路径为 URL 且曲目经 `metadata.setBrowseInfo` 设置了 `artworkUrl` 时，正面封面取自该地址，下载失败时才打开流读取内嵌图片
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -407,7 +407,7 @@ const { available, dataUrl, source } = res;
 ### artwork.getBatch
 
 <!-- api-schema:begin artwork.getBatch -->
-使用专辑封面提取器批量读取多个音频文件的同一种封面图片；按输入路径顺序逐行返回，目标文件未包含该图片类型时对应行返回 `available: false`，文件仅在云端、尚未下载时同样如此，且不会被打开
+使用专辑封面提取器批量读取多个音频文件的同一种封面图片；按输入路径顺序逐行返回，目标文件未包含该图片类型时对应行返回 `available: false`，文件仅在云端、尚未下载时同样如此，且不会被打开；URL 与 `artwork.getByPath` 一样使用曲目的 `artworkUrl`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

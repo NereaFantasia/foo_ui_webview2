@@ -73,7 +73,7 @@ const { types } = res;
 ### artwork.getBatch
 
 <!-- api-schema:begin artwork.getBatch -->
-Read one picture type from several files with the album art extractor, one row per path in the given order; a file without the picture gets a row with `available: false`, as does a file that is only in the cloud and not yet downloaded, which is not opened.
+Read one picture type from several files with the album art extractor, one row per path in the given order; a file without the picture gets a row with `available: false`, as does a file that is only in the cloud and not yet downloaded, which is not opened. A URL uses the `artworkUrl` of its track as in `artwork.getByPath`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -105,7 +105,7 @@ const { artworks } = res;
 ### artwork.getByPath
 
 <!-- api-schema:begin artwork.getByPath -->
-Read a picture straight from the file at `path` with the album art extractor. The `|subsong:N` suffix is dropped, since pictures belong to the file; a `file-relative://` path is refused with `INVALID_PATH`, because only a playlist row can resolve it. A file that is only in the cloud and not yet downloaded is not opened and has no picture.
+Read a picture straight from the file at `path` with the album art extractor. The `|subsong:N` suffix is dropped, since pictures belong to the file; a `file-relative://` path is refused with `INVALID_PATH`, because only a playlist row can resolve it. A file that is only in the cloud and not yet downloaded is not opened and has no picture. For a URL whose track has an `artworkUrl` from `metadata.setBrowseInfo`, the front cover comes from there; the stream is opened only when that download fails.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

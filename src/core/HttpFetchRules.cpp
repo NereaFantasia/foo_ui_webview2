@@ -269,6 +269,12 @@ bool SameOrigin(std::string_view a, std::string_view b) {
     return !origin.empty() && origin == Origin(b);
 }
 
+bool IsHttpUrl(std::string_view text) {
+    const std::string origin = Origin(text);
+    const size_t host = origin.starts_with("https://") ? 8 : origin.starts_with("http://") ? 7 : 0;
+    return host != 0 && origin[host] != ':';
+}
+
 std::optional<std::string> LoopbackOrigin(std::string_view text) {
     const size_t schemeLength = SchemeLength(text);
     if (schemeLength == 0 || text.find('#') != std::string_view::npos) return std::nullopt;

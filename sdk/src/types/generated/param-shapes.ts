@@ -2165,7 +2165,8 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "path": null,
                     "fields": null,
-                    "duration": null
+                    "duration": null,
+                    "artworkUrl": null
                 },
                 "required": [
                     "path",

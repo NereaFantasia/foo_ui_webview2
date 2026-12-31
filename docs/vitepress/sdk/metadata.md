@@ -161,15 +161,20 @@ Signature: `fb.metadata.setBrowseInfo(tracks: BrowseInfoEntry[]): Promise<Metada
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `tracks` | `BrowseInfoEntry[]` | Yes | Per-track `path`, `fields` and an optional `duration` in seconds |
+| `tracks` | `BrowseInfoEntry[]` | Yes | Per-track `path`, `fields` and the optional `duration` (seconds) and `artworkUrl` |
 
-Invokes [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo). foobar2000 uses the fields wherever the files' own tags leave a field empty, including its own views and title formatting; rows returned by host methods such as `queue.get` do not include them. Pass all tracks in one call.
+Invokes [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo). foobar2000 uses the fields wherever the files' own tags leave a field empty: in its own views, title formatting, its Windows media controls and the rows of host methods such as `queue.get`. `artworkUrl` gives the front cover, which the host downloads when a picture is read. Pass all tracks in one call, before queueing them.
 
 For tracks served by a web service, set the fields first and queue each URL with a `|subsong:0` suffix, so foobar2000 adds it without requesting it from the server:
 
 ```javascript
 const tracks = [
-	{ path: 'http://127.0.0.1:3000/stream/1.mp3', fields: { title: 'Song', artist: 'Artist' }, duration: 215 },
+	{
+		path: 'http://127.0.0.1:3000/stream/1.mp3',
+		fields: { title: 'Song', artist: 'Artist', album: 'Album' },
+		duration: 215,
+		artworkUrl: 'https://img.example.com/album-1.jpg',
+	},
 ];
 await fb.metadata.setBrowseInfo(tracks);
 await fb.queue.insertNext(tracks.map(track => `${track.path}|subsong:0`), 0);

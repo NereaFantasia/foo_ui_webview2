@@ -2,6 +2,16 @@
 
 ## v2.4.1 (Unreleased)
 
+### New features
+
+#### Metadata
+- **Stream tracks can have a cover**: [`metadata.setBrowseInfo`](./api/metadata.md#metadata-setbrowseinfo) accepts an `artworkUrl` for each track. When a track has no other picture, foobar2000 downloads the front cover from there for its own views, its Windows media controls, the `artwork.*` methods and `fb2k://artwork/` URLs.
+
+### Changes
+
+#### Metadata
+- **Track rows include the fields set by `metadata.setBrowseInfo`**: rows returned by playback, playlist, queue and selection methods and events, and the titles in `metadb:changed`, use them for fields the file's tags leave empty, as foobar2000's own views do. Before, a stream without tags had an empty title in these rows. Titles that foobar2000 takes from internet playlists are included as well. `library.*` methods and `metadata.read` still report the files' own tags only.
+
 ### Fixed
 
 #### SDK and components

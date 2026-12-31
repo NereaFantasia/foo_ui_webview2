@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `metadata.setBrowseInfo(tracks)`: `artworkUrl` on each track gives the front cover of a stream.
+  The host downloads it when a picture of the track is read. Requires a foo_ui_webview2 newer than
+  2.4.0; an older host rejects the key.
+
+### Changed
+
+- Track rows from playback, playlist, queue and selection methods and events include the fields set
+  by `metadata.setBrowseInfo` where the file's tags leave them empty.
+
 ### Fixed
 
 - The genre view of `<fb-library-tree>` lists only the tracks of the genre itself, and all of them. A

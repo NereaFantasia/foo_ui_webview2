@@ -17,8 +17,10 @@
 //                 the cached titleformat script is shared
 //   fileSize      get_filesize(); the SDK's "unknown" value casts to -1
 //
-// A handle with no cached info (a file foobar2000 never opened) yields a row
-// with the identity fields filled and everything else empty or zero.
+// Fields the file's tags leave empty come from its browse info (TrackInfoOf), except in
+// library.* rows, which have to agree with the library's albums, artists and genres.
+// A handle with neither (a file foobar2000 never opened) yields a row with the
+// identity fields filled and everything else empty or zero.
 //
 // A caller that builds rows off the main thread fills the identity fields and
 // rating on the main thread and the metadata from an info snapshot on the
@@ -34,6 +36,8 @@
 #include <format>
 #include <string>
 #include <vector>
+
+#include <foobar2000/SDK/metadb_info_container_impl.h>
 
 // The fields that name a track: handle, path, absolutePath and subsong. Events
 // that report tracks without a whole row, such as metadb:changed, take handle
@@ -141,8 +145,22 @@ inline api::common::Track BuildTrackRow(const metadb_handle_ptr& track, const fi
     return row;
 }
 
-// Reads the handle's cached information itself.
+// What foobar2000 shows for a track: the file's cached information, with browse info
+// (metadata.setBrowseInfo, internet playlists) for the fields it lacks. Never null; any thread.
+inline metadb_info_container::ptr TrackInfoOf(const metadb_handle_ptr& track) {
+    metadb_info_container::ptr info, browse;
+    track->get_browse_info_ref(info, browse);
+    if (!browse.is_valid()) return info.is_valid() ? info : track->get_info_ref();
+    if (!info.is_valid()) return browse;
+    file_info_impl merged(info->info());
+    merged.merge_fallback(browse->info());
+    auto container = fb2k::service_new<metadb_info_container_const_impl>();
+    container->m_info = merged;
+    container->m_stats = t_filestats2::from_legacy(info->stats());
+    return container;
+}
+
 inline api::common::Track BuildTrackRow(const metadb_handle_ptr& track) {
-    metadb_info_container::ptr container = track->get_info_ref();
+    metadb_info_container::ptr container = TrackInfoOf(track);
     return BuildTrackRow(track, container.is_valid() ? &container->info() : nullptr);
 }

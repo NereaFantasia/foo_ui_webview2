@@ -1503,6 +1503,8 @@ export interface BrowseInfoEntry {
     fields: Record<string, string>;
     /** Length in seconds, used until foobar2000 reads the file's own length. */
     duration?: number;
+    /** `http://` or `https://` URL of the front cover, used when foobar2000 finds no other picture for the track. The host downloads it each time the picture is read, for foobar2000's own views and its Windows media controls as well as for `artwork.*` methods and `fb2k://artwork/` URLs. The response has to be a JPEG, PNG, GIF, WebP or BMP image of at most 20 MB. A local network address is fetched only when local network access is enabled in Advanced Settings. Any other kind of URL fails the call with `INVALID_PARAMS` before any track changes. */
+    artworkUrl?: string;
 }
 
 /**

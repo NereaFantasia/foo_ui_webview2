@@ -814,6 +814,9 @@
     <ClInclude Include="src\media\HasVideoField.h">
       <Filter>src\media</Filter>
     </ClInclude>
+    <ClInclude Include="src\media\BrowseArtwork.h">
+      <Filter>src\media</Filter>
+    </ClInclude>
     <ClInclude Include="src\media\MediaTokens.h">
       <Filter>src\media</Filter>
     </ClInclude>
@@ -845,6 +848,9 @@
       <Filter>src\media</Filter>
     </ClCompile>
     <ClCompile Include="src\media\HasVideoField.cpp">
+      <Filter>src\media</Filter>
+    </ClCompile>
+    <ClCompile Include="src\media\BrowseArtwork.cpp">
       <Filter>src\media</Filter>
     </ClCompile>
     <ClCompile Include="src\media\Mp4Container.cpp">

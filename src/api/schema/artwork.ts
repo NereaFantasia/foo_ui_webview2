@@ -15,8 +15,10 @@ export interface Api {
    * Read a picture straight from the file at `path` with the album art extractor. The
    * `|subsong:N` suffix is dropped, since pictures belong to the file; a `file-relative://`
    * path is refused with `INVALID_PATH`, because only a playlist row can resolve it. A file that
-   * is only in the cloud and not yet downloaded is not opened and has no picture.
-   * @zh 使用专辑封面提取器直接从指定文件路径中读取内嵌图片；自动剥离 `|subsong:N` 子曲目后缀（图片归属于物理文件本身）；`file-relative://` 相对路径以 `INVALID_PATH` 拒绝（仅播放列表行可解析该协议）；仅在云端、尚未下载的文件不会被打开，按无图片处理
+   * is only in the cloud and not yet downloaded is not opened and has no picture. For a URL whose
+   * track has an `artworkUrl` from `metadata.setBrowseInfo`, the front cover comes from there; the
+   * stream is opened only when that download fails.
+   * @zh 使用专辑封面提取器直接从指定文件路径中读取内嵌图片；自动剥离 `|subsong:N` 子曲目后缀（图片归属于物理文件本身）；`file-relative://` 相对路径以 `INVALID_PATH` 拒绝（仅播放列表行可解析该协议）；仅在云端、尚未下载的文件不会被打开，按无图片处理；路径为 URL 且曲目经 `metadata.setBrowseInfo` 设置了 `artworkUrl` 时，正面封面取自该地址，下载失败时才打开流读取内嵌图片
    */
   getByPath(params: GetByPathParams): GetByPathResult;
 
@@ -104,8 +106,9 @@ export interface Api {
   /**
    * Read one picture type from several files with the album art extractor, one row per path in
    * the given order; a file without the picture gets a row with `available: false`, as does a
-   * file that is only in the cloud and not yet downloaded, which is not opened.
-   * @zh 使用专辑封面提取器批量读取多个音频文件的同一种封面图片；按输入路径顺序逐行返回，目标文件未包含该图片类型时对应行返回 `available: false`，文件仅在云端、尚未下载时同样如此，且不会被打开
+   * file that is only in the cloud and not yet downloaded, which is not opened. A URL uses the
+   * `artworkUrl` of its track as in `artwork.getByPath`.
+   * @zh 使用专辑封面提取器批量读取多个音频文件的同一种封面图片；按输入路径顺序逐行返回，目标文件未包含该图片类型时对应行返回 `available: false`，文件仅在云端、尚未下载时同样如此，且不会被打开；URL 与 `artwork.getByPath` 一样使用曲目的 `artworkUrl`
    */
   getBatch(params: GetBatchParams): GetBatchResult;
 
