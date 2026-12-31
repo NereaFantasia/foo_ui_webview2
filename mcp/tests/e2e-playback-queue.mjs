@@ -1564,11 +1564,11 @@ async function runTitleformatCases(bridge, recorder, scratch) {
         "PQ-53 eval without a path evaluates the playing track, and answers NO_ACTIVE_ITEM when stopped",
         loaded
             ? nowEval?.success === true &&
-                  nowEval.path === nowTrack?.path &&
+                  nowEval.path === nowTrack?.track?.path &&
                   nowEval.result === "1" &&
                   nowEval.infoAvailable === true
             : nowEval?.success === false && nowEval?.code === "NO_ACTIVE_ITEM",
-        { state: nowState?.state, eval: nowEval, trackPath: nowTrack?.path },
+        { state: nowState?.state, eval: nowEval, trackPath: nowTrack?.track?.path },
         loaded
             ? { success: true, path: "the current track's path", result: "1", infoAvailable: true }
             : { success: false, code: "NO_ACTIVE_ITEM" },

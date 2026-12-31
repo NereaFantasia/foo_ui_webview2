@@ -27,7 +27,8 @@ common::Track SampleTrack() {
     t.album = "Album";
     t.albumArtist = "A";
     t.albumArtists = {"A"};
-    t.genre = "Rock";
+    t.genre = "Rock, Pop, Jazz";
+    t.genres = {"Rock, Pop", "Jazz"};
     t.date = "2019";
     t.trackNumber = 3;
     t.discNumber = 1;
@@ -56,8 +57,11 @@ TEST(ApiSchemaCommon, TrackKFieldsIsExactlyTheKeySetToJsonWrites) {
     EXPECT_EQ(declared.erase("albumId"), 1u);
     EXPECT_EQ(KeysOf(j), declared);
     EXPECT_FALSE(j.contains("albumId"));
-    EXPECT_EQ(common::Track::kFields.size(), 22u);
+    EXPECT_EQ(common::Track::kFields.size(), 23u);
     EXPECT_EQ(common::Track::kFields.front(), "handle");
+    EXPECT_EQ(j.at("genres").get<std::vector<std::string>>(), track.genres);
+    EXPECT_EQ(j.at("genre"), track.genre);
+    EXPECT_EQ(ToJson(common::Track{}).at("genres"), json::array());
 
     track.albumId = "album1:b900";
     const json identified = ToJson(track);
@@ -79,4 +83,9 @@ TEST(ApiSchemaCommon, TrackPartialWritesOnlyTheFieldsItHolds) {
     const json identified = ToJson(p);
     EXPECT_EQ(KeysOf(identified), (std::set<std::string>{"title", "rating", "albumId"}));
     EXPECT_EQ(identified.at("albumId").get<std::string>(), *p.albumId);
+
+    p.genres = SampleTrack().genres;
+    const json projected = ToJson(p);
+    EXPECT_EQ(projected.at("genres"), *p.genres);
+    EXPECT_FALSE(projected.contains("genre"));
 }

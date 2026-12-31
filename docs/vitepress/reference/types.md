@@ -21,6 +21,7 @@ Metadata and playback properties of a single track, shared by playback, library,
 | `albumArtist` | `string` | Every ALBUM ARTIST value joined with `", "`; empty when untagged. |
 | `albumArtists` | `string[]` | All ALBUM ARTIST values in tag order (`albumArtists.join(", ")` equals `albumArtist`); empty array when untagged. In `library.getAlbums`, a track that has an `album` is filed under the name `album` and the album artist `albumArtists[0]` (falling back to `artists[0]`, or `""` when both are empty); those are the `name` and `albumArtist` of that album's row. When `albumId` is present, match by `albumId` instead of display names to avoid collision from character replacement. |
 | `genre` | `string` | Every GENRE value joined with `", "`; empty when untagged. |
+| `genres` | `string[]` | All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. |
 | `date` | `string` | First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. |
 | `trackNumber` | `integer` | TRACKNUMBER read as an integer; `0` when absent or not a number. |
 | `discNumber` | `integer` | DISCNUMBER read as an integer; `0` when absent or not a number. |

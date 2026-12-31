@@ -70,7 +70,7 @@ inline json ToJson(const PlayNowResult& v);
 inline bool FromJson(const json& j, PlayNowParams& out, std::string& error, const std::string& where = {});
 
 struct QueueItem : api::common::Track {
-    static constexpr std::array<std::string_view, 26> kFields{{"handle", "path", "absolutePath", "subsong", "title", "artist", "artists", "album", "albumId", "albumArtist", "albumArtists", "genre", "date", "trackNumber", "discNumber", "duration", "fileSize", "bitrate", "sampleRate", "channels", "codec", "rating", "queueIndex", "playlist", "playlistGuid", "playlistItem"}};
+    static constexpr std::array<std::string_view, 27> kFields{{"handle", "path", "absolutePath", "subsong", "title", "artist", "artists", "album", "albumId", "albumArtist", "albumArtists", "genre", "genres", "date", "trackNumber", "discNumber", "duration", "fileSize", "bitrate", "sampleRate", "channels", "codec", "rating", "queueIndex", "playlist", "playlistGuid", "playlistItem"}};
 
     std::int64_t queueIndex{};
     std::optional<std::int64_t> playlist{};
@@ -92,6 +92,7 @@ inline json ToJson(const QueueItem& v) {
     api::results::Put(j, "albumArtist", v.albumArtist);
     api::results::Put(j, "albumArtists", v.albumArtists);
     api::results::Put(j, "genre", v.genre);
+    api::results::Put(j, "genres", v.genres);
     api::results::Put(j, "date", v.date);
     api::results::Put(j, "trackNumber", v.trackNumber);
     api::results::Put(j, "discNumber", v.discNumber);

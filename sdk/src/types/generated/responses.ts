@@ -4103,6 +4103,8 @@ export interface LibraryGetByPathSuccess {
     trackNumber?: string;
     /** Every `genre` value joined with `, `. */
     genre?: string;
+    /** All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. */
+    genres?: string[];
     /** The first `date` value; empty when absent. */
     date?: string;
 }

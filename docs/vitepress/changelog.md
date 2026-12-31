@@ -25,6 +25,7 @@
 - **Sharper tray artwork on high-DPI displays.** Set [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) to change the longest edge of automatically supplied covers from the initial 64 physical pixels to a value from 1 to 256.
 
 #### Media library
+- **List a track under each of its genres.** The `genres` array on a [track row](./reference/types.md#track) keeps each genre name intact, even when it contains a comma. To read just the genres, pass `fields: ["genres"]` to `library.query`.
 - **Choose a direction for each sort key.** [`library.query`](./api/library.md#library-query) and [`library.createList`](./api/library.md#library-createlist) accept up to four keys in `sortKeys`. You can put the highest-rated tracks first within each album while preserving album order and the original order of tied tracks.
 - **Add an entire folder to a playlist.** Pass `{ rootId, pathId, recursiveFiles: true }` to [`fb.library.createList()`](./sdk/library.md#createlist-query-sort), then pass the returned `listId` to `fb.library.addListToPlaylist()`. Your theme can include every subfolder without loading the tracks into the page.
 

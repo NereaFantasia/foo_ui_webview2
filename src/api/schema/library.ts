@@ -1049,6 +1049,12 @@ interface GetByPathResult {
    */
   genre?: string;
   /**
+   * All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged.
+   * `genres.join(", ")` equals `genre`.
+   * @zh 按标签顺序保留全部 GENRE 值，包括重复值和空字符串。没有标签时为空数组，`genres.join(", ")` 等于 `genre`
+   */
+  genres?: string[];
+  /**
    * The first `date` value; empty when absent.
    * @zh 首个 `date` 标签值；缺失时为空字符串
    */
@@ -1779,7 +1785,7 @@ interface QueryParams {
   /**
    * Keys each row carries; omitted, every key of a library track row. Names are matched
    * case-sensitively against those keys: `index`, `handle`, `title`, `artist`, `artists`, `album`,
-   * `albumId`, `albumArtist`, `albumArtists`, `genre`, `date`, `trackNumber`, `discNumber`, `duration`,
+   * `albumId`, `albumArtist`, `albumArtists`, `genre`, `genres`, `date`, `trackNumber`, `discNumber`, `duration`,
    * `path`, `absolutePath`, `fileSize`, `bitrate`, `sampleRate`, `channels`, `codec`, `subsong`
    * and `rating`. An unknown name fails with `INVALID_PARAMS` and is listed in
    * `details.unknownFields`. The optional `albumId` is omitted when the track has none, even

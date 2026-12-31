@@ -39,6 +39,8 @@ export interface Track {
     albumArtists: string[];
     /** Every GENRE value joined with `", "`; empty when untagged. */
     genre: string;
+    /** All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. */
+    genres: string[];
     /** First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. */
     date: string;
     /** TRACKNUMBER read as an integer; `0` when absent or not a number. */
@@ -89,6 +91,8 @@ export interface TrackPartial {
     albumArtists?: string[];
     /** Every GENRE value joined with `", "`; empty when untagged. */
     genre?: string;
+    /** All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. */
+    genres?: string[];
     /** First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. */
     date?: string;
     /** TRACKNUMBER read as an integer; `0` when absent or not a number. */
@@ -1318,6 +1322,8 @@ export interface LibraryTrackPartial {
     albumArtists?: string[];
     /** Every GENRE value joined with `", "`; empty when untagged. */
     genre?: string;
+    /** All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. */
+    genres?: string[];
     /** First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. */
     date?: string;
     /** TRACKNUMBER read as an integer; `0` when absent or not a number. */
@@ -1807,6 +1813,8 @@ export interface PlaylistTrackPartial {
     albumArtists?: string[];
     /** Every GENRE value joined with `", "`; empty when untagged. */
     genre?: string;
+    /** All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. */
+    genres?: string[];
     /** First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. */
     date?: string;
     /** TRACKNUMBER read as an integer; `0` when absent or not a number. */

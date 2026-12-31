@@ -131,6 +131,12 @@ export interface Track {
    */
   genre: string;
   /**
+   * All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged.
+   * `genres.join(", ")` equals `genre`.
+   * @zh 按标签顺序保留全部 GENRE 值，包括重复值和空字符串。没有标签时为空数组，`genres.join(", ")` 等于 `genre`
+   */
+  genres: string[];
+  /**
    * First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged.
    * @zh 第一个 DATE 值，按标签原样，如 `2019` 或 `2019-05-01`；没有标签时为空。
    */

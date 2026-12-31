@@ -396,7 +396,9 @@ Tracks of the whole library in library order, one page at a time. A request from
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
-> `artists` provides the array of individual strings behind `artist`, satisfying `artists.join(', ') === artist`. Multi-value tags can be fully recovered from `artists`. It is included on every shared `Track` row (media-library track APIs, `playlist.getTracks`, `playback.getCurrentTrack`, `queue.get`, and track events) and on the flat response of `library.getByPath`; artwork payloads do not carry it. `albumArtists` does the same for `albumArtist` wherever a `Track` row is returned: its first element (falling back to `artists[0]` when empty) represents the album artist used by `library.getAlbums` for grouping.
+> Each full [Track](../reference/types.md#track) row preserves the original tag values in `artists`, `albumArtists` and `genres`. Joining each array with `", "` gives `artist`, `albumArtist` and `genre`, respectively. Read `genres` to keep names containing commas intact.
+>
+> Library methods, `playlist.getTracks`, `playback.getCurrentTrack`, `queue.get` and track events use these rows. `library.getAlbums` uses `albumArtists[0]` as the album artist for grouping, falling back to `artists[0]` when the array is empty. Of the three arrays, `library.getByPath` returns `artists` and `genres` when it finds the track. Artwork metadata omits all three.
 
 ```js
 // Minimal call: first 100 tracks
@@ -596,6 +598,7 @@ Look up one file in the library and return its main fields as a flat object. A f
 | `duration` | `number` | Length in seconds. |
 | `trackNumber` | `string` | The first `tracknumber` value as written in the tag, such as `2` or `02/12`; empty when absent. |
 | `genre` | `string` | Every `genre` value joined with `, `. |
+| `genres` | `string[]` | All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. |
 | `date` | `string` | The first `date` value; empty when absent. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
@@ -603,7 +606,7 @@ Look up one file in the library and return its main fields as a flat object. A f
 
 > Multi-value tags in `artist` / `albumArtist` / `genre` / `composer` (only the fields this API actually returns) are joined with `, ` in their original order, without de-duplication.
 
-> `artists` provides the array of individual strings behind `artist`, satisfying `artists.join(', ') === artist`. Multi-value tags can be fully recovered from `artists`. It is included on every shared `Track` row (media-library track APIs, `playlist.getTracks`, `playback.getCurrentTrack`, `queue.get`, and track events) and on the flat response of `library.getByPath`; artwork payloads do not carry it. `albumArtists` does the same for `albumArtist` wherever a `Track` row is returned: its first element (falling back to `artists[0]` when empty) represents the album artist used by `library.getAlbums` for grouping. This API is a flat object, so `artists` is the only array key it gains.
+> When the track is found, the flat result includes `artists` and `genres` in tag order. A missing tag gives an empty array. If the track is missing, the result omits both fields.
 
 ```js
 const res = await fb2k.invoke('library.getByPath', {
@@ -786,6 +789,7 @@ One page of a list from `library.createList`, in list order. The result has the 
 | `tracks[].albumArtist` | `string` | Every ALBUM ARTIST value joined with `", "`; empty when untagged. |
 | `tracks[].albumArtists` | `string[]` | All ALBUM ARTIST values in tag order (`albumArtists.join(", ")` equals `albumArtist`); empty array when untagged. In `library.getAlbums`, a track that has an `album` is filed under the name `album` and the album artist `albumArtists[0]` (falling back to `artists[0]`, or `""` when both are empty); those are the `name` and `albumArtist` of that album's row. When `albumId` is present, match by `albumId` instead of display names to avoid collision from character replacement. |
 | `tracks[].genre` | `string` | Every GENRE value joined with `", "`; empty when untagged. |
+| `tracks[].genres` | `string[]` | All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. |
 | `tracks[].date` | `string` | First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER read as an integer; `0` when absent or not a number. |
 | `tracks[].discNumber` | `integer` | DISCNUMBER read as an integer; `0` when absent or not a number. |
@@ -983,6 +987,7 @@ Fetch library rows in the given handle order without reading media files. Missin
 | `tracks[].albumArtist` | `string` | Every ALBUM ARTIST value joined with `", "`; empty when untagged. |
 | `tracks[].albumArtists` | `string[]` | All ALBUM ARTIST values in tag order (`albumArtists.join(", ")` equals `albumArtist`); empty array when untagged. In `library.getAlbums`, a track that has an `album` is filed under the name `album` and the album artist `albumArtists[0]` (falling back to `artists[0]`, or `""` when both are empty); those are the `name` and `albumArtist` of that album's row. When `albumId` is present, match by `albumId` instead of display names to avoid collision from character replacement. |
 | `tracks[].genre` | `string` | Every GENRE value joined with `", "`; empty when untagged. |
+| `tracks[].genres` | `string[]` | All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. |
 | `tracks[].date` | `string` | First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER read as an integer; `0` when absent or not a number. |
 | `tracks[].discNumber` | `integer` | DISCNUMBER read as an integer; `0` when absent or not a number. |
@@ -1063,7 +1068,7 @@ Return up to `limit` tracks matching a foobar2000 query. Sorting by `sort` or `s
 | `sortKeys[].pattern` | `string` | Yes | Title Formatting expression whose value is compared. Must not be empty. |
 | `sortKeys[].descending` | `boolean` | No | Sort this key in descending order. Default: `false`. |
 | `limit` | `integer` | No | Most rows to return; `total` still counts every match. At least `0`. Default: `100`. |
-| `fields` | `string[]` | No | Keys each row carries; omitted, every key of a library track row. Names are matched case-sensitively against those keys: `index`, `handle`, `title`, `artist`, `artists`, `album`, `albumId`, `albumArtist`, `albumArtists`, `genre`, `date`, `trackNumber`, `discNumber`, `duration`, `path`, `absolutePath`, `fileSize`, `bitrate`, `sampleRate`, `channels`, `codec`, `subsong` and `rating`. An unknown name fails with `INVALID_PARAMS` and is listed in `details.unknownFields`. The optional `albumId` is omitted when the track has none, even when requested. Must not be empty. |
+| `fields` | `string[]` | No | Keys each row carries; omitted, every key of a library track row. Names are matched case-sensitively against those keys: `index`, `handle`, `title`, `artist`, `artists`, `album`, `albumId`, `albumArtist`, `albumArtists`, `genre`, `genres`, `date`, `trackNumber`, `discNumber`, `duration`, `path`, `absolutePath`, `fileSize`, `bitrate`, `sampleRate`, `channels`, `codec`, `subsong` and `rating`. An unknown name fails with `INVALID_PARAMS` and is listed in `details.unknownFields`. The optional `albumId` is omitted when the track has none, even when requested. Must not be empty. |
 
 **Returns**
 
@@ -1082,6 +1087,7 @@ Return up to `limit` tracks matching a foobar2000 query. Sorting by `sort` or `s
 | `tracks[].albumArtist` | `string` | Every ALBUM ARTIST value joined with `", "`; empty when untagged. |
 | `tracks[].albumArtists` | `string[]` | All ALBUM ARTIST values in tag order (`albumArtists.join(", ")` equals `albumArtist`); empty array when untagged. In `library.getAlbums`, a track that has an `album` is filed under the name `album` and the album artist `albumArtists[0]` (falling back to `artists[0]`, or `""` when both are empty); those are the `name` and `albumArtist` of that album's row. When `albumId` is present, match by `albumId` instead of display names to avoid collision from character replacement. |
 | `tracks[].genre` | `string` | Every GENRE value joined with `", "`; empty when untagged. |
+| `tracks[].genres` | `string[]` | All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. |
 | `tracks[].date` | `string` | First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER read as an integer; `0` when absent or not a number. |
 | `tracks[].discNumber` | `integer` | DISCNUMBER read as an integer; `0` when absent or not a number. |
@@ -1215,6 +1221,7 @@ One page of the tracks matching a foobar2000 query, in library order: a `SORT BY
 | `tracks[].albumArtist` | `string` | Every ALBUM ARTIST value joined with `", "`; empty when untagged. |
 | `tracks[].albumArtists` | `string[]` | All ALBUM ARTIST values in tag order (`albumArtists.join(", ")` equals `albumArtist`); empty array when untagged. In `library.getAlbums`, a track that has an `album` is filed under the name `album` and the album artist `albumArtists[0]` (falling back to `artists[0]`, or `""` when both are empty); those are the `name` and `albumArtist` of that album's row. When `albumId` is present, match by `albumId` instead of display names to avoid collision from character replacement. |
 | `tracks[].genre` | `string` | Every GENRE value joined with `", "`; empty when untagged. |
+| `tracks[].genres` | `string[]` | All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. |
 | `tracks[].date` | `string` | First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER read as an integer; `0` when absent or not a number. |
 | `tracks[].discNumber` | `integer` | DISCNUMBER read as an integer; `0` when absent or not a number. |
@@ -1400,19 +1407,19 @@ passing `null`, returns every key of a library track row.
 
 When `fields` is specified, returned track rows contain only the requested keys
 and no others. Tracks with unreadable metadata populate non-optional
-keys with type defaults (empty string, zero). The optional `albumId` is omitted if
+keys with type defaults (empty string, empty array or zero). The optional `albumId` is omitted if
 no album identifier exists. Outer response properties (such as `total`, `offset`,
 and `hasMore`) remain unchanged.
 
 **Accepted key names** (exact match, case-sensitive):
 
 `index`, `handle`, `title`, `artist`, `artists`, `album`, `albumId`, `albumArtist`, `albumArtists`,
-`genre`, `date`, `trackNumber`, `discNumber`, `duration`, `path`, `absolutePath`, `fileSize`,
+`genre`, `genres`, `date`, `trackNumber`, `discNumber`, `duration`, `path`, `absolutePath`, `fileSize`,
 `bitrate`, `sampleRate`, `channels`, `codec`, `subsong`, `rating`
 
 > Multi-value tags in `artist` / `albumArtist` / `genre` / `composer` (only the fields this API actually returns) are joined with `, ` in their original order, without de-duplication.
 
-> `artists` provides the array of individual strings behind `artist`, satisfying `artists.join(', ') === artist`. Multi-value tags can be fully recovered from `artists`. It is included on every shared `Track` row (media-library track APIs, `playlist.getTracks`, `playback.getCurrentTrack`, `queue.get`, and track events) and on the flat response of `library.getByPath`; artwork payloads do not carry it. `albumArtists` does the same for `albumArtist` wherever a `Track` row is returned: its first element (falling back to `artists[0]` when empty) represents the album artist used by `library.getAlbums` for grouping. An array may be projected independently of its joined string. For tracks with unreadable metadata, a requested `artists` or `albumArtists` returns `[]`.
+> You can request `artists`, `albumArtists` and `genres` independently of their display strings. For example, `fields: ["genres"]` returns only the genre array. If you also request `genre`, `genres.join(", ")` equals `genre`. A missing tag or unreadable metadata gives `[]` for the requested array.
 
 Duplicate names are de-duplicated. `rating` is only computed when it is
 requested (or when `fields` is omitted), which is where most of the saving on

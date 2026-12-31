@@ -8,10 +8,10 @@
 //   path          the path as foobar2000 stores it (file://, file-relative://, a URL)
 //   absolutePath  the native path without a subsong suffix; the stored path
 //                 when no native form exists (a remote URL)
-//   artist / albumArtist / genre   every value joined with ", " (MetaJoined)
-//   artists / albumArtists   every ARTIST / ALBUM ARTIST value in tag order
-//                 (MetaValuesRaw), so that the array joined with ", " equals
-//                 artist / albumArtist
+//   artist / albumArtist / genre   every value joined with ", "
+//   artists / albumArtists / genres   the same values in tag order, including
+//                 duplicates and empty strings, so joining each array with ", "
+//                 reproduces its display string
 //   rating        the %rating% statistic when it is 1..5, else the RATING tag
 //                 clamped to 0..5 (RatingResolve.h); main thread only, because
 //                 the cached titleformat script is shared
@@ -115,10 +115,11 @@ inline void FillTrackMetadata(api::common::Track& row, const file_info& info) {
     row.artists = MetaValuesRaw(info, "artist");
     row.album = getMeta("album");
     row.albumId = AlbumIdOf(info);
-    // One lookup for both: joining MetaValuesRaw gives what MetaJoined would (MetaAccess.h).
+    // One lookup per pair: joining MetaValuesRaw gives what MetaJoined would (MetaAccess.h).
     row.albumArtists = MetaValuesRaw(info, "album artist");
     row.albumArtist = JoinMetaValues(row.albumArtists, ", ");
-    row.genre = MetaJoined(info, "genre");
+    row.genres = MetaValuesRaw(info, "genre");
+    row.genre = JoinMetaValues(row.genres, ", ");
     row.date = getMeta("date");
     row.trackNumber = getMetaInt("tracknumber");
     row.discNumber = getMetaInt("discnumber");

@@ -132,6 +132,12 @@ export interface TrackInfo {
      */
     albumArtists?: string[];
     genre?: string;
+    /**
+     * All GENRE values in tag order, including duplicates and empty strings.
+     * As with `artists`, joining the array with `", "` reproduces `genre`.
+     * An untagged track has an empty array.
+     */
+    genres?: string[];
     date?: string;
     trackNumber?: number;
     discNumber?: number;

@@ -139,7 +139,9 @@ const { count } = res;
 
 > `artist` / `albumArtist` / `genre` / `composer`（仅指该 API 实际返回的字段）的多值标签按 `, ` 原序拼接，不去重。
 
-> `artists` 为 `artist` 的原子字符串数组，满足 `artists.join(', ')` 等于 `artist`。多值标签可由 `artists` 完整无损还原。共享 `Track` 对象（媒体库曲目 API、`playlist.getTracks`、`playback.getCurrentTrack`、`queue.get` 与曲目相关事件）及 `library.getByPath` 的扁平结果均包含该字段（`artwork` 载荷除外）。`albumArtists` 与 `albumArtist` 同样遵循该规则：其首个元素（若为空则回退取 `artists[0]`）对应 `library.getAlbums` 用于专辑归组的专辑艺术家。
+> 完整的 [Track](../reference/types.md#track) 行用 `artists`、`albumArtists` 和 `genres` 按标签顺序保留各个原始值。将各数组的元素用 `", "` 连接，分别得到 `artist`、`albumArtist` 和 `genre`。即使流派名称中含有逗号，也能从 `genres` 读出完整名称。
+>
+> 媒体库、`playlist.getTracks`、`playback.getCurrentTrack`、`queue.get` 和曲目事件都返回这种曲目行。`library.getAlbums` 按 `albumArtists[0]` 确定专辑艺术家，数组为空时取 `artists[0]`。`library.getByPath` 找到曲目时，扁平结果包含 `artists` 和 `genres`。封面元数据不含这三个数组。
 
 ```javascript
 // 分页获取
@@ -170,6 +172,7 @@ const page2 = await fb2k.invoke('library.getAll', { offset: 50, limit: 50 });
 | `duration` | `number` | 曲目时长（秒） |
 | `trackNumber` | `string` | 首个 `tracknumber` 标签值（保留标签原始书写格式，如 `2` 或 `02/12`）；缺失时为空字符串 |
 | `genre` | `string` | 所有 `genre` 标签值以 `, ` 连接 |
+| `genres` | `string[]` | 按标签顺序保留全部 GENRE 值，包括重复值和空字符串。没有标签时为空数组，`genres.join(", ")` 等于 `genre` |
 | `date` | `string` | 首个 `date` 标签值；缺失时为空字符串 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
@@ -177,7 +180,7 @@ const page2 = await fb2k.invoke('library.getAll', { offset: 50, limit: 50 });
 
 > `artist` / `albumArtist` / `genre` / `composer`（仅指该 API 实际返回的字段）的多值标签按 `, ` 原序拼接，不去重。
 
-> `artists` 为 `artist` 的原子字符串数组，满足 `artists.join(', ')` 等于 `artist`。多值标签可由 `artists` 完整无损还原。共享 `Track` 对象（媒体库曲目 API、`playlist.getTracks`、`playback.getCurrentTrack`、`queue.get` 与曲目相关事件）及 `library.getByPath` 的扁平结果均包含该字段（`artwork` 载荷除外）。`albumArtists` 与 `albumArtist` 同样遵循该规则：其首个元素（若为空则回退取 `artists[0]`）对应 `library.getAlbums` 用于专辑归组的专辑艺术家。本 API 返回扁平对象，因此只多 `artists` 这一个数组键。
+> 找到曲目时，扁平结果中的 `artists` 和 `genres` 分别保留 ARTIST 和 GENRE 的所有值。缺少相应标签时，数组为空。未找到曲目时，结果省略这两个字段。
 
 ```javascript
 const result = await fb2k.invoke('library.getByPath', { path: 'C:\\Music\\song.flac' });
@@ -576,6 +579,7 @@ genres.sort((a, b) => b.trackCount - a.trackCount); // 按曲目数排序
 | `tracks[].albumArtist` | `string` | 全部 ALBUM ARTIST 值用 `", "` 连接；没有标签时为空。 |
 | `tracks[].albumArtists` | `string[]` | 按标签顺序排列的全部 ALBUM ARTIST 值，`albumArtists.join(", ")` 等于 `albumArtist`；无标签时为空数组。`library.getAlbums` 把有 `album` 的曲目归入名为 `album`、专辑艺术家为 `albumArtists[0]` 的专辑（本数组为空时回退至 `artists[0]`，两者都空时为 `""`）；这两个值即该专辑行的 `name` 与 `albumArtist`。存在 `albumId` 时优先按其匹配，避免替换字符导致显示名冲突 |
 | `tracks[].genre` | `string` | 全部 GENRE 值用 `", "` 连接；没有标签时为空。 |
+| `tracks[].genres` | `string[]` | 按标签顺序保留全部 GENRE 值，包括重复值和空字符串。没有标签时为空数组，`genres.join(", ")` 等于 `genre` |
 | `tracks[].date` | `string` | 第一个 DATE 值，按标签原样，如 `2019` 或 `2019-05-01`；没有标签时为空。 |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
 | `tracks[].discNumber` | `integer` | DISCNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
@@ -818,6 +822,7 @@ const root = await fb2k.invoke('library.browseDirectory', { includeFiles: false 
 | `tracks[].albumArtist` | `string` | 全部 ALBUM ARTIST 值用 `", "` 连接；没有标签时为空。 |
 | `tracks[].albumArtists` | `string[]` | 按标签顺序排列的全部 ALBUM ARTIST 值，`albumArtists.join(", ")` 等于 `albumArtist`；无标签时为空数组。`library.getAlbums` 把有 `album` 的曲目归入名为 `album`、专辑艺术家为 `albumArtists[0]` 的专辑（本数组为空时回退至 `artists[0]`，两者都空时为 `""`）；这两个值即该专辑行的 `name` 与 `albumArtist`。存在 `albumId` 时优先按其匹配，避免替换字符导致显示名冲突 |
 | `tracks[].genre` | `string` | 全部 GENRE 值用 `", "` 连接；没有标签时为空。 |
+| `tracks[].genres` | `string[]` | 按标签顺序保留全部 GENRE 值，包括重复值和空字符串。没有标签时为空数组，`genres.join(", ")` 等于 `genre` |
 | `tracks[].date` | `string` | 第一个 DATE 值，按标签原样，如 `2019` 或 `2019-05-01`；没有标签时为空。 |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
 | `tracks[].discNumber` | `integer` | DISCNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
@@ -888,6 +893,7 @@ const albums = await fb2k.invoke('library.search', {
 | `tracks[].albumArtist` | `string` | 全部 ALBUM ARTIST 值用 `", "` 连接；没有标签时为空。 |
 | `tracks[].albumArtists` | `string[]` | 按标签顺序排列的全部 ALBUM ARTIST 值，`albumArtists.join(", ")` 等于 `albumArtist`；无标签时为空数组。`library.getAlbums` 把有 `album` 的曲目归入名为 `album`、专辑艺术家为 `albumArtists[0]` 的专辑（本数组为空时回退至 `artists[0]`，两者都空时为 `""`）；这两个值即该专辑行的 `name` 与 `albumArtist`。存在 `albumId` 时优先按其匹配，避免替换字符导致显示名冲突 |
 | `tracks[].genre` | `string` | 全部 GENRE 值用 `", "` 连接；没有标签时为空。 |
+| `tracks[].genres` | `string[]` | 按标签顺序保留全部 GENRE 值，包括重复值和空字符串。没有标签时为空数组，`genres.join(", ")` 等于 `genre` |
 | `tracks[].date` | `string` | 第一个 DATE 值，按标签原样，如 `2019` 或 `2019-05-01`；没有标签时为空。 |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
 | `tracks[].discNumber` | `integer` | DISCNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
@@ -992,6 +998,7 @@ const paths = await fb2k.invoke('library.query', {
 | `tracks[].albumArtist` | `string` | 全部 ALBUM ARTIST 值用 `", "` 连接；没有标签时为空。 |
 | `tracks[].albumArtists` | `string[]` | 按标签顺序排列的全部 ALBUM ARTIST 值，`albumArtists.join(", ")` 等于 `albumArtist`；无标签时为空数组。`library.getAlbums` 把有 `album` 的曲目归入名为 `album`、专辑艺术家为 `albumArtists[0]` 的专辑（本数组为空时回退至 `artists[0]`，两者都空时为 `""`）；这两个值即该专辑行的 `name` 与 `albumArtist`。存在 `albumId` 时优先按其匹配，避免替换字符导致显示名冲突 |
 | `tracks[].genre` | `string` | 全部 GENRE 值用 `", "` 连接；没有标签时为空。 |
+| `tracks[].genres` | `string[]` | 按标签顺序保留全部 GENRE 值，包括重复值和空字符串。没有标签时为空数组，`genres.join(", ")` 等于 `genre` |
 | `tracks[].date` | `string` | 第一个 DATE 值，按标签原样，如 `2019` 或 `2019-05-01`；没有标签时为空。 |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
 | `tracks[].discNumber` | `integer` | DISCNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
@@ -1116,15 +1123,15 @@ async function sendQuery(query, sortKeys, playlistGuid) {
 
 `library.query` 与 `library.search` 支持可选参数 `fields`，用来限定每行返回哪些曲目字段。省略 `fields` 或传 `null` 时，每行输出媒体库曲目行的全部键。
 
-指定 `fields` 时，返回的曲目行仅包含所选字段。无法读取元数据的曲目以默认值填充非可选字段（空字符串或 `0`）；若曲目无关联专辑标识，则不包含可选字段 `albumId`。外层响应属性（如 `total`、`offset`、`hasMore`）保持不变。
+指定 `fields` 时，返回的曲目行仅包含所选字段。无法读取元数据的曲目以默认值填充非可选字段（空字符串、空数组或 `0`）；若曲目无关联专辑标识，则不包含可选字段 `albumId`。外层响应属性（如 `total`、`offset`、`hasMore`）保持不变。
 
 **可用字段名**（精确匹配、大小写敏感）：
 
-`index`、`handle`、`title`、`artist`、`artists`、`album`、`albumId`、`albumArtist`、`albumArtists`、`genre`、`date`、`trackNumber`、`discNumber`、`duration`、`path`、`absolutePath`、`fileSize`、`bitrate`、`sampleRate`、`channels`、`codec`、`subsong`、`rating`
+`index`、`handle`、`title`、`artist`、`artists`、`album`、`albumId`、`albumArtist`、`albumArtists`、`genre`、`genres`、`date`、`trackNumber`、`discNumber`、`duration`、`path`、`absolutePath`、`fileSize`、`bitrate`、`sampleRate`、`channels`、`codec`、`subsong`、`rating`
 
 > `artist` / `albumArtist` / `genre` / `composer`（仅指该 API 实际返回的字段）的多值标签按 `, ` 原序拼接，不去重。
 
-> `artists` 为 `artist` 的原子字符串数组，满足 `artists.join(', ')` 等于 `artist`。多值标签可由 `artists` 完整无损还原。共享 `Track` 对象（媒体库曲目 API、`playlist.getTracks`、`playback.getCurrentTrack`、`queue.get` 与曲目相关事件）及 `library.getByPath` 的扁平结果均包含该字段（`artwork` 载荷除外）。`albumArtists` 与 `albumArtist` 同样遵循该规则：其首个元素（若为空则回退取 `artists[0]`）对应 `library.getAlbums` 用于专辑归组的专辑艺术家。`artists` 数组与 `artist` 字符串可独立投影。对于无法读取元数据的损坏曲目，若请求了 `artists` 或 `albumArtists`，其返回值为空数组 `[]`。
+> `artists`、`albumArtists` 和 `genres` 可与各自的拼接字符串分开请求。例如，`fields: ["genres"]` 只返回流派数组，同时请求 `genre` 时，`genres.join(", ")` 等于 `genre`。缺少对应标签或无法读取元数据时，请求的数组为 `[]`。
 
 重复字段名会去重。`rating` 仅在被请求（或省略 `fields`）时才计算——不请求 `rating` 的投影查询因此省下大部分开销。
 

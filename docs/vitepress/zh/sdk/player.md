@@ -169,7 +169,7 @@ const state = await fb.player.getState();
 
 返回 `PlaybackGetCurrentTrackResponse`：`found` 指示当前是否载入曲目；仅在 `found` 为 `true` 时包含 `track` 字段（格式参见 [Track](../reference/types.md#track)）。当未载入曲目时，`track` 字段省略而非返回 `null`。
 
-> `artist`、`albumArtist`、`genre` 的多值标签按 `, ` 原序拼接；`artists`、`albumArtists` 分别是 `artist`、`albumArtist` 背后的各个原始值。
+> `artists`、`albumArtists` 和 `genres` 按标签顺序保留各个原始值。用 `", "` 连接每个数组，分别得到 `artist`、`albumArtist` 和 `genre`。
 
 ```javascript
 const result = await fb.player.getCurrentTrack();

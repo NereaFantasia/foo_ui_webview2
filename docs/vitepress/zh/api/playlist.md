@@ -314,6 +314,7 @@ await fb2k.invoke('playlist.rename', { playlist: 0, name: 'My Favorites' });
 | `tracks[].albumArtist` | `string` | 全部 ALBUM ARTIST 值用 `", "` 连接；没有标签时为空。 |
 | `tracks[].albumArtists` | `string[]` | 按标签顺序排列的全部 ALBUM ARTIST 值，`albumArtists.join(", ")` 等于 `albumArtist`；无标签时为空数组。`library.getAlbums` 把有 `album` 的曲目归入名为 `album`、专辑艺术家为 `albumArtists[0]` 的专辑（本数组为空时回退至 `artists[0]`，两者都空时为 `""`）；这两个值即该专辑行的 `name` 与 `albumArtist`。存在 `albumId` 时优先按其匹配，避免替换字符导致显示名冲突 |
 | `tracks[].genre` | `string` | 全部 GENRE 值用 `", "` 连接；没有标签时为空。 |
+| `tracks[].genres` | `string[]` | 按标签顺序保留全部 GENRE 值，包括重复值和空字符串。没有标签时为空数组，`genres.join(", ")` 等于 `genre` |
 | `tracks[].date` | `string` | 第一个 DATE 值，按标签原样，如 `2019` 或 `2019-05-01`；没有标签时为空。 |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
 | `tracks[].discNumber` | `integer` | DISCNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
@@ -370,7 +371,7 @@ const page = await fb2k.invoke('playlist.getTracks', {
 });
 ```
 
-可用字段包括 `index`、`handle`、`title`、`artist`、`artists`、`album`、`albumArtist`、`albumArtists`、`albumId`、`genre`、`date`、`trackNumber`、`discNumber`、`duration`、`path`、`absolutePath`、`fileSize`、`bitrate`、`sampleRate`、`channels`、`codec`、`subsong` 与 `rating`。字段名称精确匹配且区分大小写；传入未知字段时调用以 `INVALID_PARAMS` 失败，并在 `details.unknownFields` 中列出无效字段列表。曲目无有效 `albumId` 时省略该键。`composer`、`comment` 与播放统计字段不支持按字段投影，仅在全量返回时提供。
+可用字段包括 `index`、`handle`、`title`、`artist`、`artists`、`album`、`albumArtist`、`albumArtists`、`albumId`、`genre`、`genres`、`date`、`trackNumber`、`discNumber`、`duration`、`path`、`absolutePath`、`fileSize`、`bitrate`、`sampleRate`、`channels`、`codec`、`subsong` 与 `rating`。字段名称精确匹配且区分大小写；传入未知字段时调用以 `INVALID_PARAMS` 失败，并在 `details.unknownFields` 中列出无效字段列表。曲目无有效 `albumId` 时省略该键。`composer`、`comment` 与播放统计字段不支持按字段投影，仅在全量返回时提供。
 
 排除 `handle`、`absolutePath` 与 `rating` 可免除逐行解析物理路径和计算 `%rating%` 的开销。如需在投影模式下获取播放统计，请通过 `formats` 请求。
 :::
@@ -505,6 +506,7 @@ if (hits.success) {
 | `tracks[].albumArtist` | `string` | 全部 ALBUM ARTIST 值用 `", "` 连接；没有标签时为空。 |
 | `tracks[].albumArtists` | `string[]` | 按标签顺序排列的全部 ALBUM ARTIST 值，`albumArtists.join(", ")` 等于 `albumArtist`；无标签时为空数组。`library.getAlbums` 把有 `album` 的曲目归入名为 `album`、专辑艺术家为 `albumArtists[0]` 的专辑（本数组为空时回退至 `artists[0]`，两者都空时为 `""`）；这两个值即该专辑行的 `name` 与 `albumArtist`。存在 `albumId` 时优先按其匹配，避免替换字符导致显示名冲突 |
 | `tracks[].genre` | `string` | 全部 GENRE 值用 `", "` 连接；没有标签时为空。 |
+| `tracks[].genres` | `string[]` | 按标签顺序保留全部 GENRE 值，包括重复值和空字符串。没有标签时为空数组，`genres.join(", ")` 等于 `genre` |
 | `tracks[].date` | `string` | 第一个 DATE 值，按标签原样，如 `2019` 或 `2019-05-01`；没有标签时为空。 |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER 按整数读取；缺失或不是数字时为 `0`。 |
 | `tracks[].discNumber` | `integer` | DISCNUMBER 按整数读取；缺失或不是数字时为 `0`。 |

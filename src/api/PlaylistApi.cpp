@@ -308,7 +308,7 @@ namespace plrow = api::playlist;
 constexpr uint32_t kInfoFieldMask =
     TrackField::kTitle | TrackField::kArtist | TrackField::kArtists | TrackField::kAlbum |
     TrackField::kAlbumId | TrackField::kAlbumArtist | TrackField::kAlbumArtists |
-    TrackField::kGenre | TrackField::kDate |
+    TrackField::kGenre | TrackField::kGenres | TrackField::kDate |
     TrackField::kTrackNumber | TrackField::kDiscNumber | TrackField::kDuration |
     TrackField::kBitrate | TrackField::kSampleRate | TrackField::kChannels | TrackField::kCodec;
 
@@ -363,6 +363,7 @@ plrow::PlaylistTrackPartial PlaylistRowOf(const metadb_handle_ptr& track, size_t
     if (mask & TrackField::kAlbumArtist) row.albumArtist = std::move(full.albumArtist);
     if (mask & TrackField::kAlbumArtists) row.albumArtists = std::move(full.albumArtists);
     if (mask & TrackField::kGenre) row.genre = std::move(full.genre);
+    if (mask & TrackField::kGenres) row.genres = std::move(full.genres);
     if (mask & TrackField::kDate) row.date = std::move(full.date);
     if (mask & TrackField::kTrackNumber) row.trackNumber = full.trackNumber;
     if (mask & TrackField::kDiscNumber) row.discNumber = full.discNumber;

@@ -1892,7 +1892,7 @@ async function runAsyncReadCases(bridge, recorder, collector, names, fixture) {
 /** getTracks without `fields`: the keys every whole row carries. */
 const BASELINE_FIELDS = [
     "index", "handle", "title", "artist", "artists", "album", "albumArtist", "albumArtists",
-    "genre", "date",
+    "genre", "genres", "date",
     "trackNumber", "discNumber", "duration", "path", "absolutePath", "fileSize",
     "subsong", "rating", "codec", "bitrate", "sampleRate", "channels",
     "composer", "comment",
@@ -1928,7 +1928,7 @@ function foldAscii(value) {
  * Every case builds its own playlist instead of reusing the shared scratch one,
  * whose contents and order the sections above deliberately churn.
  */
-async function runWindowingCases(bridge, recorder, subjects, names) {
+async function runWindowingCases(bridge, recorder, subjects, names, fixture) {
     const { invoke } = bridge;
 
     const created = await invoke("playlist.create", { name: names.windowing });
@@ -2016,6 +2016,26 @@ async function runWindowingCases(bridge, recorder, subjects, names) {
         { artists: "array of strings", artist: "string" },
     );
 
+    // The library subjects may all be untagged. A known value distinguishes a
+    // successful genres-only read from the empty array returned without metadata.
+    const genreFile = join(fixture.dir, "genre.wav");
+    const genre = "Jazz, Fusion";
+    writeWav(genreFile, { id3: [["TCON", genre]] });
+    const genreList = await invoke("playlist.create", { name: `${PREFIX} genres` });
+    if (!genreList?.guid) throw new Error("Could not create the genre projection playlist");
+    await invoke("playlist.addPathsSequential", { playlistGuid: genreList.guid, paths: [genreFile] });
+    const genrePage = await invoke("playlist.getTracks", { playlistGuid: genreList.guid, fields: ["genres"] });
+    const genreRow = genrePage?.tracks?.[0];
+    recorder.assertCase(
+        "PO-46b requesting only genres reads the tagged values and returns just genres and index",
+        genrePage?.tracks?.length === 1 &&
+            sameSet(keysOf(genreRow), ["index", "genres"]) &&
+            genreRow.index === 0 &&
+            JSON.stringify(genreRow.genres) === JSON.stringify([genre]),
+        { row: genreRow },
+        { row: { index: 0, genres: [genre] } },
+    );
+
     // composer and comment ship in the default row but are absent from the shared
     // field whitelist, so they cannot be requested. Pinned as the known gap it is.
     const unknownFields = await invoke("playlist.getTracks", {
@@ -2097,18 +2117,19 @@ async function runWindowingCases(bridge, recorder, subjects, names) {
     });
     const unresolvedProjected = await invoke("playlist.getTracks", {
         playlist: unresolvableList,
-        fields: ["title", "album", "duration", "rating"],
+        fields: ["title", "album", "genres", "duration", "rating"],
     });
     const unresolvedRow = (unresolvedProjected?.tracks ?? [])[0];
     recorder.assertCase(
         "PO-50 an entry whose file resolves to nothing still projects every requested field, at its type default",
-        sameSet(keysOf(unresolvedRow), ["index", "title", "album", "duration", "rating"]) &&
+        sameSet(keysOf(unresolvedRow), ["index", "title", "album", "genres", "duration", "rating"]) &&
             unresolvedRow?.title === "" &&
             unresolvedRow?.album === "" &&
+            Array.isArray(unresolvedRow?.genres) && unresolvedRow.genres.length === 0 &&
             unresolvedRow?.duration === 0 &&
             unresolvedRow?.rating === 0,
         { row: unresolvedRow },
-        { keys: ["album", "duration", "index", "rating", "title"], values: "type defaults" },
+        { keys: ["album", "duration", "genres", "index", "rating", "title"], values: "type defaults" },
     );
 
     const [runsByAlbum, trackCount] = await Promise.all([
@@ -2669,6 +2690,8 @@ try {
         })
         .slice(0, SUBJECT_COUNT);
 
+    // Use unindexed files so a previous library scan cannot supply missing metadata.
+    readFixture = createFixtureArea({ libraryRoot: tmpdir(), runId: `${runId}-read` });
     if (subjects.length < SUBJECT_COUNT) {
         recorder.assertCase(
             "PO-00 the library can supply distinctly titled subject tracks",
@@ -2701,7 +2724,7 @@ try {
         await runPlaylistLevelCases(bridge, recorder, collector, scratch, subjects, names);
         await runRefusalCases(bridge, recorder, scratch);
         await runIdentityCases(bridge, recorder, subjects, names);
-        await runWindowingCases(bridge, recorder, subjects, names);
+        await runWindowingCases(bridge, recorder, subjects, names, readFixture);
         await runInsertedRowCases(bridge, recorder, subjects, names);
         await runReorderLockCases(bridge, recorder, collector, subjects, names);
         await runPageLockCases(bridge, recorder, collector, subjects, names);
@@ -2725,8 +2748,6 @@ try {
             );
         }
     }
-    // Use unindexed files so a previous library scan cannot supply missing metadata.
-    readFixture = createFixtureArea({ libraryRoot: tmpdir(), runId: `${runId}-read` });
     collector ??= await createEventCollector(bridge, EVENT_NAMES, { collectorId: runId });
     await runAsyncReadCases(bridge, recorder, collector, names, readFixture);
 } catch (error) {

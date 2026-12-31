@@ -25,6 +25,7 @@
 - **高分屏上的托盘封面更清晰。** 自绘托盘菜单可以通过 [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) 设置自动填充的封面最长边，取值为 1–256 物理像素，初值 64。
 
 #### 媒体库
+- **主题可以按曲目的每个流派分别归类。** [曲目行](./reference/types.md#track)的 `genres` 数组保留每个完整的流派名称，即使名称中含有逗号也能正确归类。只需流派时，向 `library.query` 传入 `fields: ["genres"]` 即可。
 - **每个排序键可单独指定升降序。** [`library.query`](./api/library.md#library-query) 和 [`library.createList`](./api/library.md#library-createlist) 的 `sortKeys` 最多接受 4 个键。例如，可在每张专辑内按评分降序排列，保留专辑次序和同分曲目的原有次序。
 - **主题可以把整个目录加入播放列表。** 将 `{ rootId, pathId, recursiveFiles: true }` 传给 [`fb.library.createList()`](./sdk/library.md#createlist-query-sort)，再把返回的 `listId` 传给 `fb.library.addListToPlaylist()`，即可加入目录及其所有子目录中的曲目，无需先把曲目读回页面。
 

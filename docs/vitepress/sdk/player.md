@@ -169,7 +169,7 @@ Signature: `fb.player.getCurrentTrack(): Promise<PlaybackGetCurrentTrackResponse
 
 Returns `PlaybackGetCurrentTrackResponse`: `found` indicates whether a track is loaded, and `track` (the shared [Track](../reference/types.md#track) row) is present only when `found` is `true`. The host omits `track` rather than returning `null`.
 
-> `artist`, `albumArtist` and `genre` join multi-value tags with `, ` in tag order; `artists` and `albumArtists` carry the atomic values behind `artist` and `albumArtist`.
+> `artists`, `albumArtists` and `genres` preserve individual values in tag order. Joining each array with `", "` gives `artist`, `albumArtist` and `genre`, respectively.
 
 ```javascript
 const result = await fb.player.getCurrentTrack();

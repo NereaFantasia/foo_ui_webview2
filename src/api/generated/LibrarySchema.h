@@ -570,7 +570,7 @@ inline bool FromJson(const json& j, GetCountParams&, std::string& error, const s
 }
 
 struct GetByPathResult {
-    static constexpr std::array<std::string_view, 11> kFields{{"found", "path", "absolutePath", "title", "artist", "artists", "album", "duration", "trackNumber", "genre", "date"}};
+    static constexpr std::array<std::string_view, 12> kFields{{"found", "path", "absolutePath", "title", "artist", "artists", "album", "duration", "trackNumber", "genre", "genres", "date"}};
 
     bool found{};
     std::string path{};
@@ -582,6 +582,7 @@ struct GetByPathResult {
     std::optional<double> duration{};
     std::optional<std::string> trackNumber{};
     std::optional<std::string> genre{};
+    std::optional<std::vector<std::string>> genres{};
     std::optional<std::string> date{};
 };
 
@@ -597,6 +598,7 @@ inline json ToJson(const GetByPathResult& v) {
     api::results::Put(j, "duration", v.duration);
     api::results::Put(j, "trackNumber", v.trackNumber);
     api::results::Put(j, "genre", v.genre);
+    api::results::Put(j, "genres", v.genres);
     api::results::Put(j, "date", v.date);
     return j;
 }
@@ -831,7 +833,7 @@ inline bool FromJson(const json& j, GetCacheStatsParams&, std::string& error, co
 }
 
 struct LibraryTrack : api::common::Track {
-    static constexpr std::array<std::string_view, 23> kFields{{"handle", "path", "absolutePath", "subsong", "title", "artist", "artists", "album", "albumId", "albumArtist", "albumArtists", "genre", "date", "trackNumber", "discNumber", "duration", "fileSize", "bitrate", "sampleRate", "channels", "codec", "rating", "index"}};
+    static constexpr std::array<std::string_view, 24> kFields{{"handle", "path", "absolutePath", "subsong", "title", "artist", "artists", "album", "albumId", "albumArtist", "albumArtists", "genre", "genres", "date", "trackNumber", "discNumber", "duration", "fileSize", "bitrate", "sampleRate", "channels", "codec", "rating", "index"}};
 
     std::int64_t index{};
 };
@@ -850,6 +852,7 @@ inline json ToJson(const LibraryTrack& v) {
     api::results::Put(j, "albumArtist", v.albumArtist);
     api::results::Put(j, "albumArtists", v.albumArtists);
     api::results::Put(j, "genre", v.genre);
+    api::results::Put(j, "genres", v.genres);
     api::results::Put(j, "date", v.date);
     api::results::Put(j, "trackNumber", v.trackNumber);
     api::results::Put(j, "discNumber", v.discNumber);
@@ -1023,7 +1026,7 @@ inline bool FromJson(const json& j, GetRandomTracksParams& out, std::string& err
 }
 
 struct RecentLibraryTrack : LibraryTrack {
-    static constexpr std::array<std::string_view, 25> kFields{{"handle", "path", "absolutePath", "subsong", "title", "artist", "artists", "album", "albumId", "albumArtist", "albumArtists", "genre", "date", "trackNumber", "discNumber", "duration", "fileSize", "bitrate", "sampleRate", "channels", "codec", "rating", "index", "added", "modified"}};
+    static constexpr std::array<std::string_view, 26> kFields{{"handle", "path", "absolutePath", "subsong", "title", "artist", "artists", "album", "albumId", "albumArtist", "albumArtists", "genre", "genres", "date", "trackNumber", "discNumber", "duration", "fileSize", "bitrate", "sampleRate", "channels", "codec", "rating", "index", "added", "modified"}};
 
     std::optional<std::string> added{};
     std::optional<std::int64_t> modified{};
@@ -1043,6 +1046,7 @@ inline json ToJson(const RecentLibraryTrack& v) {
     api::results::Put(j, "albumArtist", v.albumArtist);
     api::results::Put(j, "albumArtists", v.albumArtists);
     api::results::Put(j, "genre", v.genre);
+    api::results::Put(j, "genres", v.genres);
     api::results::Put(j, "date", v.date);
     api::results::Put(j, "trackNumber", v.trackNumber);
     api::results::Put(j, "discNumber", v.discNumber);
@@ -1212,7 +1216,7 @@ inline bool FromJson(const json& j, BrowseDirectoryParams& out, std::string& err
 }
 
 struct LibraryTrackPartial {
-    static constexpr std::array<std::string_view, 23> kFields{{"handle", "path", "absolutePath", "subsong", "title", "artist", "artists", "album", "albumId", "albumArtist", "albumArtists", "genre", "date", "trackNumber", "discNumber", "duration", "fileSize", "bitrate", "sampleRate", "channels", "codec", "rating", "index"}};
+    static constexpr std::array<std::string_view, 24> kFields{{"handle", "path", "absolutePath", "subsong", "title", "artist", "artists", "album", "albumId", "albumArtist", "albumArtists", "genre", "genres", "date", "trackNumber", "discNumber", "duration", "fileSize", "bitrate", "sampleRate", "channels", "codec", "rating", "index"}};
 
     std::optional<std::string> handle{};
     std::optional<std::string> path{};
@@ -1226,6 +1230,7 @@ struct LibraryTrackPartial {
     std::optional<std::string> albumArtist{};
     std::optional<std::vector<std::string>> albumArtists{};
     std::optional<std::string> genre{};
+    std::optional<std::vector<std::string>> genres{};
     std::optional<std::string> date{};
     std::optional<std::int64_t> trackNumber{};
     std::optional<std::int64_t> discNumber{};
@@ -1253,6 +1258,7 @@ inline json ToJson(const LibraryTrackPartial& v) {
     api::results::Put(j, "albumArtist", v.albumArtist);
     api::results::Put(j, "albumArtists", v.albumArtists);
     api::results::Put(j, "genre", v.genre);
+    api::results::Put(j, "genres", v.genres);
     api::results::Put(j, "date", v.date);
     api::results::Put(j, "trackNumber", v.trackNumber);
     api::results::Put(j, "discNumber", v.discNumber);

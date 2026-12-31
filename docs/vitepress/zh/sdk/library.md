@@ -150,7 +150,9 @@ if (all.success === false) {
 
 > `tracks` 与 `items` 内容相同，`items` 为兼容别名。
 
-> `artists` 包含 `artist` 背后的原子值数组：`artists.join(', ')` 等于 `artist`，因此多值标签只能从 `artists` 还原，无法从 `artist` 还原。每个共享的 `Track` 行均包含该属性（媒体库曲目行、`fb.playlist.getTracks`、`fb.player.getCurrentTrack`、`fb.queue.get` 以及曲目事件），`getByPath()` 的扁平结果亦包含该字段；封面相关的载荷不含该字段。凡返回 `Track` 行的接口，`albumArtists` 对 `albumArtist` 遵循相同规则：其首个元素（若为空则取 `artists[0]`）即 `getAlbums()` 归类该曲目时使用的专辑艺术家。
+> 完整的 [Track](../reference/types.md#track) 行用 `artists`、`albumArtists` 和 `genres` 按标签顺序保留各个原始值。将各数组的元素用 `", "` 连接，分别得到 `artist`、`albumArtist` 和 `genre`。即使流派名称中含有逗号，也能从 `genres` 读出完整名称。
+>
+> 媒体库、`fb.playlist.getTracks`、`fb.player.getCurrentTrack`、`fb.queue.get` 和曲目事件都返回这种曲目行。`getAlbums()` 按 `albumArtists[0]` 确定专辑艺术家，数组为空时取 `artists[0]`。`getByPath()` 找到曲目时，扁平结果包含 `artists` 和 `genres`。封面元数据不含这三个数组。
 
 ## enumerateTracks(options?)
 
@@ -417,15 +419,15 @@ SDK 将数组作为 [`sortKeys`](../api/library.md#library-query) 发送。每�
 
 `query(..., fields)` 与 `search(query, limit, { fields })` 支持可选的曲目字段名列表。省略时每行输出媒体库曲目行的全部键。
 
-指定 `fields` 时，返回的每一行只包含所请求的键，因此行的类型为 `LibraryTrackPartial`。无法读取元数据的曲目以默认值填充非可选字段（空字符串或 `0`）；若曲目无关联专辑标识，则即使请求了 `albumId` 也不包含该可选字段。
+指定 `fields` 时，返回的每一行只包含所请求的键，因此行的类型为 `LibraryTrackPartial`。无法读取元数据的曲目以默认值填充非可选字段（空字符串、空数组或 `0`）；若曲目无关联专辑标识，则即使请求了 `albumId` 也不包含该可选字段。
 
 **可用字段名**（精确匹配、大小写敏感）：
 
-`index`、`handle`、`title`、`artist`、`artists`、`album`、`albumId`、`albumArtist`、`albumArtists`、`genre`、`date`、`trackNumber`、`discNumber`、`duration`、`path`、`absolutePath`、`fileSize`、`bitrate`、`sampleRate`、`channels`、`codec`、`subsong`、`rating`
+`index`、`handle`、`title`、`artist`、`artists`、`album`、`albumId`、`albumArtist`、`albumArtists`、`genre`、`genres`、`date`、`trackNumber`、`discNumber`、`duration`、`path`、`absolutePath`、`fileSize`、`bitrate`、`sampleRate`、`channels`、`codec`、`subsong`、`rating`
 
 > `artist` / `albumArtist` / `genre` / `composer`（仅指该 API 实际返回的字段）的多值标签按 `, ` 原序拼接，不去重。
 
-> `artists` 是 `artist` 的原子值数组：`artists.join(', ')` 恰好等于 `artist`。每个共享的 `Track` 行都带它（媒体库的曲目行、`fb.playlist.getTracks`、`fb.player.getCurrentTrack`、`fb.queue.get` 与曲目事件），`getByPath()` 的扁平结果也带；artwork 载荷不带。凡返回 `Track` 行的地方，`albumArtists` 对 `albumArtist` 同理：它的第一个值（为空时取 `artists[0]`）就是 `getAlbums()` 给这首曲目归组用的专辑艺术家。`artists` 数组与 `artist` 字符串可独立投影。对于无法读取元数据的损坏曲目，若请求了 `artists` 或 `albumArtists`，其返回值为空数组 `[]`。
+> `artists`、`albumArtists` 和 `genres` 可与各自的拼接字符串分开请求。例如，`fields: ["genres"]` 只返回流派数组，同时请求 `genre` 时，`genres.join(", ")` 等于 `genre`。缺少对应标签或无法读取元数据时，请求的数组为 `[]`。
 
 重复字段名会去重。`rating` 仅在被请求（或省略列表）时才计算。
 

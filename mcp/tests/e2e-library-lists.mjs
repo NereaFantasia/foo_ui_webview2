@@ -203,7 +203,8 @@ const fixtureFields = ["handle", "absolutePath", "subsong"];
 // Give six existing tracks (a through f in source order) known values without editing tags.
 // Other tracks in a folder sort after albums A and B. Subsong distinguishes tracks in one file.
 function sortFixture(rows) {
-    const ids = rows.map((t) => `${t.absolutePath.replaceAll("'", "''")}|${t.subsong}`);
+    // A literal cannot hold a quote: close it, write the quote as '' and open it again.
+    const ids = rows.map((t) => `${t.absolutePath.replaceAll("'", "''''")}|${t.subsong}`);
     const pattern = (values) => values.reduceRight((rest, value, i) =>
         `$if($strcmp(%path%|%subsong%,'${ids[i]}'),${value},${rest})`, "Z");
     const sortKeys = [

@@ -9,6 +9,7 @@
 #include "compat/fb2k_types.h"  // console:: stub：ErrorEnvelope.h 的 FailureHook 引用它
 #include "api/TrackWireSnapshot.h"
 #include "api/AlbumIdentity.h"
+#include "api/MetaValueOps.h"
 #include "api/generated/LibrarySchema.h"
 
 #include <initializer_list>
@@ -34,7 +35,8 @@ TrackWireSnapshot MakeFullSnapshot() {
     // albumArtists 与 albumArtist 同一口径；第一个值自身含 ", "，拼接串拆不回它
     snap.albumArtist = "Crosby, Stills, Nash & Young, Neil Young";
     snap.albumArtists = {"Crosby, Stills, Nash & Young", "Neil Young"};
-    snap.genre = "Post-Rock";
+    snap.genre = "Rock, Pop, Post-Rock, , Post-Rock";
+    snap.genres = {"Rock, Pop", "Post-Rock", "", "Post-Rock"};
     snap.date = "2019-04-05";
     snap.trackNumber = 7;
     snap.discNumber = 2;
@@ -63,6 +65,7 @@ json ExpectedFullDom(const TrackWireSnapshot& snap) {
         {"albumArtist", snap.albumArtist},
         {"albumArtists", snap.albumArtists},
         {"genre", snap.genre},
+        {"genres", snap.genres},
         {"date", snap.date},
         {"trackNumber", snap.trackNumber},
         {"discNumber", snap.discNumber},
@@ -125,16 +128,16 @@ TEST(TrackWireSnapshot, FullFieldSetMatchesDomSemantics) {
     EXPECT_EQ(parsed, track_wire_test::ExpectedFullDom(snap));
 }
 
-TEST(TrackWireSnapshot, FullFieldSetHasExactlyTwentyTwoKeys) {
+TEST(TrackWireSnapshot, FullFieldSetHasExactlyTwentyThreeKeys) {
     const auto snap = track_wire_test::MakeFullSnapshot();
     const json parsed = track_wire_test::WriteAndParse(snap);
 
     ASSERT_TRUE(parsed.is_object());
-    EXPECT_EQ(parsed.size(), 22u);
+    EXPECT_EQ(parsed.size(), 23u);
 
     // 键名逐个钉住：拼错一个字符 = 主题侧字段凭空消失
     for (const char* key : {"index", "handle", "title", "artist", "artists", "album",
-                            "albumArtist", "albumArtists", "genre", "date", "trackNumber",
+                            "albumArtist", "albumArtists", "genre", "genres", "date", "trackNumber",
                             "discNumber", "duration", "path", "absolutePath", "fileSize",
                             "bitrate", "sampleRate", "channels", "codec", "subsong", "rating"}) {
         EXPECT_TRUE(parsed.contains(key)) << "missing key: " << key;
@@ -149,6 +152,12 @@ TEST(TrackWireSnapshot, FullFieldSetHasExactlyTwentyTwoKeys) {
     ASSERT_TRUE(parsed["albumArtists"].is_array());
     EXPECT_EQ(parsed["albumArtists"].get<std::vector<std::string>>(), snap.albumArtists);
     EXPECT_EQ(parsed["albumArtists"][0], "Crosby, Stills, Nash & Young");
+
+    ASSERT_TRUE(parsed["genres"].is_array());
+    const auto genres = parsed["genres"].get<std::vector<std::string>>();
+    EXPECT_EQ(genres, snap.genres);
+    EXPECT_EQ(parsed["genres"][0], "Rock, Pop");
+    EXPECT_EQ(JoinMetaValues(genres, ", "), parsed["genre"].get<std::string>());
 }
 
 TEST(TrackWireSnapshot, FullFieldSetEqualsDeclaredLibraryTrackKeys) {
@@ -180,6 +189,7 @@ TEST(TrackWireSnapshot, DefaultSnapshotMatchesDomSemantics) {
     json parsed;
     ASSERT_NO_THROW(parsed = track_wire_test::WriteAndParse(snap));
     EXPECT_EQ(parsed, track_wire_test::ExpectedFullDom(snap));
+    EXPECT_EQ(parsed["genres"], json::array());
     EXPECT_EQ(parsed["duration"], json(0.0));
     EXPECT_TRUE(parsed["duration"].is_number_float());  // 整数值也保持浮点形态
 }
@@ -196,7 +206,7 @@ TEST(TrackWireSnapshot, RowWithoutInfoEmitsEveryKeyWithInfoFieldsDefaulted) {
 
     const json parsed = track_wire_test::WriteAndParse(snap);
     ASSERT_TRUE(parsed.is_object());
-    EXPECT_EQ(parsed.size(), 22u);
+    EXPECT_EQ(parsed.size(), 23u);
     EXPECT_EQ(parsed, track_wire_test::ExpectedFullDom(snap));
 
     EXPECT_EQ(parsed["index"], 42);
@@ -207,6 +217,7 @@ TEST(TrackWireSnapshot, RowWithoutInfoEmitsEveryKeyWithInfoFieldsDefaulted) {
     EXPECT_EQ(parsed["subsong"], 3);
     EXPECT_EQ(parsed["artists"], json::array());
     EXPECT_EQ(parsed["albumArtists"], json::array());
+    EXPECT_EQ(parsed["genres"], json::array());
     for (const char* key : {"title", "artist", "album", "albumArtist", "genre", "date", "codec"}) {
         EXPECT_EQ(parsed[key], "") << "not defaulted: " << key;
     }
@@ -247,6 +258,7 @@ TEST(TrackWireSnapshot, ChineseAndEscapedFieldValues) {
     snap.album = "专辑\n换行";
     snap.albumArtist = "群星";
     snap.genre = "古典";
+    snap.genres = {snap.genre};
     snap.date = "2024年";
     snap.path = "file://E:\\音乐\\专辑\\曲目.flac";
     snap.absolutePath = "E:\\音乐\\专辑\\曲目.flac";
@@ -266,6 +278,7 @@ TEST(TrackWireSnapshot, ControlCharactersInTagValues) {
                              "b\x1f"
                              "c");
     snap.genre = std::string("g\x00h", 3);  // 含嵌入 NUL
+    snap.genres = {snap.genre};
 
     const std::string raw = [&] {
         std::string out;
@@ -407,7 +420,8 @@ TEST(TrackWireSnapshot, ArrayOfMixedRowsMatchesDom) {
     ASSERT_EQ(parsed.size(), 2u);
     EXPECT_EQ(parsed[0], track_wire_test::ExpectedFullDom(full));
     EXPECT_EQ(parsed[1], track_wire_test::ExpectedFullDom(broken));
-    EXPECT_EQ(parsed[1].size(), 22u);
+    EXPECT_EQ(parsed[1].size(), 23u);
+    EXPECT_EQ(parsed[1]["genres"], json::array());
 }
 
 TEST(TrackWireSnapshot, SnapshotReuseAcrossRowsLeavesNoResidue) {
@@ -422,10 +436,11 @@ TEST(TrackWireSnapshot, SnapshotReuseAcrossRowsLeavesNoResidue) {
     snap.rating = 0;
     std::string second;
     WriteTrackJson(second, snap);
-    EXPECT_EQ(json::parse(second).size(), 22u);
+    EXPECT_EQ(json::parse(second).size(), 23u);
     EXPECT_EQ(json::parse(second)["title"], "");
     EXPECT_EQ(json::parse(second)["genre"], "");
     EXPECT_EQ(json::parse(second)["albumArtists"], json::array());
+    EXPECT_EQ(json::parse(second)["genres"], json::array());
 
     snap = track_wire_test::MakeFullSnapshot();
     std::string third;
@@ -561,6 +576,18 @@ TEST(TrackWireProjection, SingleAbsolutePathFieldOnly) {
     EXPECT_FALSE(parsed.contains("rating"));
 }
 
+TEST(TrackWireProjection, GenreAndGenresCanBeSelectedIndependently) {
+    const auto snap = track_wire_test::MakeFullSnapshot();
+    const auto project = [&](std::vector<std::string> fields) {
+        const auto selection = track_wire_test::SelectFields(std::move(fields));
+        EXPECT_TRUE(selection.valid);
+        return track_wire_test::WriteProjectedAndParse(snap, selection.mask);
+    };
+    EXPECT_EQ(project({"genres"}), (json{{"genres", snap.genres}}));
+    EXPECT_EQ(project({"genre"}), (json{{"genre", snap.genre}}));
+    EXPECT_EQ(project({"genre", "genres"}), (json{{"genre", snap.genre}, {"genres", snap.genres}}));
+}
+
 TEST(TrackWireProjection, MultiFieldCombinationEmitsExactlyRequestedKeys) {
     const auto snap = track_wire_test::MakeFullSnapshot();
     const uint32_t mask =
@@ -586,7 +613,7 @@ TEST(TrackWireProjection, FullMaskMatchesFullFieldWriter) {
 
     const json projected = track_wire_test::WriteProjectedAndParse(snap, TrackField::kAll);
     EXPECT_EQ(projected, track_wire_test::ExpectedFullDom(snap));  // 语义等价（判据）
-    EXPECT_EQ(projected.size(), 22u);
+    EXPECT_EQ(projected.size(), 23u);
 
     // 字节相同不是对外契约，但两支同序同原语时它成立 —— 拿它当"两支没漂移"的哨兵
     std::string full;
@@ -638,7 +665,7 @@ TEST(TrackWireProjection, BrokenRowStillEmitsEveryRequestedKey) {
     snap.rating = 0;
 
     const json parsed = track_wire_test::WriteProjectedAndParse(snap, TrackField::kAll);
-    ASSERT_EQ(parsed.size(), 22u);
+    ASSERT_EQ(parsed.size(), 23u);
 
     // 取自句柄的真值
     EXPECT_EQ(parsed["index"], snap.index);
@@ -647,9 +674,10 @@ TEST(TrackWireProjection, BrokenRowStillEmitsEveryRequestedKey) {
     EXPECT_EQ(parsed["absolutePath"].get<std::string>(), snap.absolutePath);
     EXPECT_EQ(parsed["fileSize"], snap.fileSize);
     EXPECT_EQ(parsed["subsong"], snap.subsong);
-    // 其余按类型默认填充；artists、albumArtists 的类型默认是空数组，不是空串
+    // 无法读取元数据时，artists、albumArtists 和 genres 均为空数组
     EXPECT_EQ(parsed["artists"], json::array());
     EXPECT_EQ(parsed["albumArtists"], json::array());
+    EXPECT_EQ(parsed["genres"], json::array());
     for (const char* key : {"title", "artist", "album", "albumArtist", "genre", "date", "codec"}) {
         EXPECT_EQ(parsed[key], "") << "not defaulted: " << key;
     }
@@ -668,12 +696,13 @@ TEST(TrackWireProjection, BrokenRowEmitsRequestedSubsetOnly) {
     snap.absolutePath = "D:\\音乐\\损坏.flac";
     ResetInfoFields(snap);
 
-    const uint32_t mask = track_wire_test::MaskOf({"absolutePath", "genre", "bitrate"});
+    const uint32_t mask = track_wire_test::MaskOf({"absolutePath", "genre", "genres", "bitrate"});
     const json parsed = track_wire_test::WriteProjectedAndParse(snap, mask);
 
-    ASSERT_EQ(parsed.size(), 3u);
+    ASSERT_EQ(parsed.size(), 4u);
     EXPECT_EQ(parsed["absolutePath"].get<std::string>(), snap.absolutePath);
     EXPECT_EQ(parsed["genre"], "");
+    EXPECT_EQ(parsed["genres"], json::array());
     EXPECT_EQ(parsed["bitrate"], 0);
 }
 
@@ -682,10 +711,11 @@ TEST(TrackWireProjection, ResetLeavesNoResidueFromPreviousRow) {
     // genre、codec 等会原样出现在这一行，成为无法从输出反查的串值
     TrackWireSnapshot snap = track_wire_test::MakeFullSnapshot();
     const uint32_t mask = track_wire_test::MaskOf(
-        {"artists", "albumArtists", "genre", "codec", "bitrate", "duration", "trackNumber"});
+        {"artists", "albumArtists", "genre", "genres", "codec", "bitrate", "duration", "trackNumber"});
 
     const json previous = track_wire_test::WriteProjectedAndParse(snap, mask);
-    ASSERT_EQ(previous["genre"], "Post-Rock");
+    ASSERT_EQ(previous["genre"], snap.genre);
+    ASSERT_EQ(previous["genres"], snap.genres);
     ASSERT_EQ(previous["artists"].size(), 2u);
     ASSERT_EQ(previous["albumArtists"].size(), 2u);
 
@@ -694,6 +724,7 @@ TEST(TrackWireProjection, ResetLeavesNoResidueFromPreviousRow) {
 
     EXPECT_EQ(current["artists"], json::array());
     EXPECT_EQ(current["albumArtists"], json::array());
+    EXPECT_EQ(current["genres"], json::array());
     EXPECT_EQ(current["genre"], "");
     EXPECT_EQ(current["codec"], "");
     EXPECT_EQ(current["bitrate"], 0);

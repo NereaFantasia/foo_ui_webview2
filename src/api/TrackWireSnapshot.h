@@ -14,8 +14,8 @@
 //（ResetInfoFields），与 BuildTrackRow 对这种
 // 句柄的处理一致。键序不进契约，只承诺 parse 回来语义相等。
 //
-// artists 是 artist 的原子值数组并列形态：artists.join(", ") 与 artist 逐字节
-// 相等（取值侧由 MetaValuesRaw + JoinMetaValues 保证）；albumArtists 与 albumArtist 同理。
+// artists、albumArtists、genres 按标签顺序保留全部值。各数组用 ", " 拼接后分别与
+// artist、albumArtist、genre 逐字节相等
 //
 // 调用方传 fields 时走投影写法（WriteTrackJsonProjected）：每行恰好输出请求的那
 // 几键；albumId 没有值时仍省略。省略 fields 等于请求全部键。
@@ -48,6 +48,7 @@ struct TrackWireSnapshot {
     std::string albumArtist;
     std::vector<std::string> albumArtists;  // album artist 的原子值数组；join(", ") 即 albumArtist
     std::string genre;
+    std::vector<std::string> genres;  // genre 的原子值数组；join(", ") 即 genre
     std::string date;
     int trackNumber = 0;
     int discNumber = 0;
@@ -86,19 +87,20 @@ constexpr uint32_t kAlbumId      = 1u << 6;
 constexpr uint32_t kAlbumArtist  = 1u << 7;
 constexpr uint32_t kAlbumArtists = 1u << 8;
 constexpr uint32_t kGenre        = 1u << 9;
-constexpr uint32_t kDate         = 1u << 10;
-constexpr uint32_t kTrackNumber  = 1u << 11;
-constexpr uint32_t kDiscNumber   = 1u << 12;
-constexpr uint32_t kDuration     = 1u << 13;
-constexpr uint32_t kPath         = 1u << 14;
-constexpr uint32_t kAbsolutePath = 1u << 15;
-constexpr uint32_t kFileSize     = 1u << 16;
-constexpr uint32_t kBitrate      = 1u << 17;
-constexpr uint32_t kSampleRate   = 1u << 18;
-constexpr uint32_t kChannels     = 1u << 19;
-constexpr uint32_t kCodec        = 1u << 20;
-constexpr uint32_t kSubsong      = 1u << 21;
-constexpr uint32_t kRating       = 1u << 22;
+constexpr uint32_t kGenres       = 1u << 10;
+constexpr uint32_t kDate         = 1u << 11;
+constexpr uint32_t kTrackNumber  = 1u << 12;
+constexpr uint32_t kDiscNumber   = 1u << 13;
+constexpr uint32_t kDuration     = 1u << 14;
+constexpr uint32_t kPath         = 1u << 15;
+constexpr uint32_t kAbsolutePath = 1u << 16;
+constexpr uint32_t kFileSize     = 1u << 17;
+constexpr uint32_t kBitrate      = 1u << 18;
+constexpr uint32_t kSampleRate   = 1u << 19;
+constexpr uint32_t kChannels     = 1u << 20;
+constexpr uint32_t kCodec        = 1u << 21;
+constexpr uint32_t kSubsong      = 1u << 22;
+constexpr uint32_t kRating       = 1u << 23;
 
 struct Entry {
     const char* name;
@@ -117,6 +119,7 @@ inline constexpr Entry kTable[] = {
     {"albumArtist",  kAlbumArtist},
     {"albumArtists", kAlbumArtists},
     {"genre",        kGenre},
+    {"genres",       kGenres},
     {"date",         kDate},
     {"trackNumber",  kTrackNumber},
     {"discNumber",   kDiscNumber},
@@ -250,6 +253,7 @@ inline void ResetInfoFields(TrackWireSnapshot& snap) {
     snap.albumArtist.clear();
     snap.albumArtists.clear();
     snap.genre.clear();
+    snap.genres.clear();
     snap.date.clear();
     snap.trackNumber = 0;
     snap.discNumber = 0;
@@ -316,6 +320,10 @@ inline void WriteTrackJsonProjected(std::string& out, const TrackWireSnapshot& s
     if (mask & TrackField::kGenre) {
         appendKey("genre");
         JsonWriter::AppendJsonString(out, snap.genre);
+    }
+    if (mask & TrackField::kGenres) {
+        appendKey("genres");
+        JsonWriter::AppendJsonStringArray(out, snap.genres);
     }
     if (mask & TrackField::kDate) {
         appendKey("date");

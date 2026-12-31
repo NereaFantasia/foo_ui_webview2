@@ -150,7 +150,9 @@ if (all.success === false) {
 
 `items` is a compatibility alias that normally contains the same rows as `tracks`.
 
-> `artists` contains the raw array of atomic tag values behind `artist`: `artists.join(', ')` equals `artist`, so a multi-value tag can be recovered from `artists` but not from `artist`. It is included on every shared `Track` row (the library track rows, `fb.playlist.getTracks`, `fb.player.getCurrentTrack`, `fb.queue.get`, and track events), as well as on the flat result of `getByPath()`; artwork payloads do not carry it. Across all endpoints returning `Track` rows, `albumArtists` follows the same convention for `albumArtist`: its first element (or `artists[0]` when empty) is the album artist that `getAlbums()` groups the track under.
+> Each full [Track](../reference/types.md#track) row preserves the original tag values in `artists`, `albumArtists` and `genres`. Joining each array with `", "` gives `artist`, `albumArtist` and `genre`, respectively. Read `genres` to keep names containing commas intact.
+>
+> Library methods, `fb.playlist.getTracks`, `fb.player.getCurrentTrack`, `fb.queue.get` and track events use these rows. `getAlbums()` uses `albumArtists[0]` as the album artist for grouping, falling back to `artists[0]` when the array is empty. Of the three arrays, `getByPath()` returns `artists` and `genres` when it finds the track. Artwork metadata omits all three.
 
 ## enumerateTracks(options?)
 
@@ -419,15 +421,15 @@ The SDK sends an array as [`sortKeys`](../api/library.md#library-query). Each ke
 
 `query(..., fields)` and `search(query, limit, { fields })` accept an optional list of track keys. Omitting it returns every key of a library track row.
 
-When `fields` is specified, each returned row contains only the requested keys, so rows are typed as `LibraryTrackPartial`. Tracks with unreadable metadata populate non-optional fields with type defaults (empty string or 0). The optional `albumId` is omitted if no album identifier exists, even when it was requested.
+When `fields` is specified, each returned row contains only the requested keys, so rows are typed as `LibraryTrackPartial`. Tracks with unreadable metadata populate non-optional fields with type defaults (empty string, empty array or zero). The optional `albumId` is omitted if no album identifier exists, even when it was requested.
 
 **Accepted key names** (exact match, case-sensitive):
 
-`index`, `handle`, `title`, `artist`, `artists`, `album`, `albumId`, `albumArtist`, `albumArtists`, `genre`, `date`, `trackNumber`, `discNumber`, `duration`, `path`, `absolutePath`, `fileSize`, `bitrate`, `sampleRate`, `channels`, `codec`, `subsong`, `rating`
+`index`, `handle`, `title`, `artist`, `artists`, `album`, `albumId`, `albumArtist`, `albumArtists`, `genre`, `genres`, `date`, `trackNumber`, `discNumber`, `duration`, `path`, `absolutePath`, `fileSize`, `bitrate`, `sampleRate`, `channels`, `codec`, `subsong`, `rating`
 
 > Multi-value tags in `artist` / `albumArtist` / `genre` / `composer` (only the fields this API actually returns) are joined with `, ` in their original order, without de-duplication.
 
-> `artists` holds the atomic values behind `artist`: `artists.join(', ')` is exactly `artist`. It is on every shared `Track` row — the library track rows, `fb.playlist.getTracks`, `fb.player.getCurrentTrack`, `fb.queue.get` and the track events — and on the flat answer of `getByPath()`; artwork payloads do not carry it. `albumArtists` does the same for `albumArtist` wherever a `Track` row is returned: its first value, or `artists[0]` when it is empty, is the album artist `getAlbums()` groups the track under. An array may be projected independently of its joined string. For tracks with unreadable metadata, a requested `artists` or `albumArtists` returns `[]`.
+> You can request `artists`, `albumArtists` and `genres` independently of their display strings. For example, `fields: ["genres"]` returns only the genre array. If you also request `genre`, `genres.join(", ")` equals `genre`. A missing tag or unreadable metadata gives `[]` for the requested array.
 
 Duplicates are de-duplicated. `rating` is only computed when requested (or when the list is omitted).
 

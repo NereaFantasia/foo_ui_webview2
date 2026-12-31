@@ -320,6 +320,7 @@ A page of a playlist's rows. Without `fields` each row is a whole playlist row w
 | `tracks[].albumArtist` | `string` | Every ALBUM ARTIST value joined with `", "`; empty when untagged. |
 | `tracks[].albumArtists` | `string[]` | All ALBUM ARTIST values in tag order (`albumArtists.join(", ")` equals `albumArtist`); empty array when untagged. In `library.getAlbums`, a track that has an `album` is filed under the name `album` and the album artist `albumArtists[0]` (falling back to `artists[0]`, or `""` when both are empty); those are the `name` and `albumArtist` of that album's row. When `albumId` is present, match by `albumId` instead of display names to avoid collision from character replacement. |
 | `tracks[].genre` | `string` | Every GENRE value joined with `", "`; empty when untagged. |
+| `tracks[].genres` | `string[]` | All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. |
 | `tracks[].date` | `string` | First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER read as an integer; `0` when absent or not a number. |
 | `tracks[].discNumber` | `integer` | DISCNUMBER read as an integer; `0` when absent or not a number. |
@@ -376,7 +377,7 @@ const page = await fb2k.invoke('playlist.getTracks', {
 });
 ```
 
-Accepted names are `index`, `handle`, `title`, `artist`, `artists`, `album`, `albumId`, `albumArtist`, `albumArtists`, `genre`, `date`, `trackNumber`, `discNumber`, `duration`, `path`, `absolutePath`, `fileSize`, `bitrate`, `sampleRate`, `channels`, `codec`, `subsong` and `rating`. The optional `albumId` is omitted when unavailable. Field names are case sensitive. Supplying unrecognized fields causes the invocation to fail with `INVALID_PARAMS`, listing them under `details.unknownFields`. `composer`, `comment`, and play-count fields cannot be projected and are returned only on full rows.
+Accepted names are `index`, `handle`, `title`, `artist`, `artists`, `album`, `albumId`, `albumArtist`, `albumArtists`, `genre`, `genres`, `date`, `trackNumber`, `discNumber`, `duration`, `path`, `absolutePath`, `fileSize`, `bitrate`, `sampleRate`, `channels`, `codec`, `subsong` and `rating`. The optional `albumId` is omitted when unavailable. Field names are case sensitive. Supplying unrecognized fields causes the invocation to fail with `INVALID_PARAMS`, listing them under `details.unknownFields`. `composer`, `comment`, and play-count fields cannot be projected and are returned only on full rows.
 
 Omitting `handle`, `absolutePath`, and `rating` avoids resolving filesystem paths and evaluating `%rating%` per row. To retrieve play statistics during projection, request them via `formats`.
 :::
@@ -511,6 +512,7 @@ Rows of a playlist picked by row number, in the order given, such as the rows `p
 | `tracks[].albumArtist` | `string` | Every ALBUM ARTIST value joined with `", "`; empty when untagged. |
 | `tracks[].albumArtists` | `string[]` | All ALBUM ARTIST values in tag order (`albumArtists.join(", ")` equals `albumArtist`); empty array when untagged. In `library.getAlbums`, a track that has an `album` is filed under the name `album` and the album artist `albumArtists[0]` (falling back to `artists[0]`, or `""` when both are empty); those are the `name` and `albumArtist` of that album's row. When `albumId` is present, match by `albumId` instead of display names to avoid collision from character replacement. |
 | `tracks[].genre` | `string` | Every GENRE value joined with `", "`; empty when untagged. |
+| `tracks[].genres` | `string[]` | All GENRE values in tag order, including duplicates and empty strings, or `[]` when untagged. `genres.join(", ")` equals `genre`. |
 | `tracks[].date` | `string` | First DATE value as tagged, such as `2019` or `2019-05-01`; empty when untagged. |
 | `tracks[].trackNumber` | `integer` | TRACKNUMBER read as an integer; `0` when absent or not a number. |
 | `tracks[].discNumber` | `integer` | DISCNUMBER read as an integer; `0` when absent or not a number. |

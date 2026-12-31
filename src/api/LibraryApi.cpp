@@ -683,14 +683,19 @@ std::string BuildTracksArrayJson(const QueryWireRequest& req) {
     }
     if (mask & TrackField::kAlbum) snap.album = getMeta("album");
     if (mask & TrackField::kAlbumId) snap.albumId = AlbumIdOf(info);
-    // albumArtists 与 albumArtist 的关系同上面的 artists 与 artist。
+    // albumArtists 与 albumArtist、genres 与 genre 的关系同上面的 artists 与 artist
     if (mask & TrackField::kAlbumArtists) {
       snap.albumArtists = MetaValuesRaw(info, "album artist");
       if (mask & TrackField::kAlbumArtist) snap.albumArtist = JoinMetaValues(snap.albumArtists, ", ");
     } else if (mask & TrackField::kAlbumArtist) {
       snap.albumArtist = MetaJoined(info, "album artist");
     }
-    if (mask & TrackField::kGenre) snap.genre = MetaJoined(info, "genre");
+    if (mask & TrackField::kGenres) {
+      snap.genres = MetaValuesRaw(info, "genre");
+      if (mask & TrackField::kGenre) snap.genre = JoinMetaValues(snap.genres, ", ");
+    } else if (mask & TrackField::kGenre) {
+      snap.genre = MetaJoined(info, "genre");
+    }
     if (mask & TrackField::kDate) snap.date = getMeta("date");
     if (mask & TrackField::kTrackNumber) snap.trackNumber = getMetaInt("tracknumber");
     if (mask & TrackField::kDiscNumber) snap.discNumber = getMetaInt("discnumber");
@@ -2775,8 +2780,7 @@ api::Result<lb::GetByPathResult> LibraryGetByPath(const lb::GetByPathParams& p) 
     return MetaFirst(info, name);
   };
 
-  // 与 DOM 版同口径：artist / artists 同源于一次字段查找。本 API 是扁平对象，
-  // 不返回 albumArtist / composer，故只多这一个数组键。
+  // 扁平结果中的 artist 和 genre 各从对应的原始值数组拼接，避免重复查找标签
   const std::vector<std::string> artistValues = MetaValuesRaw(info, "artist");
 
   result.found = true;
@@ -2788,7 +2792,8 @@ api::Result<lb::GetByPathResult> LibraryGetByPath(const lb::GetByPathParams& p) 
   result.album = getMeta("album");
   result.duration = info.get_length();
   result.trackNumber = getMeta("tracknumber");
-  result.genre = MetaJoined(info, "genre");
+  result.genres = MetaValuesRaw(info, "genre");
+  result.genre = JoinMetaValues(*result.genres, ", ");
   result.date = getMeta("date");
   return result;
 }

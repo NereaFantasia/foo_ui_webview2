@@ -56,7 +56,7 @@ const ALBUM_ARTIST = `E2E Album Artist, Crosby ${runId}`;
 const ALBUM_ARTIST_TWO = `E2E Album Artist Two ${runId}`;
 const ARTIST_ALPHA = `E2E Artist Alpha ${runId}`;
 const ARTIST_BETA = `E2E Artist Beta ${runId}`;
-const GENRE_ONE = `E2E Genre One ${runId}`;
+const GENRE_ONE = `E2E Genre One, Fusion ${runId}`;
 const GENRE_TWO = `E2E Genre Two ${runId}`;
 const DATE = "2026";
 const SCRATCH_NAME = `e2e library ${runId}`;
@@ -132,6 +132,7 @@ const TRACK_ROW_KEYS = [
     "duration",
     "fileSize",
     "genre",
+    "genres",
     "handle",
     "index",
     "path",
@@ -152,6 +153,7 @@ const BY_PATH_KEYS = [
     "duration",
     "found",
     "genre",
+    "genres",
     "path",
     "success",
     "title",
@@ -569,6 +571,40 @@ async function runFixtureCases(bridge, recorder, fixtures, baselineCount) {
             identity: [ALBUM, ALBUM_ARTIST],
             projectedKeys: ["album", "albumArtists", "artists"],
         },
+    );
+
+    const expectedGenres = [[GENRE_ONE], [GENRE_ONE, GENRE_TWO], []];
+    const matchesGenres = (track, values) =>
+        Array.isArray(track?.genres) &&
+        JSON.stringify(track.genres) === JSON.stringify(values) &&
+        track.genres.join(SEPARATOR) === track.genre;
+    const genreFields = ["genre", "genres"];
+    const genreRows = (await invoke("library.query", {
+        query: `%album% IS ${ALBUM}`,
+        sort: "%tracknumber%",
+        limit: 50,
+        fields: genreFields,
+    }))?.tracks ?? [];
+    const untagged = await invoke("library.getByPath", { path: fixtures[2].targetPath });
+    const genreValues = (track) => ({ genre: track?.genre, genres: track?.genres });
+    recorder.assertCase(
+        "LR-49 genres preserves tag boundaries and order on full rows, projected rows and getByPath",
+        genreRows.length === FIXTURES.length &&
+            expectedGenres.every((values, i) =>
+                matchesGenres(albumTracks?.tracks?.[i], values) &&
+                matchesGenres(searchedRows.find((track) => track.absolutePath === expectedPaths[i]), values) &&
+                sameSet(keysOf(genreRows[i]), genreFields) &&
+                matchesGenres(genreRows[i], values),
+            ) &&
+            matchesGenres(row, expectedGenres[1]) &&
+            matchesGenres(untagged, expectedGenres[2]),
+        {
+            full: (albumTracks?.tracks ?? []).map(genreValues),
+            search: searchedRows.map(genreValues),
+            projected: genreRows,
+            byPath: [row, untagged].map(genreValues),
+        },
+        { genres: expectedGenres, projectedKeys: genreFields },
     );
 
     const artistAlbums = await invoke("library.getArtistAlbums", { artist: ARTIST_ALPHA });
@@ -1037,7 +1073,8 @@ async function runRefusalCases(bridge, recorder, root) {
         outsideLibrary?.success === true &&
             outsideLibrary?.found === false &&
             outsideLibrary?.path === `E:\\no-such-file-${runId}.flac` &&
-            outsideLibrary?.title === undefined,
+            outsideLibrary?.title === undefined &&
+            !Object.hasOwn(outsideLibrary, "genres"),
         { response: outsideLibrary },
         { success: true, found: false, noTrackFields: true },
     );
