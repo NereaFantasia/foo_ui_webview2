@@ -45,6 +45,7 @@ bool MainWindow::RestoreSurfaceAfterHidden(const char* reason) {
         KillTimer(hwnd_, PAGE_HEALTH_RETRY_TIMER_ID);
         SetTimer(hwnd_, PAGE_HEALTH_RETRY_TIMER_ID,
                  PAGE_HEALTH_RETRY_DELAY_MS, nullptr);
+        SyncWebViewFocusIfHostFocused("RestoreSurfaceAfterHidden");
     } else if (IsWebViewProcessDead()) {
         // 收敛失败本身是已知正常瞬态（安全桌面切换、DComp 首帧未提交），由
         // RESTORE_SURFACE_CONVERGE_TIMER_ID 重试即可，不能据此重建。只有僵尸
@@ -289,6 +290,7 @@ void MainWindow::SetBgSuspend(unsigned reason, bool active, const char* why) {
             KillTimer(hwnd_, RESTORE_SURFACE_CONVERGE_TIMER_ID);
             SetTimer(hwnd_, RESTORE_SURFACE_CONVERGE_TIMER_ID,
                      RESTORE_SURFACE_CONVERGE_DELAY_MS, nullptr);
+            SyncWebViewFocusIfHostFocused("bg-resume");
         } else if (applied.retryResume &&
                    bgSuspendResumeRetryCount_ < BG_RESUME_RETRY_LIMIT) {
             ++bgSuspendResumeRetryCount_;

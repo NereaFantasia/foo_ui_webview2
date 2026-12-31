@@ -617,6 +617,9 @@
     <ClInclude Include="src\window\StartupPresentationCoordinator.h">
       <Filter>src\window</Filter>
     </ClInclude>
+    <ClInclude Include="src\window\WebViewFocusPolicy.h">
+      <Filter>src\window</Filter>
+    </ClInclude>
     <ClInclude Include="src\window\TaskbarTrayContracts.h">
       <Filter>src\window</Filter>
     </ClInclude>

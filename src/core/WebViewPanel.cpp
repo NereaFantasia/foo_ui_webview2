@@ -204,6 +204,7 @@ void WebViewPanel::DestroyWebView() {
     bridge_.reset();
     webViewReady_ = false;
     webViewProcessDead_ = false;
+    hasFocus_ = false;
     hwnd_ = nullptr;
 }
 
