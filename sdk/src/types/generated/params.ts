@@ -1542,7 +1542,7 @@ export interface FileCopyAsyncParams {
 
 /**
  * Parameters for `file.delete`.
- * Delete a file or directory, to the Recycle Bin unless `moveToTrash` is `false`. A path that does not exist fails with `NOT_FOUND`.
+ * Delete a file or directory, to the Recycle Bin unless `moveToTrash` is `false`. A path that does not exist fails with `NOT_FOUND`. Playlist entries for deleted files stay in place.
  */
 export interface FileDeleteParams {
     /** File or directory to delete. */
@@ -1556,7 +1556,7 @@ export interface FileDeleteParams {
 
 /**
  * Parameters for `file.deleteAsync`.
- * Start a cancellable batch delete, with the same receipt and events as `file.copyAsync`; its results carry no `destination`. Recycle Bin deletes run on the main thread in batches of 16, permanent deletes on a worker thread.
+ * Start a cancellable batch delete, with the same receipt and events as `file.copyAsync`; its results carry no `destination`. Recycle Bin deletes run on the main thread in batches of 16, permanent deletes on a worker thread. Playlist entries for deleted files stay in place.
  */
 export interface FileDeleteAsyncParams {
     /** Paths to delete, reported one result each, in this order. An entry that is not a string fails the call with `INVALID_PARAMS`. Every path is checked for writing before anything starts; one refused path, an empty string included, fails the whole call with `PERMISSION_DENIED` and no `operationId`. */
@@ -1616,7 +1616,7 @@ export interface FileMkdirParams {
 
 /**
  * Parameters for `file.move`.
- * Move a file or directory, blocking until the move is done. A file can move to another volume; a directory cannot, and that fails with `NOT_SUPPORTED` and `details.reason: "cross-volume"`. A source that does not exist fails with `NOT_FOUND`.
+ * Move a file or directory, blocking until the move is done. A file can move to another volume; a directory cannot, and that fails with `NOT_SUPPORTED` and `details.reason: "cross-volume"`. A source that does not exist fails with `NOT_FOUND`. Playlist entries for moved files point to their new paths.
  */
 export interface FileMoveParams {
     /** File or directory to move. */
@@ -1627,7 +1627,7 @@ export interface FileMoveParams {
 
 /**
  * Parameters for `file.moveAsync`.
- * Start a cancellable batch move on a worker thread, with the same receipt and events as `file.copyAsync`. Within one volume a move is a rename; across volumes an entry is copied and its source then deleted.
+ * Start a cancellable batch move on a worker thread, with the same receipt and events as `file.copyAsync`. Within one volume a move is a rename; across volumes an entry is copied and its source then deleted. Playlist entries for moved files point to their new paths by the time `file:opProgress` reports the move.
  */
 export interface FileMoveAsyncParams {
     /** Entries to move, reported one result each, in this order. An entry that is not an object holding exactly the string members `source` and `destination` fails the call with `INVALID_PARAMS`. Every path is checked for writing before anything starts, `source` included, since a move deletes it; one refused path, an empty string included, fails the whole call with `PERMISSION_DENIED` and no `operationId`. */
@@ -1655,7 +1655,7 @@ export interface FileReadParams {
 
 /**
  * Parameters for `file.rename`.
- * Rename a file or directory within its parent directory. The new path must also pass the `FileWrite` check; when it does not, the call fails with `PERMISSION_DENIED`. A path that does not exist fails with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`.
+ * Rename a file or directory within its parent directory. The new path must also pass the `FileWrite` check; when it does not, the call fails with `PERMISSION_DENIED`. A path that does not exist fails with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`. Playlist entries for the renamed file or files in the renamed directory point to their new paths.
  */
 export interface FileRenameParams {
     /** File or directory to rename. */
@@ -3094,7 +3094,7 @@ export interface MediaGetKeyframesParams {
 
 /**
  * Parameters for `media.getStreamUrl`.
- * Issue a URL for a local media file, usable by the calling document until navigation, file modification or eviction. Use crossorigin="anonymous" on media elements. Requires a trusted HTTP(S) document and WebView2 ICoreWebView2_22; older runtimes return NOT_SUPPORTED. GET supports one byte range, returning at most 2 MiB. GET without Range rejects files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body. Only native local paths, UNC, foobar2000 file:// paths and file-relative:// are accepted. A subsong suffix selects the container, not a chapter timeline. Network and archive protocols fail with INVALID_PARAMS; denied files with PERMISSION_DENIED; missing files with NOT_FOUND. File IO or resource limits fail with OPERATION_FAILED.
+ * Issue a URL for a local media file, usable by the calling document until navigation, file modification or eviction. Use crossorigin="anonymous" on media elements. Requires a trusted HTTP(S) document and WebView2 ICoreWebView2_22; older runtimes return NOT_SUPPORTED. GET supports one byte range. A range with an end returns at most 2 MiB; one without an end can return up to 8 MiB when it continues a slow previous response. GET without Range rejects files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body. Only native local paths, UNC, foobar2000 file:// paths and file-relative:// are accepted. A subsong suffix selects the container, not a chapter timeline. Network and archive protocols fail with INVALID_PARAMS; denied files with PERMISSION_DENIED; missing files with NOT_FOUND. File IO or resource limits fail with OPERATION_FAILED.
  * @experimental
  */
 export interface MediaGetStreamUrlParams {

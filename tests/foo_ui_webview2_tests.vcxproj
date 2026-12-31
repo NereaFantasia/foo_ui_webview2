@@ -177,6 +177,7 @@
     <ClCompile Include="test_host_shortcut_relay.cpp" />
     <ClCompile Include="test_subsong_path.cpp" />
     <ClCompile Include="test_canonical_handle.cpp" />
+    <ClCompile Include="test_file_move_paths.cpp" />
     <ClCompile Include="test_string_utils.cpp" />
     <ClCompile Include="test_api_constants.cpp" />
     <ClCompile Include="test_detect_mime.cpp" />

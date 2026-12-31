@@ -24,6 +24,12 @@
 
 ### Fixed
 
+#### Files
+- When a theme moves or renames a file or folder, every playlist entry for the affected tracks now points to the new location. The tracks stay in place and play without being added again.
+
+#### Media
+- High-bitrate videos play more smoothly from sources that respond slowly, such as a NAS. Each response of a [`media.getStreamUrl`](./api/media.md#media-getstreamurl) address was limited to 2 MiB, so a source that took 0.6 seconds per response delivered about 3.5 MB/s at most, whatever its bandwidth. Consecutive responses now grow to 8 MiB while the source is slow. 32-bit foobar2000 keeps the 2 MiB limit.
+
 #### SDK and components
 - The genre view of `<fb-library-tree>` lists only the tracks of the genre itself, and all of them. A genre whose name contains `"` showed no tracks. One whose name contains `*` or `?`, or matches another genre except for case, could include tracks of other genres. Adding a whole genre to a playlist was affected in the same way.
 

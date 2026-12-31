@@ -31,8 +31,8 @@ export interface Api {
 
   /**
    * Delete a file or directory, to the Recycle Bin unless `moveToTrash` is `false`. A path that
-   * does not exist fails with `NOT_FOUND`.
-   * @zh 删除文件或目录，默认移入回收站，`moveToTrash` 为 `false` 时永久删除；路径不存在时以 `NOT_FOUND` 失败
+   * does not exist fails with `NOT_FOUND`. Playlist entries for deleted files stay in place.
+   * @zh 删除文件或目录，默认移入回收站，`moveToTrash` 为 `false` 时永久删除；路径不存在时以 `NOT_FOUND` 失败。播放列表中引用已删除文件的行仍然保留
    */
   delete(params: DeleteParams): void;
 
@@ -54,7 +54,8 @@ export interface Api {
    * Move a file or directory, blocking until the move is done. A file can move to another
    * volume; a directory cannot, and that fails with `NOT_SUPPORTED` and
    * `details.reason: "cross-volume"`. A source that does not exist fails with `NOT_FOUND`.
-   * @zh 移动文件或目录，移动完成前一直阻塞；文件支持跨卷移动，目录跨卷移动则会以 `NOT_SUPPORTED` 失败且附带 `details.reason: "cross-volume"`；源路径不存在时以 `NOT_FOUND` 失败
+   * Playlist entries for moved files point to their new paths.
+   * @zh 移动文件或目录，移动完成前一直阻塞；文件支持跨卷移动，目录跨卷移动则会以 `NOT_SUPPORTED` 失败且附带 `details.reason: "cross-volume"`；源路径不存在时以 `NOT_FOUND` 失败。移动成功后，播放列表中引用这些文件的行随之指向新路径
    */
   move(params: MoveParams): MoveResult;
 
@@ -62,8 +63,9 @@ export interface Api {
    * Rename a file or directory within its parent directory. The new path must also pass the
    * `FileWrite` check; when it does not, the call fails with `PERMISSION_DENIED`. A path that
    * does not exist fails with `NOT_FOUND`, and a name that is already taken with
-   * `OPERATION_FAILED`.
-   * @zh 在所在目录内重命名文件或目录；新路径同样须通过 `FileWrite` 校验，未通过时以 `PERMISSION_DENIED` 失败；原路径不存在时以 `NOT_FOUND` 失败，新名称已被占用时以 `OPERATION_FAILED` 失败
+   * `OPERATION_FAILED`. Playlist entries for the renamed file or files in the renamed directory
+   * point to their new paths.
+   * @zh 在所在目录内重命名文件或目录；新路径同样须通过 `FileWrite` 校验，未通过时以 `PERMISSION_DENIED` 失败；原路径不存在时以 `NOT_FOUND` 失败，新名称已被占用时以 `OPERATION_FAILED` 失败。重命名后，播放列表中引用该文件或该目录下文件的行随之指向新路径
    */
   rename(params: RenameParams): RenameResult;
 
@@ -86,16 +88,17 @@ export interface Api {
   /**
    * Start a cancellable batch move on a worker thread, with the same receipt and events as
    * `file.copyAsync`. Within one volume a move is a rename; across volumes an entry is copied
-   * and its source then deleted.
-   * @zh 在 worker 线程启动可取消的批量移动，回执与事件同 `file.copyAsync`；同卷移动直接重命名，跨卷移动则先复制该条目再删除源
+   * and its source then deleted. Playlist entries for moved files point to their new paths
+   * by the time `file:opProgress` reports the move.
+   * @zh 在 worker 线程启动可取消的批量移动，回执与事件同 `file.copyAsync`；同卷移动直接重命名，跨卷移动则先复制该条目再删除源。`file:opProgress` 报告移动成功时，播放列表中引用这些文件的行已指向新路径
    */
   moveAsync(params: MoveAsyncParams): MoveAsyncResult;
 
   /**
    * Start a cancellable batch delete, with the same receipt and events as `file.copyAsync`; its
    * results carry no `destination`. Recycle Bin deletes run on the main thread in batches of
-   * 16, permanent deletes on a worker thread.
-   * @zh 启动可取消的批量删除，回执与事件同 `file.copyAsync`（结果中不带 `destination`）；回收站删除在主线程上每 16 条一批执行，永久删除走 worker 线程
+   * 16, permanent deletes on a worker thread. Playlist entries for deleted files stay in place.
+   * @zh 启动可取消的批量删除，回执与事件同 `file.copyAsync`（结果中不带 `destination`）；回收站删除在主线程上每 16 条一批执行，永久删除走 worker 线程。播放列表中引用已删除文件的行仍然保留
    */
   deleteAsync(params: DeleteAsyncParams): DeleteAsyncResult;
 

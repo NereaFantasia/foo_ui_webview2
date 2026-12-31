@@ -3,8 +3,8 @@
  * the synchronous move, plus the asynchronous batch family (copyAsync,
  * moveAsync, deleteAsync, cancelOp) and its two events.
  *
- * Everything runs inside a scratch directory this script creates under the
- * user's TEMP with node, and node is also the oracle: after every operation the
+ * The suite creates scratch directories under TEMP and, when supplied, under
+ * FB2K_WAV_FIXTURE_DIR on a second volume. After each operation the
  * disk is read directly rather than through file.exists or file.read, so a
  * symmetric bug in the file endpoints cannot read as a pass. TEMP is on the
  * host's write whitelist, so the paths are accepted as-is with no variable
@@ -41,12 +41,13 @@
  * bridge cannot take back; and the eight-operation concurrency gate.
  *
  * Usage: node mcp/tests/e2e-file-ops.mjs
- * Environment: FB2K_CDP_PORT, FB2K_E2E_TIMEOUT_MS.
+ * Environment: FB2K_CDP_PORT, FB2K_E2E_TIMEOUT_MS, FB2K_WAV_FIXTURE_DIR.
  */
 
 import {
     existsSync,
     mkdirSync,
+    mkdtempSync,
     readdirSync,
     readFileSync,
     realpathSync,
@@ -55,7 +56,8 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join, parse, relative } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import {
     closeClient,
@@ -68,10 +70,11 @@ import {
     requireResponsiveBridge,
     resolvePort,
 } from "./lib/e2e-harness.mjs";
+import { writeWav } from "./lib/wav-fixture.mjs";
 
 const invokeTimeoutMs = envInt("FB2K_E2E_TIMEOUT_MS", 15000);
 const runId = new Date().toISOString().replace(/[-:.TZ]/g, "");
-const EVENT_NAMES = ["file:opProgress", "file:opComplete"];
+const EVENT_NAMES = ["file:opProgress", "file:opComplete", "playlist:itemsReplaced"];
 
 /** FileOpProgressEmitter flushes at this many results or 100 ms, whichever first. */
 const PROGRESS_BATCH_LIMIT = 64;
@@ -1041,6 +1044,231 @@ async function runAsyncPathLengthCases(bridge, recorder, events) {
     );
 }
 
+// 在页面收到事件时立即发起读取，避免 Node 轮询事件时列表已经追上进度
+async function readOnMoveEvents(bridge, query, run) {
+    const key = JSON.stringify(`__fb2kMoveReads_${runId}`);
+    await bridge.evaluateValue(`(() => {
+        const reads = [];
+        const listen = name => {
+            const handler = payload => {
+                if (payload.op !== "move") return;
+                const read = window.fb2k.invoke("playlist.getTracks", ${JSON.stringify(query)});
+                reads.push(read.then(rows => ({ name, operationId: payload.operationId, rows })));
+            };
+            window.fb2k.on(name, handler);
+            return () => window.fb2k.off(name, handler);
+        };
+        const stopProgress = listen("file:opProgress");
+        const stopComplete = listen("file:opComplete");
+        window[${key}] = () => {
+            stopProgress();
+            stopComplete();
+            delete window[${key}];
+            return Promise.all(reads);
+        };
+    })()`);
+    let op, reads;
+    try {
+        op = await run();
+    } finally {
+        reads = await bridge.evaluateValue(`window[${key}]()`);
+    }
+    return { ...op, reads: reads.filter((read) => read.operationId === op.operationId) };
+}
+
+function rowsMatch(snapshot, expected) {
+    return snapshot?.total === expected.length && isDeepStrictEqual(snapshot.tracks, expected);
+}
+
+function batchMatches(op, expected, replaced, reason) {
+    const progress = op.reads.filter((read) => read.name === "file:opProgress");
+    const complete = op.reads.filter((read) => read.name === "file:opComplete");
+    return (
+        op.complete?.successCount === op.results.length &&
+        op.results.every((result) => result.status === "ok" && result.reason === reason) &&
+        progress.length === op.progress.length &&
+        progress.length === replaced.length &&
+        rowsMatch(progress.at(-1)?.rows, expected) &&
+        complete.length === 1 &&
+        rowsMatch(complete[0].rows, expected)
+    );
+}
+
+async function runPlaylistCases(bridge, recorder, events, root, crossRoot) {
+    const { invoke, invokeRaw } = bridge;
+    const volume = parse(root).root;
+    const install = (await invoke("misc.getFoobarPath")).path;
+    const single = join(root, "single.wav");
+    const rename = join(root, "rename.wav");
+    const batch = ["one", "two", "three"].map((name) => join(root, name + ".wav"));
+    const folder = join(root, "album");
+    const inside = ["track.wav", join("disc", "现场", "曲目.wav")];
+    const files = [single, rename, ...batch, ...inside.map((name) => join(folder, name)), single];
+    const titles = files.map((path) => "Title " + basename(path, ".wav"));
+    for (const [i, path] of files.slice(0, -1).entries()) {
+        writeWav(path, { id3: [["TIT2", titles[i]]] });
+    }
+
+    const lists = [];
+    async function createList(paths) {
+        const list = await invoke("playlist.create", { name: `file-ops-${runId}-${lists.length}` });
+        if (!list?.guid) throw new Error("Could not create a scratch playlist");
+        lists.push(list.guid);
+        const added = await invoke("playlist.addPathsSequential", { playlistGuid: list.guid, paths });
+        if (added?.addedCount !== paths.length) throw new Error("Could not load the scratch tracks");
+        return { playlistGuid: list.guid, fields: ["path", "absolutePath", "title"] };
+    }
+
+    async function replacements(start, query) {
+        await events.drain();
+        return events.received.slice(start)
+            .filter((e) => e.name === "playlist:itemsReplaced" && e.payload.playlistGuid === query.playlistGuid)
+            .map((e) => e.payload.count);
+    }
+
+    try {
+        const primary = await createList(files);
+        const other = await createList([single]);
+        const read = () => invoke("playlist.getTracks", primary);
+        const before = await read();
+        const relativePaths = before.tracks[0].path.startsWith("file-relative://");
+        const expectedRows = () => files.map((absolutePath, index) => {
+            const local = relative(install, absolutePath);
+            const path = relativePaths && !isAbsolute(local) ? "file-relative://" + local : "file://" + absolutePath;
+            return { index, title: titles[index], absolutePath, path };
+        });
+        const initial = expectedRows();
+        const otherBefore = await invoke("playlist.getTracks", other);
+        let start = events.received.length;
+        const moved = join(root, "moved.wav");
+        const move = await invoke("file.move", { source: single, destination: moved });
+        files[0] = files[files.length - 1] = moved;
+        const afterMove = await read();
+        const otherAfter = await invoke("playlist.getTracks", other);
+        const primaryEvents = await replacements(start, primary);
+        const otherEvents = await replacements(start, other);
+        recorder.assertCase(
+            "FO-31 file.move updates both occurrences and the second playlist on " + volume,
+            move.success && !existsSync(single) && existsSync(moved) &&
+                rowsMatch(before, initial) && rowsMatch(otherBefore, [initial[0]]) &&
+                rowsMatch(afterMove, expectedRows()) && rowsMatch(otherAfter, [expectedRows()[0]]) &&
+                isDeepStrictEqual(primaryEvents, [2]) && isDeepStrictEqual(otherEvents, [1]),
+            { before, afterMove, otherBefore, otherAfter, primaryEvents, otherEvents },
+            { rows: expectedRows(), primaryEvents: [2], otherEvents: [1] },
+        );
+
+        start = events.received.length;
+        const renamed = await invoke("file.rename", { path: rename.replaceAll("\\", "/"), newName: "新名称.wav" });
+        files[1] = join(root, "新名称.wav");
+        const afterRename = await read();
+        const renameEvents = await replacements(start, primary);
+        recorder.assertCase(
+            "FO-32 file.rename given forward slashes updates the row and keeps its title on " + volume,
+            renamed.success && !existsSync(rename) && existsSync(files[1]) &&
+                rowsMatch(afterRename, expectedRows()) && isDeepStrictEqual(renameEvents, [1]),
+            { afterRename, renameEvents },
+            { rows: expectedRows(), renameEvents: [1] },
+        );
+
+        start = events.received.length;
+        const target = join(root, "destination");
+        mkdirSync(target);
+        const items = batch.map((source) => ({ source, destination: target }));
+        const op = await readOnMoveEvents(bridge, primary, () => runOp(bridge, events, "file.moveAsync", { items }));
+        files.splice(2, 3, ...batch.map((path) => join(target, basename(path))));
+        const batchEvents = await replacements(start, primary);
+        recorder.assertCase(
+            "FO-33 file.moveAsync updates three rows before progress and completion on " + volume,
+            op.results.length === 3 && batchMatches(op, expectedRows(), batchEvents) &&
+                isDeepStrictEqual(batchEvents, op.progress.map((p) => p.results.length)) &&
+                batch.every((path) => !existsSync(path) && existsSync(join(target, basename(path)))),
+            { op, batchEvents },
+            { rows: expectedRows(), successCount: 3, replacements: "one per progress batch" },
+        );
+
+        start = events.received.length;
+        const newFolder = join(root, "新专辑");
+        const tree = await invoke("file.move", { source: folder, destination: newFolder });
+        files.splice(5, 2, ...inside.map((name) => join(newFolder, name)));
+        const afterTree = await read();
+        const treeEvents = await replacements(start, primary);
+        recorder.assertCase(
+            "FO-34 file.move updates every track in a nested folder on " + volume,
+            tree.success && !existsSync(folder) && inside.every((name) => existsSync(join(newFolder, name))) &&
+                rowsMatch(afterTree, expectedRows()) && isDeepStrictEqual(treeEvents, [2]),
+            { afterTree, treeEvents },
+            { rows: expectedRows(), treeEvents: [2] },
+        );
+
+        start = events.received.length;
+        const failed = await invokeRaw("file.move", { source: files[2], destination: join(root, "missing", "x.wav") });
+        const afterFailure = await read();
+        const rejected = await runOp(bridge, events, "file.moveAsync", {
+            items: [
+                { source: files[2], destination: files[3] },
+                { source: newFolder, destination: join(newFolder, "child") },
+            ],
+        });
+        const afterSkip = await read();
+        const noMoves = await replacements(start, primary);
+        recorder.assertCase(
+            "FO-35 failed and skipped moves leave playlist entries unchanged on " + volume,
+            failed.value?.code === "OPERATION_FAILED" && rejected.results[0]?.status === "skipped" &&
+                rejected.results[0].reason === "already-exists" && rejected.results[1]?.status === "failed" &&
+                noMoves.length === 0 && !existsSync(join(newFolder, "child")) &&
+                rowsMatch(afterFailure, expectedRows()) && rowsMatch(afterSkip, expectedRows()) &&
+                existsSync(files[2]) && existsSync(files[3]),
+            { failed: failed.value, rejected: rejected.results, afterFailure, afterSkip, noMoves },
+            { rows: expectedRows(), noMoves: [] },
+        );
+
+        if (crossRoot) {
+            start = events.received.length;
+            const crossItems = [
+                { source: files[1], destination: join(crossRoot, "cross.wav") },
+                { source: newFolder, destination: join(crossRoot, "cross-folder") },
+            ];
+            const cross = await readOnMoveEvents(bridge, primary, () =>
+                runOp(bridge, events, "file.moveAsync", { items: crossItems }),
+            );
+            files[1] = crossItems[0].destination;
+            files.splice(5, 2, ...inside.map((name) => join(crossItems[1].destination, name)));
+            const crossEvents = await replacements(start, primary);
+            recorder.assertCase(
+                "FO-36 file.moveAsync across volumes updates a file and a nested tree before completion",
+                cross.results.length === 2 && batchMatches(cross, expectedRows(), crossEvents, "cross-volume") &&
+                    crossEvents.reduce((sum, count) => sum + count, 0) === 3 &&
+                    crossItems.every((item) => !existsSync(item.source) && existsSync(item.destination)) &&
+                    inside.every((name) => existsSync(join(crossItems[1].destination, name))),
+                { cross, crossEvents },
+                { rows: expectedRows(), successCount: 2, reason: "cross-volume", replaced: 3 },
+            );
+        }
+
+        start = events.received.length;
+        const deleted = await invoke("file.delete", { path: files[2], moveToTrash: false });
+        const afterDelete = await read();
+        const deletedAsync = await runOp(bridge, events, "file.deleteAsync", { paths: [files[3]], moveToTrash: false });
+        const afterAsyncDelete = await read();
+        const deleteEvents = await replacements(start, primary);
+        recorder.assertCase(
+            "FO-37 file.delete and file.deleteAsync keep the rows at their original paths on " + volume,
+            deleted.success && deletedAsync.complete?.successCount === 1 && !existsSync(files[2]) &&
+                !existsSync(files[3]) && rowsMatch(afterDelete, expectedRows()) &&
+                rowsMatch(afterAsyncDelete, expectedRows()) && deleteEvents.length === 0,
+            { afterDelete, afterAsyncDelete, deleteEvents },
+            { rows: expectedRows(), deleteEvents: [] },
+        );
+    } finally {
+        let failures = 0;
+        for (const playlistGuid of lists.reverse()) {
+            const removed = await invokeRaw("playlist.remove", { playlistGuid });
+            if (!removed.value?.success) ++failures;
+        }
+        if (failures) throw new Error(`Could not remove ${failures} scratch playlists`);
+    }
+}
+
 const recorder = createRecorder();
 let client;
 let bridge;
@@ -1048,6 +1276,7 @@ let events;
 let blocked = false;
 let fatalError;
 let targets;
+let extraScratch;
 
 try {
     mkdirSync(scratch, { recursive: true });
@@ -1070,12 +1299,20 @@ try {
     await runCancelCases(bridge, recorder, events);
     await runPathLengthCases(bridge, recorder);
     await runAsyncPathLengthCases(bridge, recorder, events);
+    await runPlaylistCases(bridge, recorder, events, join(scratch, "playlist"));
+    if (process.env.FB2K_WAV_FIXTURE_DIR) {
+        extraScratch = mkdtempSync(join(process.env.FB2K_WAV_FIXTURE_DIR, "fb2k-file-ops-"));
+        // TEMP 可能经目录联接指向别的卷，盘符不同不一定会触发跨卷移动
+        const crossVolume = statSync(extraScratch).dev !== statSync(scratch).dev;
+        await runPlaylistCases(bridge, recorder, events, extraScratch, crossVolume ? scratch : undefined);
+    }
 } catch (error) {
     fatalError = error;
     blocked = Boolean(error?.blocked);
     console.error(`${blocked ? "BLOCKED" : "ERROR"}: ${error?.message || error}`);
 } finally {
     if (events) await events.stop();
+    if (extraScratch) rmSync(extraScratch, { recursive: true, force: true });
     rmSync(scratch, { recursive: true, force: true });
     await closeClient(client);
 }

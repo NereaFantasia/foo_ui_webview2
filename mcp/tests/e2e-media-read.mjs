@@ -221,7 +221,7 @@ async function checkRanges(bridge, paths) {
     const noRange = await request(bridge, large.url);
     recorder.assertCase("大文件必须使用 Range", noRange.status === 416, noRange, { status: 416 });
     const bounded = await request(bridge, large.url, { headers: { Range: "bytes=0-" } });
-    recorder.assertCase("开区间限制每段 2 MiB", bounded.status === 206 && bounded.length === 2 * 1024 * 1024 &&
+    recorder.assertCase("开区间首段不超过 2 MiB", bounded.status === 206 && bounded.length === 2 * 1024 * 1024 &&
         bounded.range === `bytes 0-2097151/${large.size}`, bounded, "206 / 2097152 bytes");
     appendFileSync(paths.large, Buffer.from([99]));
     const changed = await request(bridge, large.url, { headers: { Range: "bytes=0-3" } });
@@ -301,8 +301,8 @@ async function checkElement(popup, path) {
     recorder.assertCase("大媒体 seek 使用多个有界分段", Math.abs(result.seekPosition - 3.25) < 0.1 && videoRanges.length >= 2 &&
         videoRanges.every(({ range }) => {
             const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(range ?? "");
-            return match && Number(match[2]) - Number(match[1]) + 1 <= 2 * 1024 * 1024;
-        }), videoRanges, "至少两段206，每段≤2MiB，seek到3.25s");
+            return match && Number(match[2]) - Number(match[1]) + 1 <= 8 * 1024 * 1024;
+        }), videoRanges, "至少两段206，每段≤8MiB，seek到3.25s");
     recorder.assertCase("受控借用时钟驱动真实元素对齐、播放、调速与暂停", result.initiallyAligned && result.resumed &&
         result.rate > 1 && result.rate <= 1.05 && result.pausedAligned, result, "位置对齐、暂停正确、校正率≤1.05");
     recorder.assertCase("SDK Follower 在真实元素上设置与清空源", result?.assigned && result.cleared && result.muted,

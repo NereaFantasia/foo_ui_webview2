@@ -99,7 +99,7 @@ const receipt = await fb2k.invoke('file.copyAsync', {
 ### file.delete
 
 <!-- api-schema:begin file.delete -->
-Delete a file or directory, to the Recycle Bin unless `moveToTrash` is `false`. A path that does not exist fails with `NOT_FOUND`.
+Delete a file or directory, to the Recycle Bin unless `moveToTrash` is `false`. A path that does not exist fails with `NOT_FOUND`. Playlist entries for deleted files stay in place.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -118,7 +118,7 @@ await fb2k.invoke('file.delete', { path: '%profile%\\cache\\stale.json' });
 ### file.deleteAsync
 
 <!-- api-schema:begin file.deleteAsync -->
-Start a cancellable batch delete, with the same receipt and events as `file.copyAsync`; its results carry no `destination`. Recycle Bin deletes run on the main thread in batches of 16, permanent deletes on a worker thread.
+Start a cancellable batch delete, with the same receipt and events as `file.copyAsync`; its results carry no `destination`. Recycle Bin deletes run on the main thread in batches of 16, permanent deletes on a worker thread. Playlist entries for deleted files stay in place.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -260,7 +260,7 @@ await fb2k.invoke('file.mkdir', { path: '%profile%\\my-panel\\cache' });
 ### file.move
 
 <!-- api-schema:begin file.move -->
-Move a file or directory, blocking until the move is done. A file can move to another volume; a directory cannot, and that fails with `NOT_SUPPORTED` and `details.reason: "cross-volume"`. A source that does not exist fails with `NOT_FOUND`.
+Move a file or directory, blocking until the move is done. A file can move to another volume; a directory cannot, and that fails with `NOT_SUPPORTED` and `details.reason: "cross-volume"`. A source that does not exist fails with `NOT_FOUND`. Playlist entries for moved files point to their new paths.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -289,7 +289,7 @@ await fb2k.invoke('file.move', {
 ### file.moveAsync
 
 <!-- api-schema:begin file.moveAsync -->
-Start a cancellable batch move on a worker thread, with the same receipt and events as `file.copyAsync`. Within one volume a move is a rename; across volumes an entry is copied and its source then deleted.
+Start a cancellable batch move on a worker thread, with the same receipt and events as `file.copyAsync`. Within one volume a move is a rename; across volumes an entry is copied and its source then deleted. Playlist entries for moved files point to their new paths by the time `file:opProgress` reports the move.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -352,7 +352,7 @@ When `encoding: 'binary'`, `content` contains a **raw Base64 payload** without a
 ### file.rename
 
 <!-- api-schema:begin file.rename -->
-Rename a file or directory within its parent directory. The new path must also pass the `FileWrite` check; when it does not, the call fails with `PERMISSION_DENIED`. A path that does not exist fails with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`.
+Rename a file or directory within its parent directory. The new path must also pass the `FileWrite` check; when it does not, the call fails with `PERMISSION_DENIED`. A path that does not exist fails with `NOT_FOUND`, and a name that is already taken with `OPERATION_FAILED`. Playlist entries for the renamed file or files in the renamed directory point to their new paths.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
