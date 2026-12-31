@@ -68,6 +68,7 @@
 - 从 NAS 等响应较慢的位置播放高码率视频更流畅。[`media.getStreamUrl`](./api/media.md#media-getstreamurl) 的地址此前每次响应最多 2 MiB，如果来源每次响应耗时 0.6 秒，无论带宽多高，读取速度最多约 3.5 MB/s。现在连续读取较慢时，每次响应会逐步加大到 8 MiB。32 位 foobar2000 仍为 2 MiB。
 
 #### 窗口
+- foobar2000 启动后或主窗口从最小化恢复后，无需先点击页面，键盘输入和主题快捷键即可生效。此前 WebView2 启动较慢时，或窗口从最小化恢复后，页面可能收不到按键。感谢 [@digitalfrost84](https://github.com/digitalfrost84) 的修复。
 - 主题用 [`window.focus`](./api/window.md#window-focus) 把主窗口从托盘恢复后，再次隐藏时页面会照常进入后台。此前页面仍按可见状态运行，继续占用处理器和显卡。
 
 #### SDK 与组件
