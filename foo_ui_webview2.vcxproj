@@ -625,6 +625,7 @@
     <ClInclude Include="src\api\MediaReadQueue.h" />
     <ClInclude Include="src\api\AsyncOperationRegistry.h" />
     <ClInclude Include="src\api\AutoplaylistEditor.h" />
+    <ClInclude Include="src\api\AutoplaylistQuery.h" />
     <ClInclude Include="src\api\ProbeFailureClassifier.h" />
     <ClInclude Include="src\api\MetadataApi.h" />
     <ClInclude Include="src\api\MetadataTagValues.h" />

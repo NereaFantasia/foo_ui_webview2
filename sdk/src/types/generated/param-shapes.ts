@@ -2828,6 +2828,21 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "expectedRevision"
         ]
     },
+    "playlist.setAutoplaylistQuery": {
+        "keys": {
+            "playlist": null,
+            "playlistGuid": null,
+            "expectedQuery": null,
+            "expectedSort": null,
+            "query": null,
+            "sort": null,
+            "keepSorted": null
+        },
+        "required": [
+            "expectedQuery",
+            "expectedSort"
+        ]
+    },
     "playlist.setFocusedTrack": {
         "keys": {
             "playlist": null,

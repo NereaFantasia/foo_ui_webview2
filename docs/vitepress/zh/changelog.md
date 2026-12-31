@@ -13,6 +13,9 @@
 #### 播放
 - **收听历史可记录实际计数时间。** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) 新增 `hostTime`，即 foobar2000 计入这次播放时的 Unix 整数毫秒。即使事件延迟送达，主题也能记录原来的时间。
 
+#### 播放列表
+- **主题可以直接修改内置自动播放列表。** [`playlist.setAutoplaylistQuery`](./api/playlist.md#playlist-setautoplaylistquery) 在修改规则前核对原查询和排序。主题可根据 `getAutoplaylistInfo` 或 `getAutoplaylistQuery` 返回的 `provider` 选择编辑方法。
+
 #### 菜单
 - **连续切歌无需反复打开托盘菜单。** 在自绘托盘菜单的普通叶子项上设置 [`keepOpen: true`](./api/tray.md#tray-setcontextmenu)，每次激活都执行原动作，菜单和已展开的子菜单保持打开。
 - **托盘菜单打开期间也能同步播放状态。** 在自绘托盘菜单中，[绑定宿主状态](./sdk/tray.md#跟随宿主状态的菜单项)的标签、图标、播放顺序勾选状态和音量滑块会自动更新，即使主页面已挂起。启用 `autoNowPlaying` 后，`nowplaying` 行中留空的曲名、副标题和封面也会随曲目更新。

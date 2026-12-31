@@ -693,7 +693,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
     },
     {
         "name": "fb2k_playlist_manage",
-        "description": "Manage the playlists themselves: create, remove, rename, duplicate and reorder them, and turn a playlist into an autoplaylist that a library query fills, or back into a normal one.\n\nPass one of these as `action`, with the parameters it lists; `?` marks an optional one.\n- playlist.create(name, position?): Create a new empty playlist\n- playlist.duplicate(playlist?, playlistGuid?, name?): Duplicate a playlist (with all tracks)\n- playlist.rename(playlist?, playlistGuid?, name): Rename a playlist\n- playlist.remove(playlist): Remove a playlist\n- playlist.reorderPlaylists(newOrder?, newOrderGuids?): Reorder all playlists\n- playlist.createAutoplaylist(name?, query, sort?, keepSorted?): Create an autoplaylist (smart playlist) that auto-populates based on a query\n- playlist.createManagedAutoplaylist(name?, query, sort?, keepSorted?): Create an editable autoplaylist that requires this component to remain installed\n- playlist.setAutoplaylistConfig(playlist?, playlistGuid?, expectedRevision, query?, sort?, keepSorted?): Edit a managed autoplaylist configuration using its expected revision\n- playlist.convertToAutoplaylist(playlist?, playlistGuid?, query, sort?, keepSorted?): Convert an existing playlist to an autoplaylist\n- playlist.removeAutoplaylist(playlist?, playlistGuid?): Remove autoplaylist status (convert back to normal playlist)",
+        "description": "Create, remove, rename, duplicate and reorder playlists. Convert between ordinary playlists and autoplaylists, or edit built-in and managed autoplaylist rules.\n\nPass one of these as `action`, with the parameters it lists; `?` marks an optional one.\n- playlist.create(name, position?): Create a new empty playlist\n- playlist.duplicate(playlist?, playlistGuid?, name?): Duplicate a playlist (with all tracks)\n- playlist.rename(playlist?, playlistGuid?, name): Rename a playlist\n- playlist.remove(playlist): Remove a playlist\n- playlist.reorderPlaylists(newOrder?, newOrderGuids?): Reorder all playlists\n- playlist.createAutoplaylist(name?, query, sort?, keepSorted?): Create an autoplaylist (smart playlist) that auto-populates based on a query\n- playlist.createManagedAutoplaylist(name?, query, sort?, keepSorted?): Create an editable autoplaylist that requires this component to remain installed\n- playlist.setAutoplaylistConfig(playlist?, playlistGuid?, expectedRevision, query?, sort?, keepSorted?): Edit a managed autoplaylist configuration using its expected revision\n- playlist.setAutoplaylistQuery(playlist?, playlistGuid?, expectedQuery, expectedSort, query?, sort?, keepSorted?): Edit a built-in autoplaylist using the exact previous query and sort text. Supply at least one of query, sort and keepSorted\n- playlist.convertToAutoplaylist(playlist?, playlistGuid?, query, sort?, keepSorted?): Convert an existing playlist to an autoplaylist\n- playlist.removeAutoplaylist(playlist?, playlistGuid?): Remove autoplaylist status (convert back to normal playlist)",
         "annotations": {
             "readOnlyHint": false,
             "destructiveHint": true,
@@ -715,6 +715,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
                         "playlist.createAutoplaylist",
                         "playlist.createManagedAutoplaylist",
                         "playlist.setAutoplaylistConfig",
+                        "playlist.setAutoplaylistQuery",
                         "playlist.convertToAutoplaylist",
                         "playlist.removeAutoplaylist"
                     ]
@@ -730,7 +731,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
                 },
                 "playlist": {
                     "type": "integer",
-                    "description": "Index of the playlist to act on; omitted, the active playlist, except that rename and setAutoplaylistConfig require this or playlistGuid. An index past the last playlist fails with INVALID_INDEX.",
+                    "description": "Playlist index. rename, setAutoplaylistConfig and setAutoplaylistQuery require this or playlistGuid. Other actions that accept an optional target default to the active playlist. An out-of-range index fails with INVALID_INDEX.",
                     "minimum": 0
                 },
                 "playlistGuid": {
@@ -755,19 +756,27 @@ export const bridgeTools: readonly ToolDefinition[] = [
                 },
                 "query": {
                     "type": "string",
-                    "description": "foobar2000 library query. Managed configuration requires nonblank text of at most 65536 UTF-8 bytes without NUL. For setAutoplaylistConfig, omission keeps the current query."
+                    "description": "foobar2000 library query. Managed playlists and setAutoplaylistQuery require nonblank text of at most 65536 UTF-8 bytes without NUL. Omit on update to keep the current query."
                 },
                 "sort": {
                     "type": "string",
-                    "description": "Independent Title Formatting sort. Managed configuration rejects explicit query SORT BY combined with nonempty sort; at most 65536 UTF-8 bytes without NUL. For setAutoplaylistConfig, omission keeps the current value and an empty string clears it."
+                    "description": "Independent Title Formatting sort. Managed playlists and setAutoplaylistQuery reject nonempty sort with explicit query sorting and limit sort to 65536 UTF-8 bytes without NUL. On update, omit to keep the current value or pass an empty string to clear it."
                 },
                 "keepSorted": {
                     "type": "boolean",
-                    "description": "Keep tracks sorted and prevent manual reordering. For setAutoplaylistConfig, omission keeps the current flag; creation defaults to false."
+                    "description": "Keep tracks sorted and prevent manual reordering. Omit on update to keep the current flag. Creation defaults to false."
                 },
                 "expectedRevision": {
                     "type": "string",
                     "description": "Opaque revision from the most recent configuration snapshot. Invalid after restart or provider replacement."
+                },
+                "expectedQuery": {
+                    "type": "string",
+                    "description": "Exact `query` text last read with `getAutoplaylistQuery`, including any sort clause."
+                },
+                "expectedSort": {
+                    "type": "string",
+                    "description": "Exact `sort` text from the same read. Use an empty string if no independent sort was set."
                 }
             },
             "required": [
@@ -938,6 +947,39 @@ export const bridgeTools: readonly ToolDefinition[] = [
                     },
                     "required": [
                         "expectedRevision"
+                    ]
+                }
+            },
+            "playlist.setAutoplaylistQuery": {
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "playlist": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "playlistGuid": {
+                            "type": "string"
+                        },
+                        "expectedQuery": {
+                            "type": "string"
+                        },
+                        "expectedSort": {
+                            "type": "string"
+                        },
+                        "query": {
+                            "type": "string"
+                        },
+                        "sort": {
+                            "type": "string"
+                        },
+                        "keepSorted": {
+                            "type": "boolean"
+                        }
+                    },
+                    "required": [
+                        "expectedQuery",
+                        "expectedSort"
                     ]
                 }
             },

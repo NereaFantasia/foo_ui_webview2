@@ -365,6 +365,7 @@ import type {
     PlaylistSelectAllParams,
     PlaylistSetActiveParams,
     PlaylistSetAutoplaylistConfigParams,
+    PlaylistSetAutoplaylistQueryParams,
     PlaylistSetFocusedTrackParams,
     PlaylistSetSelectionParams,
     PlaylistShowAutoplaylistUIParams,
@@ -886,6 +887,7 @@ import type {
     PlaylistSelectAllResponse,
     PlaylistSetActiveResponse,
     PlaylistSetAutoplaylistConfigResponse,
+    PlaylistSetAutoplaylistQueryResponse,
     PlaylistSetFocusedTrackResponse,
     PlaylistSetSelectionResponse,
     PlaylistShowAutoplaylistUIResponse,
@@ -1459,6 +1461,7 @@ export interface ApiMethodMap {
     "playlist.selectAll": [PlaylistSelectAllParams, PlaylistSelectAllResponse];
     "playlist.setActive": [PlaylistSetActiveParams, PlaylistSetActiveResponse];
     "playlist.setAutoplaylistConfig": [PlaylistSetAutoplaylistConfigParams, PlaylistSetAutoplaylistConfigResponse];
+    "playlist.setAutoplaylistQuery": [PlaylistSetAutoplaylistQueryParams, PlaylistSetAutoplaylistQueryResponse];
     "playlist.setFocusedTrack": [PlaylistSetFocusedTrackParams, PlaylistSetFocusedTrackResponse];
     "playlist.setSelection": [PlaylistSetSelectionParams, PlaylistSetSelectionResponse];
     "playlist.showAutoplaylistUI": [PlaylistShowAutoplaylistUIParams, PlaylistShowAutoplaylistUIResponse];

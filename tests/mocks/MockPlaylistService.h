@@ -683,8 +683,18 @@ public:
         lastAddAutoFlags = flags;
     }
 
+    bool is_builtin_autoplaylist(size_t) const override {
+        return autoplaylistQueryReadResult.status != AutoplaylistQueryStatus::Unsupported;
+    }
+
     AutoplaylistQueryRead read_autoplaylist_query(size_t) const override {
         return autoplaylistQueryReadResult;
+    }
+
+    void validate_autoplaylist_query(const managed_autoplaylist::Config&) const override {}
+
+    void set_autoplaylist_flags(size_t, uint32_t flags) override {
+        autoplaylistFlagsResult = flags;
     }
 
     void remove_autoplaylist_client(size_t playlist) override {

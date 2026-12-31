@@ -13,6 +13,9 @@
 #### Playback
 - **Record when foobar2000 counts a play.** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) includes `hostTime` in whole Unix milliseconds, so a late event keeps its original time in listening history.
 
+#### Playlists
+- **Edit a built-in autoplaylist in place.** [`playlist.setAutoplaylistQuery`](./api/playlist.md#playlist-setautoplaylistquery) checks the previous query and sort before changing the rules. Use `provider` in `getAutoplaylistInfo` or `getAutoplaylistQuery` to choose the editing method.
+
 #### Menus
 - **Skip several tracks without reopening the tray menu.** Set [`keepOpen: true`](./api/tray.md#tray-setcontextmenu) on a normal WebView tray menu leaf. Each activation runs its action and keeps the menu and its open submenus visible.
 - **Keep the tray menu in sync with playback.** [Bound rows](./sdk/tray.md#rows-that-follow-host-state) in WebView tray menus update their labels, icons, playback order check marks and volume sliders even when the main page is suspended. With `autoNowPlaying` enabled, the title, subtitle and cover you leave empty on a `nowplaying` row follow the current track.

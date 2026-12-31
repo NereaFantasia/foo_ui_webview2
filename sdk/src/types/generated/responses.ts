@@ -6149,7 +6149,7 @@ export type PlaylistGetAutoplaylistConfigResponse = PlaylistGetAutoplaylistConfi
 export interface PlaylistGetAutoplaylistInfoSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Whether the playlist is an autoplaylist. `keepSorted`, `source` and `lockName` are present only when it is; editor availability is always reported on success. */
+    /** Whether the playlist is an autoplaylist. Ordinary playlists omit `provider`, `keepSorted`, `source` and `lockName`. Every successful call reports editor availability. */
     isAutoplaylist: boolean;
     /** Index of the playlist. */
     playlist: number;
@@ -6159,14 +6159,16 @@ export interface PlaylistGetAutoplaylistInfoSuccess {
     editorAvailability: "available" | "unavailable" | "unknown";
     /** Why the capability is available, unavailable, or unknown. A legacy client or a compatible automatic-playlist lock has no side-effect-free editor probe. */
     editorAvailabilityReason: "supported" | "noEditor" | "legacyClient" | "unverifiedLock" | "notAutoplaylist";
-    /** Whether this component can read and edit the provider's configuration. */
+    /** Whether `getAutoplaylistConfig` and `setAutoplaylistConfig` are available. */
     configAvailability: "available" | "unavailable";
-    /** Own providers are supported; external providers and unverified locks have no configuration protocol here. */
+    /** Only managed playlists report `supported`. Built-in clients also report `externalProvider` here. */
     configAvailabilityReason: "supported" | "externalProvider" | "unverifiedLock" | "notAutoplaylist";
     /** Whether the manager-backed autoplaylist keeps its tracks sorted. For `source: 'dui'`, the existing `false` value is a placeholder because the lock's configuration is not readable. */
     keepSorted?: boolean;
-    /** `sdk` identifies the autoplaylist-manager path, including third-party clients; `dui` identifies the existing automatic-lock name heuristic. Neither identifies the current UI or editor support. */
+    /** `sdk` means a manager client is present. `dui` means there is no client and the lock name contains `Auto`. This can match unrelated locks and does not identify the UI that created the playlist. */
     source?: "sdk" | "dui";
+    /** `builtin` uses foobar2000's query and sort rules. `managed` uses this component's configuration. `external` covers other or unidentified clients. `lock` means only the lock name matched. Absent for ordinary playlists. */
+    provider?: "builtin" | "managed" | "external" | "lock";
     /** Name of the playlist's lock, present when `source` is `dui`. */
     lockName?: string;
 }
@@ -6182,7 +6184,7 @@ export type PlaylistGetAutoplaylistInfoResponse = PlaylistGetAutoplaylistInfoSuc
 export interface PlaylistGetAutoplaylistQuerySuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Whether the playlist is an autoplaylist; `keepSorted`, `source`, `note` and `lockName` are present only when true. */
+    /** Whether the playlist is an autoplaylist. Ordinary playlists omit `provider`, `keepSorted`, `source`, `note` and `lockName`. */
     isAutoplaylist: boolean;
     /** Index of the playlist. */
     playlist: number;
@@ -6194,8 +6196,10 @@ export interface PlaylistGetAutoplaylistQuerySuccess {
     sort: string | null;
     /** Whether the manager-backed autoplaylist keeps its tracks sorted. The `false` value for `source: 'dui'` is a placeholder for an unreadable lock configuration. */
     keepSorted?: boolean;
-    /** `sdk` identifies the autoplaylist-manager path, including third-party clients; `dui` identifies the existing automatic-lock name heuristic. Neither identifies the current UI or editor support. */
+    /** `sdk` means a manager client is present. `dui` means there is no client and the lock name contains `Auto`. This can match unrelated locks and does not identify the UI that created the playlist. */
     source?: "sdk" | "dui";
+    /** `builtin` uses foobar2000's query and sort rules. `managed` uses this component's configuration. `external` covers other or unidentified clients. `lock` means only the lock name matched. Absent for ordinary playlists. */
+    provider?: "builtin" | "managed" | "external" | "lock";
     /** Why `query` is `null` for an autoplaylist: the provider does not support reading, the configuration cannot be parsed, or the list is managed (use `getAutoplaylistConfig`). Absent when `query` was read. */
     note?: string;
     /** Name of the playlist's lock, present when `source` is `dui`. */
@@ -6835,6 +6839,29 @@ export interface PlaylistSetAutoplaylistConfigSuccess {
  * Response from `playlist.setAutoplaylistConfig`: `PlaylistSetAutoplaylistConfigSuccess`, or `ApiFailure` when the call failed.
  */
 export type PlaylistSetAutoplaylistConfigResponse = PlaylistSetAutoplaylistConfigSuccess | ApiFailure;
+
+/**
+ * Successful response from `playlist.setAutoplaylistQuery`.
+ */
+export interface PlaylistSetAutoplaylistQuerySuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Current playlist index. */
+    playlist: number;
+    /** Unique identifier of the playlist, formatted as `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`. Pass as `playlistGuid` to reliably target this playlist. */
+    playlistGuid: string;
+    /** Current query, including any sort clause. */
+    query: string;
+    /** Current independent sort expression, or an empty string if unset. */
+    sort: string;
+    /** Whether the playlist keeps its tracks sorted. */
+    keepSorted: boolean;
+}
+
+/**
+ * Response from `playlist.setAutoplaylistQuery`: `PlaylistSetAutoplaylistQuerySuccess`, or `ApiFailure` when the call failed.
+ */
+export type PlaylistSetAutoplaylistQueryResponse = PlaylistSetAutoplaylistQuerySuccess | ApiFailure;
 
 /**
  * Successful response from `playlist.setFocusedTrack`.
@@ -10071,6 +10098,7 @@ export interface ApiResponseMap {
     "playlist.selectAll": PlaylistSelectAllResponse;
     "playlist.setActive": PlaylistSetActiveResponse;
     "playlist.setAutoplaylistConfig": PlaylistSetAutoplaylistConfigResponse;
+    "playlist.setAutoplaylistQuery": PlaylistSetAutoplaylistQueryResponse;
     "playlist.setFocusedTrack": PlaylistSetFocusedTrackResponse;
     "playlist.setSelection": PlaylistSetSelectionResponse;
     "playlist.showAutoplaylistUI": PlaylistShowAutoplaylistUIResponse;

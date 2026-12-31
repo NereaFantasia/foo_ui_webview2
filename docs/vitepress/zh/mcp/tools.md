@@ -11,7 +11,7 @@
 把 `FB2K_READ_ONLY` 设为 `1` 或 `true` 时只注册只读工具。
 
 <!-- mcp-tools:begin -->
-**10 个 Bridge 工具**，覆盖 93 个宿主方法，按命名空间与是否改动东西分组；页面工具见下文。每个工具接收 `action`（要调用的宿主方法），该方法的参数与它并列传入。带 `?` 的参数可以省略；参数的类型、取值范围与默认值见各工具的输入 schema。
+**10 个 Bridge 工具**，覆盖 94 个宿主方法，按命名空间与是否改动东西分组；页面工具见下文。每个工具接收 `action`（要调用的宿主方法），该方法的参数与它并列传入。带 `?` 的参数可以省略；参数的类型、取值范围与默认值见各工具的输入 schema。
 
 ### `fb2k_playback_read`
 
@@ -76,15 +76,15 @@
 | [`playlist.getSelection`](../api/playlist.md#playlist-getselection) | `playlist?`, `playlistGuid?` | 列出播放列表中被选中的行。 |
 | [`playlist.getFocusedTrack`](../api/playlist.md#playlist-getfocusedtrack) | `playlist?`, `playlistGuid?` | 报告播放列表的焦点行。 |
 | [`playlist.getLockInfo`](../api/playlist.md#playlist-getlockinfo) | `playlist?`, `playlistGuid?` | 报告一个播放列表是否带锁，以及锁拦截哪些操作。 |
-| [`playlist.getAutoplaylistInfo`](../api/playlist.md#playlist-getautoplaylistinfo) | `playlist?`, `playlistGuid?` | 描述播放列表的自动列表状态及原生编辑器可用性，不打开 UI。 |
+| [`playlist.getAutoplaylistInfo`](../api/playlist.md#playlist-getautoplaylistinfo) | `playlist?`, `playlistGuid?` | 读取自动播放列表状态和原生编辑器的可用性，不打开界面。 |
 | [`playlist.getAutoplaylistConfig`](../api/playlist.md#playlist-getautoplaylistconfig) | `playlist?`, `playlistGuid?` | 读取由本组件托管的自动播放列表配置。 |
 | [`playlist.getAvailableColumns`](../api/playlist.md#playlist-getavailablecolumns) | — | 列出 foobar2000 与已装组件为默认界面播放列表视图定义的列。 |
 
 ### `fb2k_playlist_manage`
 
-破坏性 · 10 个 action
+破坏性 · 11 个 action
 
-管理播放列表本身：新建、删除、改名、复制与重排，以及把播放列表转成由媒体库查询填充的自动播放列表，或转回普通播放列表。
+新建、删除、改名、复制和重排播放列表，在普通列表和自动播放列表之间转换，或编辑内置和托管自动播放列表的规则。
 
 | Action | 参数 | 说明 |
 |--------|--------|-------------|
@@ -96,6 +96,7 @@
 | [`playlist.createAutoplaylist`](../api/playlist.md#playlist-createautoplaylist) | `name?`, `query`, `sort?`, `keepSorted?` | 新建一个由 foobar2000 按媒体库查询填充并保持更新的播放列表。 |
 | [`playlist.createManagedAutoplaylist`](../api/playlist.md#playlist-createmanagedautoplaylist) | `name?`, `query`, `sort?`, `keepSorted?` | 创建由本组件托管查询与排序配置的自动播放列表（依赖本组件持续安装）。 |
 | [`playlist.setAutoplaylistConfig`](../api/playlist.md#playlist-setautoplaylistconfig) | `playlist?`, `playlistGuid?`, `expectedRevision`, `query?`, `sort?`, `keepSorted?` | 基于预期版本号修改托管自动播放列表的配置。 |
+| [`playlist.setAutoplaylistQuery`](../api/playlist.md#playlist-setautoplaylistquery) | `playlist?`, `playlistGuid?`, `expectedQuery`, `expectedSort`, `query?`, `sort?`, `keepSorted?` | 修改内置自动播放列表。 |
 | [`playlist.convertToAutoplaylist`](../api/playlist.md#playlist-converttoautoplaylist) | `playlist?`, `playlistGuid?`, `query`, `sort?`, `keepSorted?` | 把已有的播放列表变成自动播放列表，曲目换成查询结果。 |
 | [`playlist.removeAutoplaylist`](../api/playlist.md#playlist-removeautoplaylist) | `playlist?`, `playlistGuid?` | 解除 autoplaylist manager client（包括第三方 client），保留当前曲目。 |
 

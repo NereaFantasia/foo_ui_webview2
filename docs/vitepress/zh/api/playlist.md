@@ -844,7 +844,7 @@ await fb2k.invoke('playlist.focusTrack', { playlist: 0, index: 3 });
 ### playlist.getAutoplaylistInfo
 
 <!-- api-schema:begin playlist.getAutoplaylistInfo -->
-描述播放列表的自动列表状态及原生编辑器可用性，不打开 UI。提供者查询异常以 `OPERATION_FAILED` 失败；能力未知本身不是失败。
+读取自动播放列表状态和原生编辑器的可用性，不打开界面。探测编辑器时发生异常会返回 `OPERATION_FAILED`。可用性未知时仍可成功返回。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -855,15 +855,16 @@ await fb2k.invoke('playlist.focusTrack', { playlist: 0, index: 3 });
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `isAutoplaylist` | `boolean` | 播放列表是否为自动列表。`keepSorted`、`source` 与 `lockName` 仅在它是时出现；成功响应始终带编辑器可用性。 |
+| `isAutoplaylist` | `boolean` | 是否为自动播放列表。普通列表不带 `provider`、`keepSorted`、`source` 和 `lockName`。成功响应始终包含编辑器可用性。 |
 | `playlist` | `integer` | 播放列表的索引。 |
 | `playlistGuid` | `string` | 播放列表的唯一标识，格式为 `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`。后续可作为 `playlistGuid` 稳定引用该列表。 |
 | `editorAvailability` | `"available" \| "unavailable" \| "unknown"` | `available` 表示提供者声明支持 UI；`unknown` 表示不尝试原生调用就无法判定。两者都不保证某次调用会显示窗口。 |
 | `editorAvailabilityReason` | `"supported" \| "noEditor" \| "legacyClient" \| "unverifiedLock" \| "notAutoplaylist"` | 可用、不可用或未知的原因。旧 client 或兼容识别的自动列表锁没有无副作用的编辑器探测接口。 |
-| `configAvailability` | `"available" \| "unavailable"` | 本组件是否能读取和编辑该提供者的配置。 |
-| `configAvailabilityReason` | `"supported" \| "externalProvider" \| "unverifiedLock" \| "notAutoplaylist"` | 支持本组件提供者；外部提供者和未经确认的锁不支持此处的配置协议。 |
+| `configAvailability` | `"available" \| "unavailable"` | 是否支持 `getAutoplaylistConfig` 和 `setAutoplaylistConfig`。 |
+| `configAvailabilityReason` | `"supported" \| "externalProvider" \| "unverifiedLock" \| "notAutoplaylist"` | 仅托管列表返回 `supported`。内置客户端在此字段也返回 `externalProvider`。 |
 | `keepSorted` | `boolean` | manager 管理的自动列表是否保持排序。`source:'dui'` 的锁配置不可读，沿用的 `false` 是占位值。 |
-| `source` | `"sdk" \| "dui"` | `sdk` 表示 autoplaylist manager 路径，也包括第三方 client；`dui` 表示既有锁名启发式识别。两者都不表示当前界面类型或编辑器能力。 |
+| `source` | `"sdk" \| "dui"` | `sdk` 表示有管理器客户端。`dui` 表示没有客户端且锁名含 `Auto`，可能误识别其他锁，无法据此判断列表是否由默认界面创建。 |
+| `provider` | `"builtin" \| "managed" \| "external" \| "lock"` | `builtin` 使用 foobar2000 内置查询和排序规则，`managed` 由本组件托管，`external` 表示其他或无法识别的客户端，`lock` 表示仅按锁名识别。普通播放列表没有此字段。 |
 | `lockName` | `string` | 播放列表的锁的名字，`source` 为 `dui` 时出现。 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
@@ -872,7 +873,7 @@ await fb2k.invoke('playlist.focusTrack', { playlist: 0, index: 3 });
 ```js
 const info = await fb2k.invoke('playlist.getAutoplaylistInfo', { playlist: 0 });
 if (info.success === false) throw new Error(info.error);
-if (info.isAutoplaylist) console.log(info.source, info.keepSorted);
+if (info.isAutoplaylist) console.log(info.provider, info.source, info.keepSorted);
 ```
 
 
@@ -939,13 +940,14 @@ if (info.isAutoplaylist) console.log(info.source, info.keepSorted);
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `isAutoplaylist` | `boolean` | 指示播放列表是否为自动播放列表；`keepSorted`、`source`、`note` 与 `lockName` 仅当此值为 `true` 时返回。 |
+| `isAutoplaylist` | `boolean` | 是否为自动播放列表。普通列表不带 `provider`、`keepSorted`、`source`、`note` 和 `lockName`。 |
 | `playlist` | `integer` | 播放列表的索引。 |
 | `playlistGuid` | `string` | 播放列表的唯一标识，格式为 `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`。后续可作为 `playlistGuid` 稳定引用该列表。 |
 | `query` | `string \| null` | 列表的查询语句，从 foobar2000 内置 query/sort 客户端读出。提供者是其他类型、配置无法解码，或播放列表不是自动播放列表时为 `null`；自动播放列表的原因见 `note`。 |
 | `sort` | `string \| null` | 独立的排序表达式，没有设置时为空串。与 `query` 同时为 `null`。早于本字段的宿主不返回它，应先判断 `query`。 |
 | `keepSorted` | `boolean` | manager 管理的自动列表是否保持排序。`source:'dui'` 的 `false` 是不可读锁配置的占位值。 |
-| `source` | `"sdk" \| "dui"` | `sdk` 表示 autoplaylist manager 路径，也包括第三方 client；`dui` 表示既有锁名启发式识别。两者都不表示当前界面类型或编辑器能力。 |
+| `source` | `"sdk" \| "dui"` | `sdk` 表示有管理器客户端。`dui` 表示没有客户端且锁名含 `Auto`，可能误识别其他锁，无法据此判断列表是否由默认界面创建。 |
+| `provider` | `"builtin" \| "managed" \| "external" \| "lock"` | `builtin` 使用 foobar2000 内置查询和排序规则，`managed` 由本组件托管，`external` 表示其他或无法识别的客户端，`lock` 表示仅按锁名识别。普通播放列表没有此字段。 |
 | `note` | `string` | 自动播放列表的 `query` 为 `null` 的原因：提供者不支持读取、配置无法解析，或列表由本组件托管（改用 `getAutoplaylistConfig`）。读到 `query` 时不出现。 |
 | `lockName` | `string` | 播放列表的锁的名字，`source` 为 `dui` 时出现。 |
 
@@ -958,6 +960,46 @@ const q = await fb2k.invoke('playlist.getAutoplaylistQuery', { playlist: 0 });
 // 其他情况为 null，原因见 q.note
 ```
 
+
+### playlist.setAutoplaylistQuery
+
+<!-- api-schema:begin playlist.setAutoplaylistQuery -->
+修改内置自动播放列表。须指定一个目标，并至少传入 `query`、`sort`、`keepSorted` 中的一项。省略的字段保留原值。普通列表和其他提供者的列表以 `NOT_SUPPORTED` 失败。查询或排序原文与预期不符时，返回 `STALE_TARGET`，`details.current` 包含当前规则。文本改动后又恢复原文的情况无法识别。foobar2000 拒绝规则时，在写入前返回 `INVALID_PARAMS`。通过校验的查询也可能没有匹配曲目。以 `OPERATION_FAILED` 失败时，`details.state` 为 `unchanged` 表示本次调用没有改变规则，为 `unknown` 表示无法确认当前规则。调用成功表示规则已生效。曲目异步重建，请监听 `playlist:items*` 事件或重新调用 `playlist.getTracks`。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `playlist` | `integer` | 否 | 播放列表序号。未传 `playlistGuid` 时必填。不小于 `0`。 |
+| `playlistGuid` | `string` | 否 | 播放列表的持久唯一标识（带花括号 GUID，大小写均可）。用于替代易变序号。与序号互斥，同时传入或格式非法以 `INVALID_PARAMS` 失败。列表不存在时以 `NOT_FOUND` 失败，不回退至其他列表。格式非法或列表不存在时，错误详情均带回 `details.playlistGuid`。 |
+| `expectedQuery` | `string` | 是 | 最近一次调用 `getAutoplaylistQuery` 读到的 `query` 原文，含排序子句。 |
+| `expectedSort` | `string` | 是 | 同次读取的 `sort` 原文。未设置独立排序时传空字符串。 |
+| `query` | `string` | 否 | 新的媒体库查询，最多 65536 个 UTF-8 字节，不能全为空白或含 NUL。降序时在查询中写入 `SORT DESCENDING BY <表达式>`，并将 `sort` 设为空字符串。 |
+| `sort` | `string` | 否 | 独立的 Title Formatting 排序表达式，最多 65536 个 UTF-8 字节，不能含 NUL。空字符串清除独立排序，非空值不能与查询中的显式排序子句并用。 |
+| `keepSorted` | `boolean` | 否 | 保持排序并禁止手动调整曲目顺序。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `playlist` | `integer` | 播放列表的当前序号。 |
+| `playlistGuid` | `string` | 播放列表的唯一标识，格式为 `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`。后续可作为 `playlistGuid` 稳定引用该列表。 |
+| `query` | `string` | 当前查询原文，含排序子句。 |
+| `sort` | `string` | 当前独立排序表达式，未设置时为空字符串。 |
+| `keepSorted` | `boolean` | 是否保持排序。 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+当 `provider` 为 `builtin`，且能读到 `query` 和 `sort` 时，可启用编辑功能。内置客户端的配置无法解码时，更新返回 `OPERATION_FAILED`。遇到 `NOT_SUPPORTED` 时，按 `details.reason` 判断原因。
+
+| `details.reason` | 目标 | 处理方式 |
+| --- | --- | --- |
+| `notAutoplaylist` | 普通播放列表 | 选择自动播放列表。 |
+| `managedProvider` | 本组件托管的自动播放列表 | 使用 `getAutoplaylistConfig` 和 `setAutoplaylistConfig`。 |
+| `notBuiltinProvider` | 其他客户端或仅有锁的列表 | 请求打开原生编辑器前，先检查 `editorAvailability`。 |
+
+有些不完整的表达式会按普通文本匹配，例如 `(feat.`。保存前可调用 [`library.query`](./library.md#library-query)，传入 `limit: 0`，通过 `total` 查看匹配数。查询含排序子句时，改用 [`library.search`](./library.md#library-search) 并传入 `limit: 0`。它接受排序子句，统计匹配数时不执行排序。
+
+要恢复原规则，可再次调用本方法。将上次更新成功后返回的 `query` 和 `sort` 分别传给 `expectedQuery` 和 `expectedSort`，再将保存的原值传给 `query`、`sort` 和 `keepSorted`。用法见 [SDK 示例](../sdk/playlist.md#setautoplaylistquery-playlist-options)。
 
 ### playlist.getAvailableColumns
 

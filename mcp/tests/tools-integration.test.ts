@@ -59,9 +59,9 @@ describe("工具面", () => {
         ]);
     });
 
-    it("共 93 个 action，每个宿主方法只属于一个工具", () => {
+    it("共 94 个 action，每个宿主方法只属于一个工具", () => {
         const all = bridgeTools.flatMap((t) => Object.keys(t.actions));
-        expect(all).toHaveLength(93);
+        expect(all).toHaveLength(94);
         expect(new Set(all).size).toBe(all.length);
     });
 
@@ -73,6 +73,16 @@ describe("工具面", () => {
         expect(action("playlist.setAutoplaylistConfig").required).toContain("expectedRevision");
         expect(property("playlist.setAutoplaylistConfig", "keepSorted").default).toBeUndefined();
         expect(property("playlist.setAutoplaylistConfig", "sort").default).toBeUndefined();
+    });
+
+    it("内置自动播放列表的更新须带查询与排序原文，省略的修改项不填默认值", () => {
+        const method = "playlist.setAutoplaylistQuery";
+        expect(tool("fb2k_playlist_manage").actions).toHaveProperty(method);
+        expect(action(method).required).toEqual(["expectedQuery", "expectedSort"]);
+        expect(keys(method)).toEqual(expect.arrayContaining(["playlist", "playlistGuid"]));
+        for (const key of ["query", "sort", "keepSorted"]) {
+            expect(property(method, key).default).toBeUndefined();
+        }
     });
 
     it("废弃、别名与被覆盖的方法不再暴露", () => {

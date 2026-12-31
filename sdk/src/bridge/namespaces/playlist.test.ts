@@ -191,12 +191,12 @@ describe('playlist namespace — native autoplaylist editor', () => {
     it('keeps query results separate from editor capability information', async () => {
         const native = makeNative();
         const info = {
-            success: true, playlist: 0, isAutoplaylist: true, source: 'dui',
+            success: true, playlist: 0, isAutoplaylist: true, source: 'dui', provider: 'lock',
             keepSorted: false, editorAvailability: 'unknown',
             editorAvailabilityReason: 'unverifiedLock',
         };
         const query = {
-            success: true, playlist: 0, isAutoplaylist: true, source: 'dui',
+            success: true, playlist: 0, isAutoplaylist: true, source: 'dui', provider: 'lock',
             keepSorted: false, query: null, sort: null,
         };
         native.invoke.mockResolvedValueOnce(info).mockResolvedValueOnce(query);
@@ -208,6 +208,45 @@ describe('playlist namespace — native autoplaylist editor', () => {
         expect(result).toEqual(query);
         expect(result).not.toHaveProperty('editorAvailability');
         expect(result).not.toHaveProperty('editorAvailabilityReason');
+    });
+});
+
+describe('playlist namespace — built-in autoplaylist rules', () => {
+    const guid = '{12345678-1111-2222-3031-323334353637}';
+    const expected = { expectedQuery: 'ALL', expectedSort: '' };
+
+    beforeEach(() => vi.resetModules());
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each([[2, { playlist: 2 }], [guid, { playlistGuid: guid }]] as const)(
+        'sends only the supplied changes for target %s', async (target, params) => {
+            const native = makeNative();
+            const result = { success: true, playlist: 2, playlistGuid: guid, query: 'ALL', sort: '', keepSorted: false };
+            native.invoke.mockResolvedValue(result);
+            vi.stubGlobal('window', { fb2k: native });
+            const { playlist } = await import('./playlist.js');
+
+            await expect(playlist.setAutoplaylistQuery(target, { ...expected, keepSorted: false })).resolves.toEqual(result);
+            await playlist.setAutoplaylistQuery(target, { ...expected, query: 'ALL SORT DESCENDING BY %path%', sort: '' });
+            expect(native.invoke.mock.calls).toStrictEqual([
+                ['playlist.setAutoplaylistQuery', { ...params, ...expected, keepSorted: false }],
+                ['playlist.setAutoplaylistQuery', { ...params, ...expected, query: 'ALL SORT DESCENDING BY %path%', sort: '' }],
+            ]);
+        },
+    );
+
+    it('keeps the original target and preserves conflict details', async () => {
+        const native = makeNative();
+        const current = { query: 'artist HAS Example', sort: '%path%', keepSorted: true };
+        const failure = { success: false, error: 'Rules changed', code: 'STALE_TARGET', details: { current } };
+        native.invoke.mockResolvedValue(failure);
+        vi.stubGlobal('window', { fb2k: native });
+        const { playlist } = await import('./playlist.js');
+        const options = { ...expected, sort: '%title%', playlist: 7, playlistGuid: 'other' };
+        await expect(playlist.setAutoplaylistQuery(guid, options)).resolves.toEqual(failure);
+        expect(native.invoke).toHaveBeenCalledWith('playlist.setAutoplaylistQuery', {
+            playlistGuid: guid, ...expected, sort: '%title%',
+        });
     });
 });
 

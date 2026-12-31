@@ -4,6 +4,7 @@
 #include "api/ApiConstants.h"
 #include "api/AsyncOperationRegistry.h"
 #include "api/AutoplaylistEditor.h"
+#include "api/AutoplaylistQuery.h"
 #include "api/BridgeCore.h"
 #include "api/ErrorEnvelope.h"
 #include "api/EventEmit.h"
@@ -1021,24 +1022,6 @@ R DescribePlaylist(size_t index) {
     return result;
 }
 
-// getAutoplaylistInfo 与 getAutoplaylistQuery 共用的自动播放列表状态。
-template <class R>
-R AutoplaylistStateOf(IPlaylistService* svc, size_t index) {
-    R result;
-    result.playlist = static_cast<std::int64_t>(index);
-    result.playlistGuid = api::PlaylistGuidOf(*svc, index);
-    const auto det = svc->detect_autoplaylist(index);
-    result.isAutoplaylist = det.isAutoplaylist;
-    if (!det.isAutoplaylist) return result;
-
-    const uint32_t flags = det.isDuiAutoplaylist ? 0 : svc->get_autoplaylist_flags(index);
-    result.keepSorted = (flags & autoplaylist_flag_sort) != 0;
-    result.source = det.isDuiAutoplaylist ? "dui" : "sdk";
-    if (!det.lockName.empty()) result.lockName = det.lockName;
-    return result;
-}
-
-
 // ========== Playlist Management ==========
 
 api::Result<pl::GetCountResult> PlaylistGetCount(const pl::GetCountParams&) {
@@ -2000,18 +1983,18 @@ void PlaylistShowAutoplaylistUI(const pl::ShowAutoplaylistUIParams& p,
     }
 }
 
-// 状态和能力查询共用同一目标；query 方法继续只取既有状态字段。
+// 原生编辑器和托管配置的可用性分别判定
 api::Result<pl::GetAutoplaylistInfoResult> PlaylistGetAutoplaylistInfo(const pl::GetAutoplaylistInfoParams& p) {
     auto* svc = s_playlistService;
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
 
     try {
-        auto result = AutoplaylistStateOf<pl::GetAutoplaylistInfoResult>(svc, index);
+        auto result = api::autoplaylist_query::AutoplaylistStateOf<pl::GetAutoplaylistInfoResult>(*svc, index);
         const auto probe = svc->probe_autoplaylist_editor(index);
         result.editorAvailability = EditorAvailabilityName(probe.availability);
         result.editorAvailabilityReason = EditorAvailabilityReasonName(probe.reason);
-        const bool managed = result.isAutoplaylist && svc->is_managed_autoplaylist(index);
+        const bool managed = result.provider == "managed";
         result.configAvailability = managed ? "available" : "unavailable";
         result.configAvailabilityReason = managed ? "supported" :
             !result.isAutoplaylist ? "notAutoplaylist" :
@@ -2029,27 +2012,13 @@ api::Result<pl::GetAutoplaylistQueryResult> PlaylistGetAutoplaylistQuery(const p
     size_t index = 0;
     if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
 
-    auto result = AutoplaylistStateOf<pl::GetAutoplaylistQueryResult>(svc, index);
-    if (!result.isAutoplaylist) return result;
-
-    // 只读内置 query/sort 客户端；托管列表有自己的读取接口，其他提供者的配置字节没有公开格式
-    const bool managed = svc->is_managed_autoplaylist(index);
-    IPlaylistService::AutoplaylistQueryRead read;
-    if (!managed && result.source == "sdk") read = svc->read_autoplaylist_query(index);
-
-    if (read.status == IPlaylistService::AutoplaylistQueryStatus::Ok) {
-        result.query = std::move(read.query);
-        result.sort = std::move(read.sort);
-    } else if (managed) {
-        result.note = "Managed by this component; read it with playlist.getAutoplaylistConfig";
-    } else if (read.status == IPlaylistService::AutoplaylistQueryStatus::Unreadable) {
-        result.note = "The autoplaylist configuration could not be parsed";
-    } else {
-        result.note = "The autoplaylist provider does not support reading its query";
-    }
-    return result;
+    return api::autoplaylist_query::Read(*svc, index);
 }
 
+
+api::Result<pl::SetAutoplaylistQueryResult> PlaylistSetAutoplaylistQuery(const pl::SetAutoplaylistQueryParams& p) {
+    return api::autoplaylist_query::Update(*s_playlistService, p);
+}
 
 // Duplicate playlist
 api::Result<pl::DuplicateResult> PlaylistDuplicate(const pl::DuplicateParams& p) {
@@ -2549,6 +2518,7 @@ void RegisterPlaylistApi() {
     api::RegisterApi("playlist.removeAutoplaylist", PlaylistRemoveAutoplaylist);
     api::RegisterApi("playlist.getAutoplaylistInfo", PlaylistGetAutoplaylistInfo);
     api::RegisterApi("playlist.getAutoplaylistQuery", PlaylistGetAutoplaylistQuery);
+    api::RegisterApi("playlist.setAutoplaylistQuery", PlaylistSetAutoplaylistQuery);
     api::RegisterApiDeferred("playlist.showAutoplaylistUI", PlaylistShowAutoplaylistUI);
     api::RegisterApi("playlist.duplicate", PlaylistDuplicate);
     api::RegisterApi("playlist.addPaths", PlaylistAddPaths);

@@ -14,6 +14,8 @@ struct Operation {
 
 /** Identify this provider by its private service interface and provider GUID. Main thread only. */
 bool IsManaged(size_t index);
+/** Compile the effective query and sort without attaching a client or scheduling refreshes. */
+void ValidateQuery(const Config& config);
 /** Queue an identity-pinned observation of native flags; never mutate from a playlist callback. */
 void ScheduleFlagsObservation(size_t index);
 /** Install the main-thread notification sink for confirmed configuration changes. */

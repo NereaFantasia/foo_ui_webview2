@@ -4031,7 +4031,7 @@ export interface PlaylistGetAutoplaylistConfigParams {
 
 /**
  * Parameters for `playlist.getAutoplaylistInfo`.
- * Describe a playlist's autoplaylist status and native editor availability without opening UI. Provider query failures fail with `OPERATION_FAILED`; an unknown capability is not a failure.
+ * Describe a playlist's autoplaylist status and native editor availability without opening UI. If the editor probe fails, the call returns `OPERATION_FAILED`. An unknown capability is a valid result.
  */
 export interface PlaylistGetAutoplaylistInfoParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -4504,6 +4504,27 @@ export interface PlaylistSetAutoplaylistConfigParams {
     /** New independent sort; empty clears it, omitted keeps it. Conflicts with query SORT BY when nonempty. At most 65536 UTF-8 bytes, without NUL. */
     sort?: string;
     /** New keep-sorted setting; omitted keeps the current manager flag. */
+    keepSorted?: boolean;
+}
+
+/**
+ * Parameters for `playlist.setAutoplaylistQuery`.
+ * Update a built-in autoplaylist. Specify one target and at least one of `query`, `sort` and `keepSorted`. Omitted fields retain their values. Other providers and ordinary playlists fail with `NOT_SUPPORTED`. If the query or sort text differs from the expected text, `STALE_TARGET` returns the current rules in `details.current`. A change reverted to the original text goes undetected. Rules that foobar2000 rejects fail with `INVALID_PARAMS` before any change. An accepted query can still match no tracks. On `OPERATION_FAILED`, `details.state` is `unchanged` if the call left the rules as they were and `unknown` if that could not be confirmed. Success confirms the rules. Tracks rebuild asynchronously, so listen for `playlist:items*` events or read `playlist.getTracks` again.
+ */
+export interface PlaylistSetAutoplaylistQueryParams {
+    /** Playlist index. Required unless `playlistGuid` is given. */
+    playlist?: number;
+    /** Persistent unique identifier of a playlist (bracketed GUID, case-insensitive), used in place of a mutable index. Mutually exclusive with `playlist`; passing both or an invalid format fails with `INVALID_PARAMS`. Fails with `NOT_FOUND` if the playlist does not exist, never falling back. Invalid-format and not-found failures return the given GUID in `details.playlistGuid`. */
+    playlistGuid?: string;
+    /** Exact `query` text last read with `getAutoplaylistQuery`, including any sort clause. */
+    expectedQuery: string;
+    /** Exact `sort` text from the same read. Use an empty string if no independent sort was set. */
+    expectedSort: string;
+    /** New library query, up to 65536 UTF-8 bytes. Blank text and NUL are invalid. For descending order, include `SORT DESCENDING BY <pattern>` and set `sort` to an empty string. */
+    query?: string;
+    /** Independent Title Formatting expression, up to 65536 UTF-8 bytes without NUL. An empty string clears it. A nonempty value conflicts with an explicit sort clause in `query`. */
+    sort?: string;
+    /** Keep tracks sorted and prevent manual reordering. */
     keepSorted?: boolean;
 }
 
@@ -6895,6 +6916,7 @@ export interface ApiParamsMap {
     "playlist.selectAll": PlaylistSelectAllParams;
     "playlist.setActive": PlaylistSetActiveParams;
     "playlist.setAutoplaylistConfig": PlaylistSetAutoplaylistConfigParams;
+    "playlist.setAutoplaylistQuery": PlaylistSetAutoplaylistQueryParams;
     "playlist.setFocusedTrack": PlaylistSetFocusedTrackParams;
     "playlist.setSelection": PlaylistSetSelectionParams;
     "playlist.showAutoplaylistUI": PlaylistShowAutoplaylistUIParams;

@@ -197,8 +197,8 @@ export interface Api {
 
   /**
    * Describe a playlist's autoplaylist status and native editor availability without opening UI.
-   * Provider query failures fail with `OPERATION_FAILED`; an unknown capability is not a failure.
-   * @zh 描述播放列表的自动列表状态及原生编辑器可用性，不打开 UI。提供者查询异常以 `OPERATION_FAILED` 失败；能力未知本身不是失败。
+   * If the editor probe fails, the call returns `OPERATION_FAILED`. An unknown capability is a valid result.
+   * @zh 读取自动播放列表状态和原生编辑器的可用性，不打开界面。探测编辑器时发生异常会返回 `OPERATION_FAILED`。可用性未知时仍可成功返回。
    * @effect read
    */
   getAutoplaylistInfo(params: GetAutoplaylistInfoParams): GetAutoplaylistInfoResult;
@@ -213,6 +213,22 @@ export interface Api {
    * @zh 描述播放列表的自动列表状态（不含编辑器能力字段），并读出由 foobar2000 内置 query/sort 客户端驱动的列表的查询与排序。读取不打开界面、不改动列表，每次调用都反映客户端的当前状态。其他提供者（第三方、本组件托管、仅有锁）的列表，以及配置无法解码的列表，`query` 与 `sort` 都是 `null`，`note` 说明原因；托管列表用 `getAutoplaylistConfig` 读取。
    */
   getAutoplaylistQuery(params: GetAutoplaylistQueryParams): GetAutoplaylistQueryResult;
+
+  /**
+   * Update a built-in autoplaylist. Specify one target and at least one of `query`, `sort` and
+   * `keepSorted`. Omitted fields retain their values. Other providers and ordinary playlists
+   * fail with `NOT_SUPPORTED`. If the query or sort text differs from the expected text,
+   * `STALE_TARGET` returns the current rules in `details.current`. A change reverted to the
+   * original text goes undetected. Rules that foobar2000 rejects fail with `INVALID_PARAMS` before
+   * any change. An accepted query can still match no tracks.
+   * On `OPERATION_FAILED`, `details.state` is `unchanged` if the call left the rules as they were
+   * and `unknown` if that could not be confirmed.
+   * Success confirms the rules. Tracks rebuild asynchronously, so listen for `playlist:items*`
+   * events or read `playlist.getTracks` again.
+   * @zh 修改内置自动播放列表。须指定一个目标，并至少传入 `query`、`sort`、`keepSorted` 中的一项。省略的字段保留原值。普通列表和其他提供者的列表以 `NOT_SUPPORTED` 失败。查询或排序原文与预期不符时，返回 `STALE_TARGET`，`details.current` 包含当前规则。文本改动后又恢复原文的情况无法识别。foobar2000 拒绝规则时，在写入前返回 `INVALID_PARAMS`。通过校验的查询也可能没有匹配曲目。以 `OPERATION_FAILED` 失败时，`details.state` 为 `unchanged` 表示本次调用没有改变规则，为 `unknown` 表示无法确认当前规则。调用成功表示规则已生效。曲目异步重建，请监听 `playlist:items*` 事件或重新调用 `playlist.getTracks`。
+   * @effect destructive
+   */
+  setAutoplaylistQuery(params: SetAutoplaylistQueryParams): SetAutoplaylistQueryResult;
 
   /**
    * Accept a request to open the native editor of an explicitly named autoplaylist. Give exactly
@@ -1499,6 +1515,21 @@ interface GetAutoplaylistInfoParams {
   playlistGuid?: PlaylistGuid;
 }
 
+/**
+ * `builtin` uses foobar2000's query and sort rules. `managed` uses this component's configuration.
+ * `external` covers other or unidentified clients. `lock` means only the lock name matched.
+ * Absent for ordinary playlists.
+ * @zh `builtin` 使用 foobar2000 内置查询和排序规则，`managed` 由本组件托管，`external` 表示其他或无法识别的客户端，`lock` 表示仅按锁名识别。普通播放列表没有此字段。
+ */
+type AutoplaylistProvider = 'builtin' | 'managed' | 'external' | 'lock';
+
+/**
+ * `sdk` means a manager client is present. `dui` means there is no client and the lock name
+ * contains `Auto`. This can match unrelated locks and does not identify the UI that created the playlist.
+ * @zh `sdk` 表示有管理器客户端。`dui` 表示没有客户端且锁名含 `Auto`，可能误识别其他锁，无法据此判断列表是否由默认界面创建。
+ */
+type AutoplaylistSource = 'sdk' | 'dui';
+
 type AutoplaylistEditorAvailability = 'available' | 'unavailable' | 'unknown';
 type AutoplaylistEditorAvailabilityReason =
   | 'supported'
@@ -1509,9 +1540,9 @@ type AutoplaylistEditorAvailabilityReason =
 
 interface GetAutoplaylistInfoResult {
   /**
-   * Whether the playlist is an autoplaylist. `keepSorted`, `source` and `lockName` are present
-   * only when it is; editor availability is always reported on success.
-   * @zh 播放列表是否为自动列表。`keepSorted`、`source` 与 `lockName` 仅在它是时出现；成功响应始终带编辑器可用性。
+   * Whether the playlist is an autoplaylist. Ordinary playlists omit `provider`, `keepSorted`,
+   * `source` and `lockName`. Every successful call reports editor availability.
+   * @zh 是否为自动播放列表。普通列表不带 `provider`、`keepSorted`、`source` 和 `lockName`。成功响应始终包含编辑器可用性。
    */
   isAutoplaylist: boolean;
   /**
@@ -1533,13 +1564,13 @@ interface GetAutoplaylistInfoResult {
    */
   editorAvailabilityReason: AutoplaylistEditorAvailabilityReason;
   /**
-   * Whether this component can read and edit the provider's configuration.
-   * @zh 本组件是否能读取和编辑该提供者的配置。
+   * Whether `getAutoplaylistConfig` and `setAutoplaylistConfig` are available.
+   * @zh 是否支持 `getAutoplaylistConfig` 和 `setAutoplaylistConfig`。
    */
   configAvailability: 'available' | 'unavailable';
   /**
-   * Own providers are supported; external providers and unverified locks have no configuration protocol here.
-   * @zh 支持本组件提供者；外部提供者和未经确认的锁不支持此处的配置协议。
+   * Only managed playlists report `supported`. Built-in clients also report `externalProvider` here.
+   * @zh 仅托管列表返回 `supported`。内置客户端在此字段也返回 `externalProvider`。
    */
   configAvailabilityReason: 'supported' | 'externalProvider' | 'unverifiedLock' | 'notAutoplaylist';
   /**
@@ -1548,12 +1579,8 @@ interface GetAutoplaylistInfoResult {
    * @zh manager 管理的自动列表是否保持排序。`source:'dui'` 的锁配置不可读，沿用的 `false` 是占位值。
    */
   keepSorted?: boolean;
-  /**
-   * `sdk` identifies the autoplaylist-manager path, including third-party clients; `dui` identifies
-   * the existing automatic-lock name heuristic. Neither identifies the current UI or editor support.
-   * @zh `sdk` 表示 autoplaylist manager 路径，也包括第三方 client；`dui` 表示既有锁名启发式识别。两者都不表示当前界面类型或编辑器能力。
-   */
-  source?: 'sdk' | 'dui';
+  source?: AutoplaylistSource;
+  provider?: AutoplaylistProvider;
   /**
    * Name of the playlist's lock, present when `source` is `dui`.
    * @zh 播放列表的锁的名字，`source` 为 `dui` 时出现。
@@ -1575,9 +1602,9 @@ interface GetAutoplaylistQueryParams {
 
 interface GetAutoplaylistQueryResult {
   /**
-   * Whether the playlist is an autoplaylist; `keepSorted`, `source`, `note` and `lockName` are
-   * present only when true.
-   * @zh 指示播放列表是否为自动播放列表；`keepSorted`、`source`、`note` 与 `lockName` 仅当此值为 `true` 时返回。
+   * Whether the playlist is an autoplaylist. Ordinary playlists omit `provider`, `keepSorted`,
+   * `source`, `note` and `lockName`.
+   * @zh 是否为自动播放列表。普通列表不带 `provider`、`keepSorted`、`source`、`note` 和 `lockName`。
    */
   isAutoplaylist: boolean;
   /**
@@ -1605,12 +1632,8 @@ interface GetAutoplaylistQueryResult {
    * @zh manager 管理的自动列表是否保持排序。`source:'dui'` 的 `false` 是不可读锁配置的占位值。
    */
   keepSorted?: boolean;
-  /**
-   * `sdk` identifies the autoplaylist-manager path, including third-party clients; `dui` identifies
-   * the existing automatic-lock name heuristic. Neither identifies the current UI or editor support.
-   * @zh `sdk` 表示 autoplaylist manager 路径，也包括第三方 client；`dui` 表示既有锁名启发式识别。两者都不表示当前界面类型或编辑器能力。
-   */
-  source?: 'sdk' | 'dui';
+  source?: AutoplaylistSource;
+  provider?: AutoplaylistProvider;
   /**
    * Why `query` is `null` for an autoplaylist: the provider does not support reading, the
    * configuration cannot be parsed, or the list is managed (use `getAutoplaylistConfig`).
@@ -1623,6 +1646,67 @@ interface GetAutoplaylistQueryResult {
    * @zh 播放列表的锁的名字，`source` 为 `dui` 时出现。
    */
   lockName?: string;
+}
+
+interface SetAutoplaylistQueryParams {
+  /**
+   * Playlist index. Required unless `playlistGuid` is given.
+   * @zh 播放列表序号。未传 `playlistGuid` 时必填。
+   * @minimum 0
+   */
+  playlist?: Int;
+  playlistGuid?: PlaylistGuid;
+  /**
+   * Exact `query` text last read with `getAutoplaylistQuery`, including any sort clause.
+   * @zh 最近一次调用 `getAutoplaylistQuery` 读到的 `query` 原文，含排序子句。
+   */
+  expectedQuery: string;
+  /**
+   * Exact `sort` text from the same read. Use an empty string if no independent sort was set.
+   * @zh 同次读取的 `sort` 原文。未设置独立排序时传空字符串。
+   */
+  expectedSort: string;
+  /**
+   * New library query, up to 65536 UTF-8 bytes. Blank text and NUL are invalid.
+   * For descending order, include `SORT DESCENDING BY <pattern>` and set `sort` to an empty string.
+   * @zh 新的媒体库查询，最多 65536 个 UTF-8 字节，不能全为空白或含 NUL。降序时在查询中写入 `SORT DESCENDING BY <表达式>`，并将 `sort` 设为空字符串。
+   */
+  query?: string;
+  /**
+   * Independent Title Formatting expression, up to 65536 UTF-8 bytes without NUL.
+   * An empty string clears it. A nonempty value conflicts with an explicit sort clause in `query`.
+   * @zh 独立的 Title Formatting 排序表达式，最多 65536 个 UTF-8 字节，不能含 NUL。空字符串清除独立排序，非空值不能与查询中的显式排序子句并用。
+   */
+  sort?: string;
+  /**
+   * Keep tracks sorted and prevent manual reordering.
+   * @zh 保持排序并禁止手动调整曲目顺序。
+   */
+  keepSorted?: boolean;
+}
+
+interface SetAutoplaylistQueryResult {
+  /**
+   * Current playlist index.
+   * @zh 播放列表的当前序号。
+   */
+  playlist: Int;
+  playlistGuid: ReportedPlaylistGuid;
+  /**
+   * Current query, including any sort clause.
+   * @zh 当前查询原文，含排序子句。
+   */
+  query: string;
+  /**
+   * Current independent sort expression, or an empty string if unset.
+   * @zh 当前独立排序表达式，未设置时为空字符串。
+   */
+  sort: string;
+  /**
+   * Whether the playlist keeps its tracks sorted.
+   * @zh 是否保持排序。
+   */
+  keepSorted: boolean;
 }
 
 interface ShowAutoplaylistUIParams {

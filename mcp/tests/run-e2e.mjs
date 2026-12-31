@@ -81,6 +81,7 @@ const SUITES = [
     "e2e-playlist-ops.mjs",
     "e2e-content-version.mjs",
     "e2e-autoplaylist-config.mjs",
+    "e2e-autoplaylist-query.mjs",
     "e2e-library-read.mjs",
     "e2e-library-albums.mjs",
     "e2e-library-sync.mjs",

@@ -14,6 +14,7 @@
 // 前向声明让本头不把 ErrorEnvelope 链带进每个消费方；要读成员的定义方
 // （PlaylistApi.cpp、MockPlaylistService.h）自己含 TrackWireSnapshot.h。
 struct TrackFieldSelection;
+namespace managed_autoplaylist { struct Config; }
 
 // Abstract interface for PlaylistApi handler operations.
 // Production: Fb2kPlaylistService (delegates to playlist_manager / autoplaylist_manager).
@@ -227,6 +228,8 @@ public:
     virtual api::autoplaylist_editor::Probe probe_autoplaylist_editor(size_t playlist) const = 0;
     /** @brief Whether the provider implements this component's editable configuration protocol. */
     virtual bool is_managed_autoplaylist(size_t) const { return false; }
+    /** @brief Identify foobar2000's query/sort client without decoding its configuration. */
+    virtual bool is_builtin_autoplaylist(size_t playlist) const = 0;
 
     enum class AutoplaylistQueryStatus {
         Unsupported,  // not a client whose configuration this service reads
@@ -240,12 +243,16 @@ public:
     };
     /** @brief Read the current query and sort of a foobar2000 built-in autoplaylist client. Main thread only. */
     virtual AutoplaylistQueryRead read_autoplaylist_query(size_t) const { return {}; }
+    /** @brief Compile both expressions before detaching the current client. */
+    virtual void validate_autoplaylist_query(const managed_autoplaylist::Config& config) const = 0;
     /** @brief Convert the playlist into an autoplaylist driven by a query/sort. */
     virtual void add_autoplaylist_client(size_t playlist, const char* query, const char* sort, uint32_t flags) = 0;
     /** @brief Detach the autoplaylist client, leaving a normal playlist. */
     virtual void remove_autoplaylist_client(size_t playlist) = 0;
     /** @brief Current autoplaylist flag bits for the playlist. */
     virtual uint32_t get_autoplaylist_flags(size_t playlist) const = 0;
+    /** @brief Update the manager flags without replacing the client. */
+    virtual void set_autoplaylist_flags(size_t playlist, uint32_t flags) = 0;
 
     // -- Playlist-level reorder ---------------------------------
 
