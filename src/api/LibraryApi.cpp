@@ -737,7 +737,7 @@ void FinishQueryWireOnWorker(const std::shared_ptr<QueryWireRequest>& req,
       line += " worker: rows=" + std::to_string(req->tracks.get_count());
       line += " bytes=" + std::to_string(payload.size());
       line += " took=" + std::to_string(elapsed) + "ms";
-      console::printf("%s", line.c_str());
+      console_log::printf("%s", line.c_str());
     }
 
     responder.SendRaw(std::move(payload));
@@ -820,7 +820,7 @@ void RunQueryWireWorker(const std::shared_ptr<QueryWireRequest>& req,
                                                       req->infos[i]->info(), req->ratingScript);
         }
       } catch (...) {
-        console::printf("[Library] worker rating failed, falling back to main thread batch");
+        console_log::printf("[Library] worker rating failed, falling back to main thread batch");
         fb2k::inMainThread([req, responder]() {
           try {
             const size_t n = req->tracks.get_count();

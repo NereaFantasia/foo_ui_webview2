@@ -135,6 +135,20 @@ advconfig_i18n::CheckboxFactory g_cfg_allow_insecure_tls(
     false  // 默认关闭 (安全)
 );
 
+// 组件自身例行消息的控制台输出 (默认开启)。关闭后只写入报告问题的行 (见 utils/ConsoleLog.h)。
+// 每行实时读取，不需要重启。
+// {5D0B7C1E-3A94-4E0F-9C62-71B8E4F2A6D3}
+static constexpr GUID guid_adv_routine_messages =
+    { 0x5d0b7c1e, 0x3a94, 0x4e0f, { 0x9c, 0x62, 0x71, 0xb8, 0xe4, 0xf2, 0xa6, 0xd3 } };
+advconfig_i18n::CheckboxFactory g_cfg_routine_messages(
+    {"Write routine messages to the console (problems are always written)",
+     "将例行消息写入控制台（问题始终写入）"},
+    guid_adv_routine_messages,
+    guid_adv_branch_webview,
+    3.0,
+    true  // 默认开启 (保持现有行为)
+);
+
 // ============================================
 // 后台模式配置
 // ============================================
@@ -235,6 +249,10 @@ namespace security_config {
 
     void SetDeepSuspendEnabled(bool enabled) {
         g_cfg_deep_suspend_v3.set(enabled);
+    }
+
+    bool AreRoutineMessagesEnabled() {
+        return g_cfg_routine_messages.get();
     }
 
     bool IsLocalNetworkAccessAllowed() {

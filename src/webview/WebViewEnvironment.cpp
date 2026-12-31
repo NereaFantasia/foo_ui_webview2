@@ -118,7 +118,7 @@ void WebViewEnvironment::Preheat() {
     // Lock released here - important to avoid deadlock if callback is synchronous
     
     if (shouldCreate) {
-        console::print("[WebView2 UI] Preheating WebView2 environment...");
+        console_log::print("[WebView2 UI] Preheating WebView2 environment...");
         CreateEnvironmentInternal();
     }
 }
@@ -175,7 +175,7 @@ void WebViewEnvironment::CreateEnvironmentInternal() {
     wil::unique_cotaskmem_string version;
     HRESULT checkHr = GetAvailableCoreWebView2BrowserVersionString(nullptr, &version);
     if (FAILED(checkHr) || !version) {
-        console::print("[WebView2 UI] WebView2 Runtime not available");
+        console_log::print("[WebView2 UI] WebView2 Runtime not available");
         RecordFailure("runtime", FAILED(checkHr) ? checkHr : HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
         DrainPendingCallbacksOnFailure();
         return;
@@ -340,7 +340,7 @@ void WebViewEnvironment::CreateEnvironmentInternal() {
                     return result;
                 }
                 
-                console::print("[WebView2 UI] WebView2 environment preheated successfully");
+                console_log::print("[WebView2 UI] WebView2 environment preheated successfully");
                 
                 // Call all pending callbacks outside lock to avoid deadlock
                 for (auto& cb : callbacksToInvoke) {
@@ -414,14 +414,14 @@ void WebViewEnvironment::Shutdown() {
     // 访问已销毁对象，导致未捕获异常 → std::terminate → abort。
     // 让 COM 运行时在进程退出时自然回收。
     if (environment_) {
-        console::print("[WebView2 UI] WebView2 environment marked for natural release");
+        console_log::print("[WebView2 UI] WebView2 environment marked for natural release");
     }
     
     ready_ = false;
     creating_ = false;
     pendingCallbacks_.clear();
     
-    console::print("[WebView2 UI] WebView2 environment shutdown complete");
+    console_log::print("[WebView2 UI] WebView2 environment shutdown complete");
 }
 
 // ============================================
@@ -434,7 +434,7 @@ public:
         // 预热开关在 Performance 子页；关闭时不在这里创建环境，首个 GetEnvironment() 调用会按需创建。
         // 开关改动只影响下一次启动。
         if (!webview_prefs::GetPreheatEnabled()) {
-            console::print("[WebView2 UI] WebView2 environment preheat disabled; it will be created on first use");
+            console_log::print("[WebView2 UI] WebView2 environment preheat disabled; it will be created on first use");
             return;
         }
         // Use main thread callback to ensure proper COM context

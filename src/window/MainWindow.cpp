@@ -1700,7 +1700,7 @@ void MainWindow::OnWebViewInitFailed() {
     if (webViewRebuildInProgress_) {
         webViewRebuildInProgress_ = false;
         LogWebViewLifecycle("rebuild.failed", "reason=controller-create-failed");
-        console::print("[WebView2 UI] WebView rebuild failed during controller creation");
+        console_log::print("[WebView2 UI] WebView rebuild failed during controller creation");
     }
     WebViewPanel::OnWebViewInitFailed();
     PostMessage(hwnd_, WM_DEFERRED_INIT_FAILURE_REPORT, 0, 0);

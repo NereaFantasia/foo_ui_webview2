@@ -1352,7 +1352,7 @@ void RegisterApis() {
     api::RegisterApi("discovery.getPreferencePages", GetPreferencePages);
     api::RegisterApi("discovery.searchCommands", SearchCommands);
 
-    console::print("[DiscoveryApi] Registered 15 discovery APIs");
+    console_log::print("[DiscoveryApi] Registered 15 discovery APIs");
 }
 
 } // namespace discovery_api

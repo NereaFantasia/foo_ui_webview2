@@ -303,7 +303,7 @@ public:
             if (m_removingOldCount == p_old_count && m_removing.size() == payload.indices.size()) {
                 payload.guids = std::move(m_removing);
             } else {
-                console::print("[Playlist] playlists removed without a matching removing notice; "
+                console_log::print("[Playlist] playlists removed without a matching removing notice; "
                                "playlist:removed carries no GUIDs");
             }
             m_removing.clear();
@@ -418,6 +418,6 @@ static service_factory_single_t<PlaylistCallbackImpl> g_playlistCallback;
 
 void InitPlaylistCallbacks() {
     // The callback is automatically registered by the static factory
-    console::print("[WebView2 UI] Playlist callbacks initialized");
+    console_log::print("[WebView2 UI] Playlist callbacks initialized");
 }
 

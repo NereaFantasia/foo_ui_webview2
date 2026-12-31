@@ -40,6 +40,7 @@ using json = nlohmann::json;
 
 // foobar2000 SDK
 #include <foobar2000/SDK/foobar2000.h>
+#include "utils/ConsoleLog.h"
 
 // Link libraries
 #pragma comment(lib, "dwmapi.lib")
@@ -56,6 +57,6 @@ namespace pfc {
     }
 }
 
-// Debug logging macro - uses SDK variadic console::print for proper arg concatenation
-#define LOG(...) ::console::print("[WebView2 UI] ", __VA_ARGS__)
+// Debug logging macro - uses variadic console_log::print for proper arg concatenation
+#define LOG(...) ::console_log::print("[WebView2 UI] ", __VA_ARGS__)
 

@@ -136,9 +136,9 @@ namespace {
         try {
             api::emit::ToCaller<E>(callerWindowId, callerHwnd, payload);
         } catch (const std::exception& e) {
-            console::printf("[HTTP] DispatchHttpEventSafely(%s) failed: %s", E::kName, e.what());
+            console_log::printf("[HTTP] DispatchHttpEventSafely(%s) failed: %s", E::kName, e.what());
         } catch (...) {
-            console::printf("[HTTP] DispatchHttpEventSafely(%s) failed: unknown exception", E::kName);
+            console_log::printf("[HTTP] DispatchHttpEventSafely(%s) failed: unknown exception", E::kName);
         }
     }
 
@@ -247,7 +247,7 @@ namespace {
         // TLS 证书校验双层门禁：请求显式 opt-in 且宿主设置允许时才跳过
         request.insecureTls = insecureTls && security_config::IsInsecureTlsAllowed();
         if (request.insecureTls) {
-            console::printf("[HTTP] TLS validation skipped for %s (user opt-in)", hf::LogTarget(url).c_str());
+            console_log::printf("[HTTP] TLS validation skipped for %s (user opt-in)", hf::LogTarget(url).c_str());
         }
         request.maxBytes = maxBytes;
         if (!security_config::IsLocalNetworkAccessAllowed()) {
@@ -342,7 +342,7 @@ namespace {
         }
 
         const std::string requestId = GenerateRequestId();
-        console::printf("[HTTP Async] Starting async request %s for: %s", requestId.c_str(),
+        console_log::printf("[HTTP Async] Starting async request %s for: %s", requestId.c_str(),
                         hf::LogTarget(p.url).c_str());
         R receipt;
         receipt.requestId = requestId;
@@ -357,10 +357,10 @@ namespace {
             [request, base64, head, requestId = requestId, callerHwnd, callerWindowId = callerWindowId]() {
                 try {
                     PreparedResponse result(ResponseEventPayload(requestId, Execute(*request, base64), head));
-                    console::printf("[HTTP Async] Request %s completed, emitting event", requestId.c_str());
+                    console_log::printf("[HTTP Async] Request %s completed, emitting event", requestId.c_str());
                     EmitToCaller<ht::events::Response>(callerHwnd, callerWindowId, std::move(result));
                 } catch (const std::exception& e) {
-                    console::printf("[HTTP Async] Request %s failed: %s", requestId.c_str(), e.what());
+                    console_log::printf("[HTTP Async] Request %s failed: %s", requestId.c_str(), e.what());
                     FailureHook::LogAsync(ht::events::Response::kName, ApiErrorCode::OPERATION_FAILED, e.what(),
                                           requestId.c_str());
                     EmitToCaller<ht::events::Response>(
@@ -543,7 +543,7 @@ namespace {
                 return;
             }
 
-            console::printf("[HTTP Download] Starting async download %s for: %s", requestId.c_str(),
+            console_log::printf("[HTTP Download] Starting async download %s for: %s", requestId.c_str(),
                             hf::LogTarget(request->url).c_str());
             ht::DownloadResult receipt;
             receipt.requestId = requestId;
@@ -931,7 +931,7 @@ namespace {
         }
 
         const std::string requestId = GenerateRequestId();
-        console::printf("[HTTP Fetch] Starting %s for: %s", requestId.c_str(), hf::LogTarget(p.url).c_str());
+        console_log::printf("[HTTP Fetch] Starting %s for: %s", requestId.c_str(), hf::LogTarget(p.url).c_str());
         auto stream = std::make_shared<FetchStream>(requestId, caller.callerHwnd, request.cancel, host->SuspendedFlag());
         FetchStreams()[requestId] = stream;
         ht::FetchResult receipt;
@@ -1072,7 +1072,7 @@ namespace {
 void CancelAllHttpRequestsForWindow(const std::string& windowId) {
     const int count = HttpJobs::Get().AbortWindow(windowId) + HttpJobs::Fetch().AbortWindow(windowId);
     if (count > 0) {
-        console::printf("[HTTP] Cancelled %d pending requests for window %s", count, windowId.c_str());
+        console_log::printf("[HTTP] Cancelled %d pending requests for window %s", count, windowId.c_str());
     }
 }
 

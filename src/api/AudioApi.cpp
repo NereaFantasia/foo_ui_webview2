@@ -310,7 +310,7 @@ namespace {
             try {
                 stream->set_channel_mode(static_cast<t_uint32>(channelMode.load()));
             } catch (const std::exception& e) {
-                console::printf("[Spectrum] set_channel_mode failed: %s", e.what());
+                console_log::printf("[Spectrum] set_channel_mode failed: %s", e.what());
             }
         }
 
@@ -326,16 +326,16 @@ namespace {
             try {
                 auto visManager = visualisation_manager::get();
                 if (!visManager.is_valid()) {
-                    console::print("[Spectrum] visualisation_manager not available!");
+                    console_log::print("[Spectrum] visualisation_manager not available!");
                     return;
                 }
                 visManager->create_stream(stream, visualisation_manager::KStreamFlagNewFFT);
-                console::printf("[Spectrum] Stream created: %s", stream.is_valid() ? "OK" : "FAILED");
+                console_log::printf("[Spectrum] Stream created: %s", stream.is_valid() ? "OK" : "FAILED");
             } catch (const std::exception& e) {
-                console::printf("[Spectrum] EnsureStream exception: %s", e.what());
+                console_log::printf("[Spectrum] EnsureStream exception: %s", e.what());
                 stream.release();
             } catch (...) {
-                console::print("[Spectrum] EnsureStream unknown exception");
+                console_log::print("[Spectrum] EnsureStream unknown exception");
                 stream.release();
             }
             // 仅在流创建成功后应用通道模式。
@@ -347,7 +347,7 @@ namespace {
                 try {
                     RefreshBacklogLocked(0.0, 0);
                 } catch (const std::exception& e) {
-                    console::printf("[Spectrum] request_backlog failed: %s", e.what());
+                    console_log::printf("[Spectrum] request_backlog failed: %s", e.what());
                 }
             }
         }
@@ -486,7 +486,7 @@ namespace {
                 StopBeatThread();
             }
             if (!beatStopEvent || !beatConfigEvent) {
-                console::print("[Spectrum] beat thread not started: events unavailable, push frames disabled");
+                console_log::print("[Spectrum] beat thread not started: events unavailable, push frames disabled");
                 return;
             }
 
@@ -502,7 +502,7 @@ namespace {
                 const DWORD error = GetLastError();
                 std::ostringstream line;
                 line << "[Spectrum] beat timer unavailable (error " << error << "), push frames disabled";
-                console::print(line.str().c_str());
+                console_log::print(line.str().c_str());
                 return;
             }
 
@@ -516,7 +516,7 @@ namespace {
             } catch (const std::exception& e) {
                 beatThreadRunning.store(false);
                 CloseHandle(timer);
-                console::printf("[Spectrum] beat thread not started: %s", e.what());
+                console_log::printf("[Spectrum] beat thread not started: %s", e.what());
                 return;
             }
             beatTimer = timer;
@@ -526,7 +526,7 @@ namespace {
                  << (source == kBeatSourceHighResolution ? "high-resolution" : "standard")
                  << " timer, interval=" << std::fixed << std::setprecision(3)
                  << static_cast<double>(beatIntervalNs.load()) / 1e6 << "ms";
-            console::print(line.str().c_str());
+            console_log::print(line.str().c_str());
         }
 
         // 计时线程在等待与投递之间不持锁、也不等主线程，所以在主线程上 join 不会互等。
@@ -608,7 +608,7 @@ namespace {
             skipFrames.store(0);
             lastBackgroundDispatchTick.store(0);
             lastDiagnosticLogTick.store(0);
-            console::print("[Spectrum] Runtime shut down");
+            console_log::print("[Spectrum] Runtime shut down");
         }
 
         void UpsertSubscription(const SpectrumSubscription& subscription) {
@@ -845,7 +845,7 @@ namespace {
             std::ostringstream line;
             line << "[Spectrum] External foreground window detected (pid=" << foregroundPid
                  << "), throttling visualization dispatch to reduce cross-app input lag.";
-            console::print(line.str().c_str());
+            console_log::print(line.str().c_str());
         }
 
         constexpr DWORD kBackgroundMinIntervalMs = 1000 / 12;
@@ -1105,7 +1105,7 @@ namespace {
             std::ostringstream line;
             line << "[Spectrum] Slow visualization frame detected: " << elapsedMs
                  << "ms (target interval=" << frameInterval << "ms, configured fps=" << targetFps << ").";
-            console::print(line.str().c_str());
+            console_log::print(line.str().c_str());
         }
 
         if (elapsedMs > static_cast<DWORD>(frameInterval) && targetFps > 20) {
@@ -1187,9 +1187,9 @@ namespace {
 
             HandleSpectrumFrameBudget(state, startedAt);
         } catch (const std::exception& e) {
-            console::printf("[Spectrum] Tick exception: %s", e.what());
+            console_log::printf("[Spectrum] Tick exception: %s", e.what());
         } catch (...) {
-            console::print("[Spectrum] Tick unknown exception");
+            console_log::print("[Spectrum] Tick unknown exception");
         }
     }
 
@@ -1230,7 +1230,7 @@ namespace {
                     const DWORD error = GetLastError();
                     std::ostringstream line;
                     line << "[Spectrum] SetWaitableTimer failed (error " << error << "), push frames stopped";
-                    console::print(line.str().c_str());
+                    console_log::print(line.str().c_str());
                     return;
                 }
 
@@ -1245,15 +1245,15 @@ namespace {
                     std::ostringstream line;
                     line << "[Spectrum] beat wait returned " << signaled << " (error " << error
                          << "), push frames stopped";
-                    console::print(line.str().c_str());
+                    console_log::print(line.str().c_str());
                     return;
                 }
                 PostSpectrumBeat(state);
             }
         } catch (const std::exception& e) {
-            console::printf("[Spectrum] beat thread stopped by exception: %s", e.what());
+            console_log::printf("[Spectrum] beat thread stopped by exception: %s", e.what());
         } catch (...) {
-            console::print("[Spectrum] beat thread stopped by unknown exception");
+            console_log::print("[Spectrum] beat thread stopped by unknown exception");
         }
     }
 
@@ -2229,7 +2229,7 @@ namespace {
                 AbortWaveformJobs(dropped.abort);
                 ForgetWaveformJobs(dropped.discarded);
                 if (!dropped.abort.empty() || dropped.removedWaiters > 0) {
-                    console::printf("audio.generateFullWaveform: cancelled %u waiter(s) and aborted %u decode(s) on quit",
+                    console_log::printf("audio.generateFullWaveform: cancelled %u waiter(s) and aborted %u decode(s) on quit",
                                     static_cast<unsigned>(dropped.removedWaiters),
                                     static_cast<unsigned>(dropped.abort.size()));
                 }
@@ -3213,7 +3213,7 @@ namespace {
                     ++detached;
                 }
                 if (dropped.removedWaiters > 0 || detached > 0) {
-                    console::printf("audio.decodePcm: cancelled %u waiter(s) and detached %u buffer(s) on quit",
+                    console_log::printf("audio.decodePcm: cancelled %u waiter(s) and detached %u buffer(s) on quit",
                                     static_cast<unsigned>(dropped.removedWaiters), static_cast<unsigned>(detached));
                 }
             } catch (...) {
@@ -3238,7 +3238,7 @@ void CancelAllWaveformTasksForWindow(const std::string& windowId) {
         AbortWaveformJobs(dropped.abort);
         ForgetWaveformJobs(dropped.discarded);
         if (dropped.removedWaiters > 0) {
-            console::printf("audio.generateFullWaveform: dropped %u waiter(s) for a closing window",
+            console_log::printf("audio.generateFullWaveform: dropped %u waiter(s) for a closing window",
                             static_cast<unsigned>(dropped.removedWaiters));
         }
     } catch (...) {
@@ -3262,7 +3262,7 @@ void CancelAllPcmForWindow(const std::string& windowId) {
         AbortPcmJobs(dropped.abort);
         ForgetPcmJobs(dropped.discarded);
         if (dropped.removedWaiters > 0) {
-            console::printf("audio.decodePcm: dropped %u waiter(s) for a closing window",
+            console_log::printf("audio.decodePcm: dropped %u waiter(s) for a closing window",
                             static_cast<unsigned>(dropped.removedWaiters));
         }
     } catch (...) {

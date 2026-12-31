@@ -765,7 +765,7 @@ static json* GetConfigCache() {
         if (configStr && configStr[0]) {
             loaded = json::parse(configStr);
             if (!loaded.is_object()) {
-                console::printf("[ConfigApi] Stored config is not a JSON object; left untouched");
+                console_log::printf("[ConfigApi] Stored config is not a JSON object; left untouched");
                 return nullptr;
             }
         } else {
@@ -779,7 +779,7 @@ static json* GetConfigCache() {
                     store->setConfigString(kConfigStoreKey, legacy.dump().c_str());
                     std::ostringstream line;
                     line << "[ConfigApi] Migrated config from cfg_string to configStore (" << legacy.size() << " keys)";
-                    console::print(line.str().c_str());
+                    console_log::print(line.str().c_str());
                     loaded = std::move(legacy);
                 }
             }
@@ -789,7 +789,7 @@ static json* GetConfigCache() {
         g_configCacheValid = true;
         return &g_configCache;
     } catch (const std::exception& e) {
-        console::printf("[ConfigApi] Failed to load config cache: %s", e.what());
+        console_log::printf("[ConfigApi] Failed to load config cache: %s", e.what());
         return nullptr;
     }
 }
@@ -804,7 +804,7 @@ static bool SaveConfigCache(std::string& error) {
         g_configCacheValid = true;
         return true;
     } catch (const std::exception& e) {
-        console::printf("[ConfigApi] Failed to save config cache: %s", e.what());
+        console_log::printf("[ConfigApi] Failed to save config cache: %s", e.what());
         error = e.what();
         g_configCacheValid = false;
         return false;

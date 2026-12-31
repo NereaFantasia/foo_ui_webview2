@@ -1419,7 +1419,7 @@ void RunGroupRunsWorker(const std::shared_ptr<GroupRunsRequest>& req,
                 ProcessGroupRunBatch(*req, begin, end);
             } catch (...) {
                 req->acc.Restore(snapshot);
-                console::printf("[Playlist] getGroupRuns batch [%u,%u) failed on worker, "
+                console_log::printf("[Playlist] getGroupRuns batch [%u,%u) failed on worker, "
                                 "retrying it on main thread",
                                 static_cast<unsigned>(begin), static_cast<unsigned>(end));
                 RetryGroupRunBatchOnMainThread(req, responder, begin, end);
@@ -1622,12 +1622,12 @@ api::Result<void> PlaylistPlayTrack(const pl::PlayTrackParams& p) {
             auto* live = s_playlistService;
             const auto located = target.Locate(*live);
             if (!located.has_value() || trackIndex >= live->playlist_get_item_count(*located)) {
-                console::print("[Playlist] playTrack (deferred): the playlist was removed or "
+                console_log::print("[Playlist] playTrack (deferred): the playlist was removed or "
                                "shortened before playback started; nothing played");
                 return;
             }
             if (expected && api::PlaylistContentVersion(*live, *located) != *expected) {
-                console::print("[Playlist] playTrack (deferred): the rows changed before playback "
+                console_log::print("[Playlist] playTrack (deferred): the rows changed before playback "
                                "started; nothing played");
                 return;
             }

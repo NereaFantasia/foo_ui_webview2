@@ -115,7 +115,7 @@ void MainWindow::HandleRestoredPageHealthResult(bool healthy, const char* reason
 
     LogSurfaceDiagnostics((std::string(probeReason) + "/unhealthy").c_str());
     if (action == background_suspend_policy::PageHealthRecoveryAction::Rebuild) {
-        console::printf(
+        console_log::printf(
             "[WebView2 UI] page health did not recover after %u reload attempts; rebuilding",
             bgSuspendHealthRecoveryAttempts_);
         RebuildWebViewAfterHealthFailure(probeReason);
@@ -149,7 +149,7 @@ void MainWindow::ScheduleProcessDeadRebuild(const char* reason) {
             " limitExhausted=" + (decision.limitExhausted ? "1" : "0") +
             " attempts=" + std::to_string(decision.nextAttempts));
         if (decision.limitExhausted) {
-            console::printf("[WebView2 UI] WebView browser process keeps dying "
+            console_log::printf("[WebView2 UI] WebView browser process keeps dying "
                             "(%u rebuilds within the throttle window); giving up. "
                             "Third-party overlay/injection hooks are a common cause "
                             "- see webview_crash.log. Restart foobar2000 to retry.",
@@ -185,7 +185,7 @@ bool MainWindow::RebuildWebViewAfterHealthFailure(const char* reason) {
     KillTimer(hwnd_, RESTORE_SURFACE_CONVERGE_TIMER_ID);
     KillTimer(hwnd_, PROCESS_DEAD_REBUILD_TIMER_ID);
 
-    console::printf("[WebView2 UI] rebuilding unhealthy WebView, reason=%s",
+    console_log::printf("[WebView2 UI] rebuilding unhealthy WebView, reason=%s",
                     reason && reason[0] ? reason : "page-health");
     const HWND rebuildHwnd = hwnd_;
     BridgeCore::GetInstance().SetWebView(nullptr);
@@ -195,7 +195,7 @@ bool MainWindow::RebuildWebViewAfterHealthFailure(const char* reason) {
         std::string("reason=") + (reason && reason[0] ? reason : "page-health"));
     if (!started) {
         webViewRebuildInProgress_ = false;
-        console::print("[WebView2 UI] WebView rebuild failed to start");
+        console_log::print("[WebView2 UI] WebView rebuild failed to start");
     }
     return started;
 }
@@ -244,7 +244,7 @@ void MainWindow::SetBgSuspend(unsigned reason, bool active, const char* why) {
     // 不刷屏）。
     if (keepAlive && !currentProjection.hideSurface &&
         background_suspend_policy::Project(bgSuspendReasons_).hideSurface) {
-        console::print("[WebView2 UI] background suspend skipped (automation keep-alive)");
+        console_log::print("[WebView2 UI] background suspend skipped (automation keep-alive)");
     }
 
     // 迁移检测以"上次实际应用的隐藏状态"为准，而非用当前 keep-alive 值重算
@@ -295,7 +295,7 @@ void MainWindow::SetBgSuspend(unsigned reason, bool active, const char* why) {
             SetTimer(hwnd_, BG_RESUME_RETRY_TIMER_ID,
                      BG_RESUME_RETRY_DELAY_MS, nullptr);
         } else if (applied.retryResume) {
-            console::printf(
+            console_log::printf(
                 "[WebView2 UI] background resume did not converge after %u attempts",
                 bgSuspendResumeRetryCount_);
         }

@@ -33,6 +33,9 @@ namespace security_config {
     bool IsDeepSuspendEnabled();
     void SetDeepSuspendEnabled(bool enabled);
     
+    // 是否把组件自身的例行消息写入控制台，默认开启。关闭后只写入报告问题的行；每行实时读取。
+    bool AreRoutineMessagesEnabled();
+
     // 本地网络访问开关
     bool IsLocalNetworkAccessAllowed();
     

@@ -102,7 +102,7 @@ bool WebViewHost::SetVisible(bool visible) {
                << " getHr=0x" << pfc::format_hex((uint32_t)queryHr)
                << " actual=" << (actualVisible != FALSE ? 1 : 0);
         LogLifecycle("visibility.failed", detail.str());
-        console::printf(
+        console_log::printf(
             "[WebView2 UI] visibility transition failed (requested=%d resume=0x%08X put=0x%08X get=0x%08X actual=%d)",
             visible ? 1 : 0, (unsigned)resumeHr, (unsigned)visibleHr,
             (unsigned)queryHr, actualVisible != FALSE ? 1 : 0);
@@ -160,7 +160,7 @@ void WebViewHost::TrySuspendDeep() {
     wil::com_ptr<ICoreWebView2_3> wv3;
     if (!webview_.try_query_to(&wv3)) {
         // Runtime 过老：深挂起降级为现状 Low 路径（失败是降级不是错误）
-        console::print("[WebView2 UI] deep suspend unavailable (ICoreWebView2_3), falling back to low memory target");
+        console_log::print("[WebView2 UI] deep suspend unavailable (ICoreWebView2_3), falling back to low memory target");
         SetMemoryUsageLow(true);
         LogLifecycle("suspend.unavailable",
             "generation=" + std::to_string(generation));
@@ -201,7 +201,7 @@ void WebViewHost::TrySuspendDeep() {
                             BOOL suspended = FALSE;
                             if (SUCCEEDED(wv3Late->get_IsSuspended(&suspended)) && suspended) {
                                 wv3Late->Resume();
-                                console::print("[WebView2 UI] stale deep-suspend completion resumed (page visible or kept running)");
+                                console_log::print("[WebView2 UI] stale deep-suspend completion resumed (page visible or kept running)");
                             }
                         }
                     }
@@ -209,10 +209,10 @@ void WebViewHost::TrySuspendDeep() {
                 }
                 if (SUCCEEDED(errorCode) && isSuccessful) {
                     state->suspended.store(true, std::memory_order_release);
-                    console::print("[WebView2 UI] deep suspend engaged (renderer timers frozen)");
+                    console_log::print("[WebView2 UI] deep suspend engaged (renderer timers frozen)");
                 } else {
                     // sleeping tabs 排除条件（如 DevTools 打开）→ 回退 Low
-                    console::printf(
+                    console_log::printf(
                         "[WebView2 UI] deep suspend declined (hr=0x%08X success=%d), falling back to low memory target",
                         (unsigned)errorCode, (int)(isSuccessful != FALSE));
                     wil::com_ptr<ICoreWebView2_19> wv19;
@@ -228,7 +228,7 @@ void WebViewHost::TrySuspendDeep() {
         LogLifecycle("suspend.call-failed",
             "generation=" + std::to_string(generation) +
             " hr=" + std::to_string((long long)hr));
-        console::printf(
+        console_log::printf(
             "[WebView2 UI] TrySuspend call failed (hr=0x%08X), falling back to low memory target",
             (unsigned)hr);
         SetMemoryUsageLow(true);

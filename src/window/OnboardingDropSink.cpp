@@ -155,7 +155,7 @@ std::pair<std::string, std::string> OnboardingDropSink::DownloadDefaultTheme(
     deps.onVersion = [&weak](const std::string& version) { PostState(weak, "downloading", {{"version", version}}); };
     default_theme::FetchResult fetched = default_theme::FetchDefaultTheme(deps);
     if (fetched.error) {
-        console::printf("[WebView2 UI] Default theme download failed (%s): %s", default_theme::CodeOf(*fetched.error),
+        console_log::printf("[WebView2 UI] Default theme download failed (%s): %s", default_theme::CodeOf(*fetched.error),
                         fetched.detail.c_str());
         return {default_theme::CodeOf(*fetched.error), {}};
     }
@@ -169,7 +169,7 @@ std::pair<std::string, std::string> OnboardingDropSink::DownloadDefaultTheme(
     temp.path = fs::temp_directory_path(ec) / fs::path("foo_ui_webview2-onboarding-" + id);
     if (ec || !fs::create_directory(temp.path, ec)) {
         temp.path.clear();
-        console::printf("[WebView2 UI] Default theme download: cannot create the temporary folder");
+        console_log::printf("[WebView2 UI] Default theme download: cannot create the temporary folder");
         return {CodeOf(InstallError::IoFailed), {}};
     }
     // 文件名决定模板目录名，与手动安装同一个 zip 时相同。版本号只含数字与点
@@ -179,7 +179,7 @@ std::pair<std::string, std::string> OnboardingDropSink::DownloadDefaultTheme(
         out.write(fetched.package.data(), static_cast<std::streamsize>(fetched.package.size()));
         out.close();
         if (!out) {
-            console::printf("[WebView2 UI] Default theme download: cannot write the package to the temporary folder");
+            console_log::printf("[WebView2 UI] Default theme download: cannot write the package to the temporary folder");
             return {CodeOf(InstallError::IoFailed), {}};
         }
     }

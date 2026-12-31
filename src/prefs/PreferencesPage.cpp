@@ -674,12 +674,12 @@ void ReloadAllFollowingGlobalTemplate() {
 
 void ReloadFrontendsForDevServerChange() {
     ReloadAllFollowingGlobalTemplate();
-    console::printf("[WebView2 UI] Development server settings applied; reloading frontends that follow the global template");
+    console_log::printf("[WebView2 UI] Development server settings applied; reloading frontends that follow the global template");
 }
 
 void ReloadFrontendsAfterTemplateInstall() {
     ReloadAllFollowingGlobalTemplate();
-    console::printf("[WebView2 UI] Theme installed; reloading frontends that follow the global template");
+    console_log::printf("[WebView2 UI] Theme installed; reloading frontends that follow the global template");
 }
 
 void ReloadFrontendsForTemplateChange() {

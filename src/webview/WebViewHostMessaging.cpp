@@ -237,9 +237,9 @@ HRESULT WebViewHost::ExecuteScript(const std::wstring& script, ScriptCallback ca
                     try {
                         callback(resultJson);
                     } catch (const std::exception& e) {
-                        console::printf("[WebViewHost] ExecuteScript callback threw: %s", e.what());
+                        console_log::printf("[WebViewHost] ExecuteScript callback threw: %s", e.what());
                     } catch (...) {
-                        console::print("[WebViewHost] ExecuteScript callback threw unknown exception");
+                        console_log::print("[WebViewHost] ExecuteScript callback threw unknown exception");
                     }
                 }
                 return S_OK;

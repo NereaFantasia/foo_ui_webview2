@@ -208,5 +208,5 @@ void RegisterPlaycountApi() {
     api::RegisterApi("playcount.set", PlaycountSet);
     api::RegisterApi("playcount.getStats", PlaycountGetStats);
 
-    console::print("[WebView2 UI] Playcount API registered (4 APIs)");
+    console_log::print("[WebView2 UI] Playcount API registered (4 APIs)");
 }

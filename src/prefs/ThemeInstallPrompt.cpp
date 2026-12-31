@@ -106,7 +106,7 @@ void InstallTheme(HWND owner, const std::wstring& source, ThemeInstalled install
         threaded_process::g_run_modeless(process, threaded_process::flag_show_delayed, core_api::get_main_window(),
                                          TRU("Installing Theme", "正在安装主题"));
     } catch (const std::exception& e) {
-        console::printf("[WebView2 UI] Theme installation did not start: %s", e.what());
+        console_log::printf("[WebView2 UI] Theme installation did not start: %s", e.what());
         NotifyFailure(owner, InstallError::IoFailed);
     }
 }

@@ -466,6 +466,6 @@ static play_callback_static_factory_t<PlaybackCallbackImpl> g_playbackCallback;
 void InitPlaybackCallbacks() {
     // The callback is automatically registered by the static factory
     // This function can be used for any additional initialization if needed
-    console::print("[WebView2 UI] Playback callbacks initialized");
+    console_log::print("[WebView2 UI] Playback callbacks initialized");
 }
 

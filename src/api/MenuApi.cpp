@@ -905,7 +905,7 @@ namespace {
                 } catch (const std::exception& ex) {
                     if (mainIndex) throw;
                     // 跳过有问题的子项（中文版 SDK 可能对某些项抛异常）
-                    console::printf("[MenuApi] BuildMenuTreeNode: skipping submenu child %u: %s", (unsigned)i, ex.what());
+                    console_log::printf("[MenuApi] BuildMenuTreeNode: skipping submenu child %u: %s", (unsigned)i, ex.what());
                 } catch (...) {
                     if (mainIndex) throw MenuReadError("incompleteHierarchy", path, "v2-tree");
                     // Non-std exception — skip this child silently
@@ -990,10 +990,10 @@ namespace {
                     haveGuid = true;
                 }
             } catch (const std::exception& ex) {
-                console::printf("[MenuApi] BuildMenuTreeNode: commandGuid() failed for '%s': %s",
+                console_log::printf("[MenuApi] BuildMenuTreeNode: commandGuid() failed for '%s': %s",
                                 label.c_str(), ex.what());
             } catch (...) {
-                console::printf("[MenuApi] BuildMenuTreeNode: commandGuid() failed for '%s' (unknown)",
+                console_log::printf("[MenuApi] BuildMenuTreeNode: commandGuid() failed for '%s' (unknown)",
                                 label.c_str());
             }
             bool haveSubGuid = false;
@@ -1004,10 +1004,10 @@ namespace {
                     haveSubGuid = true;
                 }
             } catch (const std::exception& ex) {
-                console::printf("[MenuApi] BuildMenuTreeNode: subCommandGuid() failed for '%s': %s",
+                console_log::printf("[MenuApi] BuildMenuTreeNode: subCommandGuid() failed for '%s': %s",
                                 label.c_str(), ex.what());
             } catch (...) {
-                console::printf("[MenuApi] BuildMenuTreeNode: subCommandGuid() failed for '%s' (unknown)",
+                console_log::printf("[MenuApi] BuildMenuTreeNode: subCommandGuid() failed for '%s' (unknown)",
                                 label.c_str());
             }
 
@@ -1519,7 +1519,7 @@ api::Result<void> MenuShowNativePopup(const mnu::ShowNativePopupParams& p, const
         return std::move(*failure);
     }
 
-    console::printf("[MenuApi] showNativePopup: requestedMode=%s effectiveMode=%s",
+    console_log::printf("[MenuApi] showNativePopup: requestedMode=%s effectiveMode=%s",
                     p.mode.c_str(), std::get<std::string>(init).c_str());
 
     // 保存状态，通过 SetTimer 延迟执行 TrackPopupMenu

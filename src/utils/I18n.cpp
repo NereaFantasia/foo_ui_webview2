@@ -50,7 +50,7 @@ bool IsChineseLocale() {
     }
     g_resolved = true;
 
-    console::printf("[WebView2 UI] i18n: language=%s source=%s",
+    console_log::printf("[WebView2 UI] i18n: language=%s source=%s",
                     g_isChinese ? "zh" : "en", SourceName(g_source));
     return g_isChinese;
 }
