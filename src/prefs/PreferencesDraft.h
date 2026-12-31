@@ -163,6 +163,15 @@ inline std::vector<size_t> DetectConflicts(const Snapshot& initial, const Snapsh
     return conflicts;
 }
 
+// 换基线前先按原基线识别编辑，避免重试时把未编辑字段的旧值写回配置
+inline Snapshot RebaseDraft(const Snapshot& initial, const Snapshot& draft, const Snapshot& current) {
+    Snapshot rebased = current;
+    for (size_t field : Diff(initial, draft)) {
+        if (field < rebased.size()) rebased.at(field) = draft.at(field);
+    }
+    return rebased;
+}
+
 // 影响重启的字段里，草稿与本进程启动值不同的任一个都要求重启。
 inline bool NeedsRestart(const FieldTable& fields, const Snapshot& startup, const Snapshot& draft) {
     const size_t count = (std::min)({fields.size(), startup.size(), draft.size()});

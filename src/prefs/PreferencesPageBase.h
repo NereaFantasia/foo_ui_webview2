@@ -6,7 +6,7 @@
 // 每个页面（总览页与各子页）都是一个原生子对话框：字体与基准单位取自宿主，控件按
 // PreferencesLayoutBuilder 的“分组 → 行”描述铺排，高度不足时纵向滚动，颜色交给
 // CCoreDarkModeHooks；设置走草稿模型，Apply 才写配置。本类持有这些与具体设置无关的部分，
-// 派生页只声明字段表、创建控件、描述布局、读写配置和 Apply 之后的运行时刷新。
+// 派生页负责控件与提示，PreferencesStore 负责各组设置的读写和运行时刷新
 //
 // 生命周期：最派生类的构造函数末尾调用 CreatePageWindow(parent)。创建窗口时同步收到
 // WM_INITDIALOG，里面的 CreateControls / LayoutContent 是虚调用，只有从最派生类的构造函数体
@@ -14,12 +14,13 @@
 // 宿主先销毁窗口再释放实例（WM_NCDESTROY 断开关联），析构只处理宿主没销毁窗口的异常路径。
 // ============================================
 
+#include <span>
 #include <string>
-#include <vector>
 #include <foobar2000/SDK/coreDarkMode.h>
 
 #include "prefs/PreferencesDraft.h"
 #include "prefs/PreferencesLayoutBuilder.h"
+#include "prefs/PreferencesStore.h"
 
 class preferences_page_callback;
 
@@ -34,7 +35,7 @@ public:
     void reset() override;
 
 protected:
-    PreferencesPageBase(preferences_page_callback::ptr callback, prefs_draft::FieldTable fields);
+    PreferencesPageBase(preferences_page_callback::ptr callback, prefs_store::Section section);
     // service_base 的析构不是虚函数（不能写 override）。实例由 service_impl_t<派生类>::service_release
     // 以派生类型 delete，析构链本身完整；声明为虚只是让任何经基类指针的 delete 不成为未定义行为。
     virtual ~PreferencesPageBase();
@@ -43,17 +44,11 @@ protected:
     void CreatePageWindow(HWND parent);
 
     // ---- 派生类必须实现 ----
-    // 从配置读一份快照；未知存储值按默认值清洗。
-    virtual prefs_draft::Snapshot ReadSnapshotFromConfig() const = 0;
-    // 本进程启动时影响重启的字段的取值；与草稿不同即报告 needs_restart。
-    virtual prefs_draft::Snapshot StartupSnapshot() const = 0;
-    // 写一个字段并读回比对；返回 false 表示没写成。
-    virtual bool WriteField(size_t field, const prefs_draft::Snapshot& value) = 0;
     // 在 WM_INITDIALOG 里创建全部控件（文案按运行期语言求值一次）。
     virtual void CreateControls(HWND hwnd) = 0;
     // 用 builder 描述各分组与行；基类负责铺排、滚动与重绘。
     virtual void LayoutContent(prefs_layout::PageLayoutBuilder& builder) = 0;
-    // 把草稿写回控件（Reset / 冲突 / 写失败后都会调用）。
+    // 草稿因重置、配置回读或冲突而变化时同步控件
     virtual void SyncControlsFromDraft() = 0;
     // 字段在错误框里的名字。
     virtual std::wstring FieldDisplayName(size_t field) const = 0;
@@ -61,8 +56,6 @@ protected:
     // ---- 派生类可覆写 ----
     // 校验失败的提示；默认按错误类型给通用文案。
     virtual std::wstring ValidationMessage(const prefs_draft::ValidationResult& result) const;
-    // Apply 写成之后的运行时刷新；changed 为已写字段的下标。
-    virtual void AfterApply(const std::vector<size_t>& changed) { (void)changed; }
     // 基类没处理的消息（WM_COMMAND 等）；返回 TRUE 表示已处理。
     virtual INT_PTR OnMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -71,12 +64,10 @@ protected:
     HFONT font() const { return font_; }
     int baseUnitX() const { return baseUnitX_; }
     int baseUnitY() const { return baseUnitY_; }
-    const prefs_draft::FieldTable& fields() const { return fields_; }
+    const prefs_draft::FieldTable& fields() const { return prefs_store::Fields(section_); }
     prefs_draft::Snapshot& draft() { return draft_; }
     const prefs_draft::Snapshot& draft() const { return draft_; }
     const prefs_draft::Snapshot& initial() const { return initial_; }
-    // 把基线换成 snapshot，草稿保留；冲突与写失败路径用。
-    void Rebase(const prefs_draft::Snapshot& snapshot);
     // 通知宿主重新查询 get_state()。
     void UpdateState();
     // 焦点移到屏外控件时把它滚入可见区。
@@ -91,6 +82,9 @@ protected:
     int ControlWrappedHeight(int id, int width) const;
 
 private:
+    // 冲突或写入失败后，以最新配置为基线保留尚未写成的编辑
+    void RebaseAfterFailure(const prefs_draft::Snapshot& snapshot, const std::wstring& message,
+                            std::span<const size_t> written = {});
     static INT_PTR CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     INT_PTR HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -127,7 +121,7 @@ private:
     preferences_page_callback::ptr callback_;
     fb2k::CCoreDarkModeHooks darkMode_;
 
-    prefs_draft::FieldTable fields_;
+    prefs_store::Section section_;
     // 初始快照与编辑副本：控件只改 draft_，Apply 才写配置；dirty = initial_ != draft_
     prefs_draft::Snapshot initial_;
     prefs_draft::Snapshot draft_;

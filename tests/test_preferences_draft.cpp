@@ -327,6 +327,48 @@ TEST(PreferencesDraftConflicts, ReportsEveryConflictingEditedField) {
     EXPECT_TRUE(Contains(conflicts, Language));
 }
 
+TEST(PreferencesDraftRebase, RetryKeepsEditedUrlAndUsesCurrentServerSwitch) {
+    namespace developer = prefs_fields::developer;
+    const Snapshot initial = Defaults(developer::Table());
+    Snapshot draft = initial;
+    draft.SetString(developer::DevServerUrl, "http://127.0.0.1:5173");
+    Snapshot current = initial;
+    current.SetBool(developer::UseDevServer, true);
+    current.SetString(developer::DevServerUrl, "http://127.0.0.1:5174");
+
+    const std::vector<size_t> urlOnly{developer::DevServerUrl};
+    ASSERT_EQ(DetectConflicts(initial, draft, current), urlOnly);
+    const Snapshot retry = RebaseDraft(initial, draft, current);
+    EXPECT_TRUE(retry.GetBool(developer::UseDevServer));
+    EXPECT_EQ(retry.GetString(developer::DevServerUrl), draft.GetString(developer::DevServerUrl));
+    EXPECT_EQ(Diff(current, retry), urlOnly);
+    EXPECT_TRUE(DetectConflicts(current, retry, current).empty());
+}
+
+TEST(PreferencesDraftRebase, PartialWriteLeavesOnlyPendingEditsDirty) {
+    const Snapshot initial = NonDefaultInitial();
+    Snapshot draft = initial;
+    draft.SetString(Template, "mine");
+    draft.SetInt(Backdrop, 1);
+    Snapshot current = initial;
+    current.SetString(Template, "mine");  // 模板已写成，背景写入失败
+    current.SetInt(Language, 1);          // 语言由别处修改
+
+    const Snapshot retry = RebaseDraft(initial, draft, current);
+    EXPECT_EQ(retry.GetString(Template), "mine");
+    EXPECT_EQ(retry.GetInt(Language), 1);
+    EXPECT_EQ(retry.GetInt(Backdrop), 1);
+    EXPECT_EQ(Diff(current, retry), std::vector<size_t>{Backdrop});
+}
+
+TEST(PreferencesDraftRebase, UnchangedConfigPreservesAllEdits) {
+    const Snapshot initial = NonDefaultInitial();
+    Snapshot draft = initial;
+    draft.SetString(Template, "mine");
+    draft.SetInt(Language, 1);
+    EXPECT_EQ(RebaseDraft(initial, draft, initial), draft);
+}
+
 // ============================================
 // 重启判定
 // ============================================
@@ -346,6 +388,38 @@ TEST(PreferencesDraftRestart, OnlyRestartFieldsCompareAgainstStartup) {
     EXPECT_TRUE(NeedsRestart(fields, startup, draft));
     draft.SetInt(Language, 0);
     EXPECT_FALSE(NeedsRestart(fields, startup, draft));
+}
+
+TEST(PreferencesDraftRestart, FirstOpenAfterExternalWriteStillComparesWithProcessStartup) {
+    const FieldTable fields = Fields();
+    const Snapshot startup = NonDefaultInitial();
+    Snapshot saved = startup;
+    saved.SetInt(Language, 1);
+    Snapshot draft = saved;
+    EXPECT_FALSE(IsDirty(saved, draft));
+    EXPECT_TRUE(NeedsRestart(fields, startup, draft));
+
+    draft.SetInt(Language, startup.GetInt(Language));
+    EXPECT_TRUE(IsDirty(saved, draft));
+    EXPECT_FALSE(NeedsRestart(fields, startup, draft));
+}
+
+TEST(PreferencesDraftRestart, RebaseFollowsExternalRestartSettingUntilReverted) {
+    namespace performance = prefs_fields::performance;
+    const FieldTable fields = performance::Table();
+    Snapshot startup = Defaults(fields);
+    startup.SetBool(performance::Preheat, false);
+    Snapshot draft = startup;
+    draft.SetInt(performance::ZoomPercent, 125);
+    Snapshot current = startup;
+    current.SetBool(performance::Preheat, true);
+
+    const Snapshot retry = RebaseDraft(startup, draft, current);
+    EXPECT_TRUE(NeedsRestart(fields, startup, retry));
+    EXPECT_EQ(Diff(current, retry), std::vector<size_t>{performance::ZoomPercent});
+    const Snapshot reverted = RebaseDraft(current, retry, startup);
+    EXPECT_FALSE(NeedsRestart(fields, startup, reverted));
+    EXPECT_EQ(reverted, draft);
 }
 
 // ============================================
@@ -378,8 +452,7 @@ TEST(PreferencesDraftSanitize, OutOfRangeStoredValueShowsAsFallback) {
 // setter 失败后的快照回读
 // ============================================
 
-// apply() 某个字段写失败时，页面把基线换成读回的真实配置、草稿保持不动：
-// 已写成的字段不再 dirty，写失败和还没轮到的字段继续 dirty，用户可直接再按 Apply。
+// 已写成的字段不再算作编辑，写失败和还没轮到的字段仍需保存
 TEST(PreferencesDraftWriteFailure, RebaseOnReadBackKeepsOnlyUnwrittenFieldsDirty) {
     const Snapshot initial = NonDefaultInitial();
     Snapshot draft = initial;
@@ -388,6 +461,7 @@ TEST(PreferencesDraftWriteFailure, RebaseOnReadBackKeepsOnlyUnwrittenFieldsDirty
     draft.SetInt(Language, 0);           // 没轮到
     Snapshot readBack = initial;
     readBack.SetString(Template, "mine");
+    draft = RebaseDraft(initial, draft, readBack);
     const std::vector<size_t> remaining = Diff(readBack, draft);
     ASSERT_EQ(remaining.size(), 2u);
     EXPECT_EQ(remaining[0], static_cast<size_t>(Backdrop));
@@ -402,6 +476,7 @@ TEST(PreferencesDraftWriteFailure, RebaseAfterEverythingWrittenIsClean) {
     Snapshot draft = initial;
     draft.SetInt(Backdrop, 1);
     const Snapshot readBack = draft;   // 全部写成后读回
+    draft = RebaseDraft(initial, draft, readBack);
     EXPECT_FALSE(IsDirty(readBack, draft));
     EXPECT_TRUE(Diff(readBack, draft).empty());
 }

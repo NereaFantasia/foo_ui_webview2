@@ -26,6 +26,8 @@ namespace webview_prefs {
 std::wstring GetWebResourcesBaseDir();
 // 实际加载哪个目录由 core/FrontendDirectoryResolver.h 决定，这里只给出名字
 std::wstring GetActiveTemplateName();
+// 保留存储中的空值，供写入后核对
+std::string GetStoredTemplateName();
 void SetActiveTemplateName(const std::string& name);
 
 // 模板管理
@@ -90,12 +92,15 @@ enum class BackdropEffect {
 
 BackdropEffect GetBackdropEffect();
 void SetBackdropEffect(BackdropEffect effect);
+void RefreshChromeForBackdropChange();
 
 // 偏好设置页 GUID（供 BackgroundService 等外部模块用）
 const GUID& GetPreferencesPageGuid();
 
 // 开发者选项（Developer 子页）
 bool GetDevToolsEnabled();
+bool UseDevServer();
+std::string GetDevServerUrl();
 // CDP 远程调试端口（Developer 子页），1024–65535，默认 9222；读出时越界值已退回默认。
 // 环境创建时拼进 --remote-debugging-port，改动后重启生效。
 int GetCdpPort();
@@ -139,22 +144,18 @@ public:
 // ============================================
 
 // 容器、字体、布局、滚动与草稿提交都在 PreferencesPageBase；本类只有总览页自己的
-// 字段读写、控件、布局描述、模板命令与 Apply 之后的运行时刷新。
+// 控件、布局描述、校验提示与模板命令
 class WebViewPreferencesInstance : public PreferencesPageBase {
 public:
     WebViewPreferencesInstance(HWND parent, preferences_page_callback::ptr callback);
 
 protected:
     // PreferencesPageBase
-    prefs_draft::Snapshot ReadSnapshotFromConfig() const override;
-    prefs_draft::Snapshot StartupSnapshot() const override;
-    bool WriteField(size_t field, const prefs_draft::Snapshot& value) override;
     void CreateControls(HWND hwnd) override;
     void LayoutContent(prefs_layout::PageLayoutBuilder& builder) override;
     void SyncControlsFromDraft() override;
     std::wstring FieldDisplayName(size_t field) const override;
     std::wstring ValidationMessage(const prefs_draft::ValidationResult& result) const override;
-    void AfterApply(const std::vector<size_t>& changed) override;
     INT_PTR OnMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) override;
 
 private:
@@ -163,9 +164,6 @@ private:
     void RefreshTemplateFolderText();
     void RefreshDevServerStatus();
     void OnTemplateSelectionChanged(HWND hwnd);
-
-    // Apply 写成之后的运行时刷新
-    void RefreshChromeForBackdropChange();
 
     // 模板操作
     void OnManageTemplates(HWND hwnd);
@@ -191,9 +189,6 @@ private:
     void OnDeleteCredential(HWND hwnd);
     // 与下拉框的项一一对应
     std::vector<credential_vault::ScopedEntry> credentials_;
-
-    // 本进程启动时的语言意图：语言覆盖只由本页写入，首个实例创建时读到的值即启动值
-    int startupLanguage_ = 0;
 };
 
 } // namespace webview_prefs

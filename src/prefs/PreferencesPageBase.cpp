@@ -11,6 +11,7 @@
 #include <uxtheme.h>
 #include <algorithm>
 #include <iterator>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -131,8 +132,8 @@ bool IsSetFocusNotification(HWND control, WORD code) {
 // 构造、窗口创建与销毁
 // ============================================
 
-PreferencesPageBase::PreferencesPageBase(preferences_page_callback::ptr callback, prefs_draft::FieldTable fields)
-    : callback_(std::move(callback)), fields_(std::move(fields)) {
+PreferencesPageBase::PreferencesPageBase(preferences_page_callback::ptr callback, prefs_store::Section section)
+    : callback_(std::move(callback)), section_(section) {
 }
 
 PreferencesPageBase::~PreferencesPageBase() {
@@ -152,7 +153,7 @@ PreferencesPageBase::~PreferencesPageBase() {
 
 void PreferencesPageBase::CreatePageWindow(HWND parent) {
     // 初始快照与草稿同源。
-    initial_ = ReadSnapshotFromConfig();
+    initial_ = prefs_store::Read(section_);
     draft_ = initial_;
 
     // 页面本身是一个无控件的子对话框：DS_CONTROL 让宿主的对话框消息循环把
@@ -200,7 +201,7 @@ t_uint32 PreferencesPageBase::get_state() {
     }
     // 影响重启的字段与本进程启动值不同就要求重启。Applied 之后 draft_ == initial_，
     // 只要仍与启动值不同，标志继续保留。
-    if (prefs_draft::NeedsRestart(fields_, StartupSnapshot(), draft_)) {
+    if (prefs_draft::NeedsRestart(fields(), prefs_store::Startup(section_), draft_)) {
         state |= preferences_state::needs_restart;
     }
     return state;
@@ -212,7 +213,7 @@ fb2k::hwnd_t PreferencesPageBase::get_wnd() {
 
 void PreferencesPageBase::reset() {
     // 只把草稿设为默认值并刷新控件：不写配置、不建目录、不导航；已全部为默认值时保持 clean。
-    draft_ = prefs_draft::Defaults(fields_);
+    draft_ = prefs_draft::Defaults(fields());
     SyncControlsFromDraft();
     UpdateState();
 }
@@ -221,8 +222,8 @@ void PreferencesPageBase::apply() {
     service_ptr_t<PreferencesPageBase> keepAlive(this);
 
     // 1. 读回当前配置，再做全量校验：任一失败就在第一个 setter 之前停下，配置不变。
-    const prefs_draft::Snapshot current = ReadSnapshotFromConfig();
-    const prefs_draft::ValidationResult validation = prefs_draft::Validate(fields_, draft_);
+    const prefs_draft::Snapshot current = prefs_store::Read(section_);
+    const prefs_draft::ValidationResult validation = prefs_draft::Validate(fields(), draft_);
     if (!validation.ok()) {
         const std::wstring message = ValidationMessage(validation);
         ShowApplyError(message.c_str());
@@ -242,37 +243,32 @@ void PreferencesPageBase::apply() {
             message += L"\n- ";
             message += FieldDisplayName(field);
         }
-        // 基线换成当前值：草稿保留，dirty 相对新基线重新计算，用户看得到自己还要不要改。
-        Rebase(current);
-        SyncControlsFromDraft();
-        UpdateState();
-        ShowApplyError(message.c_str());
+        RebaseAfterFailure(current, message);
         return;
     }
 
-    // 3. 只写实际改动的字段；哪个 setter 没写成就停下、读回真实配置并报告，不宣称原子性。
-    for (size_t field : edited) {
-        if (!WriteField(field, draft_)) {
-            Rebase(ReadSnapshotFromConfig());
-            SyncControlsFromDraft();
-            UpdateState();
+    // 3. 写入中断时只刷新失败项之前已写成的设置
+    for (size_t i = 0; i < edited.size(); ++i) {
+        const size_t field = edited[i];
+        if (!prefs_store::WriteField(section_, field, draft_)) {
             std::wstring message = TR("Failed to save: ", "保存失败：");
             message += FieldDisplayName(field);
             message += TR("\nSettings written before this one are kept; the rest were not saved.",
                           "\n此前已写入的设置保留，其余未保存。");
-            ShowApplyError(message.c_str());
+            RebaseAfterFailure(prefs_store::Read(section_), message, std::span{edited}.first(i));
             return;
         }
     }
 
-    // 4. 刷新快照与 dirty，再通知宿主。
-    initial_ = ReadSnapshotFromConfig();
+    // 4. 刷新未编辑项和只读状态，反映页面打开期间其他写入者的改动
+    initial_ = prefs_store::Read(section_);
     draft_ = initial_;
+    SyncControlsFromDraft();
     UpdateState();
     console::printf("[WebView2 UI] Preferences applied (%u field(s))", static_cast<unsigned>(edited.size()));
 
-    // 5. 运行时刷新交给派生页；导航是异步的，配置已保存与导航完成是两回事。
-    AfterApply(edited);
+    // 5. 只刷新本页写入的项，保留其他设置在各窗口的临时覆盖
+    prefs_store::AfterWrite(section_, edited);
 }
 
 std::wstring PreferencesPageBase::ValidationMessage(const prefs_draft::ValidationResult& result) const {
@@ -301,8 +297,20 @@ INT_PTR PreferencesPageBase::OnMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARA
     return FALSE;
 }
 
-void PreferencesPageBase::Rebase(const prefs_draft::Snapshot& snapshot) {
+void PreferencesPageBase::RebaseAfterFailure(const prefs_draft::Snapshot& snapshot, const std::wstring& message,
+                                             std::span<const size_t> written) {
+    draft_ = prefs_draft::RebaseDraft(initial_, draft_, snapshot);
     initial_ = snapshot;
+    SyncControlsFromDraft();
+    if (!written.empty()) prefs_store::AfterWrite(section_, written);
+    ShowApplyError(message.c_str());
+
+    // 宿主在 apply() 返回后禁用“应用”。等错误框关闭并退出本次调用，再通知宿主仍有未保存的编辑
+    if (hwnd_) {
+        fb2k::inMainThread([page = service_ptr_t<PreferencesPageBase>(this)] {
+            if (page->get_wnd()) page->UpdateState();
+        });
+    }
 }
 
 void PreferencesPageBase::UpdateState() {

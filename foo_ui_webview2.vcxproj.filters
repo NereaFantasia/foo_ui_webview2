@@ -93,6 +93,9 @@
     <ClCompile Include="src\prefs\PreferencesPageBase.cpp">
       <Filter>src\prefs</Filter>
     </ClCompile>
+    <ClCompile Include="src\prefs\PreferencesStore.cpp">
+      <Filter>src\prefs</Filter>
+    </ClCompile>
     <ClCompile Include="src\prefs\PreferencesDeveloperPage.cpp">
       <Filter>src\prefs</Filter>
     </ClCompile>
@@ -537,6 +540,9 @@
       <Filter>src\prefs</Filter>
     </ClInclude>
     <ClInclude Include="src\prefs\PreferencesPageBase.h">
+      <Filter>src\prefs</Filter>
+    </ClInclude>
+    <ClInclude Include="src\prefs\PreferencesStore.h">
       <Filter>src\prefs</Filter>
     </ClInclude>
     <ClInclude Include="src\prefs\PreferencesLayout.h">

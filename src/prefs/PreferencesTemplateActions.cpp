@@ -7,6 +7,7 @@
 #include "prefs/PreferencesPage.h"
 #include "prefs/PreferencesPageInternal.h"
 #include "prefs/PreferencesFields.h"
+#include "prefs/PreferencesStore.h"
 #include "prefs/PreferencesTemplateName.h"
 #include "prefs/TemplateNamePrompt.h"
 #include "prefs/ThemeInstallPrompt.h"
@@ -132,7 +133,7 @@ void WebViewPreferencesInstance::OnRenameTemplate(HWND hwnd) {
     // 已提交的活动模板不能改名：配置里还指着旧名字，改了就等于把当前主界面指向一个不存在的目录。
     // 同时对照当前配置，本页打开期间被别处切换的活动模板也算。
     if (oldName == initial().GetString(overview::Template) ||
-        oldName == ReadSnapshotFromConfig().GetString(overview::Template)) {
+        oldName == prefs_store::Read(prefs_store::Section::Overview).GetString(overview::Template)) {
         message_dialog::Notify(hwnd,
             TR("This template is the active one. Switch to another template and apply first, then rename it.",
                "这是当前活动模板。请先切换到其他模板并应用，再重命名。"), message_dialog::Icon::Information);
@@ -198,7 +199,7 @@ void WebViewPreferencesInstance::OnDeleteTemplate(HWND hwnd) {
     // 已提交的活动模板不能删：用户须先切换并应用，不能靠“先改配置再删除”绕过保护。
     // 同时对照当前配置，本页打开期间被别处切换的活动模板也算。
     if (templateName == initial().GetString(overview::Template) ||
-        templateName == ReadSnapshotFromConfig().GetString(overview::Template)) {
+        templateName == prefs_store::Read(prefs_store::Section::Overview).GetString(overview::Template)) {
         message_dialog::Notify(hwnd,
             TR("This template is the active one. Switch to another template and apply first, then delete it.",
                "这是当前活动模板。请先切换到其他模板并应用，再删除。"), message_dialog::Icon::Information);

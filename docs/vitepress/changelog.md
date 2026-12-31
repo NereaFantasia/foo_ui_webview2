@@ -58,6 +58,7 @@
 
 #### Preferences
 - Selecting a radio entry in Advanced preferences with [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) left the previous option in its group selected. Setting an entry to `true` now clears the others in the group. [`config.resetAdvancedConfig`](./api/config.md#config-resetadvancedconfig) on any radio entry restores the whole group to its defaults.
+- After the plugin's preference pages report a conflict or a failed save, choosing Apply again no longer writes old values back to settings you did not edit. Before, changes a theme made while the page was open could be lost this way.
 
 #### Audio
 - With some third-party resamplers, [`audio.decodePcm`](./api/audio.md#audio-decodepcm) could fail with `NOT_SUPPORTED` for certain ranges or entire tracks when you specified `sampleRate`. You no longer need to adjust the range boundaries to avoid this error.

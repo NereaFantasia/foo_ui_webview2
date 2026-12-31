@@ -6,14 +6,9 @@
 #include "prefs/PreferencesWindowPage.h"
 #include "prefs/PreferencesFields.h"
 #include "prefs/PreferencesPage.h"
-#include "settings/SecurityConfig.h"
-#include "webview/HostShortcutRelay.h"
-#include "window/TaskbarIntegration.h"
 #include "window/TrayIcon.h"
 #include "utils/I18n.h"
-#include <algorithm>
 #include <string>
-#include <vector>
 
 namespace webview_prefs {
 
@@ -75,19 +70,6 @@ constexpr CheckBinding kChecks[] = {
     {IDC_CHK_RELAY_BARE, window::RelayBare},
 };
 
-// 快捷键转发开关与 host_shortcut_relay::Category 位的对应；不是转发开关时返回 0。
-unsigned RelayBit(size_t field) {
-    switch (field) {
-    case window::RelayCtrl: return host_shortcut_relay::kCtrl;
-    case window::RelayAlt: return host_shortcut_relay::kAlt;
-    case window::RelayWin: return host_shortcut_relay::kWin;
-    case window::RelayFKeys: return host_shortcut_relay::kFKeys;
-    case window::RelayMedia: return host_shortcut_relay::kMedia;
-    case window::RelayBare: return host_shortcut_relay::kBare;
-    default: return 0;
-    }
-}
-
 }  // namespace
 
 // ============================================
@@ -127,83 +109,8 @@ preferences_page_instance::ptr WebViewPrefsWindowPage::instantiate(
 // ============================================
 
 WebViewPrefsWindowInstance::WebViewPrefsWindowInstance(HWND parent, preferences_page_callback::ptr callback)
-    : PreferencesPageBase(std::move(callback), window::Table()) {
-    static const bool s_startupBackgroundMode = security_config::IsBackgroundModeEnabled();
-    static const bool s_startupTaskbarButtons = GetTaskbarButtonsEnabled();
-    startupBackgroundMode_ = s_startupBackgroundMode;
-    startupTaskbarButtons_ = s_startupTaskbarButtons;
+    : PreferencesPageBase(std::move(callback), prefs_store::Section::Window) {
     CreatePageWindow(parent);
-}
-
-prefs_draft::Snapshot WebViewPrefsWindowInstance::ReadSnapshotFromConfig() const {
-    prefs_draft::Snapshot s = prefs_draft::Defaults(fields());
-    s.SetBool(window::RememberPosition, GetRememberWindowPosition());
-    s.SetBool(window::BackgroundMode, security_config::IsBackgroundModeEnabled());
-    s.SetBool(window::RestoreVisibility, GetStartWithFoobar());
-    s.SetBool(window::MinimizeToTray, GetMinimizeToTrayPreference());
-    s.SetBool(window::CloseToTray, GetCloseToTrayPreference());
-    s.SetBool(window::TaskbarButtons, GetTaskbarButtonsEnabled());
-    s.SetBool(window::TaskbarProgress, GetTaskbarProgressEnabled());
-    const unsigned relay = GetShortcutRelayCategories();
-    for (size_t field : {window::RelayCtrl, window::RelayAlt, window::RelayWin, window::RelayFKeys,
-                         window::RelayMedia, window::RelayBare}) {
-        s.SetBool(field, (relay & RelayBit(field)) != 0);
-    }
-    return s;
-}
-
-prefs_draft::Snapshot WebViewPrefsWindowInstance::StartupSnapshot() const {
-    prefs_draft::Snapshot s = prefs_draft::Defaults(fields());
-    s.SetBool(window::BackgroundMode, startupBackgroundMode_);
-    s.SetBool(window::TaskbarButtons, startupTaskbarButtons_);
-    return s;
-}
-
-bool WebViewPrefsWindowInstance::WriteField(size_t field, const prefs_draft::Snapshot& value) {
-    try {
-        const bool v = value.GetBool(field);
-        switch (field) {
-        case window::RememberPosition:
-            SetRememberWindowPosition(v);
-            return GetRememberWindowPosition() == v;
-        case window::BackgroundMode:
-            security_config::SetBackgroundModeEnabled(v);
-            return security_config::IsBackgroundModeEnabled() == v;
-        case window::RestoreVisibility:
-            SetStartWithFoobar(v);
-            return GetStartWithFoobar() == v;
-        case window::MinimizeToTray:
-            // 写偏好并同步到已存在的托盘图标；图标还没创建时由 TrayIcon::Create 读偏好作初值。
-            SetMinimizeToTrayPreference(v);
-            TrayIcon::GetInstance().SetMinimizeToTray(v);
-            return GetMinimizeToTrayPreference() == v;
-        case window::CloseToTray:
-            SetCloseToTrayPreference(v);
-            TrayIcon::GetInstance().SetCloseToTray(v);
-            return GetCloseToTrayPreference() == v;
-        case window::TaskbarButtons:
-            SetTaskbarButtonsEnabled(v);
-            return GetTaskbarButtonsEnabled() == v;
-        case window::TaskbarProgress:
-            SetTaskbarProgressEnabled(v);
-            return GetTaskbarProgressEnabled() == v;
-        case window::RelayCtrl:
-        case window::RelayAlt:
-        case window::RelayWin:
-        case window::RelayFKeys:
-        case window::RelayMedia:
-        case window::RelayBare: {
-            const unsigned bit = RelayBit(field);
-            const unsigned current = GetShortcutRelayCategories();
-            SetShortcutRelayCategories(v ? (current | bit) : (current & ~bit));
-            return ((GetShortcutRelayCategories() & bit) != 0) == v;
-        }
-        default:
-            break;
-        }
-    } catch (...) {
-    }
-    return false;
 }
 
 std::wstring WebViewPrefsWindowInstance::FieldDisplayName(size_t field) const {
@@ -225,13 +132,6 @@ std::wstring WebViewPrefsWindowInstance::FieldDisplayName(size_t field) const {
     default: break;
     }
     return {};
-}
-
-void WebViewPrefsWindowInstance::AfterApply(const std::vector<size_t>& changed) {
-    // 进度开关刚写入就按当前播放状态刷一次（关掉则清空），不等下一次状态变化。
-    if (std::find(changed.begin(), changed.end(), static_cast<size_t>(window::TaskbarProgress)) != changed.end()) {
-        TaskbarIntegration::GetInstance().RefreshProgressFromPlayback();
-    }
 }
 
 // ============================================

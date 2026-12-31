@@ -4,7 +4,7 @@
 // PreferencesFields.h - 各偏好设置页的字段表
 //
 // 只声明“有哪些字段、什么类型、默认值多少、怎么校验”，与 HWND、cfg_var 和 SDK 无关，
-// 让 GoogleTest 能用真实字段表覆盖草稿逻辑。字段的读写落在各页面类里。
+// 让 GoogleTest 能用真实字段表覆盖草稿逻辑。字段的读写由 PreferencesStore 负责
 // 下标常量与字段表顺序一一对应，页面代码用下标访问快照。
 // ============================================
 
@@ -56,7 +56,7 @@ inline prefs_draft::FieldTable Table(std::function<bool(const std::string&)> tem
 
 }  // namespace overview
 
-// 窗口子页（WebView2 UI › Window）。七个开关，顺序即控件顺序：窗口 / 托盘 / 任务栏三组。
+// 窗口子页的字段与控件同序，快捷键类别按各自的掩码位读写
 namespace window {
 
 enum Index : size_t {

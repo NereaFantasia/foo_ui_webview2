@@ -8,11 +8,8 @@
 #include "prefs/PreferencesDevServerUrl.h"
 #include "prefs/PreferencesFields.h"
 #include "prefs/PreferencesPage.h"
-#include "settings/SecurityConfig.h"
 #include "utils/I18n.h"
-#include <algorithm>
 #include <string>
-#include <vector>
 
 namespace webview_prefs {
 
@@ -63,6 +60,15 @@ std::wstring Wide(const std::string& text) {
     return pfc::stringcvt::string_wide_from_utf8(text.c_str()).get_ptr();
 }
 
+// SetWindowText 会把光标移到行首。外部改动可能在输入框仍有焦点时同步到页面
+void UpdateEditText(HWND edit, const std::wstring& text) {
+    DWORD start = 0;
+    DWORD end = 0;
+    SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+    SetWindowTextW(edit, text.c_str());
+    SendMessageW(edit, EM_SETSEL, start, end);
+}
+
 }  // namespace
 
 // ============================================
@@ -102,71 +108,8 @@ preferences_page_instance::ptr WebViewPrefsDeveloperPage::instantiate(
 // ============================================
 
 WebViewPrefsDeveloperInstance::WebViewPrefsDeveloperInstance(HWND parent, preferences_page_callback::ptr callback)
-    : PreferencesPageBase(std::move(callback), developer::Table()) {
-    static const bool s_startupDevTools = GetDevToolsEnabled();
-    static const bool s_startupCdpRemote = security_config::IsCdpRemoteEnabled();
-    static const int s_startupCdpPort = GetCdpPort();
-    startupDevTools_ = s_startupDevTools;
-    startupCdpRemote_ = s_startupCdpRemote;
-    startupCdpPort_ = s_startupCdpPort;
+    : PreferencesPageBase(std::move(callback), prefs_store::Section::Developer) {
     CreatePageWindow(parent);
-}
-
-prefs_draft::Snapshot WebViewPrefsDeveloperInstance::ReadSnapshotFromConfig() const {
-    prefs_draft::Snapshot s = prefs_draft::Defaults(fields());
-    // 开发者工具读存储值而不是 security_config::IsDevToolsEnabled()：后者在 Debug 构建恒为真。
-    s.SetBool(developer::DevTools, GetDevToolsEnabled());
-    s.SetBool(developer::UseDevServer, security_config::UseDevServer());
-    const char* url = security_config::GetDevServerUrl();
-    s.SetString(developer::DevServerUrl, url ? url : "");
-    s.SetBool(developer::CdpRemote, security_config::IsCdpRemoteEnabled());
-    s.SetInt(developer::CdpPort, GetCdpPort());
-    return s;
-}
-
-prefs_draft::Snapshot WebViewPrefsDeveloperInstance::StartupSnapshot() const {
-    prefs_draft::Snapshot s = prefs_draft::Defaults(fields());
-    s.SetBool(developer::DevTools, startupDevTools_);
-    s.SetBool(developer::CdpRemote, startupCdpRemote_);
-    s.SetInt(developer::CdpPort, startupCdpPort_);
-    return s;
-}
-
-bool WebViewPrefsDeveloperInstance::WriteField(size_t field, const prefs_draft::Snapshot& value) {
-    try {
-        switch (field) {
-        case developer::DevTools: {
-            const bool enabled = value.GetBool(developer::DevTools);
-            security_config::SetDevToolsEnabled(enabled);
-            return GetDevToolsEnabled() == enabled;
-        }
-        case developer::CdpRemote: {
-            const bool enabled = value.GetBool(developer::CdpRemote);
-            security_config::SetCdpRemoteEnabled(enabled);
-            return security_config::IsCdpRemoteEnabled() == enabled;
-        }
-        case developer::CdpPort: {
-            const int port = value.GetInt(developer::CdpPort);
-            SetCdpPort(port);
-            return GetCdpPort() == port;
-        }
-        case developer::UseDevServer: {
-            const bool use = value.GetBool(developer::UseDevServer);
-            security_config::SetUseDevServer(use);
-            return security_config::UseDevServer() == use;
-        }
-        case developer::DevServerUrl: {
-            const std::string& url = value.GetString(developer::DevServerUrl);
-            security_config::SetDevServerUrl(url.c_str());
-            const char* stored = security_config::GetDevServerUrl();
-            return stored && url == stored;
-        }
-        default:
-            break;
-        }
-    } catch (...) {
-    }
-    return false;
 }
 
 std::wstring WebViewPrefsDeveloperInstance::FieldDisplayName(size_t field) const {
@@ -195,15 +138,6 @@ std::wstring WebViewPrefsDeveloperInstance::ValidationMessage(const prefs_draft:
                   "CDP 端口须是 1024 到 65535 之间的整数，只能用半角数字（默认 9222），本次没有保存。");
     }
     return PreferencesPageBase::ValidationMessage(result);
-}
-
-void WebViewPrefsDeveloperInstance::AfterApply(const std::vector<size_t>& changed) {
-    // 开发服务器开关与 URL 都在加载前端时读取：重载一次跟随全局模板的前端即生效，不需要重启。
-    // 开发者工具与 CDP 两组在启动期 / controller 创建期读取，这里不做任何事，由 needs_restart 提示。
-    const bool devServerChanged =
-        std::find(changed.begin(), changed.end(), static_cast<size_t>(developer::UseDevServer)) != changed.end() ||
-        std::find(changed.begin(), changed.end(), static_cast<size_t>(developer::DevServerUrl)) != changed.end();
-    if (devServerChanged) ReloadFrontendsForDevServerChange();
 }
 
 // ============================================
@@ -308,17 +242,16 @@ void WebViewPrefsDeveloperInstance::SyncControlsFromDraft() {
     CheckDlgButton(hwnd(), IDC_CHK_USE_DEV_SERVER,
         draft().GetBool(developer::UseDevServer) ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(hwnd(), IDC_CHK_CDP_REMOTE, draft().GetBool(developer::CdpRemote) ? BST_CHECKED : BST_UNCHECKED);
-    // 文字相同就不重设，免得把光标顶回行首。
+    // 按输入时的解析规则比较，保留等值文本中的空白和端口前导零
     if (HWND edit = GetDlgItem(hwnd(), IDC_EDIT_DEV_SERVER_URL)) {
-        const std::wstring wanted = Wide(draft().GetString(developer::DevServerUrl));
-        if (ControlText(edit) != wanted) SetWindowTextW(edit, wanted.c_str());
+        const auto& url = draft().GetString(developer::DevServerUrl);
+        if (prefs_devserver::Trim(Utf8(ControlText(edit))) != url) UpdateEditText(edit, Wide(url));
     }
     if (HWND edit = GetDlgItem(hwnd(), IDC_EDIT_CDP_PORT)) {
         // 解析失败的草稿值（kInvalidPort）不回写，保留用户正在输入的文字。
         const int port = draft().GetInt(developer::CdpPort);
-        if (prefs_cdp::IsValidPort(port)) {
-            const std::wstring wanted = std::to_wstring(port);
-            if (ControlText(edit) != wanted) SetWindowTextW(edit, wanted.c_str());
+        if (prefs_cdp::IsValidPort(port) && prefs_cdp::ParsePort(Utf8(ControlText(edit))) != port) {
+            UpdateEditText(edit, std::to_wstring(port));
         }
     }
     syncingControls_ = false;

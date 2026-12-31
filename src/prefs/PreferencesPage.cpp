@@ -152,10 +152,13 @@ std::wstring GetWebResourcesBaseDir() {
     return basePath;
 }
 
+std::string GetStoredTemplateName() {
+    return cfg_active_template.get().c_str();
+}
+
 std::wstring GetActiveTemplateName() {
-    const pfc::string8 name = cfg_active_template.get();
-    std::string nameStr = name.is_empty() ? "default" : name.c_str();
-    return pfc::stringcvt::string_wide_from_utf8(nameStr.c_str()).get_ptr();
+    const std::string name = GetStoredTemplateName();
+    return pfc::stringcvt::string_wide_from_utf8(name.empty() ? "default" : name.c_str()).get_ptr();
 }
 
 void SetActiveTemplateName(const std::string& name) {
@@ -526,17 +529,12 @@ preferences_page_instance::ptr WebViewPreferencesPage::instantiate(
 WebViewPreferencesInstance::WebViewPreferencesInstance(
     HWND parent, 
     preferences_page_callback::ptr callback)
-    : PreferencesPageBase(std::move(callback), overview::Table(&TemplateIsUsable)) {
-    
-    // 语言覆盖只由本页写入，所以首个实例读到的值就是本进程启动值。
-    static const int s_startupLanguage = static_cast<int>(i18n::GetLanguageOverride());
-    startupLanguage_ = s_startupLanguage;
-    
+    : PreferencesPageBase(std::move(callback), prefs_store::Section::Overview) {
     CreatePageWindow(parent);
 }
 
 // ============================================
-// 字段读写
+// 字段名称与校验提示
 // ============================================
 
 std::wstring WebViewPreferencesInstance::FieldDisplayName(size_t field) const {
@@ -566,66 +564,10 @@ std::wstring WebViewPreferencesInstance::ValidationMessage(const prefs_draft::Va
     return PreferencesPageBase::ValidationMessage(result);
 }
 
-prefs_draft::Snapshot WebViewPreferencesInstance::ReadSnapshotFromConfig() const {
-    prefs_draft::Snapshot s = prefs_draft::Defaults(fields());
-    const pfc::string8 templateStr = cfg_active_template.get();
-    s.SetString(overview::Template, templateStr.is_empty() ? "default" : templateStr.c_str());
-    // 未知存储值在 UI 中按默认值显示；只有 Apply 时才会把值写回。
-    s.SetInt(overview::Backdrop, prefs_draft::SanitizeEnum(static_cast<int>(cfg_backdrop_effect.get()),
-        overview::kBackdropCount, static_cast<int>(BackdropEffect::Mica)));
-    s.SetInt(overview::Language, prefs_draft::SanitizeEnum(static_cast<int>(i18n::GetLanguageOverride()),
-        overview::kLanguageCount, static_cast<int>(i18n::LanguageOverride::Auto)));
-    return s;
-}
-
-prefs_draft::Snapshot WebViewPreferencesInstance::StartupSnapshot() const {
-    // 只有语言影响重启：宿主缓存的菜单 / 面板描述不会因 Apply 更新。其余字段取什么值都不参与判定。
-    prefs_draft::Snapshot s = prefs_draft::Defaults(fields());
-    s.SetInt(overview::Language, startupLanguage_);
-    return s;
-}
-
 bool TemplateIsUsable(const std::string& name) {
     if (!prefs_draft::IsValidTemplateName(name) || !TemplateExists(name)) return false;
     return template_install::HasIndexHtml(fs::path(GetWebResourcesBaseDir()) /
                                           pfc::stringcvt::string_wide_from_utf8(name.c_str()).get_ptr());
-}
-
-bool WebViewPreferencesInstance::WriteField(size_t field, const prefs_draft::Snapshot& value) {
-    try {
-        switch (field) {
-        case overview::Template: {
-            // SetActiveTemplateName 对非法名字静默不写，所以要读回比对而不是信任调用成功。
-            const std::string& name = value.GetString(overview::Template);
-            SetActiveTemplateName(name);
-            return name == cfg_active_template.get().c_str();
-        }
-        case overview::Backdrop: {
-            const int backdrop = value.GetInt(overview::Backdrop);
-            SetBackdropEffect(static_cast<BackdropEffect>(backdrop));
-            return cfg_backdrop_effect.get() == backdrop;
-        }
-        case overview::Language: {
-            // 内部会清语言缓存；本页已创建的控件文案保持原语言，新建的组件对话框用新语言。
-            const int language = value.GetInt(overview::Language);
-            i18n::SetLanguageOverride(static_cast<i18n::LanguageOverride>(language));
-            return static_cast<int>(i18n::GetLanguageOverride()) == language;
-        }
-        default:
-            break;
-        }
-    } catch (...) {
-    }
-    return false;
-}
-
-void WebViewPreferencesInstance::AfterApply(const std::vector<size_t>& changed) {
-    // 导航是异步的，走既有加载与回退路径。
-    const auto has = [&changed](size_t field) {
-        return std::find(changed.begin(), changed.end(), field) != changed.end();
-    };
-    if (has(overview::Template)) ReloadFrontendsForTemplateChange();
-    if (has(overview::Backdrop)) RefreshChromeForBackdropChange();
 }
 
 namespace {
@@ -698,7 +640,7 @@ bool SwitchActiveTemplate(const std::string& name) {
     return true;
 }
 
-void WebViewPreferencesInstance::RefreshChromeForBackdropChange() {
+void RefreshChromeForBackdropChange() {
     // 只刷新已存在的 MainWindow 与 Popup：重新解析继承，不写显式策略；
     // miniPlayer / desktopLyrics 等自带策略的窗口在解析里保持优先。DUI/CUI 面板没有 DWM 外壳。
     std::vector<WindowShellBase*> shells;
@@ -769,6 +711,7 @@ void WebViewPreferencesInstance::SyncControlsFromDraft() {
     }
     
     RefreshTemplateFolderText();
+    RefreshDevServerStatus();
 }
 
 // 控件获得焦点时的滚入可见区由基类处理；这里只接命令与选择变化。
@@ -984,7 +927,6 @@ void WebViewPreferencesInstance::CreateControls(HWND hwnd) {
     createStatic(IDC_STATIC_DEV_SERVER, TR("Development server", "开发服务器"), 0);
     // 状态只读：开关与 URL 在 Developer 子页编辑，这里不进草稿。无边框、无 Tab 停靠，鼠标可选中复制。
     createReadOnlyEdit(IDC_STATIC_DEV_SERVER_STATUS, 0, 0);
-    RefreshDevServerStatus();
     createButton(IDC_BTN_ADVANCED, TR("Advanced preferences...", "高级首选项..."), BS_PUSHBUTTON);
     createButton(IDC_BTN_SHOW_API_LIST, TR("API and services...", "API 与服务..."), BS_PUSHBUTTON);
     createStatic(IDC_STATIC_TOOLS_NOTE,
@@ -1151,8 +1093,9 @@ void WebViewPreferencesInstance::RefreshDevServerStatus() {
     if (!hStatus) return;
     std::wstring text;
     // 开关与 URL 在每次加载前端时读取，改动在下一次加载页面时生效，不需要重启。
-    if (UseDevServer()) {
-        const std::string url = GetDevServerUrl();
+    const auto server = prefs_store::Read(prefs_store::Section::Developer);
+    if (server.GetBool(prefs_fields::developer::UseDevServer)) {
+        const auto& url = server.GetString(prefs_fields::developer::DevServerUrl);
         if (!url.empty()) {
             text = pfc::stringcvt::string_wide_from_utf8(url.c_str()).get_ptr();
             text += TR(" - enabled, applies on next page load", " - 已启用，下次加载页面时生效");

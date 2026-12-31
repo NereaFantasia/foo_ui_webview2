@@ -11,7 +11,6 @@
 // ============================================
 
 #include <string>
-#include <vector>
 
 #include "prefs/PreferencesPageBase.h"
 
@@ -33,19 +32,11 @@ public:
 
 protected:
     // PreferencesPageBase
-    prefs_draft::Snapshot ReadSnapshotFromConfig() const override;
-    prefs_draft::Snapshot StartupSnapshot() const override;
-    bool WriteField(size_t field, const prefs_draft::Snapshot& value) override;
     void CreateControls(HWND hwnd) override;
     void LayoutContent(prefs_layout::PageLayoutBuilder& builder) override;
     void SyncControlsFromDraft() override;
     std::wstring FieldDisplayName(size_t field) const override;
-    void AfterApply(const std::vector<size_t>& changed) override;
     INT_PTR OnMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) override;
-
-private:
-    // 本进程启动时的预热开关取值：只有本页写它，首个实例读到的值就是启动值。
-    bool startupPreheat_ = true;
 };
 
 } // namespace webview_prefs

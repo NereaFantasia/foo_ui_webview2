@@ -208,6 +208,7 @@
     <ClCompile Include="src\prefs\ThemeInstallPrompt.cpp" />
     <ClCompile Include="src\prefs\ApiInventoryWindow.cpp" />
     <ClCompile Include="src\prefs\PreferencesPageBase.cpp" />
+    <ClCompile Include="src\prefs\PreferencesStore.cpp" />
     <ClCompile Include="src\prefs\PreferencesDeveloperPage.cpp" />
     <ClCompile Include="src\prefs\PreferencesWindowPage.cpp" />
     <ClCompile Include="src\prefs\PreferencesPerformancePage.cpp" />
@@ -420,6 +421,7 @@
     <ClInclude Include="src\prefs\PreferencesPage.h" />
     <ClInclude Include="src\prefs\PreferencesPageInternal.h" />
     <ClInclude Include="src\prefs\PreferencesPageBase.h" />
+    <ClInclude Include="src\prefs\PreferencesStore.h" />
     <ClInclude Include="src\prefs\PreferencesLayout.h" />
     <ClInclude Include="src\prefs\PreferencesLayoutBuilder.h" />
     <ClInclude Include="src\prefs\PreferencesDraft.h" />

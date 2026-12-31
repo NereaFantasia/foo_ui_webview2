@@ -7,11 +7,8 @@
 #include "prefs/PreferencesFields.h"
 #include "prefs/PreferencesPage.h"
 #include "prefs/PreferencesZoom.h"
-#include "settings/SecurityConfig.h"
 #include "utils/I18n.h"
-#include <algorithm>
 #include <string>
-#include <vector>
 
 namespace webview_prefs {
 
@@ -87,50 +84,8 @@ preferences_page_instance::ptr WebViewPrefsPerformancePage::instantiate(
 // ============================================
 
 WebViewPrefsPerformanceInstance::WebViewPrefsPerformanceInstance(HWND parent, preferences_page_callback::ptr callback)
-    : PreferencesPageBase(std::move(callback), performance::Table()) {
-    static const bool s_startupPreheat = GetPreheatEnabled();
-    startupPreheat_ = s_startupPreheat;
+    : PreferencesPageBase(std::move(callback), prefs_store::Section::Performance) {
     CreatePageWindow(parent);
-}
-
-prefs_draft::Snapshot WebViewPrefsPerformanceInstance::ReadSnapshotFromConfig() const {
-    prefs_draft::Snapshot s = prefs_draft::Defaults(fields());
-    s.SetBool(performance::Preheat, GetPreheatEnabled());
-    s.SetBool(performance::DeepSuspend, security_config::IsDeepSuspendEnabled());
-    s.SetInt(performance::ZoomPercent, GetDefaultZoomPercent());
-    return s;
-}
-
-prefs_draft::Snapshot WebViewPrefsPerformanceInstance::StartupSnapshot() const {
-    prefs_draft::Snapshot s = prefs_draft::Defaults(fields());
-    s.SetBool(performance::Preheat, startupPreheat_);
-    return s;
-}
-
-bool WebViewPrefsPerformanceInstance::WriteField(size_t field, const prefs_draft::Snapshot& value) {
-    try {
-        switch (field) {
-        case performance::Preheat: {
-            const bool v = value.GetBool(field);
-            SetPreheatEnabled(v);
-            return GetPreheatEnabled() == v;
-        }
-        case performance::DeepSuspend: {
-            const bool v = value.GetBool(field);
-            security_config::SetDeepSuspendEnabled(v);
-            return security_config::IsDeepSuspendEnabled() == v;
-        }
-        case performance::ZoomPercent: {
-            const int percent = value.GetInt(field);
-            SetDefaultZoomPercent(percent);
-            return GetDefaultZoomPercent() == percent;
-        }
-        default:
-            break;
-        }
-    } catch (...) {
-    }
-    return false;
 }
 
 std::wstring WebViewPrefsPerformanceInstance::FieldDisplayName(size_t field) const {
@@ -141,13 +96,6 @@ std::wstring WebViewPrefsPerformanceInstance::FieldDisplayName(size_t field) con
     default: break;
     }
     return {};
-}
-
-void WebViewPrefsPerformanceInstance::AfterApply(const std::vector<size_t>& changed) {
-    // 已存在的 WebView 不会自己重读偏好：缩放刚写入就推给它们（主题覆盖过的除外）。
-    if (std::find(changed.begin(), changed.end(), static_cast<size_t>(performance::ZoomPercent)) != changed.end()) {
-        ApplyDefaultZoomToFollowingHosts();
-    }
 }
 
 // ============================================
