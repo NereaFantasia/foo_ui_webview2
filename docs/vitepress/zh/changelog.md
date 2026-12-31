@@ -20,7 +20,12 @@
 - **菜单标签右侧可显示快捷键。** 在[自绘菜单](./sdk/menu.md#菜单项-menupopupitem)或自绘托盘菜单的条目上设置 `shortcut` 即可显示已有的快捷键，按键行为保持不变。
 - **高分屏上的托盘封面更清晰。** 自绘托盘菜单可以通过 [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) 设置自动填充的封面最长边，取值为 1–256 物理像素，初值 64。
 
+#### 媒体库
+- **每个排序键可单独指定升降序。** [`library.query`](./api/library.md#library-query) 和 [`library.createList`](./api/library.md#library-createlist) 的 `sortKeys` 最多接受 4 个键。例如，可在每张专辑内按评分降序排列，保留专辑次序和同分曲目的原有次序。
+- **主题可以把整个目录加入播放列表。** 将 `{ rootId, pathId, recursiveFiles: true }` 传给 [`fb.library.createList()`](./sdk/library.md#createlist-query-sort)，再把返回的 `listId` 传给 `fb.library.addListToPlaylist()`，即可加入目录及其所有子目录中的曲目，无需先把曲目读回页面。
+
 #### 元数据
+- **主题可以按列表分页读取播放统计。** 将 `library.createList` 返回的列表标识传给 [`titleformat.evalBatch` 或 `titleformat.evalFieldsBatch`](./sdk/titleformat.md#按列表分页求值)，每次最多求值 5000 首曲目，无需把路径逐一传回宿主。
 - **流媒体曲目可以有封面**：[`metadata.setBrowseInfo`](./api/metadata.md#metadata-setbrowseinfo) 的每首曲目可以带 `artworkUrl`。曲目没有其他图片时，foobar2000 从这个地址下载正面封面，用于它自己的视图、Windows 媒体控件、`artwork.*` 方法与 `fb2k://artwork/` URL。
 
 ### 变更
@@ -32,6 +37,12 @@
 - **曲目行包含 `metadata.setBrowseInfo` 设置的字段**：播放、播放列表、队列与选择的方法和事件返回的曲目行，以及 `metadb:changed` 里的标题，在文件标签缺少某个字段时使用它们，与 foobar2000 自己的视图一致。此前没有标签的流在这些行里标题为空。foobar2000 从网络播放列表文件读到的标题同样包含在内。`library.*` 方法与 `metadata.read` 仍然只返回文件自身的标签。
 
 ### 修复
+
+#### 媒体库
+- [`library.query`](./api/library.md#library-query) 指定 `limit: 0` 时，即使启用排序且恰好匹配一首曲目，`tracks` 也会返回空数组，`total` 仍为 1。
+
+#### 首选项
+- 用 [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) 选中高级首选项里的单选项时，同组原来的选项仍保持选中。现在将一项设为 `true` 会取消选中同组其他项。用 [`config.resetAdvancedConfig`](./api/config.md#config-resetadvancedconfig) 重置任一单选项，整组都恢复默认值。
 
 #### 音频
 - 使用某些第三方重采样器时，给 [`audio.decodePcm`](./api/audio.md#audio-decodepcm) 指定 `sampleRate` 后，解码某些片段或整首曲目可能会报 `NOT_SUPPORTED`。现在无需调整区间起止位置来避开这个错误。

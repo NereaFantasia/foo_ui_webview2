@@ -26,6 +26,7 @@
 #include <atomic>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <random>
@@ -412,12 +413,11 @@ api::Result<lb::GetCacheStatsResult> LibraryGetCacheStats(const lb::GetCacheStat
 // ============================================================================
 //
 // 线程模型：
-//   主线程段：参数解析 → 前置校验（含 fields 白名单）→ create_ex →
+//   主线程段：参数解析 → 前置校验（含 fields 白名单）→ create_ex → 编译排序键 →
 //             get_all_items + test_multi → 收集命中 handle（query 收全量或前
 //             limit 条，search 只收 [offset, offset+limit) 这一页）→ 每曲标量
-//             捕获（按 fields 掩码逐项门控）→ 编译 titleformat 脚本 → 把请求派给
-//             CPU worker
-//   worker 段：（query 请求排序时）算排序序并截 limit → queryMultiParallel_ 批量
+//             捕获（按 fields 掩码逐项门控）→ 把请求派给 CPU worker
+//   worker 段：（query 请求排序时）排序并按 limit 截断 → queryMultiParallel_ 批量
 //             取 rec → rating（仅当被请求）→ 直写 UTF-8（省略 fields 出声明的
 //             LibraryTrack 全部键，传 fields 出投影键集）→ SendRaw
 //
@@ -439,7 +439,7 @@ api::Result<lb::GetCacheStatsResult> LibraryGetCacheStats(const lb::GetCacheStat
 //   · fileSize 走 get_filestats()（"最近一次"文件状态，是可变态），照 library.getAll
 //     async 路径的快照先例在主线程取；subsong 同批取，省一次遍历。
 //   · rating、元数据、排序键全在 worker：rating 用 metadb_v2::formatTitle_v2
-//     （免数据库访问），排序用 SDK 自己的 sort_by_format_get_order。
+//     （免数据库访问），排序用 SDK 的 sort_by_format_get_order_v3
 //
 // 每请求恰好一次响应：主线程段的错误路径直接经 responder 回**正常**的失败信封
 // （不能落成框架错误信封）；worker 段顶层 try/catch 同样回失败信封 ——
@@ -521,6 +521,58 @@ json MakeQuerySyntaxErrorBody(QueryWireApi api, const char* message) {
 // fields 校验失败的回包（MakeTrackFieldsErrorBody）在 TrackWireSnapshot.h：playlist.getTracks
 // 要用同一份失败，匿名 namespace 的内部链接够不着它。
 
+using metadb_handle_list_helper::sorter_t;
+
+// 主线程编译排序键，worker 求值。只有单独传入的 sort 允许忽略编译失败
+std::vector<sorter_t> CompileLibrarySort(
+    const std::string& sort, const std::optional<std::vector<lb::LibrarySortKey>>& sortKeys,
+    std::optional<api::Failure>& failure) {
+  constexpr size_t kMaxSortKeys = 4;
+  std::vector<sorter_t> sorters;
+  if (!sortKeys) {
+    sorter_t key;
+    if (!sort.empty() && titleformat_compiler::get()->compile(key.obj, sort.c_str())) {
+      sorters.push_back(std::move(key));
+    }
+    return sorters;
+  }
+  if (!sort.empty()) {
+    failure = api::Fail("Cannot combine sortKeys with a non-empty sort", ApiErrorCode::INVALID_PARAMS,
+                        {{"details", {{"param", "sortKeys"}}}});
+    return {};
+  }
+  if (sortKeys->size() > kMaxSortKeys) {
+    failure = api::Fail("Too many sort keys", ApiErrorCode::INVALID_PARAMS,
+                        {{"details", {{"param", "sortKeys"}, {"limit", kMaxSortKeys}}}});
+    return {};
+  }
+
+  auto compiler = titleformat_compiler::get();
+  sorters.reserve(sortKeys->size());
+  for (const auto& key : *sortKeys) {
+    sorter_t sorter;
+    if (key.pattern.find('\0') != std::string::npos ||
+        !compiler->compile(sorter.obj, key.pattern.c_str())) {
+      failure = api::Fail("Invalid sort key pattern", ApiErrorCode::INVALID_PARAMS,
+                          {{"details", {{"param", "sortKeys"}, {"index", sorters.size()}}}});
+      return {};
+    }
+    sorter.direction = key.descending ? -1 : 1;
+    sorters.push_back(std::move(sorter));
+  }
+  return sorters;
+}
+
+// SDK 用输入置换中的下标决定所有键都相等时的次序
+std::vector<size_t> BuildLibraryOrder(metadb_handle_list_cref tracks,
+                                      const std::vector<sorter_t>& sorters) {
+  std::vector<size_t> order(tracks.get_count());
+  std::iota(order.begin(), order.end(), size_t{0});
+  metadb_handle_list_helper::sort_by_format_get_order_v3(
+      tracks, order.data(), sorters.data(), sorters.size(), fb2k::noAbort);
+  return order;
+}
+
 // 一次请求在 worker 段要用的全部输入。用 shared_ptr 传递：rating 兜底会在
 // worker → 主线程 → worker 之间多跳一次，各段必须共享同一份状态。
 struct QueryWireRequest {
@@ -532,7 +584,7 @@ struct QueryWireRequest {
   std::vector<metadb_info_container::ptr> infos;  // 逐曲最终生效的 info 容器
   std::vector<int> ratings;
   titleformat_object::ptr ratingScript;     // 主线程编译；空 = 未请求 rating
-  titleformat_object::ptr sortScript;       // 主线程编译；空 = 不排序
+  std::vector<sorter_t> sorters;            // 按优先级排列，空时保留来源次序
   uint32_t fieldMask = TrackField::kAll;    // 请求的字段集；省略 fields 时为全集
   bool projected = false;                   // true = 显式传了 fields，走投影写法
   size_t limit = 0;                         // 信封回显值，同时是截断上界
@@ -757,18 +809,10 @@ void RunQueryWireWorker(const std::shared_ptr<QueryWireRequest>& req,
   try {
     req->workerStart = std::chrono::steady_clock::now();
 
-    // 1. 排序（仅 query 且脚本编译成功）。用 SDK 自己的 sort_by_format_get_order
-    //    而不是自算排序键 + std::stable_sort：SDK 的排序键要过 tfhook_sort 与
-    //    fb2k::makeSortString、比较走 fb2k::sortStringCompare 且以原下标兜平局
-    //    （见 SDK 的 sort_by_format_get_order_v3 实现），自算键无法复现同一顺序，而顺序是
-    //    可观测契约。取 get_order 而非就地 reorder，是为了把同一置换套到捕获的
-    //    标量上；该函数内部即 queryMultiParallelEx_ + formatTitle_v2，与本管线
-    //    其余调用同属已验证可在 worker 跑的那一组。
-    if (req->sortScript.is_valid() && req->tracks.get_count() > 1) {
+    // 1. query 排序后截断。曲目与主线程捕获的标量必须应用同一置换
+    if (!req->sorters.empty() && req->tracks.get_count() > 1) {
       const size_t count = req->tracks.get_count();
-      pfc::array_t<t_size> order;
-      order.set_size(count);
-      req->tracks.sort_by_format_get_order(order.get_ptr(), req->sortScript, nullptr);
+      const auto order = BuildLibraryOrder(req->tracks, req->sorters);
 
       const size_t keep = std::min(req->limit, count);
       metadb_handle_list ordered;
@@ -2012,13 +2056,11 @@ metadb_handle_list CollectMatches(library_manager& lib, search_filter_v2& filter
   return results;
 }
 
-// library.query 的延迟响应版：主线程只做过滤与标量捕获，排序、元数据读取与序列化
-// 下 CPU worker。排序发生在截 limit 之前，total 是截断前的全命中数。成功回包由直写器
-// 写出（形状见 src/api/schema/library.ts 的 QueryResult），失败回包走声明的失败信封。
+// 主线程编译排序键、过滤并捕获标量，worker 排序、读取元数据并序列化
+// total 始终是截断前的命中数
 void LibraryQueryDeferred(const lb::QueryParams& p, const DeferredResponder& responder) {
   const std::string &query = p.query;
   const size_t limit = ToSize(p.limit);
-  const std::string &sortBy = p.sort;
 
   // fields 校验排在一切之前：名字错的请求不该先跑一遍全库扫描再被拒 —— fail-closed
   const TrackFieldSelection fields = ParseTrackFieldSelection(p.fields);
@@ -2041,9 +2083,15 @@ void LibraryQueryDeferred(const lb::QueryParams& p, const DeferredResponder& res
   }
 
   try {
-    metadb_handle_list results = CollectMatches(*lib, *filter);
-
     auto req = std::make_shared<QueryWireRequest>();
+    std::optional<api::Failure> failure;
+    req->sorters = CompileLibrarySort(p.sort, p.sortKeys, failure);
+    if (failure) {
+      responder.SendJson(api::results::FailureToJson(*failure));
+      return;
+    }
+
+    metadb_handle_list results = CollectMatches(*lib, *filter);
     req->api = QueryWireApi::Query;
     req->method = "library.query";
     req->limit = limit;
@@ -2052,27 +2100,10 @@ void LibraryQueryDeferred(const lb::QueryParams& p, const DeferredResponder& res
     req->fieldMask = fields.mask;
     req->projected = fields.projected;
 
-    // 脚本一律在主线程编译（titleformat 编译的主线程口径见 SDK
-    // titleformat_object_cache 里的断言），worker 只负责求值。compile 失败 = 忽略
-    // 排序继续，与同步版一致。sort 与 fields 互不相干：排序键是调用方给的
-    // titleformat 串，不受投影字段集影响（排序仍在截 limit 之前）。
-    if (!sortBy.empty()) {
-      static_api_ptr_t<titleformat_compiler> compiler;
-      titleformat_object::ptr script;
-      if (compiler->compile(script, sortBy.c_str())) {
-        req->sortScript = script;
-      }
-    }
-    // rating 未被请求就连脚本都不编译
-    if (req->fieldMask & TrackField::kRating) {
-      static_api_ptr_t<titleformat_compiler>()->compile_safe(req->ratingScript, "%rating%");
-    }
-
-    // 不排序时只有前 limit 条会被序列化，标量就只捕获这一段（省下为丢弃的命中付
-    // 主线程开销）；要排序时留哪几条得等 worker 排完，只能整批捕获。
-    const size_t captureCount = req->sortScript.is_valid()
-                                    ? results.get_count()
-                                    : std::min(limit, results.get_count());
+    // 只有排序且需要返回曲目时，才须捕获全部命中项
+    const size_t captureCount = req->sorters.empty() || limit == 0
+                                    ? std::min(limit, req->total)
+                                    : req->total;
     if (captureCount == results.get_count()) {
       req->tracks = std::move(results);
     } else {
@@ -2081,12 +2112,12 @@ void LibraryQueryDeferred(const lb::QueryParams& p, const DeferredResponder& res
       }
     }
 
-    // 零行（零命中 / limit=0）就地回包，不为零行付线程跳变的税。判据要等 tracks
-    // 填完才成立，故排在脚本编译之后 —— 零行时那次 %rating% 编译是微秒级冗余，
-    // 不值得为它把语句顺序重排（sortScript 又是 captureCount 的输入，动不了）。
-    // 信封与 tracks 段（"[]"）都与字段集无关，投影不改这一支。
     if (SendEmptyQueryWireResultIfNoRows(req, responder)) {
       return;
+    }
+
+    if (req->fieldMask & TrackField::kRating) {
+      static_api_ptr_t<titleformat_compiler>()->compile_safe(req->ratingScript, "%rating%");
     }
 
     req->caps.reserve(req->tracks.get_count());
@@ -2105,8 +2136,8 @@ void LibraryQueryDeferred(const lb::QueryParams& p, const DeferredResponder& res
 
 // ========== Host-held lists ==========
 //
-// library.createList 把查询命中存在宿主，页面之后只传 listId 与序号，路径不再往返，
-// 也不再逐条过路径安全校验与规范化。列表按文档归属，生命周期见 LibraryLists.h。
+// library.createList 把查询或目录中的曲目存在宿主，页面之后只传 listId 与序号，
+// 无需逐条传回并校验路径。列表按文档归属，生命周期见 LibraryLists.h
 
 media::DocumentOwner OwnerOf(const WebViewHost::DocumentStamp& stamp) {
   return {stamp.hostSerial, stamp.navigationGeneration, stamp.hostGeneration};
@@ -2149,6 +2180,12 @@ void CompleteCreateList(HWND hwnd, const WebViewHost::DocumentStamp& stamp,
 
 void LibraryCreateListDeferred(const lb::CreateListParams& p, const CallerContext& caller,
                                const DeferredResponder& responder) {
+  if (!library_lists::HasOneSource(p)) {
+    api::Send<lb::CreateListResult>(responder, api::Fail(
+        "Provide exactly one of query or directory", ApiErrorCode::INVALID_PARAMS));
+    return;
+  }
+
   const auto stamp = CallerDocument(caller);
   if (!stamp) {
     responder.SendJson(api::results::FailureToJson(api::Fail(
@@ -2163,31 +2200,48 @@ void LibraryCreateListDeferred(const lb::CreateListParams& p, const CallerContex
     return;
   }
 
-  const search_filter_v2::ptr filter = CreateQueryFilter(p.query);
-  if (!filter.is_valid()) {
-    responder.SendJson(MakeQuerySyntaxErrorBody(QueryWireApi::Query, nullptr));
-    return;
-  }
-
   try {
-    auto tracks = std::make_shared<metadb_handle_list>(CollectMatches(*lib, *filter));
+    std::optional<api::Failure> failure;
+    auto sorters = CompileLibrarySort(p.sort, p.sortKeys, failure);
+    if (failure) {
+      responder.SendJson(api::results::FailureToJson(*failure));
+      return;
+    }
 
-    // 与 library.query 相同：脚本在主线程编译，编译失败即不排序。
-    titleformat_object::ptr script;
-    if (!p.sort.empty()) {
-      static_api_ptr_t<titleformat_compiler>()->compile(script, p.sort.c_str());
+    auto tracks = std::make_shared<metadb_handle_list>();
+    if (p.directory) {
+      const auto& dir = *p.directory;
+      const auto status = g_LibraryTreeIndex.GetDirectoryFileHandles(
+          dir.rootId, dir.pathId, dir.recursiveFiles, *tracks);
+      if (status == LibraryTreeIndex::DirectoryStatus::IndexUnavailable) {
+        api::Send<lb::CreateListResult>(responder, api::Fail(
+            "Failed to build library tree index", ApiErrorCode::OPERATION_FAILED));
+        return;
+      }
+      if (status == LibraryTreeIndex::DirectoryStatus::NotFound) {
+        api::Send<lb::CreateListResult>(responder, api::Fail(
+            "Library directory not found", ApiErrorCode::NOT_FOUND));
+        return;
+      }
+    } else {
+      const search_filter_v2::ptr filter = CreateQueryFilter(*p.query);
+      if (!filter.is_valid()) {
+        responder.SendJson(MakeQuerySyntaxErrorBody(QueryWireApi::Query, nullptr));
+        return;
+      }
+      *tracks = CollectMatches(*lib, *filter);
     }
 
     const HWND hwnd = caller.callerHwnd;
-    if (!script.is_valid() || tracks->get_count() < 2) {
+    if (sorters.empty() || tracks->get_count() < 2) {
       CompleteCreateList(hwnd, *stamp, std::move(*tracks), responder);
       return;
     }
 
-    // 排序与 RunQueryWireWorker 用同一个 SDK 函数，在 worker 上运行。
-    fb2k::inCpuWorkerThread([tracks, script, hwnd, document = *stamp, responder]() {
+    fb2k::inCpuWorkerThread([tracks, sorters = std::move(sorters), hwnd, document = *stamp, responder]() {
       try {
-        metadb_handle_list_helper::sort_by_format(*tracks, script, nullptr);
+        const auto order = BuildLibraryOrder(*tracks, sorters);
+        tracks->reorder(order.data());
       } catch (const std::exception& e) {
         responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::Query, e.what()));
         return;
@@ -2395,7 +2449,7 @@ api::Result<lb::BrowseTreeResult> LibraryBrowseTree(const lb::BrowseTreeParams& 
     metadb_handle_list fileHandles;
     std::vector<size_t> globalIndices;
     g_LibraryTreeIndex.GetDirectoryFileHandles(p.rootId, p.pathId, recursiveFiles, fileHandles,
-                                               globalIndices);
+                                               &globalIndices);
     result.files.reserve(fileHandles.get_count());
     for (size_t i = 0; i < fileHandles.get_count(); ++i) {
       if (!fileHandles[i].is_valid()) continue;

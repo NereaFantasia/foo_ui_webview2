@@ -164,13 +164,13 @@ async function readRestartHints(guid: string) {
 
 签名：`fb.config.setAdvancedConfigValue(guid: string, value: JsonValue): Promise<ConfigSetAdvancedConfigValueResponse>`
 
-设置高级配置值。返回 `{success}`。
+设置高级首选项的值。将单选项（`radio`）设为 `true` 时，同一父节点下的其他单选项会自动取消选中。传入 `false` 只取消选中该项，组内可能没有选中项。返回 `{success}`。
 
 ### resetAdvancedConfig(guid)
 
 签名：`fb.config.resetAdvancedConfig(guid: string): Promise<ConfigResetAdvancedConfigResponse>`
 
-重置高级配置项为默认值。返回 `{success}`。
+将高级首选项恢复为默认值。重置任一单选项（`radio`）时，同一父节点下的所有单选项都恢复为各自的默认值，勾选框保持不变。返回 `{success}`。
 
 ```javascript
 const all = await fb.config.getAdvancedConfig();

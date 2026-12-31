@@ -326,7 +326,7 @@ await fb2k.invoke('config.setOutputDevice', { outputId: '{...}', deviceId: '{...
 ### config.setAdvancedConfigValue
 
 <!-- api-schema:begin config.setAdvancedConfigValue -->
-写入单个高级首选项条目的值；传入的值须与条目类型严格匹配：`checkbox` 与 `radio` 需传入布尔值，`integer` 与 `string` 需传入字符串或数字（数值会以十进制文本保存，`integer` 舍去小数部分，`string` 保留六位小数）；分支节点（`branch`）及其他未知类别条目不可写入；本组件的安全条目（允许访问本地网络、允许无效 TLS 证书与允许不安全的 HTTP 连接）只能在首选项中修改，写入时以 `PERMISSION_DENIED` 失败
+写入高级首选项的值。勾选框（`checkbox`）与单选项（`radio`）需传入布尔值。将单选项设为 `true` 时，先取消选中同一父节点下的其他单选项。设为 `false` 时，只取消选中该项。`integer` 与 `string` 需传入字符串或数字（数值会以十进制文本保存，`integer` 舍去小数部分，`string` 保留六位小数）。分支节点（`branch`）及其他未知类别条目不可写入。本组件的安全条目（允许访问本地网络、允许无效 TLS 证书与允许不安全的 HTTP 连接）只能在首选项中修改，写入时以 `PERMISSION_DENIED` 失败
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -341,7 +341,7 @@ await fb2k.invoke('config.setOutputDevice', { outputId: '{...}', deviceId: '{...
 ### config.resetAdvancedConfig
 
 <!-- api-schema:begin config.resetAdvancedConfig -->
-将指定 GUID 的高级首选项条目重置恢复为其默认值
+将指定的高级首选项恢复为默认值。重置单选项（`radio`）时，同一父节点下的所有单选项都恢复为各自的默认值，勾选框保持不变
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

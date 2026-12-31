@@ -36,6 +36,8 @@ export type { ApiMethodMap } from './generated/index.js';
 export type { NativeFb2k } from './native.js';
 // Playback events add a playlist location or the time a play was counted to the track row.
 export type { LocatedTrack, PlayedTrack, Track, TrackPartial } from './generated/schema-types.js';
+export type { LibraryListDirectory, LibrarySortKey } from './generated/schema-types.js';
+export type { TitleformatListPage } from './generated/schema-types.js';
 // Colours of the Default UI or Columns UI host that holds a panel.
 export type { HostColours, HostColourScheme } from './generated/schema-types.js';
 export type {

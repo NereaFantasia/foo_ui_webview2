@@ -223,11 +223,12 @@ json LibraryTreeIndex::GetBrowseTreeJson(const std::string& rootId, const std::s
 // GetDirectoryFileHandles
 // ============================================
 
-void LibraryTreeIndex::GetDirectoryFileHandles(const std::string& rootId, const std::string& pathId,
-                                                bool recursive, metadb_handle_list& outHandles,
-                                                std::vector<size_t>& outGlobalIndices) {
+LibraryTreeIndex::DirectoryStatus LibraryTreeIndex::GetDirectoryFileHandles(
+    const std::string& rootId, const std::string& pathId, bool recursive,
+    metadb_handle_list& outHandles, std::vector<size_t>* outGlobalIndices) {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (!m_valid) return;
+    EnsureBuilt();
+    if (!m_valid) return DirectoryStatus::IndexUnavailable;
 
     // Find root (case-insensitive)
     std::string resolvedRootId;
@@ -237,19 +238,24 @@ void LibraryTreeIndex::GetDirectoryFileHandles(const std::string& rootId, const 
             break;
         }
     }
-    if (resolvedRootId.empty()) return;
+    if (resolvedRootId.empty()) return DirectoryStatus::NotFound;
+
+    const auto target = m_directoryNodes.find(resolvedRootId + "::" + pathId);
+    if (target == m_directoryNodes.end()) return DirectoryStatus::NotFound;
+    const auto count = recursive ? target->second.trackCount : target->second.directTrackCount;
+    outHandles.prealloc(count);
+    if (outGlobalIndices) outGlobalIndices->reserve(count);
 
     if (!recursive) {
         // Non-recursive: direct files only
-        std::string dirKey = resolvedRootId + "::" + pathId;
-        auto it = m_directFiles.find(dirKey);
-        if (it == m_directFiles.end()) return;
+        auto it = m_directFiles.find(target->first);
+        if (it == m_directFiles.end()) return DirectoryStatus::Ok;
         for (const auto& entry : it->second) {
             if (entry.globalIndex >= m_allItems.get_count()) continue;
             outHandles.add_item(m_allItems[entry.globalIndex]);
-            outGlobalIndices.push_back(entry.globalIndex);
+            if (outGlobalIndices) outGlobalIndices->push_back(entry.globalIndex);
         }
-        return;
+        return DirectoryStatus::Ok;
     }
 
     // Recursive: collect files from current directory and all descendants
@@ -268,7 +274,7 @@ void LibraryTreeIndex::GetDirectoryFileHandles(const std::string& rootId, const 
             for (const auto& entry : fileIt->second) {
                 if (entry.globalIndex >= m_allItems.get_count()) continue;
                 outHandles.add_item(m_allItems[entry.globalIndex]);
-                outGlobalIndices.push_back(entry.globalIndex);
+                if (outGlobalIndices) outGlobalIndices->push_back(entry.globalIndex);
             }
         }
 
@@ -279,4 +285,5 @@ void LibraryTreeIndex::GetDirectoryFileHandles(const std::string& rootId, const 
             pending.push_back(childPathId);
         }
     }
+    return DirectoryStatus::Ok;
 }

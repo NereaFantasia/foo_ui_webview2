@@ -91,8 +91,10 @@ export interface Api {
    * read when a file is opened do not replace them. `library.*` methods and `metadata.read` report
    * the files' own tags only. Setting a track again replaces all of its fields and its
    * `artworkUrl`. The information belongs to the exact path, so a URL that changes has to be set
-   * again. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
-   * @zh 为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开，重启后仍然保留。标签缺少某个字段时，标题格式化、foobar2000 的视图、其他组件以及 `queue.get` 等宿主方法返回的曲目行都使用它；打开文件时读到的标签不会替换它。`library.*` 方法与 `metadata.read` 只返回文件自身的标签。再次设置同一曲目时，替换它的全部字段与 `artworkUrl`。信息按完整路径保存，URL 变化后需要重新设置。每次调用都会刷新显示这些曲目的视图，所以全部曲目放在一次调用里传入。
+   * again. Each call refreshes the foobar2000 views that show the tracks, so pass all tracks
+   * in one call. To show a stream's title and artist in Windows media controls, call this method
+   * before playback starts. The controls do not reflect later changes to these fields.
+   * @zh 为曲目设置不来自文件本身的字段，例如网络服务列出的流的标题与艺人。foobar2000 把它们作为浏览信息保存，与文件自身的标签分开，重启后仍然保留。标签缺少某个字段时，标题格式化、foobar2000 的视图、其他组件以及 `queue.get` 等宿主方法返回的曲目行都使用它；打开文件时读到的标签不会替换它。`library.*` 方法与 `metadata.read` 只返回文件自身的标签。再次设置同一曲目时，替换它的全部字段与 `artworkUrl`。信息按完整路径保存，URL 变化后需要重新设置。每次调用都会刷新 foobar2000 中显示这些曲目的视图，请一次传入全部曲目。若要在 Windows 系统媒体控件中显示在线曲目的标题与艺人，请在播放前调用此方法。播放期间再调用，控件不会更新这两个字段
    * @effect write
    * @idempotent
    */

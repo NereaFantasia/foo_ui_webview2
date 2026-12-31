@@ -170,13 +170,13 @@ async function readRestartHints(guid: string) {
 
 Signature: `fb.config.setAdvancedConfigValue(guid: string, value: JsonValue): Promise<ConfigSetAdvancedConfigValueResponse>`
 
-Sets an advanced configuration value.
+Sets an Advanced preference. For a radio entry (`radio`), pass `true` to select it and clear the other radio entries with the same parent. Passing `false` clears only that entry and can leave the group with no selection.
 
 ### resetAdvancedConfig(guid)
 
 Signature: `fb.config.resetAdvancedConfig(guid: string): Promise<ConfigResetAdvancedConfigResponse>`
 
-Resets an advanced configuration entry to its default.
+Resets an Advanced preference to its default. Resetting any `radio` entry restores all radio entries with the same parent to their respective defaults, leaving checkboxes unchanged.
 
 ```javascript
 const all = await fb.config.getAdvancedConfig();

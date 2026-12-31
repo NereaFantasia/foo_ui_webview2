@@ -1,12 +1,16 @@
 ﻿#include "pch.h"
 #include "api/TitleformatApi.h"
 #include "api/BridgeCore.h"
+#include "api/LibraryApi.h"
 #include "api/TypedApi.h"
 #include "api/ErrorEnvelope.h"
 #include "api/generated/TitleformatSchema.h"
 #include "utils/SubsongUtils.h"
 #include <algorithm>
 #include <map>
+#include <type_traits>
+
+namespace tf = api::titleformat;
 
 // ============================================
 // Helper Functions
@@ -89,6 +93,15 @@ static std::vector<std::string> SplitString(const std::string& str, const std::s
     return result;
 }
 
+static void SetBatchFields(tf::EvalFieldsBatchRow& row, const std::vector<std::string>& fieldNames,
+                           const pfc::string8& formatted) {
+    // 与 evalFields 相同，同名的具名字段优先于调用方字段
+    const auto parts = SplitString(formatted.c_str(), kFieldSeparator);
+    for (size_t i = 0; i < fieldNames.size(); ++i) {
+        row.additional[fieldNames[i]] = (i < parts.size()) ? parts[i] : "";
+    }
+}
+
 // ============================================
 // API Implementations
 // ============================================
@@ -150,7 +163,7 @@ api::Result<api::titleformat::EvalResult> TitleformatEval(const api::titleformat
 // titleformat.evalBatch - Evaluate a single pattern for multiple files
 // Params and result are declared in src/api/schema/titleformat.ts.
 //==========================================================================
-api::Result<api::titleformat::EvalBatchResult> TitleformatEvalBatch(const api::titleformat::EvalBatchParams& p) {
+static api::Result<tf::EvalBatchResult> EvalPaths(const tf::EvalBatchParams& p) {
     const std::string& pattern = p.pattern;
 
     try {
@@ -162,7 +175,7 @@ api::Result<api::titleformat::EvalBatchResult> TitleformatEvalBatch(const api::t
             return api::Fail("Invalid titleformat pattern", ApiErrorCode::INVALID_PARAMS);
         }
 
-        const auto& paths = p.paths;
+        const auto& paths = *p.paths;
         api::titleformat::EvalBatchResult out;
         out.pattern = pattern;
         out.total = static_cast<std::int64_t>(paths.size());
@@ -244,10 +257,9 @@ api::Result<api::titleformat::EvalFieldsResult> TitleformatEvalFields(const api:
 // Params and result are declared in src/api/schema/titleformat.ts. Each
 // row's infoAvailable has the same merged-script limitation as evalFields.
 //==========================================================================
-api::Result<api::titleformat::EvalFieldsBatchResult> TitleformatEvalFieldsBatch(
-    const api::titleformat::EvalFieldsBatchParams& p) {
+static api::Result<tf::EvalFieldsBatchResult> EvalPaths(const tf::EvalFieldsBatchParams& p) {
     try {
-        const auto& paths = p.paths;
+        const auto& paths = *p.paths;
         static_api_ptr_t<titleformat_compiler> compiler;
 
         const auto [fieldNames, mergedPattern] = MergeFieldPatterns(p.fields);
@@ -282,11 +294,7 @@ api::Result<api::titleformat::EvalFieldsBatchResult> TitleformatEvalFieldsBatch(
             row.success = true;
             row.infoAvailable = FormatTrack(handle, mergedScript, formatted);
 
-            // Split 并映射回字段名；与 evalFields 相同，同名的具名字段胜过调用方字段
-            std::vector<std::string> parts = SplitString(formatted.c_str(), kFieldSeparator);
-            for (size_t i = 0; i < fieldNames.size(); i++) {
-                row.additional[fieldNames[i]] = (i < parts.size()) ? parts[i] : "";
-            }
+            SetBatchFields(row, fieldNames, formatted);
 
             out.results.push_back(std::move(row));
             out.successCount++;
@@ -295,6 +303,99 @@ api::Result<api::titleformat::EvalFieldsBatchResult> TitleformatEvalFieldsBatch(
         return out;
     } catch (const std::exception& e) {
         return api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED);
+    }
+}
+
+template <class Result>
+static void EvalListPage(const metadb_handle_list& tracks, const titleformat_object::ptr& script,
+                         const std::vector<std::string>& names, Result& out) {
+    const size_t count = tracks.get_count();
+    auto mdb = metadb_v2::get();
+    // 回调可能并发且乱序，按原下标填入预分配的记录
+    std::vector<metadb_v2::rec_t> records(count);
+    mdb->queryMultiParallel_(tracks, [&records](size_t idx, const metadb_v2::rec_t& rec) {
+        if (idx < records.size()) records[idx] = rec;
+    });
+
+    out.results.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const auto& track = tracks[i];
+        const auto& rec = records[i];
+        auto path = fb2k_paths::JoinSubsongPath(track->get_path(), track->get_subsong_index());
+        tf::AppendListRow(out, std::move(path), rec.info.get_ptr(), [&](auto& row) {
+            pfc::string8 formatted;
+            mdb->formatTitle_v2(track, rec, nullptr, formatted, script, nullptr);
+            if constexpr (std::is_same_v<Result, tf::EvalBatchResult>) {
+                row.result = formatted.get_ptr();
+            } else {
+                SetBatchFields(row, names, formatted);
+            }
+        });
+    }
+}
+
+template <class Params>
+static void EvalBatchDeferred(const Params& p, const CallerContext& caller, const DeferredResponder& responder) {
+    using Result = typename Params::Result;
+    constexpr bool singlePattern = std::is_same_v<Params, tf::EvalBatchParams>;
+    if (!tf::HasOneBatchSource(p)) {
+        api::Send<Result>(responder, api::Fail("Provide exactly one of paths or list", ApiErrorCode::INVALID_PARAMS));
+        return;
+    }
+    if (!p.list) {
+        responder.SendJson(EvalPaths(p).ToJson());
+        return;
+    }
+
+    const auto& page = *p.list;
+    const auto* list = library_lists::FindCallerList(caller, page.listId);
+    if (!list) {
+        api::Send<Result>(responder, library_lists::ListNotFound());
+        return;
+    }
+
+    try {
+        size_t count = tf::ListPageSize(list->get_count(), page.offset, page.limit);
+        Result out;
+        if constexpr (singlePattern) {
+            out.pattern = p.pattern;
+        } else if (p.fields.empty()) {
+            count = 0;
+        }
+        if (count == 0) {
+            api::Send<Result>(responder, std::move(out));
+            return;
+        }
+
+        // 页面可在求值期间释放列表或导航，工作线程只持有本页的句柄
+        metadb_handle_list tracks;
+        tracks.add_items_fromptr(list->get_ptr() + static_cast<size_t>(page.offset), count);
+        FieldScript fields;
+        if constexpr (singlePattern) {
+            fields.pattern = p.pattern;
+        } else {
+            fields = MergeFieldPatterns(p.fields);
+        }
+        titleformat_object::ptr script;
+        if (!static_api_ptr_t<titleformat_compiler>()->compile(script, fields.pattern.c_str())) {
+            const char* error = singlePattern ? "Invalid titleformat pattern" : "Failed to compile merged pattern";
+            api::Send<Result>(responder, api::Fail(error, ApiErrorCode::INVALID_PARAMS));
+            return;
+        }
+
+        fb2k::inCpuWorkerThread([tracks = std::move(tracks), script, names = std::move(fields.names),
+                                 out = std::move(out), responder]() mutable {
+            try {
+                EvalListPage(tracks, script, names, out);
+                api::Send<Result>(responder, std::move(out));
+            } catch (const std::exception& e) {
+                api::Send<Result>(responder, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
+            } catch (...) {
+                api::Send<Result>(responder, api::Fail("Reading the list failed", ApiErrorCode::OPERATION_FAILED));
+            }
+        });
+    } catch (const std::exception& e) {
+        api::Send<Result>(responder, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
     }
 }
 
@@ -365,8 +466,8 @@ api::Result<api::titleformat::GetBuiltinFieldsResult> TitleformatGetBuiltinField
 // Path security levels come from the schema (x-security) through the generated types.
 void RegisterTitleformatApi() {
     api::RegisterApi("titleformat.eval", TitleformatEval);
-    api::RegisterApi("titleformat.evalBatch", TitleformatEvalBatch);
+    api::RegisterApiDeferred("titleformat.evalBatch", EvalBatchDeferred<tf::EvalBatchParams>);
     api::RegisterApi("titleformat.evalFields", TitleformatEvalFields);
-    api::RegisterApi("titleformat.evalFieldsBatch", TitleformatEvalFieldsBatch);
+    api::RegisterApiDeferred("titleformat.evalFieldsBatch", EvalBatchDeferred<tf::EvalFieldsBatchParams>);
     api::RegisterApi("titleformat.getBuiltinFields", TitleformatGetBuiltinFields);
 }

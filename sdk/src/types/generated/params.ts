@@ -10,7 +10,7 @@
 
 import type { JsonValue } from '../json.js';
 
-import type { ArtworkBatchItem, BrowseInfoEntry, CredentialField, DndReceiveRect, DndReceiveViewport, DndRowSource, DspChainSpec, FileFilter, FileOpEntry, MetadataWriteBatchItem, QueueContentRef, QueueHostList, QueueListRef, ResolveHandle, ThumbnailButton, TrayMenuConfig, TrayMenuItem, UiMenuItem, WindowRegion } from './schema-types.js';
+import type { ArtworkBatchItem, BrowseInfoEntry, CredentialField, DndReceiveRect, DndReceiveViewport, DndRowSource, DspChainSpec, FileFilter, FileOpEntry, LibraryListDirectory, LibrarySortKey, MetadataWriteBatchItem, QueueContentRef, QueueHostList, QueueListRef, ResolveHandle, ThumbnailButton, TitleformatListPage, TrayMenuConfig, TrayMenuItem, UiMenuItem, WindowRegion } from './schema-types.js';
 
 /**
  * Parameters for `artwork.getAvailableArtwork`.
@@ -661,7 +661,7 @@ export interface ConfigRemoveParams {
 
 /**
  * Parameters for `config.resetAdvancedConfig`.
- * Return one Advanced preferences entry to its default value.
+ * Reset an Advanced preference to its default. For a `radio` entry, reset all radio entries with the same parent to their respective defaults without affecting checkboxes.
  */
 export interface ConfigResetAdvancedConfigParams {
     /** Entry GUID rendered as `{...}`. */
@@ -690,7 +690,7 @@ export interface ConfigSetActiveDspPresetParams {
 
 /**
  * Parameters for `config.setAdvancedConfigValue`.
- * Write one Advanced preferences entry. The value has to suit the entry: a boolean for a `checkbox` or `radio` entry; a string or a number for an `integer` or `string` entry, where a number is stored as its decimal text (an `integer` entry drops the fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind cannot be written. This component's security entries, which allow requests to the local network, invalid TLS certificates and insecure HTTP, can only be changed in Preferences; writing one fails with `PERMISSION_DENIED`.
+ * Write an Advanced preference. A `checkbox` or `radio` entry takes a boolean. Setting a `radio` entry to `true` first clears the other radio entries with the same parent. Setting it to `false` clears only that entry. An `integer` or `string` entry accepts a string or a number. Numbers are stored as decimal text (an `integer` entry drops the fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind cannot be written. This component's security entries, which allow requests to the local network, invalid TLS certificates and insecure HTTP, can only be changed in Preferences. Writing one fails with `PERMISSION_DENIED`.
  */
 export interface ConfigSetAdvancedConfigValueParams {
     /** Entry GUID rendered as `{...}`. */
@@ -2592,17 +2592,21 @@ export interface LibraryBrowseTreeParams {
 
 /**
  * Parameters for `library.createList`.
- * Keep the tracks matching a foobar2000 query as a list in the host and return its `listId`. `query` and `sort` follow `library.query`. Read the list with `library.getListTracks` and add it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host. The list is a snapshot: later library changes do not alter it. It belongs to the calling document, which loses all its lists when it starts navigating, even if that navigation is then cancelled. A document holds at most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
+ * Keep tracks from a query or a library folder in the host and return the list's `listId`. Supply exactly one of `query` and `directory`. Supplying both or neither fails with `INVALID_PARAMS`. Read the list with `library.getListTracks` and add it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host. The list is a snapshot: later library changes do not alter it. It belongs to the calling document, which loses all its lists when it starts navigating, even if that navigation is then cancelled. A document holds at most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
  * @experimental
  */
 export interface LibraryCreateListParams {
     /** foobar2000 query expression, as for `library.query`. */
-    query: string;
+    query?: string;
+    /** Without sorting, the list matches `files` from `library.browseTree` in order, with a separate row for each CUE subsong. An unknown root or folder fails with `NOT_FOUND`. If the host cannot build the tree, the call fails with `OPERATION_FAILED`. */
+    directory?: LibraryListDirectory;
     /**
-     * Title Formatting expression that orders the list, as for `library.query`; empty keeps library order.
+     * Title Formatting expression for ascending order with either source, as in `library.query`.
      * @default ""
      */
     sort?: string;
+    /** One to four sort keys, in priority order. Tracks equal on every key keep their source order. Cannot be combined with a non-empty `sort`. At most 4 items. */
+    sortKeys?: LibrarySortKey[];
 }
 
 /**
@@ -2906,16 +2910,18 @@ export type LibraryIsEnabledParams = Record<string, never>;
 
 /**
  * Parameters for `library.query`.
- * Tracks matching a foobar2000 query, optionally sorted by `sort`, up to `limit`. A query the parser rejects fails with `INVALID_PARAMS` and `details.param` `query`, and so does one carrying `SORT BY`; many malformed queries are not rejected but simply match nothing. The rows are written off the main thread. Fails with `LIBRARY_DISABLED` when the library is disabled.
+ * Return up to `limit` tracks matching a foobar2000 query. Sorting by `sort` or `sortKeys` precedes the limit. A query the parser rejects or one containing `SORT BY` fails with `INVALID_PARAMS` and `details.param` set to `query`. Some malformed queries simply match nothing. Rows are serialized off the main thread. A disabled library returns `LIBRARY_DISABLED`.
  */
 export interface LibraryQueryParams {
     /** foobar2000 query expression. */
     query: string;
     /**
-     * Title Formatting expression to sort the matches by before `limit` applies; empty keeps library order, and an expression that fails to compile is ignored.
+     * Title Formatting expression for ascending order. An empty expression or one that fails to compile is ignored.
      * @default ""
      */
     sort?: string;
+    /** One to four sort keys, in priority order. Tracks equal on every key keep their source order. Cannot be combined with a non-empty `sort`. At most 4 items. */
+    sortKeys?: LibrarySortKey[];
     /**
      * Most rows to return; `total` still counts every match.
      * @default 100
@@ -3425,7 +3431,7 @@ export interface MetadataRemoveTagParams {
 
 /**
  * Parameters for `metadata.setBrowseInfo`.
- * Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags, and across restarts. Title formatting, foobar2000's views, other components and the track rows of host methods such as `queue.get` use them for fields the tags leave empty; tags read when a file is opened do not replace them. `library.*` methods and `metadata.read` report the files' own tags only. Setting a track again replaces all of its fields and its `artworkUrl`. The information belongs to the exact path, so a URL that changes has to be set again. Each call refreshes every view that shows the tracks, so pass all tracks in one call.
+ * Set fields of tracks that do not come from their files, such as the title and artist of a stream that a web service lists. foobar2000 keeps them as browse info, apart from the files' own tags, and across restarts. Title formatting, foobar2000's views, other components and the track rows of host methods such as `queue.get` use them for fields the tags leave empty; tags read when a file is opened do not replace them. `library.*` methods and `metadata.read` report the files' own tags only. Setting a track again replaces all of its fields and its `artworkUrl`. The information belongs to the exact path, so a URL that changes has to be set again. Each call refreshes the foobar2000 views that show the tracks, so pass all tracks in one call. To show a stream's title and artist in Windows media controls, call this method before playback starts. The controls do not reflect later changes to these fields.
  */
 export interface MetadataSetBrowseInfoParams {
     /** Tracks and their fields. */
@@ -5232,12 +5238,14 @@ export interface TitleformatEvalParams {
 
 /**
  * Parameters for `titleformat.evalBatch`.
- * Evaluate one pattern against many tracks. The pattern is compiled once.
+ * Compile one pattern once and evaluate it for each track. Supply exactly one of `paths` and `list`.
  */
 export interface TitleformatEvalBatchParams {
     /** Paths of the tracks to evaluate against; a `|subsong:N` suffix selects a subsong. */
-    paths: string[];
-    /** Title formatting pattern applied to every path. */
+    paths?: string[];
+    /** Evaluate a page of a host-held list using only cached track information. */
+    list?: TitleformatListPage;
+    /** Title formatting pattern applied to every track. */
     pattern: string;
 }
 
@@ -5254,11 +5262,13 @@ export interface TitleformatEvalFieldsParams {
 
 /**
  * Parameters for `titleformat.evalFieldsBatch`.
- * Evaluate several named patterns against many tracks. The merged pattern is compiled once.
+ * Compile the named patterns together and evaluate them for each track. Supply exactly one of `paths` and `list`. An empty `fields` map returns no rows after the host checks the source.
  */
 export interface TitleformatEvalFieldsBatchParams {
     /** Paths of the tracks to evaluate against; a `|subsong:N` suffix selects a subsong. */
-    paths: string[];
+    paths?: string[];
+    /** Evaluate a page of a host-held list using only cached track information. */
+    list?: TitleformatListPage;
     /** Map from output key to title formatting pattern. An empty pattern produces an empty string for its key. */
     fields: Record<string, string>;
 }

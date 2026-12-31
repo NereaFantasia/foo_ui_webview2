@@ -1240,6 +1240,19 @@ export interface LibraryDirectoryNodeInfo {
 }
 
 /**
+ * Compare tracks by a Title Formatting expression, in ascending order by default.
+ */
+export interface LibrarySortKey {
+    /** Title Formatting expression whose value is compared. */
+    pattern: string;
+    /**
+     * Sort this key in descending order.
+     * @default false
+     */
+    descending?: boolean;
+}
+
+/**
  * One track row of a library list: the shared track fields plus `index`.
  */
 export interface LibraryTrackPartial {
@@ -1289,6 +1302,24 @@ export interface LibraryTrackPartial {
     rating?: number;
     /** Row number; the list the row is in says what it counts. */
     index?: number;
+}
+
+/**
+ * A folder in the current library tree, optionally including its subfolders.
+ */
+export interface LibraryListDirectory {
+    /** Root `id` from `library.getRoots`, matched case-insensitively. */
+    rootId: string;
+    /**
+     * Exact `pathId` from `library.browseTree`, with folders separated by `/`. Empty selects the root.
+     * @default ""
+     */
+    pathId?: string;
+    /**
+     * Append tracks from all subfolders in no fixed folder order. By default, a folder with no tracks of its own yields an empty list.
+     * @default false
+     */
+    recursiveFiles?: boolean;
 }
 
 /**
@@ -1925,14 +1956,32 @@ export interface ThumbnailButton {
     dismissOnClick?: boolean;
 }
 
+/**
+ * A page of a list created by the calling document. The host uses cached track information only.
+ */
+export interface TitleformatListPage {
+    /** List ID returned by `library.createList`. A released list or one owned by another document fails with `NOT_FOUND` and `details.param` set to `listId`. */
+    listId: string;
+    /**
+     * Number of tracks to skip. Starting at or past the end returns an empty page.
+     * @default 0
+     */
+    offset?: number;
+    /**
+     * Maximum number of rows to return. Zero returns an empty page.
+     * @default 100
+     */
+    limit?: number;
+}
+
 export interface EvalBatchRow {
-    /** The path of this row. */
+    /** The input path, or the stored path with a `|subsong:N` suffix for nonzero subsongs in a list. */
     path: string;
     /** Whether this row evaluated. */
     success: boolean;
     /** Formatted text; present when `success` is `true`. */
     result?: string;
-    /** Same meaning as in `titleformat.eval`; present when `success` is `true`. */
+    /** Present on success. As in `titleformat.eval` for paths. For lists, `false` when cached information is missing or incomplete. */
     infoAvailable?: boolean;
     /** Why this row failed; present when `success` is `false`. */
     error?: string;
@@ -1946,11 +1995,11 @@ export interface EvalFieldsNamed {
 }
 
 export interface EvalFieldsBatchRow {
-    /** The path of this row. */
+    /** The input path, or the stored path with a `|subsong:N` suffix for nonzero subsongs in a list. */
     path: string;
     /** Whether this row evaluated. */
     success: boolean;
-    /** Same meaning as in `titleformat.evalFields`; present when `success` is `true`. */
+    /** Present on success. As in `titleformat.evalFields` for paths. For lists, `false` when cached information is missing or incomplete. */
     infoAvailable?: boolean;
     /** Why this row failed; present when `success` is `false`. */
     error?: string;

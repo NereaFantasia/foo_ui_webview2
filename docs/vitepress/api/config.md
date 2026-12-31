@@ -486,7 +486,7 @@ await fb2k.invoke('config.remove', { key: 'theme' });
 ### config.resetAdvancedConfig
 
 <!-- api-schema:begin config.resetAdvancedConfig -->
-Return one Advanced preferences entry to its default value.
+Reset an Advanced preference to its default. For a `radio` entry, reset all radio entries with the same parent to their respective defaults without affecting checkboxes.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -545,7 +545,7 @@ await fb2k.invoke('config.setActiveDspPreset', { index: 0 });
 ### config.setAdvancedConfigValue
 
 <!-- api-schema:begin config.setAdvancedConfigValue -->
-Write one Advanced preferences entry. The value has to suit the entry: a boolean for a `checkbox` or `radio` entry; a string or a number for an `integer` or `string` entry, where a number is stored as its decimal text (an `integer` entry drops the fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind cannot be written. This component's security entries, which allow requests to the local network, invalid TLS certificates and insecure HTTP, can only be changed in Preferences; writing one fails with `PERMISSION_DENIED`.
+Write an Advanced preference. A `checkbox` or `radio` entry takes a boolean. Setting a `radio` entry to `true` first clears the other radio entries with the same parent. Setting it to `false` clears only that entry. An `integer` or `string` entry accepts a string or a number. Numbers are stored as decimal text (an `integer` entry drops the fraction, a `string` entry keeps six decimals). A `branch` or an entry of another kind cannot be written. This component's security entries, which allow requests to the local network, invalid TLS certificates and insecure HTTP, can only be changed in Preferences. Writing one fails with `PERMISSION_DENIED`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

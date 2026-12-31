@@ -330,6 +330,19 @@ namespace {
         return result;
     }
 
+    // SDK 的 set_state 和 reset 只作用于单个条目，同一父节点下的单选项由宿主协调
+    std::vector<service_ptr_t<advconfig_entry_checkbox>> CollectRadioGroup(const GUID& parentGuid) {
+        std::vector<service_ptr_t<advconfig_entry_checkbox>> group;
+        service_enum_t<advconfig_entry> entries;
+        service_ptr_t<advconfig_entry_checkbox> checkbox;
+        while (entries.next(checkbox)) {
+            if (checkbox->get_parent() == parentGuid && checkbox->is_radio()) {
+                group.push_back(checkbox);
+            }
+        }
+        return group;
+    }
+
     // Set advanced config value. The generated parser has already refused a missing guid or value.
     api::Result<void> SetAdvancedConfigValue(const cfg::SetAdvancedConfigValueParams& params) {
         GUID guid = {};
@@ -354,7 +367,15 @@ namespace {
             if (!jsonVal.is_boolean()) {
                 return api::Fail("Boolean value required for checkbox", ApiErrorCode::INVALID_PARAMS);
             }
-            checkbox->set_state(jsonVal.get<bool>());
+            const bool checked = jsonVal.get<bool>();
+            if (checked && checkbox->is_radio()) {
+                for (const auto& radio : CollectRadioGroup(checkbox->get_parent())) {
+                    if (radio->get_guid() != guid && radio->get_state()) {
+                        radio->set_state(false);
+                    }
+                }
+            }
+            checkbox->set_state(checked);
             return api::Ok();
         }
 
@@ -404,7 +425,14 @@ namespace {
             return api::Fail("Config entry not found", ApiErrorCode::NOT_FOUND);
         }
 
-        entry->reset();
+        service_ptr_t<advconfig_entry_checkbox> checkbox;
+        if (entry->service_query_t(checkbox) && checkbox->is_radio()) {
+            for (const auto& radio : CollectRadioGroup(checkbox->get_parent())) {
+                radio->reset();
+            }
+        } else {
+            entry->reset();
+        }
         return api::Ok();
     }
 

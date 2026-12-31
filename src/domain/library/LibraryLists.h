@@ -12,6 +12,11 @@
 
 namespace library_lists {
 
+template <class Params>
+bool HasOneSource(const Params& p) {
+    return p.query.has_value() != p.directory.has_value();
+}
+
 // library.createList 创建、由宿主持有的曲目列表。只在主线程访问。
 // 列表归发起调用的文档所有，不按时间过期；导航、宿主析构或同一文档的 LRU 淘汰时释放。
 template <class Items>

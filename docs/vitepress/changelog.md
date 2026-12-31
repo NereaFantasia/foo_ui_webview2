@@ -20,7 +20,12 @@
 - **Show shortcut hints beside menu labels.** Set `shortcut` on [self-drawn menu rows](./sdk/menu.md#menupopupitem) or WebView tray items. The hint displays an existing binding without changing keyboard behavior.
 - **Sharper tray artwork on high-DPI displays.** Set [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) to change the longest edge of automatically supplied covers from the initial 64 physical pixels to a value from 1 to 256.
 
+#### Media library
+- **Choose a direction for each sort key.** [`library.query`](./api/library.md#library-query) and [`library.createList`](./api/library.md#library-createlist) accept up to four keys in `sortKeys`. You can put the highest-rated tracks first within each album while preserving album order and the original order of tied tracks.
+- **Add an entire folder to a playlist.** Pass `{ rootId, pathId, recursiveFiles: true }` to [`fb.library.createList()`](./sdk/library.md#createlist-query-sort), then pass the returned `listId` to `fb.library.addListToPlaylist()`. Your theme can include every subfolder without loading the tracks into the page.
+
 #### Metadata
+- **Read playback statistics a page at a time.** Pass a list from `library.createList` to [`titleformat.evalBatch` or `titleformat.evalFieldsBatch`](./sdk/titleformat.md#paging-through-a-list) to evaluate up to 5,000 tracks per call without sending their paths back to the host.
 - **Stream tracks can have a cover**: [`metadata.setBrowseInfo`](./api/metadata.md#metadata-setbrowseinfo) accepts an `artworkUrl` for each track. When a track has no other picture, foobar2000 downloads the front cover from there for its own views, its Windows media controls, the `artwork.*` methods and `fb2k://artwork/` URLs.
 
 ### Changes
@@ -32,6 +37,12 @@
 - **Track rows include the fields set by `metadata.setBrowseInfo`**: rows returned by playback, playlist, queue and selection methods and events, and the titles in `metadb:changed`, use them for fields the file's tags leave empty, as foobar2000's own views do. Before, a stream without tags had an empty title in these rows. Titles that foobar2000 takes from internet playlists are included as well. `library.*` methods and `metadata.read` still report the files' own tags only.
 
 ### Fixed
+
+#### Media library
+- [`library.query`](./api/library.md#library-query) with `limit: 0` now returns an empty `tracks` array even when sorting is enabled and exactly one track matches. `total` remains 1.
+
+#### Preferences
+- Selecting a radio entry in Advanced preferences with [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) left the previous option in its group selected. Setting an entry to `true` now clears the others in the group. [`config.resetAdvancedConfig`](./api/config.md#config-resetadvancedconfig) on any radio entry restores the whole group to its defaults.
 
 #### Audio
 - With some third-party resamplers, [`audio.decodePcm`](./api/audio.md#audio-decodepcm) could fail with `NOT_SUPPORTED` for certain ranges or entire tracks when you specified `sampleRate`. You no longer need to adjust the range boundaries to avoid this error.

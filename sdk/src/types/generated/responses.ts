@@ -4354,7 +4354,7 @@ export type LibraryIsEnabledResponse = LibraryIsEnabledSuccess | ApiFailure;
 export interface LibraryQuerySuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** The matches, sorted by `sort` or in library order; `index` is the position in this list. Each row carries the `fields` asked for; `albumId` is omitted when unavailable. */
+    /** Matches in the requested order or, by default, in library order. `index` is the position in this list. Each row carries the requested `fields`. Unavailable `albumId` values are omitted. */
     tracks: LibraryTrackPartial[];
     /** Matches, before `limit`. */
     total: number;
@@ -7907,13 +7907,13 @@ export interface TitleformatEvalBatchSuccess {
     success: true;
     /** The pattern that was evaluated. */
     pattern: string;
-    /** Number of paths received. */
+    /** Number of rows returned, including failed rows. For a list this counts only the current page. */
     total: number;
     /** Rows that evaluated. */
     successCount: number;
     /** Rows that failed. */
     errorCount: number;
-    /** One row per path, in request order. */
+    /** Rows in path or list order. Row `i` of a page corresponds to list position `offset + i`. */
     results: EvalBatchRow[];
 }
 
@@ -7947,13 +7947,13 @@ export type TitleformatEvalFieldsResponse = TitleformatEvalFieldsSuccess | ApiFa
 export interface TitleformatEvalFieldsBatchSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Number of paths received, or 0 when `fields` is empty. */
+    /** Number of rows returned, including failed rows. For a list this counts only the current page. */
     total: number;
     /** Rows that evaluated. */
     successCount: number;
     /** Rows that failed. */
     errorCount: number;
-    /** One row per path, in request order. */
+    /** Rows in path or list order. Row `i` of a page corresponds to list position `offset + i`. */
     results: Array<EvalFieldsBatchRow & Record<string, string>>;
 }
 

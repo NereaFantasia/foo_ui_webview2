@@ -388,25 +388,30 @@ const moreYears = await fb.library.enumerateFieldValues('date', { limit: 50 });
 
 ## query(query, sort?, limit?, fields?)
 
-签名：`fb.library.query(query: string, sort?: string, limit?: number, fields?: string[]): Promise<LibraryQueryResponse>`
+签名：`fb.library.query(query: string, sort?: string | LibrarySortKey[], limit?: number, fields?: string[]): Promise<LibraryQueryResponse>`
 
-使用 foobar2000 查询语法搜索媒体库。与 `search()` 类似但支持自定义排序。排序发生在按 `limit` 截断之前，`total` 是截断前的全命中数。
+使用 foobar2000 查询语法搜索媒体库，先排序，再按 `limit` 截断。`limit` 为 0 时，`tracks` 为空数组，`total` 仍是全部匹配的曲目数。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | query | string | 是 | foobar2000 查询语法；空值返回 `success: false` |
-| sort | string | 否 | TitleFormat 排序模式；省略则保持库序 |
+| sort | `string` 或 `LibrarySortKey[]` | 否 | 传入一个 Title Formatting 表达式按升序排列，或传入 1 至 4 个按优先级排列的键。省略时保持媒体库次序。 |
 | limit | number | 否 | 返回条数上限（宿主默认 100） |
 | fields | `string[]` | 否 | 要投影的曲目字段名，见[字段投影](#field-projection) |
 
 ```javascript
 const r = await fb.library.query('%rating% GREATER 3', '%rating%', 100);
 
+const sortKeys = [{ pattern: '%album%' }, { pattern: '%rating%', descending: true }];
+const ranked = await fb.library.query('ALL', sortKeys, 50);
+
 // 大结果集只要路径
 const paths = await fb.library.query('%codec% IS FLAC', undefined, 100000, [
     'absolutePath',
 ]);
 ```
+
+SDK 将数组作为 [`sortKeys`](../api/library.md#library-query) 发送。每个键默认为升序。上例中，同一专辑内的曲目按评分降序排列，评分相同的曲目保持原有次序。
 
 ## 字段投影 {#field-projection}
 
@@ -479,22 +484,43 @@ const bad = await fb.library.query('artist HAS Beatles', undefined, 100, [
 await fb.library.addToPlaylist(['E:\\Music\\song.flac'], 0);
 ```
 
-## createList(query, sort?)
+## createList(source, sort?) {#createlist-query-sort}
 
-签名：`fb.library.createList(query: string, sort?: string): Promise<LibraryCreateListResponse>`
+签名：`fb.library.createList(source: string | LibraryListDirectory, sort?: string | LibrarySortKey[]): Promise<LibraryCreateListResponse>`
 
 实验性 API，后续版本可能发生变化。
 
-把符合 `query` 的曲目存为宿主持有的列表，返回 `listId` 与 `total`。`sort` 是 Title Formatting 表达式，省略时保持媒体库顺序。与 `addListToPlaylist()` 配合，可以把大量曲目送进播放列表，而不必把路径传回宿主。列表是创建时的快照。列表归发起调用的文档所有，文档导航时失去全部列表；每个文档至多持有 16 份，再创建时释放最久未用的一份。
+按查询字符串或[媒体库目录](../api/library.md#library-createlist)在宿主中创建曲目列表快照，返回 `listId` 与 `total`。两种来源均接受与 `query()` 相同的排序表达式或键数组。默认情况下，查询结果保持媒体库次序，目录中的曲目按 `browseTree()` 返回的 `files` 次序排列。
+
+列表归发起调用的文档所有，文档导航时失去全部列表。每个文档至多持有 16 份，再创建时释放最久未用的一份。
+
+要把整个目录追加到活动播放列表，传入 `getRoots()` 返回的根目录 `id` 和 `browseTree()` 返回的目录 `pathId`。省略 `pathId` 表示根目录。设置 `recursiveFiles: true` 可包含所有子目录。调用 `addListToPlaylist()` 时省略 `indices`，即可加入整份列表，无需先把曲目读回页面。
 
 ```javascript
-const created = await fb.library.createList('genre HAS rock', '%album% | %tracknumber%');
-if (created.success === false) throw new Error(created.error);
-const { listId, total } = created;
-// 按倒序把整份列表追加到活动播放列表
-const reversed = Array.from({ length: total }, (_, i) => total - 1 - i);
-await fb.library.addListToPlaylist(listId, reversed);
-await fb.library.releaseList(listId);
+async function appendFolder(rootId, pathId = '') {
+  const { listId } = fb.unwrap(await fb.library.createList({
+    rootId, pathId, recursiveFiles: true
+  }));
+  try {
+    return fb.unwrap(await fb.library.addListToPlaylist(listId));
+  } finally {
+    await fb.library.releaseList(listId);
+  }
+}
+```
+
+要显示一页曲目并按相同次序追加整份快照，两次调用使用同一个 `listId`。下例按日期降序、曲号升序排列。
+
+```javascript
+const sortKeys = [{ pattern: '%date%', descending: true }, { pattern: '%tracknumber%' }];
+const { listId } = fb.unwrap(await fb.library.createList('genre HAS rock', sortKeys));
+try {
+  const page = fb.unwrap(await fb.library.getListTracks(listId, { limit: 50 }));
+  console.log(page.tracks);
+  fb.unwrap(await fb.library.addListToPlaylist(listId));
+} finally {
+  await fb.library.releaseList(listId);
+}
 ```
 
 ## getListTracks(listId, options?)

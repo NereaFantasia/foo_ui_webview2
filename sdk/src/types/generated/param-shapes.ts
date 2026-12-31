@@ -1738,11 +1738,27 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     "library.createList": {
         "keys": {
             "query": null,
-            "sort": null
-        },
-        "required": [
-            "query"
-        ]
+            "directory": {
+                "keys": {
+                    "rootId": null,
+                    "pathId": null,
+                    "recursiveFiles": null
+                },
+                "required": [
+                    "rootId"
+                ]
+            },
+            "sort": null,
+            "sortKeys": {
+                "keys": {
+                    "pattern": null,
+                    "descending": null
+                },
+                "required": [
+                    "pattern"
+                ]
+            }
+        }
     },
     "library.getAlbums": {
         "keys": {
@@ -1882,6 +1898,15 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         "keys": {
             "query": null,
             "sort": null,
+            "sortKeys": {
+                "keys": {
+                    "pattern": null,
+                    "descending": null
+                },
+                "required": [
+                    "pattern"
+                ]
+            },
             "limit": null,
             "fields": null
         },
@@ -3279,10 +3304,19 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     "titleformat.evalBatch": {
         "keys": {
             "paths": null,
+            "list": {
+                "keys": {
+                    "listId": null,
+                    "offset": null,
+                    "limit": null
+                },
+                "required": [
+                    "listId"
+                ]
+            },
             "pattern": null
         },
         "required": [
-            "paths",
             "pattern"
         ]
     },
@@ -3299,10 +3333,19 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     "titleformat.evalFieldsBatch": {
         "keys": {
             "paths": null,
+            "list": {
+                "keys": {
+                    "listId": null,
+                    "offset": null,
+                    "limit": null
+                },
+                "required": [
+                    "listId"
+                ]
+            },
             "fields": null
         },
         "required": [
-            "paths",
             "fields"
         ]
     },

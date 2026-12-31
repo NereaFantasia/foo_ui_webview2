@@ -113,16 +113,12 @@ public:
      */
     json GetBrowseTreeJson(const std::string& rootId, const std::string& pathId);
 
-    /**
-     * Get file handle list under a specified directory
-     * @param rootId   Root ID
-     * @param pathId   Directory pathId ("" for root)
-     * @param recursive true to include all descendant files
-     * @param outHandles [out] File handle list
-     */
-    void GetDirectoryFileHandles(const std::string& rootId, const std::string& pathId,
-                                 bool recursive, metadb_handle_list& outHandles,
-                                 std::vector<size_t>& outGlobalIndices);
+    enum class DirectoryStatus { Ok, NotFound, IndexUnavailable };
+
+    // 目录存在但没有直属曲目时也返回 Ok。仅 browseTree 需要曲目在媒体库中的序号
+    DirectoryStatus GetDirectoryFileHandles(const std::string& rootId, const std::string& pathId,
+                                             bool recursive, metadb_handle_list& outHandles,
+                                             std::vector<size_t>* outGlobalIndices = nullptr);
 
     /**
      * Get index statistics (used by library.getCacheStats)

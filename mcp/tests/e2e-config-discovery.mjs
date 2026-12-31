@@ -12,9 +12,9 @@
  *
  * Every setting written here is a real user preference that survives a restart:
  * the two follow-cursor toggles, the ReplayGain source mode, this component's
- * dev-server URL advanced entry, and any key written through config.set, which
- * persists via fb2k's configStore. Each is recorded on entry and written back in
- * the finally block, and the scratch key is removed.
+ * dev-server URL advanced entry, the cover source and ID3v2 options, and any key
+ * written through config.set, which persists via fb2k's configStore. Each is
+ * recorded on entry and restored in a finally block, and the scratch key is removed.
  * The context-menu case additionally selects one track, because the endpoint
  * builds its tree against a selection; that selection is also restored.
  *
@@ -22,8 +22,8 @@
  * setters for output device and buffer (switching a device mid-playback is
  * audible and can fail against exclusive-mode hardware), DSP preset activation
  * (it rewrites the user's chain), the showXxx endpoints and misc.exit/restart
- * (they open windows or end the process), advanced-config writes to any entry
- * but the dev-server URL (they change host-wide settings with no reliable undo),
+ * (they open windows or end the process), arbitrary advanced-config writes
+ * (they change host-wide settings with no reliable undo),
  * and executeMainMenuCommand/executeContextMenuCommand (they run arbitrary host
  * commands).
  *
@@ -33,6 +33,7 @@
 
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import {
     closeClient,
@@ -1012,6 +1013,115 @@ async function runAdvancedWriteCases(bridge, recorder, leaves, restore) {
     );
 }
 
+async function runAdvancedRadioCases({ invoke }, recorder, leaves) {
+    const larger = "{E7E2D6D3-A70A-4A43-9C68-5155CD0281C8}";
+    const external = "{275DA507-69D7-4816-B4C8-3E467E98CAB1}";
+    const embedded = "{A7747613-4848-4C5D-946C-D6B609AEE97F}";
+    const id3v24 = "{54084D9D-9CE5-4599-B11F-7F7B7E160797}";
+    const tpe2 = "{A0F47FE5-26D6-4E74-B681-5C8B275F6A4D}";
+    const siblings = (guid) =>
+        leaves.find((row) => row.children?.some((child) => child.guid === guid))?.children ?? [];
+    const cover = siblings(embedded).filter((row) => row.type === "radio");
+    const branch = siblings(id3v24);
+    const revisions = branch.filter((row) => row.type === "radio");
+    const checkboxes = branch.filter((row) => row.type === "checkbox");
+    const box = checkboxes.find((row) => row.guid === tpe2);
+    const id3 = [...revisions, ...checkboxes];
+    const saved = [...cover, ...id3];
+
+    // A group with multiple selections cannot be restored through the public writer.
+    if ([cover, revisions].some((group) => group.filter((row) => row.value).length > 1)) {
+        recorder.addCase("CD-40 preserve pre-existing multiple selections", true,
+            { skipped: "multiple radio entries selected on entry" }, { skipped: "needs restorable groups" });
+        return;
+    }
+    if (![larger, external, embedded].every((guid) => cover.some((row) => row.guid === guid)) ||
+        !revisions.some((row) => row.guid === id3v24) || revisions.length < 2 || !box ||
+        !saved.every((row) => typeof row.value === "boolean" && typeof row.defaultValue === "boolean")) {
+        throw new Error("Missing cover source or ID3v2 preferences and defaults");
+    }
+
+    const read = (rows) => Promise.all(rows.map(async ({ guid }) => {
+        const result = await invoke("config.getAdvancedConfigValue", { guid });
+        if (!result.success) throw new Error(`Unable to read advanced preference ${guid}`);
+        return result.value;
+    }));
+    const write = (guid, value) => invoke("config.setAdvancedConfigValue", { guid, value });
+    const selected = (rows, guid) => rows.map((row) => row.guid === guid);
+    const original = (rows) => rows.map((row) => row.value);
+    const defaults = (rows) => rows.map((row) => row.defaultValue);
+    try {
+        const choices = [];
+        for (const guid of [embedded, external, external]) {
+            const result = await write(guid, true);
+            choices.push({ guid, success: result.success, values: await read(cover) });
+        }
+        const id3AfterCover = await read(id3);
+        recorder.assertCase(
+            "CD-40 selecting or reselecting a cover source leaves only that source selected",
+            choices.every((choice) => choice.success && isDeepStrictEqual(choice.values, selected(cover, choice.guid))) &&
+                isDeepStrictEqual(id3AfterCover, original(id3)),
+            { order: cover.map((row) => row.guid), choices, id3AfterCover },
+            { selected: [embedded, external, external], id3AfterCover: original(id3) },
+        );
+
+        const clearLarger = await write(larger, false);
+        const clearOther = await write(embedded, false);
+        const stillExternal = await read(cover);
+        const clearSelected = await write(external, false);
+        const cleared = await read(cover);
+        recorder.assertCase(
+            "CD-41 writing false succeeds and clears only the addressed radio entry",
+            clearLarger.success && clearOther.success && clearSelected.success &&
+                isDeepStrictEqual(stillExternal, selected(cover, external)) && cleared.every((value) => value === false),
+            { clearLarger, clearOther, stillExternal, clearSelected, cleared },
+            { stillExternal: selected(cover, external), cleared: "all false" },
+        );
+
+        const resets = [];
+        for (const { guid } of cover) {
+            const setup = await write(external, true);
+            const reset = await invoke("config.resetAdvancedConfig", { guid });
+            resets.push({ guid, success: setup.success && reset.success, values: await read(cover) });
+        }
+        recorder.assertCase(
+            "CD-42 resetting any cover source restores every radio entry to its own default",
+            defaults(cover).filter(Boolean).length === 1 &&
+                resets.every((reset) => reset.success && isDeepStrictEqual(reset.values, defaults(cover))),
+            resets, { each: defaults(cover) },
+        );
+
+        // Keep a sibling checkbox and a separate radio group off their defaults.
+        const keepExternal = await write(external, true);
+        const toggle = await write(box.guid, !box.defaultValue);
+        const expected = checkboxes.map((row) => row === box ? !box.defaultValue : row.value);
+        const revision = revisions.find((row) => !row.value);
+        const switchRevision = await write(revision.guid, true);
+        const afterWrite = await read(id3);
+        const reset = await invoke("config.resetAdvancedConfig", { guid: revision.guid });
+        const afterReset = await read(id3);
+        const coverAfterReset = await read(cover);
+        const expectedWrite = [...selected(revisions, revision.guid), ...expected];
+        const expectedReset = [...defaults(revisions), ...expected];
+        recorder.assertCase(
+            "CD-43 ID3v2 selection and reset leave checkboxes and the cover source unchanged",
+            keepExternal.success && toggle.success && switchRevision.success && reset.success &&
+                isDeepStrictEqual(afterWrite, expectedWrite) && isDeepStrictEqual(afterReset, expectedReset) &&
+                isDeepStrictEqual(coverAfterReset, selected(cover, external)),
+            { afterWrite, afterReset, coverAfterReset },
+            { afterWrite: expectedWrite, afterReset: expectedReset, coverAfterReset: selected(cover, external) },
+        );
+    } finally {
+        for (const { guid, value } of saved) {
+            const current = await invoke("config.getAdvancedConfigValue", { guid }).catch(() => null);
+            if (current?.value !== value) await write(guid, value).catch(() => undefined);
+        }
+        const restored = await read(saved);
+        recorder.assertCase("CD-44 restore cover and ID3v2 preferences after radio tests",
+            isDeepStrictEqual(restored, original(saved)), restored, original(saved));
+    }
+}
+
 async function runLibraryPatternCases(bridge, recorder) {
     const patterns = await bridge.invoke("config.getLibraryFilePatterns", {});
     // Each pattern key is present only when the host has that pattern configured,
@@ -1063,6 +1173,7 @@ try {
     await runIntrospectionCases(bridge, recorder);
     const advanced = await runAdvancedConfigCases(bridge, recorder);
     await runAdvancedWriteCases(bridge, recorder, advanced.leaves, advancedRestore);
+    await runAdvancedRadioCases(bridge, recorder, advanced.leaves);
     await runLibraryPatternCases(bridge, recorder);
 } catch (error) {
     fatalError = error;
