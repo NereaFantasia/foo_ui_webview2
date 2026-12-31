@@ -287,7 +287,7 @@ describe('FbLibraryTree album identity', () => {
 
     it.each(['artist', 'genre'] as const)('preserves subsongs in whole %s group actions', async (view) => {
         const host = makeHost();
-        const tracks = [ref('shared.cue', 1), ref('shared.cue', 2)];
+        const tracks = [ref('shared.cue', 1), ref('shared.cue', 2)].map((t) => ({ ...t, genre: 'Group' }));
         host.library.getArtistTracks.mockResolvedValue({ success: true, tracks });
         host.library.search.mockResolvedValue({ success: true, tracks });
         const tree = await mount(host, view, [{ name: 'Group' }]);
@@ -297,5 +297,28 @@ describe('FbLibraryTree album identity', () => {
         expect(host.library.addToPlaylist).toHaveBeenCalledWith([
             'shared.cue|subsong:1', 'shared.cue|subsong:2',
         ]);
+    });
+
+    it.each([
+        // [genre, query sent, genre of each row the host returns, rows that belong to it]
+        ['12" Mix', 'genre IS "12? Mix"', { a: '12" Mix', b: 'Pop, 12" Mix', c: '12x Mix' }, ['a', 'b']],
+        ['b\\s', 'genre IS "b\\s"', { a: 'b\\s' }, ['a']],
+        ['Rock*', 'genre IS "Rock*"', { a: 'Rock*', b: 'Rock Opera' }, ['a']],
+        ['rock', 'genre IS "rock"', { a: 'rock', b: 'Rock' }, ['a']],
+        ['Folk, World', 'genre IS "Folk, World"', { a: 'Folk, World, Pop' }, ['a']],
+    ])('lists and adds only the tracks of genre %s', async (genre, query, rows, expected) => {
+        const host = makeHost();
+        const tracks = Object.entries(rows).map(([title, value]) => ({ ...ref(title), genre: value }));
+        host.library.search.mockResolvedValue({ success: true, tracks });
+        const tree = await mount(host, 'genre', [{ name: genre }]);
+        const node = tree._container.querySelector('[data-type=group]')!;
+
+        await tree._toggleNode(genre, node);
+        await tree.addToPlaylist(genre, 'group');
+
+        expect(host.library.search.mock.calls.map((call) => call[0])).toEqual([query, query]);
+        expect(node.nextElementSibling!.querySelectorAll('[data-type=track]').map((n) => n.dataset.key))
+            .toEqual(expected);
+        expect(host.library.addToPlaylist).toHaveBeenCalledWith(expected);
     });
 });

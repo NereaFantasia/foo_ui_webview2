@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.4.1 (Unreleased)
+
+### Fixed
+
+#### SDK and components
+- The genre view of `<fb-library-tree>` lists only the tracks of the genre itself, and all of them. A genre whose name contains `"` showed no tracks. One whose name contains `*` or `?`, or matches another genre except for case, could include tracks of other genres. Adding a whole genre to a playlist was affected in the same way.
+
 ## v2.4.0 (2026-12-25)
 
 ### New features
