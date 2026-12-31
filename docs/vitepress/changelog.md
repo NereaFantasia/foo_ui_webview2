@@ -11,6 +11,7 @@
 - **Show restart requirements before changing a setting.** The [Advanced preferences tree](./api/config.md#config-getadvancedconfig) and individual entries report `needsRestart` for foobar2000 and `needsPlaybackRestart` for playback when available.
 
 #### Playback
+- **Blend one track into the next (experimental).** Themes can [mix the end of one song with the start of the next](./how-to/blend-tracks.md) throughout a playlist without replaying the opening of each song.
 - **Record when foobar2000 counts a play.** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) includes `hostTime` in whole Unix milliseconds, so a late event keeps its original time in listening history.
 
 #### Playlists
@@ -37,6 +38,7 @@
 - **New playlists get distinct names by default.** If you omit `name`, [`playlist.create`](./api/playlist.md#playlist-create) picks the first unused name starting with `New Playlist`, `New Playlist (2)`, `New Playlist (3)` and so on. Both autoplaylist creation methods start with `New Autoplaylist`. You can still specify a duplicate or empty name.
 
 #### Audio
+- **Match foobar2000's ReplayGain when playing decoded samples.** Pass `{ replayGain: true }` to [`fb.audio.decodePcm()`](./sdk/audio.md#decodepcm-path-options). The default keeps the original levels for analysis and waveforms.
 - **Analyze on-demand tracks without queueing or playing them first.** [`audio.decodePcm`](./api/audio.md#audio-decodepcm) reads missing track information in the background. Pages that call the bridge directly should listen for [`audio:pcmFailed`](./api/events.md#audio-pcmfailed) to catch errors after the request returns `pending`.
 - **[Check a URL before playback](./sdk/audio.md#check-url-before-playback).** Set a finite `end` to decode part of a stream of unknown duration. When the cause is known, `audio:pcmFailed.reason` and `PcmDecodeError.reason` distinguish unsupported formats from missing sources and read errors.
 

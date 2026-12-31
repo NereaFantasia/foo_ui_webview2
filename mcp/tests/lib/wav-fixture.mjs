@@ -55,8 +55,8 @@ function infoChunk(fields) {
     return chunk("LIST", Buffer.concat([Buffer.from("INFO", "latin1"), ...subchunks]));
 }
 
-/** ID3v2.3 text frames in UTF-16 with a byte order mark; `frames` is [[frameId, text]]. */
-function id3Body(frames) {
+/** RIFF chunk containing ID3v2.3 text frames in UTF-16. Each frame is [frameId, text]. */
+export function id3Chunk(frames) {
     const encoded = frames.map(([id, text]) => {
         const body = Buffer.concat([Buffer.from([1, 0xff, 0xfe]), Buffer.from(text, "utf16le")]);
         const head = Buffer.alloc(10);
@@ -73,7 +73,7 @@ function id3Body(frames) {
     header[7] = (size >> 14) & 127;
     header[8] = (size >> 7) & 127;
     header[9] = size & 127;
-    return Buffer.concat([header, payload]);
+    return chunk("id3 ", Buffer.concat([header, payload]));
 }
 
 /**
@@ -94,7 +94,7 @@ export function writeWav(path, { info, id3, frames = FRAMES } = {}) {
         chunk("fmt ", format),
         chunk("data", Buffer.alloc(frames * 4)),
         ...(info ? [infoChunk(info)] : []),
-        ...(id3 ? [chunk("id3 ", id3Body(id3))] : []),
+        ...(id3 ? [id3Chunk(id3)] : []),
     ]);
     const head = Buffer.alloc(8);
     head.write("RIFF", 0, "latin1");

@@ -36,8 +36,11 @@ import type {
     ArtworkGetLyricsParams,
     ArtworkGetMetadataParams,
     AudioAnalyzeBPMParams,
+    AudioBeginSpliceParams,
     AudioCancelDecodePcmParams,
     AudioCancelFullWaveformParams,
+    AudioCancelSpliceParams,
+    AudioCommitSpliceParams,
     AudioDecodePcmParams,
     AudioGenerateFullWaveformParams,
     AudioGetAudioStreamsParams,
@@ -46,6 +49,7 @@ import type {
     AudioGetPcmDebugStateParams,
     AudioGetSpectrumParams,
     AudioGetSpectrumDebugStateParams,
+    AudioGetSpliceStateParams,
     AudioGetStreamInfoParams,
     AudioGetWaveformParams,
     AudioIsVisualizationAvailableParams,
@@ -558,8 +562,11 @@ import type {
     ArtworkGetLyricsResponse,
     ArtworkGetMetadataResponse,
     AudioAnalyzeBPMResponse,
+    AudioBeginSpliceResponse,
     AudioCancelDecodePcmResponse,
     AudioCancelFullWaveformResponse,
+    AudioCancelSpliceResponse,
+    AudioCommitSpliceResponse,
     AudioDecodePcmResponse,
     AudioGenerateFullWaveformResponse,
     AudioGetAudioStreamsResponse,
@@ -568,6 +575,7 @@ import type {
     AudioGetPcmDebugStateResponse,
     AudioGetSpectrumResponse,
     AudioGetSpectrumDebugStateResponse,
+    AudioGetSpliceStateResponse,
     AudioGetStreamInfoResponse,
     AudioGetWaveformResponse,
     AudioIsVisualizationAvailableResponse,
@@ -1081,8 +1089,14 @@ export interface ApiMethodMap {
     "artwork.getMetadata": [ArtworkGetMetadataParams, ArtworkGetMetadataResponse];
     "audio.analyzeBPM": [AudioAnalyzeBPMParams, AudioAnalyzeBPMResponse];
     /** @experimental */
+    "audio.beginSplice": [AudioBeginSpliceParams, AudioBeginSpliceResponse];
+    /** @experimental */
     "audio.cancelDecodePcm": [AudioCancelDecodePcmParams, AudioCancelDecodePcmResponse];
     "audio.cancelFullWaveform": [AudioCancelFullWaveformParams, AudioCancelFullWaveformResponse];
+    /** @experimental */
+    "audio.cancelSplice": [AudioCancelSpliceParams, AudioCancelSpliceResponse];
+    /** @experimental */
+    "audio.commitSplice": [AudioCommitSpliceParams, AudioCommitSpliceResponse];
     /** @experimental */
     "audio.decodePcm": [AudioDecodePcmParams, AudioDecodePcmResponse];
     "audio.generateFullWaveform": [AudioGenerateFullWaveformParams, AudioGenerateFullWaveformResponse];
@@ -1095,6 +1109,8 @@ export interface ApiMethodMap {
     "audio.getPcmDebugState": [AudioGetPcmDebugStateParams, AudioGetPcmDebugStateResponse];
     "audio.getSpectrum": [AudioGetSpectrumParams, AudioGetSpectrumResponse];
     "audio.getSpectrumDebugState": [AudioGetSpectrumDebugStateParams, AudioGetSpectrumDebugStateResponse];
+    /** @experimental */
+    "audio.getSpliceState": [AudioGetSpliceStateParams, AudioGetSpliceStateResponse];
     "audio.getStreamInfo": [AudioGetStreamInfoParams, AudioGetStreamInfoResponse];
     "audio.getWaveform": [AudioGetWaveformParams, AudioGetWaveformResponse];
     "audio.isVisualizationAvailable": [AudioIsVisualizationAvailableParams, AudioIsVisualizationAvailableResponse];

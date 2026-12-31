@@ -30,7 +30,7 @@ const ALLOWED = {
   // no "nullable"; it takes no default or constraint either.
   json: ['type', 'description', 'x-description-zh'],
   array: ['type', 'items', 'minItems', 'maxItems', 'x-security', 'x-skip-invalid', 'x-path-key', ...COMMON],
-  object: ['type', 'properties', 'required', 'additionalProperties', ...NAMED, ...COMMON],
+  object: ['type', 'properties', 'required', 'additionalProperties', 'x-security', 'x-path-key', ...NAMED, ...COMMON],
   // A use of a named interface inside its own declaration (a recursive type): only the name.
   ref: ['type', 'x-ref', 'x-common', 'description', 'x-description-zh'],
 };
@@ -97,9 +97,9 @@ function parseProp(node, where, { role, describe, nested = false }) {
     if (kind !== 'array' || node['x-security'] === undefined) fail(where, '"x-skip-invalid" needs "x-security" on an array of paths');
     prop.skipInvalid = true;
   }
-  // The member holding the path in an array of objects (items[].path); the bridge checks
-  // that member of every element before the handler runs. Either one member, checked at the
-  // array's "x-security" level, or `{ member: level, ... }` when the members differ in level:
+  // The path member of an object (from.path) or object array (items[].path). The bridge checks
+  // that member before the handler runs. Either one member, checked at the
+  // parameter's "x-security" level, or `{ member: level, ... }` for arrays with multiple levels:
   // the bridge then checks them in this order and the array carries no "x-security".
   // On an array of Json the single-member form means an element is either the path string
   // itself or an object holding it in that member (handles[] taking "path" or { path, subsong }).
@@ -108,7 +108,9 @@ function parseProp(node, where, { role, describe, nested = false }) {
     if (node['x-skip-invalid'] !== undefined) fail(where, '"x-skip-invalid" is not supported with "x-path-key"');
     if (typeof key === 'string') {
       if (!IDENT_RE.test(key)) fail(where, '"x-path-key" must be an identifier');
-      if (kind !== 'array' || node['x-security'] === undefined) fail(where, '"x-path-key" needs "x-security" on an array of objects or Json');
+      if ((kind !== 'array' && kind !== 'object') || node['x-security'] === undefined) {
+        fail(where, '"x-path-key" needs "x-security" on an array of objects or Json, or on an object');
+      }
       prop.pathKey = key;
     } else if (key && typeof key === 'object' && !Array.isArray(key)) {
       const entries = Object.entries(key);
@@ -185,9 +187,14 @@ function parseProp(node, where, { role, describe, nested = false }) {
       prop.maxItems = node.maxItems;
     }
   }
-  if (prop.security && kind !== 'string' && kind !== 'array') fail(where, '"x-security" is only allowed on strings and arrays of strings');
+  if (prop.security && kind !== 'string' && kind !== 'array' && kind !== 'object') fail(where, '"x-security" needs a path string, an object with a path member, or a path array');
   if (kind === 'object') {
     Object.assign(prop, parseObjectBody(node, where, { role }));
+    if (prop.security) {
+      if (!prop.pathKey) fail(where, '"x-security" on an object needs "x-path-key"');
+      const member = prop.properties.find((p) => p.key === prop.pathKey);
+      if (!member?.required || member.kind !== 'string') fail(where, '"x-path-key" must name a required string member of the object');
+    }
     for (const key of ['x-name', 'x-extends', 'x-partial-of']) {
       if (node[key] !== undefined && (typeof node[key] !== 'string' || !TYPE_NAME_RE.test(node[key]))) fail(where, `"${key}" must be a PascalCase identifier`);
     }
@@ -382,7 +389,7 @@ function parseEvents(json, ns, where) {
   for (const [key, e] of Object.entries(json.events)) {
     const ew = `${where}#events.${key}`;
     if (!KEY_RE.test(key)) fail(ew, 'event name must be a camelCase identifier');
-    checkKeys(e, ['description', 'x-description-zh', 'x-delivery', 'x-custom-name', 'x-payload-type', 'payload'], ew);
+    checkKeys(e, ['description', 'x-description-zh', 'x-delivery', 'x-custom-name', 'x-payload-type', 'x-experimental', 'payload'], ew);
     if (!DELIVERY.has(e['x-delivery'])) fail(ew, `"x-delivery" must be one of ${[...DELIVERY].join(', ')}`);
     if (e['x-custom-name'] !== undefined && e['x-custom-name'] !== true) fail(ew, '"x-custom-name" must be true when present');
     const shared = e['x-payload-type'];
@@ -397,6 +404,7 @@ function parseEvents(json, ns, where) {
       descriptionZh: text(e, ew, 'x-description-zh', false),
       delivery: e['x-delivery'],
       customName: e['x-custom-name'] === true,
+      experimental: parseLifecycle(e, ew).experimental,
       sharedPayload: shared ?? null,
       payload: shared !== undefined ? null : e.payload ? parseTopObject(e.payload, `${ew}.payload`, 'event') : { properties: [], additional: false },
     });

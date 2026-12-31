@@ -255,6 +255,8 @@ if (pending.status === 'pending') {
 
 把曲目或其中一段解成 float32 PCM，返回一个原地读取样本的 `PcmBuffer`，用法类似 Web Audio 的 `decodeAudioData` 交回 `AudioBuffer`。宿主经共享缓冲投递样本，SDK 负责把它与 `audio:pcmReady` 事件配对；用了这个方法的页面不要再自己处理 `audio.decodePcm` 的 `sharedbufferreceived`。
 
+主题需要播放解码后的样本时，可传入 `{ replayGain: true }`，让样本使用与 foobar2000 播放时相同的回放增益。宿主以提交请求时的[回放增益设置](./replaygain.md#getsettings)和播放顺序为准。分析音频或绘制波形时，省略此选项即可保留原始电平。
+
 可直接传入网络地址，无需先将曲目入队或播放。若 foobar2000 能识别该地址，且子曲目序号为 0，宿主会在后台读取尚未缓存的技术信息。网络流时长未知时，宿主需要有效的采样率、声道数和有限的 `end` 来估算缓冲大小。若流提前结束，方法返回已解出的帧。区间内没有解出任何帧时，解码失败。
 
 | 参数 | 类型 | 说明 |
@@ -265,6 +267,7 @@ if (pending.status === 'pending') {
 | options.end | number | 终点，单位为秒，须为大于 `start` 的有限数值。网络流时长未知时必填。时长已知时缺省到曲目末尾，超过曲目长度时按末尾截取 |
 | options.sampleRate | number | 要转换到的采样率，8000 至 192000；缺省用源采样率 |
 | options.mono | boolean | 各声道等权平均成单声道 |
+| options.replayGain | boolean | 在重采样和混合为单声道之前应用回放增益，默认 `false` |
 | options.signal | AbortSignal | 中止时取消宿主任务，并以名为 `AbortError` 的 `DOMException` reject |
 | options.timeoutMs | number | 等待上限，毫秒，含排队时间；缺省 `120000`，`0` 表示一直等 |
 
@@ -362,6 +365,92 @@ const res = await fb.audio.cancelDecodePcm(pending.taskId);
 if (res.success === false) throw new Error(res.error);
 const { cancelled } = res;
 ```
+
+## createSplice(buffer, options) {#createsplice}
+
+签名：`fb.audio.createSplice(buffer: AudioBuffer, options: SpliceOptions): Promise<Splice>`
+
+实验性 API。把主题混好的片段接在当前曲目 A 和下一首 B 之间。A 开始播放时就准备并提交，播放器会提前读取音频。怎样混音和连续处理整张歌单，见[把两首歌混在一起](../how-to/blend-tracks.md)。
+
+假设 A 长 180 秒，把它的最后 4 秒和 B 的前 4 秒混成一个 4 秒的 `AudioBuffer`。三个时间都用秒，起点各不相同。
+
+| 参数 | 从哪里开始计时 | 示例中的效果 |
+| --- | --- | --- |
+| `from.leaveAt` | A 开头 | A 播到第 176 秒，开始播放片段 |
+| `switchAt` | 片段开头 | 片段播到第 2 秒，界面切换到 B。省略时取片段中点 |
+| `to.enterAt` | B 开头 | 片段播完，从 B 的第 4 秒继续播放原声，开头不再重播 |
+
+```ts
+async function playMix(buffer: AudioBuffer, aHandle: string, bHandle: string) {
+    const splice = await fb.audio.createSplice(buffer, {
+        from: { path: aHandle, leaveAt: 176 },
+        to: { path: bHandle, enterAt: 4 },
+        switchAt: 2,
+    });
+    const { warnings } = await splice.finished;
+    for (const message of warnings) console.warn(message);
+}
+```
+
+- `buffer` 须为双声道，采样率与两首曲目解码后的采样率相同，最多 64 MiB。两端各留约 6 毫秒做渐变，`switchAt` 须在两段渐变之间。
+- `from.path` 和 `to.path` 分别传正在播放的曲目和确定的下一首。两首都须在本地、时长已知且可跳转。用 `track.handle` 可保留 CUE 子曲目编号。
+- `leaveAt + switchAt` 不能超过 A 的时长，`enterAt` 不能小于片段在 `switchAt` 之后的时长。
+- 混音可以变速，过渡期间界面显示的曲内位置仍按正常速度前进。
+- `signal` 接受 `AbortSignal`。中止信号可取消上传、准备或等待切入的过渡。切入之后，片段继续播放。
+
+`createSplice` 在准备完成后返回 `Splice`。提交失败时歌曲照常播放，原因见 [SpliceError](#spliceerror)。一次只能安排一个过渡。
+
+| 成员 | 含义 |
+| --- | --- |
+| `state` | `pending` 表示准备中或等待切入，`playing` 表示正在过渡，`finished` 表示已接回 B，`aborted` 表示中止 |
+| `finished` | 接回 B 后返回 `{ warnings }`。若片段两端与原声相差明显，`warnings` 会指出哪一端有偏差。中止时 Promise 以 `SpliceError` 拒绝 |
+| `cancel()` | 只有本次调用阻止了过渡才返回 `true`。播放器可能已经开始处理片段，即使还听不到，此时返回 `false` |
+
+## getSplice() {#getsplice}
+
+签名：`fb.audio.getSplice(): Promise<Splice | null>`
+
+实验性 API。页面重载后，可在同一窗口、同一来源继续观察或取消过渡。没有正在准备、等待或播放的过渡时返回 `null`。已经结束的过渡不会再次返回。
+
+```js
+const current = await fb.audio.getSplice();
+if (current) {
+    console.log(current.state);
+    try {
+        const { warnings } = await current.finished;
+        console.log(current.state, warnings);
+    } catch (error) {
+        if (!(error instanceof fb.SpliceError)) throw error;
+        console.warn(error.reason, error.message);
+    }
+}
+```
+
+## SpliceError {#spliceerror}
+
+实验性 API。可以从 `foo-webview-sdk` 导入 `SpliceError`，也可以用 `fb.SpliceError`。用 `reason`（联合类型 `SpliceReason`）决定怎样处理，`message` 给出具体原因。取消时 `name` 为 `AbortError`，其余为 `SpliceError`。桥接断开、调用超时或旧版组件没有这个方法时，SDK 原样抛出桥接错误。
+
+| `reason` | 什么时候出现 | 主题可以怎么做 |
+| --- | --- | --- |
+| `invalid-params` | 参数缺失、时间或样本无效，或片段长度超限 | 按消息核对字段和范围，检查秒数、双声道设置和样本值 |
+| `format-mismatch` | 曲目的实际采样率或声道数与片段不同 | 用原采样率渲染。两首格式不同时跳过 |
+| `unsupported-source` | 在线曲目、时长未知、不能跳转，或解码采样率与曲目信息不符（如 DSD） | 跳过过渡，照常逐首播放 |
+| `source-mismatch` | A 已经换了或子曲目不对 | 重新读取正在播放的曲目，使用它的 `handle` |
+| `next-mismatch` | B 不是下一首，或下一首不确定 | 核对队列、播放顺序和“播完当前后停止”设置 |
+| `too-late` | 解码已越过切入点 | 下次在 A 开始时提交，或把切入点往后移 |
+| `busy` | 已有上传或过渡 | 用 `getSplice()` 查看本窗口的过渡，等它结束 |
+| `jit-active` | 提交时或准备期间已有 JIT 会话 | 等会话结束后再安排过渡 |
+| `incompatible-chain` | 交叉淡化等 DSP 也要在换曲时处理音频 | 保留该 DSP 并跳过混音，或请用户先关闭它 |
+| `unsupported` | 当前页面或 WebView2 运行时不支持共享缓冲 | 在播放器内打开主题并检查 WebView2 版本 |
+| `prepare-failed` | 上传、读取曲目、分配内存或插入 DSP 失败 | 按消息检查文件和 DSP 设置，必要时缩短片段 |
+| `cancelled` | 取消成功，或准备期间原页面已关闭 | 清除等待状态，等下一次请求 |
+| `next-changed` | 下一首变了，或用户启用了“播完当前后停止” | 保留用户的新顺序，等下一首开始 |
+| `playback-changed` | 用户切歌或重新点播 | 按新的播放曲目重新选取片段 |
+| `stopped` | 播放停止 | 等播放重新开始 |
+| `seek` | 跳转使原过渡失效 | 重新读取播放位置，跳过已错过的切入点 |
+| `chain-changed` | 用户增删了 DSP 或调整了顺序 | 等设置稳定后再准备下一次 |
+| `position-unknown` | 播放器无法确定准确的切入位置 | 跳过这一对，下次从曲目开头准备 |
+| `source-ended` | 音频提前结束或解码格式中途改变 | 检查文件是否完整、格式是否一致，跳过这一对 |
 
 ## subscribeStream(options?)
 

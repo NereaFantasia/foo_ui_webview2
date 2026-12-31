@@ -206,6 +206,18 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "path"
         ]
     },
+    "audio.beginSplice": {
+        "keys": {
+            "frames": null,
+            "channels": null,
+            "sampleRate": null
+        },
+        "required": [
+            "frames",
+            "channels",
+            "sampleRate"
+        ]
+    },
     "audio.cancelDecodePcm": {
         "keys": {
             "taskId": null
@@ -222,6 +234,45 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "taskId"
         ]
     },
+    "audio.cancelSplice": {
+        "keys": {
+            "id": null
+        },
+        "required": [
+            "id"
+        ]
+    },
+    "audio.commitSplice": {
+        "keys": {
+            "id": null,
+            "from": {
+                "keys": {
+                    "path": null,
+                    "leaveAt": null
+                },
+                "required": [
+                    "path",
+                    "leaveAt"
+                ]
+            },
+            "to": {
+                "keys": {
+                    "path": null,
+                    "enterAt": null
+                },
+                "required": [
+                    "path",
+                    "enterAt"
+                ]
+            },
+            "switchAt": null
+        },
+        "required": [
+            "id",
+            "from",
+            "to"
+        ]
+    },
     "audio.decodePcm": {
         "keys": {
             "path": null,
@@ -229,7 +280,8 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "start": null,
             "end": null,
             "sampleRate": null,
-            "mono": null
+            "mono": null,
+            "replayGain": null
         },
         "required": [
             "path"
@@ -284,6 +336,11 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
     },
     "audio.getSpectrumDebugState": {
         "keys": {}
+    },
+    "audio.getSpliceState": {
+        "keys": {
+            "id": null
+        }
     },
     "audio.getStreamInfo": {
         "keys": {}

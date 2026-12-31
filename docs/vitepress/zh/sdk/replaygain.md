@@ -42,7 +42,9 @@ for (const row of res.results) {
 
 签名：`fb.replaygain.getMode(): Promise<ReplaygainGetModeResponse>`
 
-返回 `sourceMode` 和 `processingMode`。`sourceMode` 指示播放时应用的增益来源：`none` 不应用，`track`、`album` 采用对应的存储值，`auto` 跟随播放顺序（随机模式采用音轨增益，否则采用专辑增益）。`processingMode` 指示处理模式：`gain` 仅应用增益调整，`peak` 仅执行峰值限制，`gain_and_peak` 同时应用增益与峰值限制，`none` 禁用所有处理。
+返回 `sourceMode` 和 `processingMode`。音源模式 `sourceMode` 为 `none` 时忽略增益标签，`track` 和 `album` 使用相应的标签。`auto` 按播放顺序选择增益。单曲循环、随机播放和乱序播放曲目使用单曲增益，其他内置播放顺序使用专辑增益。
+
+处理模式 `processingMode` 为 `gain` 时仅应用增益，`peak` 仅防止削波，`gain_and_peak` 同时应用两者，`none` 关闭回放增益处理。
 
 ```javascript
 const result = await fb.replaygain.getMode();
@@ -62,7 +64,7 @@ const result = await fb.replaygain.getPreamp();
 
 签名：`fb.replaygain.getSettings(): Promise<ReplaygainGetSettingsResponse>`
 
-一次返回音源模式、处理模式、两个预增益和启用状态：`sourceMode`、`processingMode`、`preampWithRg`、`preampWithoutRg`（dB）和 `active`。音源模式为 `none` 或 `auto`、或处理模式为 `none` 时，`active` 为 `false`。要启动分析，调用 `scan(paths, { mode? })`。
+返回 `sourceMode`、`processingMode`、两项预增益 `preampWithRg` 和 `preampWithoutRg`（单位为 dB），以及 `active` 标志。`processingMode` 为 `none` 时，`active` 为 `false`。`sourceMode` 为 `auto` 时，`active` 始终为 `false`，即使 foobar2000 已按[播放顺序](#getmode)应用增益。要启动分析，调用 `scan(paths, { mode? })`。
 
 ```javascript
 const result = await fb.replaygain.getSettings();

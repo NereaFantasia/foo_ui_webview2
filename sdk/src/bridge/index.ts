@@ -11,6 +11,7 @@
 import { bridge } from './Bridge.js';
 import { state } from './state.js';
 import { ApiCallError, unwrap } from './unwrap.js';
+import { SpliceError } from './pcm/splice.js';
 import { PlaybackClock } from './media/PlaybackClock.js';
 import { MediaElementFollower } from './media/MediaElementFollower.js';
 import { KeyframePreview } from './media/KeyframePreview.js';
@@ -76,6 +77,14 @@ export { audio } from './namespaces/audio.js';
 export { PcmBuffer } from './pcm/PcmBuffer.js';
 export { PcmDecodeError, DECODE_PCM_TIMEOUT_MS } from './pcm/decodePcm.js';
 export type { DecodePcmOptions } from './pcm/decodePcm.js';
+export { SpliceError } from './pcm/splice.js';
+export type { Splice, SpliceOptions, SpliceResult, SpliceState } from './pcm/splice.js';
+export type { SpliceReason } from '../types/responses.js';
+/**
+ * Describe the two track positions and the state sent by the player.
+ * @experimental
+ */
+export type { SpliceFrom, SpliceSnapshot, SpliceTo } from '../types/generated/schema-types.js';
 export { PcmHeaderError, readPcmHeader } from './pcm/PcmHeader.js';
 export type { PcmHeader, PcmHeaderErrorReason } from './pcm/PcmHeader.js';
 export { PcmStream, PCM_STREAM_END_GRACE_MS } from './pcm/PcmStream.js';
@@ -192,6 +201,11 @@ export const fb = {
     // Failure helpers, also reachable from the `<script>` bundle, which exposes only `fb`
     unwrap,
     ApiCallError,
+    /**
+     * Identify transition errors in a theme loaded through a script tag.
+     * @experimental
+     */
+    SpliceError,
     // Also a class: the `<script>` bundle creates it as `new fb.PlaybackClock()`
     PlaybackClock,
     MediaElementFollower,

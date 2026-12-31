@@ -730,6 +730,14 @@
   <!-- 编译前重新生成 src/api/generated 的参数头 -->
   <Import Project="$(MSBuildProjectDirectory)\scripts\api-schema\ApiSchema.targets" Condition="Exists('$(MSBuildProjectDirectory)\scripts\api-schema\ApiSchema.targets')" />
   <ItemGroup>
+    <ClCompile Include="src\api\SpliceApi.cpp" />
+    <ClCompile Include="src\api\SpliceQueue.cpp" />
+    <ClCompile Include="src\api\SplicePrepare.cpp" />
+    <ClCompile Include="src\callbacks\SpliceDsp.cpp" />
+    <ClInclude Include="src\api\SpliceApi.h" />
+    <ClInclude Include="src\api\SpliceMath.h" />
+    <ClInclude Include="src\api\SplicePlan.h" />
+    <ClInclude Include="src\api\SplicePrepare.h" />
     <ClCompile Include="src\api\AudioStreamApi.cpp" />
     <ClInclude Include="src\api\AudioStreamApi.h" />
     <ClCompile Include="src\api\DndResolveApi.cpp" />

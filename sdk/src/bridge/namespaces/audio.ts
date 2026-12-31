@@ -2,6 +2,7 @@ import { bridge } from '../Bridge.js';
 import { subscribe } from '../subscribe.js';
 import { call } from '../call.js';
 import { decodePcm, type DecodePcmOptions } from '../pcm/decodePcm.js';
+import { createSplice, getSplice, type Splice, type SpliceOptions } from '../pcm/splice.js';
 import type { PcmBuffer } from '../pcm/PcmBuffer.js';
 import { subscribeStream, type PcmStream, type PcmStreamOptions } from '../pcm/PcmStream.js';
 import type {
@@ -512,6 +513,21 @@ export const audio = {
      */
     cancelDecodePcm: (taskId: string) =>
         call('audio.cancelDecodePcm', { taskId }),
+
+    /**
+     * Schedule a rendered stereo transition to the next track. Both tracks
+     * must be local and match the buffer's sample rate. Submit early and
+     * wait for `splice.finished` before scheduling another transition.
+     * @experimental
+     */
+    createSplice: (buffer: AudioBuffer, options: SpliceOptions): Promise<Splice> => createSplice(buffer, options),
+
+    /**
+     * Resume observing a transition after a same-origin reload in this window.
+     * Resolves to `null` when no transition is pending or playing.
+     * @experimental
+     */
+    getSplice: (): Promise<Splice | null> => getSplice(),
 
     /**
      * Shared-buffer support of this page and the state of the decode queue, for tests and diagnostics.

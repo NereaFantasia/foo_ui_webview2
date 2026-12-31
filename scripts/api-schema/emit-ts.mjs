@@ -157,7 +157,7 @@ export function emitTsResponse(method, interfaceName, used) {
 // The payload of a declared event, as its declared fields: an event carries no envelope. A
 // payload that is a shared type as a whole is an alias of that type.
 export function emitTsEventPayload(event, interfaceName, used) {
-  const head = jsdoc([`Payload of the \`${event.name}\` event.`, event.description], '', { block: true });
+  const head = jsdoc([`Payload of the \`${event.name}\` event.`, event.description, ...lifecycleTags(event)], '', { block: true });
   if (event.sharedPayload) {
     if (used) used.add(event.sharedPayload);
     return [...head, `export type ${interfaceName} = ${event.sharedPayload};`].join('\n');

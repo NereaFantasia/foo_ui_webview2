@@ -277,6 +277,7 @@ export function renderEventRegion(event, lang, ctx = NO_CTX) {
   const t = L[lang];
   const receives = [t.delivery[event.delivery], event.customName ? t.customName : ''].filter(Boolean).join(lang === 'zh' ? '' : ' ');
   const out = [describe(event, lang), '', receives, '', t.payload, ''];
+  if (event.experimental) out.unshift(lang === 'zh' ? '实验性事件，后续版本可能发生变化。' : 'Experimental event. It may change in future releases.', '');
   // A shared type is documented once, on the types page; the region links to it.
   if (event.sharedPayload) {
     out.push(t.sharedPayload(ctx.link(event.sharedPayload)));

@@ -42,6 +42,7 @@ using All = std::tuple<
     api::audio::events::FullWaveformFailed,
     api::audio::events::PcmReady,
     api::audio::events::PcmFailed,
+    api::audio::events::SpliceStateChanged,
     api::audio::events::Stream,
     api::audio::events::OutputDeviceChanged,
     api::audio::events::DspPresetChanged,

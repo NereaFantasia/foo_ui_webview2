@@ -78,7 +78,7 @@ This method takes no parameters.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | Where the gain applied during playback comes from: `none` applies no gain, `track` and `album` use the respective stored value, `auto` follows the playback order (track gain in shuffle, album gain otherwise). |
+| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | `none` ignores gain tags. `track` and `album` use the corresponding tags. `auto` uses track gain for repeat track, random and shuffle tracks, and album gain for the other built-in orders. |
 | `processingMode` | `"none" \| "gain" \| "gain_and_peak" \| "peak"` | What is applied: `gain` the gain only, `peak` peak limiting only, `gain_and_peak` both, `none` nothing. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
@@ -112,7 +112,7 @@ const result = await fb2k.invoke('replaygain.getPreamp');
 ### replaygain.getSettings
 
 <!-- api-schema:begin replaygain.getSettings -->
-Read the whole ReplayGain configuration: source mode, processing mode, both preamps and whether ReplayGain is in effect.
+Read the ReplayGain source mode, processing mode, preamps and `active` flag.
 
 This method takes no parameters.
 
@@ -120,11 +120,11 @@ This method takes no parameters.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | Where the gain applied during playback comes from: `none` applies no gain, `track` and `album` use the respective stored value, `auto` follows the playback order (track gain in shuffle, album gain otherwise). |
+| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | `none` ignores gain tags. `track` and `album` use the corresponding tags. `auto` uses track gain for repeat track, random and shuffle tracks, and album gain for the other built-in orders. |
 | `processingMode` | `"none" \| "gain" \| "gain_and_peak" \| "peak"` | What is applied: `gain` the gain only, `peak` peak limiting only, `gain_and_peak` both, `none` nothing. |
 | `preampWithRg` | `number` | Preamp applied to tracks that carry ReplayGain, in dB. |
 | `preampWithoutRg` | `number` | Preamp applied to tracks without ReplayGain, in dB. |
-| `active` | `boolean` | Whether ReplayGain changes the output: `false` when the source mode is `none` or `auto`, or the processing mode is `none`. |
+| `active` | `boolean` | foobar2000 reports `false` when `processingMode` is `none`. It also reports `false` whenever `sourceMode` is `auto`, even when playback applies gain based on the playback order. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
@@ -179,7 +179,7 @@ Change the source mode, the processing mode, or both; a key left out keeps its v
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | Where the gain applied during playback comes from: `none` applies no gain, `track` and `album` use the respective stored value, `auto` follows the playback order (track gain in shuffle, album gain otherwise). |
+| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | `none` ignores gain tags. `track` and `album` use the corresponding tags. `auto` uses track gain for repeat track, random and shuffle tracks, and album gain for the other built-in orders. |
 | `processingMode` | `"none" \| "gain" \| "gain_and_peak" \| "peak"` | What is applied: `gain` the gain only, `peak` peak limiting only, `gain_and_peak` both, `none` nothing. |
 | `changed` | `boolean` | Whether the call changed anything. |
 

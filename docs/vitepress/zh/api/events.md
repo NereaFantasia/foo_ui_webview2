@@ -130,6 +130,26 @@ foobar2000 的输出配置变了，比如输出设备。
 | `reason` | `"not-found" \| "unsupported-format" \| "read-error"` | `not-found` 表示找不到音频源，`unsupported-format` 表示 foobar2000 无法识别格式，`read-error` 表示其他 I/O 错误。无法确定原因、任务取消或失败与打开、读取音频源无关时省略 |
 <!-- api-schema:end -->
 
+### audio:spliceStateChanged
+
+<!-- api-schema:begin event:audio:spliceStateChanged -->
+实验性事件，后续版本可能发生变化。
+
+过渡状态发生变化。事件只发给提交过渡的窗口，同一来源的页面重载后仍可接收
+
+发给订阅或任务所属的页面。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `string` | `audio.beginSplice` 返回的上传标识 |
+| `state` | `"pending" \| "playing" \| "finished" \| "aborted"` | 后台准备和等待切入都属于 `pending` |
+| `warnings` | `string[]` | 片段两端与原声的偏差提示，不影响播放 |
+| `reason` | `"invalid-params" \| "format-mismatch" \| "unsupported-source" \| "source-mismatch" \| "next-mismatch" \| "too-late" \| "busy" \| "jit-active" \| "incompatible-chain" \| "unsupported" \| "prepare-failed" \| "cancelled" \| "next-changed" \| "playback-changed" \| "stopped" \| "seek" \| "chain-changed" \| "position-unknown" \| "source-ended"` | 过渡中止时可供程序判断的原因 |
+| `message` | `string` | 中止原因的详细说明，仅在中止时提供 |
+<!-- api-schema:end -->
+
 ### audio:pcmReady
 
 <!-- api-schema:begin event:audio:pcmReady -->

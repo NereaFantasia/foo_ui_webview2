@@ -4,7 +4,8 @@
  * the shared buffers that carry the samples, against docs/audio-pcm/SPEC.md
  * (§4.1–§4.4, §4.10; acceptance A-C1–A-C6 and A-C10 in §10).
  *
- * Decoding never touches playback, so the whole suite is one tier. The page
+ * ReplayGain cases change the playback order, modes and preamps and restore
+ * them in a finally block. They do not start playback. The page
  * side keeps every `sharedbufferreceived` buffer of purpose audio.decodePcm,
  * because a fast task's buffer can arrive before its taskId is known here. It
  * reads the header and samples of this run's tasks in the page and releases
@@ -41,6 +42,7 @@ import { isDeepStrictEqual, promisify } from "node:util";
 
 import CDP from "chrome-remote-interface";
 
+import { id3Chunk } from "./lib/wav-fixture.mjs";
 import {
     blockedError,
     closeClient,
@@ -73,13 +75,14 @@ const withinPercent = (value, target, percent) => within(value, target, (Math.ab
 // ---------------------------------------------------------------------------
 // Fixtures
 
-function writeWav(path, { sampleRate, seconds, channels, sample }) {
+function writeWav(path, { sampleRate, seconds, channels, sample, id3 }) {
     const frames = sampleRate * seconds;
     const blockAlign = channels * 2;
     const dataBytes = frames * blockAlign;
-    const buf = Buffer.alloc(44 + dataBytes);
+    const tags = id3 && id3Chunk(id3);
+    const buf = Buffer.alloc(44 + dataBytes + (tags?.length ?? 0));
     buf.write("RIFF", 0);
-    buf.writeUInt32LE(36 + dataBytes, 4);
+    buf.writeUInt32LE(buf.length - 8, 4);
     buf.write("WAVE", 8);
     buf.write("fmt ", 12);
     buf.writeUInt32LE(16, 16);
@@ -97,6 +100,7 @@ function writeWav(path, { sampleRate, seconds, channels, sample }) {
             buf.writeInt16LE(Math.max(-32768, Math.min(32767, v)), 44 + i * blockAlign + c * 2);
         }
     }
+    tags?.copy(buf, 44 + dataBytes);
     writeFileSync(path, buf);
 }
 
@@ -140,6 +144,37 @@ function ensureFixtures() {
 const SOURCE_RATE = 48000;
 const FLAC_FRAMES = 8193;
 const encode = promisify(execFile);
+
+const TRACK_DB = 6;
+const ALBUM_DB = -5.25;
+const TRACK_PEAK = 0.75;
+const PREAMP = { withRg: -1.5, withoutRg: -8.25 };
+
+function writeGainFixtures(dir) {
+    const bare = join(dir, "gain.wav");
+    const tagged = join(dir, "gain-tagged.wav");
+    const cue = join(dir, "gain.cue");
+    const signal = {
+        sampleRate: SOURCE_RATE, channels: 2, seconds: 2,
+        sample: (i, c) => 32768 * (c ? 0.25 : TRACK_PEAK) * Math.sin(2 * Math.PI * (c ? 1500 : 1000) * i / SOURCE_RATE),
+    };
+    writeWav(bare, signal);
+    // Each TXXX frame holds a null-terminated description and a UTF-16 value with its own BOM.
+    const tag = (name, value) => ["TXXX", `REPLAYGAIN_${name}\0\ufeff${value}`];
+    writeWav(tagged, {
+        ...signal,
+        id3: [
+            tag("TRACK_GAIN", `${TRACK_DB} dB`), tag("TRACK_PEAK", TRACK_PEAK),
+            tag("ALBUM_GAIN", `${ALBUM_DB} dB`), tag("ALBUM_PEAK", 0.9375),
+        ],
+    });
+    writeFileSync(cue, [
+        'FILE "gain.wav" WAVE',
+        '  TRACK 01 AUDIO', '    REM REPLAYGAIN_TRACK_GAIN "-3.25 dB"', '    INDEX 01 00:00:00',
+        '  TRACK 02 AUDIO', '    REM REPLAYGAIN_TRACK_GAIN "+2.75 dB"', '    INDEX 01 00:01:00', '',
+    ].join("\n"));
+    return { bare, tagged, cue };
+}
 
 async function writeShortBlockFlac(path) {
     const raw = Buffer.alloc(FLAC_FRAMES * 6);
@@ -317,7 +352,7 @@ const claim = (bridge, taskIds) =>
     bridge.evaluateValue(`(() => { for (const id of ${JSON.stringify(taskIds)}) window[${JSON.stringify(storeKey)}].claimed.add(id); return true; })()`, false, 3000);
 
 /** Reads the header, RMS and optional FFT peak or boundary samples before releasing this task's buffers. */
-async function readAndRelease(bridge, taskId, { fft = false, prefixFrames = 0, suffixFrames = 0 } = {}) {
+async function readAndRelease(bridge, taskId, { fft = false, prefixFrames = 0, suffixFrames = 0, sampleBits = false } = {}) {
     return bridge.evaluateValue(
         `(() => {
             const store = window[${JSON.stringify(storeKey)}];
@@ -338,6 +373,7 @@ async function readAndRelease(bridge, taskId, { fft = false, prefixFrames = 0, s
                     let sum = 0;
                     for (let i = 0; i < view.length; i += 1) sum += view[i] * view[i];
                     channels.push({ length: view.length, rms: Math.sqrt(sum / view.length) });
+                    if (${sampleBits}) channels[c].bits = Array.from(new Uint32Array(buf, view.byteOffset, view.length));
                     if (${prefixFrames} > 0) channels[c].prefix = Array.from(view.subarray(0, ${prefixFrames}));
                     if (${suffixFrames} > 0) channels[c].suffix = Array.from(view.subarray(-${suffixFrames}));
                 }
@@ -1200,9 +1236,157 @@ async function runHttpCases(bridge, recorder, collector, fixtures) {
             { nonzero, unknown, gets: sub.gets },
             { code: "NO_INFO", gets: 0 },
         );
+        await runReplayGainCases(bridge, recorder, collector, server, dir);
     } finally {
         server?.close();
         rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
+}
+
+function measureGain(reference, output, expectedDb, resampled) {
+    if (!reference?.bits?.length || reference.bits.length !== output?.bits?.length) return null;
+    const a = new Float32Array(Uint32Array.from(reference.bits).buffer);
+    const b = new Float32Array(Uint32Array.from(output.bits).buffer);
+    const db = 20 * Math.log10(output.rms / reference.rms);
+    let errorDb = Math.abs(db - expectedDb);
+    let samples = 0;
+    for (let i = 0; i < a.length; ++i) {
+        if (a[i] === 0 && b[i] === 0) continue;
+        // Filter roundoff dominates ratios near zero crossings. For resampled audio, check
+        // individual samples at or above the channel RMS and include every frame in the RMS ratio.
+        if (resampled && Math.abs(a[i]) < reference.rms) continue;
+        errorDb = Math.max(errorDb, Math.abs(20 * Math.log10(b[i] / a[i]) - expectedDb));
+        samples++;
+    }
+    return { db, errorDb, samples };
+}
+
+function checkGain(recorder, name, raw, adjusted, expectedDb, { exact = false, sampleRate = SOURCE_RATE, mono = false } = {}) {
+    const reference = raw.views[0]?.channels;
+    const output = adjusted.views[0]?.channels;
+    const channels = output?.map((channel, c) => measureGain(reference?.[c], channel, expectedDb, sampleRate !== SOURCE_RATE));
+    const sameBits = exact && reference?.every((channel, c) => channel.bits?.length > 0 &&
+        isDeepStrictEqual(channel.bits, output?.[c]?.bits));
+    const valid = (task) => isReady(task) && task.views[0].header.sampleRate === sampleRate &&
+        task.views[0].channels.length === (mono ? 1 : 2) && task.events[0].payload.resampled === (sampleRate !== SOURCE_RATE);
+    recorder.assertCase(
+        name,
+        valid(raw) && valid(adjusted) && channels.every((c) => c?.samples > 0 && c.errorDb <= 0.001) && (!exact || sameBits),
+        { channels, sameBits: exact ? sameBits : undefined, events: adjusted.events, reference: raw.events },
+        { expectedDb, toleranceDb: 0.001, sampleRate, mono, sameBits: exact || undefined },
+    );
+}
+
+async function runReplayGainCases(bridge, recorder, collector, server, dir) {
+    const { bare, tagged, cue } = writeGainFixtures(dir);
+    const invoke = async (method, params = {}) => {
+        const result = await bridge.invoke(method, params);
+        if (!result?.success) throw new Error(`${method}: ${JSON.stringify(result)}`);
+        return result;
+    };
+    const mode = (sourceMode, processingMode = "gain") => invoke("replaygain.setMode", { sourceMode, processingMode });
+    const order = async (index) => {
+        const applied = await invoke("playback.setPlaybackOrder", { order: index });
+        if (applied.order !== index) throw new Error(`Expected order ${index}, got ${applied.order}`);
+    };
+    const settings = await invoke("replaygain.getSettings");
+    const original = await invoke("playback.getPlaybackOrder");
+    if (original.order < 0 || original.order > 6) {
+        throw blockedError("playback.setPlaybackOrder cannot restore a third-party order", original);
+    }
+    const trackDb = TRACK_DB + PREAMP.withRg;
+    const albumDb = ALBUM_DB + PREAMP.withRg;
+    const params = { path: tagged, end: 0.125 };
+    const read = (options) => decode(bridge, collector, { ...params, ...options }, { sampleBits: true });
+    const compare = async (name, expectedDb, options = {}) => {
+        const raw = await read(options);
+        const adjusted = await read({ ...options, replayGain: true });
+        checkGain(recorder, name, raw, adjusted, expectedDb, options);
+    };
+    try {
+        await invoke("replaygain.setPreamp", PREAMP);
+        await mode("track");
+        const raw = await read({});
+        const off = await read({ replayGain: false });
+        checkGain(recorder, "PC-52 omitted replayGain and false return identical sample bytes", raw, off, 0, { exact: true });
+        await compare("PC-53 track gain plus preamp can exceed full scale without peak protection", trackDb);
+        await mode("album");
+        await compare("PC-54 album gain plus preamp", albumDb);
+        await mode("auto");
+        const orders = [
+            ["default", albumDb], ["repeat-playlist", albumDb], ["repeat-track", trackDb], ["random", trackDb],
+            ["shuffle-tracks", trackDb], ["shuffle-albums", albumDb], ["shuffle-folders", albumDb],
+        ];
+        for (const [index, [name, expectedDb]] of orders.entries()) {
+            await order(index);
+            await compare(`PC-${55 + index} automatic gain for ${name}`, expectedDb);
+        }
+        await mode("track", "none");
+        await compare("PC-62 disabling processing bypasses both gain and preamp", 0);
+        await mode("none");
+        await compare("PC-62a disabling the gain source ignores tags but keeps the untagged preamp", PREAMP.withoutRg);
+        await mode("track");
+        await compare("PC-63 an untagged WAV uses only the untagged preamp", PREAMP.withoutRg, { path: bare });
+        await mode("track", "gain_and_peak");
+        await compare("PC-64 positive gain is limited by the track peak", Math.min(trackDb, -20 * Math.log10(TRACK_PEAK)));
+        await mode("album");
+        await compare("PC-65 resampling and mono mixdown preserve gain", albumDb, { sampleRate: 32000, mono: true });
+        await mode("track");
+        const path = `${cue}|subsong:1`;
+        await compare("PC-66 a CUE path uses its subsong's gain", -3.25 + PREAMP.withRg, { path });
+        await compare("PC-67 cueIndex overrides the path for both audio and tags", 2.75 + PREAMP.withRg, { path, cueIndex: 2 });
+
+        // Hold the first information read open while the order and settings change. The same
+        // URL must queue a second job. The three local album requests have equal scales but
+        // different orders or source modes. Only the omitted and disabled requests can merge.
+        await mode("auto");
+        await order(3);
+        const route = server.track(tagged, "slow");
+        const remote = { ...params, path: route.path, replayGain: true };
+        const first = await startDecode(bridge, remote);
+        const reading = await waitForDelayedGet(route);
+        await order(0);
+        const second = await startDecode(bridge, remote);
+        const local = { ...params, replayGain: true };
+        const automatic = await startDecode(bridge, local);
+        await order(1);
+        const repeating = await startDecode(bridge, local);
+        await mode("album");
+        const explicit = await startDecode(bridge, local);
+        const beforeRaw = (await debugState(bridge)).decode;
+        const omitted = await startDecode(bridge, params);
+        await invoke("replaygain.setPreamp", { withRg: 3, withoutRg: 2 });
+        const disabled = await startDecode(bridge, { ...params, replayGain: false });
+        const pending = (await debugState(bridge)).decode;
+        const waiting = route.waiting;
+        const finish = (request) => finishDecode(bridge, collector, request, { sampleBits: true });
+        checkGain(recorder, "PC-68 HTTP tags use the order and preamp at submission", raw, await finish(first), trackDb);
+        checkGain(recorder, "PC-69 a second HTTP request keeps its own album settings", raw, await finish(second), albumDb);
+        checkGain(recorder, "PC-70 queued automatic album gain", raw, await finish(automatic), albumDb);
+        checkGain(recorder, "PC-70a repeating the playlist also selects album gain", raw, await finish(repeating), albumDb);
+        checkGain(recorder, "PC-71 queued explicit album gain", raw, await finish(explicit), albumDb);
+        checkGain(recorder, "PC-72 changing preamps leaves raw requests unchanged", await finish(omitted), await finish(disabled), 0);
+        recorder.assertCase(
+            "PC-73 only requests with matching gain settings share a decode",
+            reading && waiting && beforeRaw.queued === 4 && pending.active === 1 &&
+                pending.queued === 5 && pending.openBufferBytes === 0,
+            { reading, waiting, beforeRaw, pending },
+            { queuedBeforeRaw: 4, active: 1, queued: 5, openBufferBytes: 0 },
+        );
+    } finally {
+        await Promise.allSettled([
+            mode(settings.sourceMode, settings.processingMode),
+            invoke("replaygain.setPreamp", { withRg: settings.preampWithRg, withoutRg: settings.preampWithoutRg }),
+            order(original.order),
+        ]);
+        const restored = await invoke("replaygain.getSettings");
+        const current = await invoke("playback.getPlaybackOrder");
+        recorder.assertCase(
+            "PC-74 the suite restores both ReplayGain settings and playback order",
+            isDeepStrictEqual(settings, restored) && original.order === current.order,
+            { settings: restored, order: current.order },
+            { settings, order: original.order },
+        );
     }
 }
 

@@ -50,6 +50,7 @@ interface EvalParams {
 - 可用的约束标签：`@minLength`、`@minimum`、`@maximum`、`@minItems`、`@maxItems`、`@default`（值为 JSON，字符串须带双引号）、`@security Read | Write | MediaRead | MediaWrite | FileWrite | FileRemove`。其余标签均报错。
 - `@maxItems` 记录 handler 已检查的数组参数长度上限。值须为非负整数，且不能小于 `@minItems`。上限显示在中英文参数表和 SDK 字段注释中。C++ 解析器和 MCP 不提前拦截超长数组，以保留各方法原有的校验顺序、错误码和详情。动态上限、超长后截断的数组仍在正文说明。
 - 带 `@security` 的路径数组可另加 `@skipInvalid`（不带值）：未通过安全检查的路径被丢弃，而不是拒绝整次调用；桥接层在成功响应中补充 `skippedPaths`（丢弃的条数，未丢弃任何路径时不含该键），生成的 TS 类型与文档表格也包含该字段。
+- 对象参数也可同时标注 `@security MediaRead` 和 `@pathKey path`。生成器要求对象有必填的字符串成员 `path`，桥接层按指定级别校验该成员。
 - 对象数组（如 `items: { path: string }[]`）须检查路径时，除 `@security` 外还须以 `@pathKey path` 指明持有路径的必填字符串成员，桥接层在进入 handler 前逐个元素检查该成员。对象数组不支持 `@skipInvalid`。
 - 同一对象数组中的多个成员各有不同的安全级别时，写作 `@pathKey source=Read destination=FileWrite`（成员=级别，以空格分隔），桥接层按书写顺序逐个检查，此时数组上不再写 `@security`。
 - `@minimum` 与 `@maximum` 写在数字数组（`Int[]`、`number[]`）上时约束每一项：生成的解析器逐项检查，越界时以 `INVALID_PARAMS` 拒绝，错误信息带下标（`items[1] is out of range`）。MCP 工具的 `inputSchema` 与文档表格同样逐项标注该约束。
@@ -86,7 +87,7 @@ MCP 暴露的方法须标注 `@effect`，缺少时 `generate.mjs` 报错。这�
 
 ## 实验性与弃用标记
 
-生命周期标记只写在导出的 `interface Api` 中方法签名的 JSDoc 上：
+方法的生命周期标记写在导出的 `interface Api` 中方法签名的 JSDoc 上。导出的 `interface Events` 的事件成员也可标注 `@experimental`，生成的 SDK 载荷类型和中英文文档都会保留标记。
 
 ```ts
 export interface Api {
@@ -105,13 +106,13 @@ export interface Api {
 - `@deprecated` 须带非空的英文替代或迁移说明，并与非空的中文 `@deprecatedZh` 成对出现。生成器检查非空与成对，说明的语言与内容须人工复核。
 - 实验性与弃用标记可以分别使用，也可以同时使用；同一标签不能重复。
 - 同一文件中的 `Api` 与 `Events` 容器各只能声明一次，生成器不接受 TypeScript 的接口声明合并。
-- `Api` 与 `Events` 容器本身、事件成员、具名接口、类型别名、参数与返回字段等其余位置均不能使用这些标签，未被引用的声明同样会检查。
+- `Api` 与 `Events` 容器本身、具名接口、类型别名、参数与返回字段等其余位置均不能使用这些标签，未被引用的声明同样会检查。
 
 SDK 为方法生成的 `Params`、`Success`、`Response` 顶层 JSDoc，以及 `ApiParamsMap`、`ApiResponseMap`、`ApiMethodMap` 中的方法成员，会带上英文的 `@experimental` 与 `@deprecated`。共享类型与字段的说明不受影响；手写的 SDK 门面须在自身的 JSDoc 上标注。
 
 中英文 API 文档区块在原说明之前依次显示实验性提示与对应语言的弃用说明。MCP 工具的 action 简短说明与中英文 action 表也显示这些标记，但不改变工具注解、参数或调用行为。
 
-JSON 声明使用方法节点上的 `x-experimental: true`、`x-deprecated: "Use … instead."` 与 `x-deprecated-zh: "请改用……。"`，遵守同样的范围与成对规则。`x-experimental: false`、空说明与单一语言的弃用说明均报错。未标注的方法保持原有生成文本。
+JSON 声明在事件节点上支持 `x-experimental: true`，在方法节点上支持 `x-experimental: true`、`x-deprecated: "Use … instead."` 与 `x-deprecated-zh: "请改用……。"`，遵守同样的范围与成对规则。`x-experimental: false`、空说明与单一语言的弃用说明均报错。未标注的方法保持原有生成文本。
 
 ## 共享类型
 

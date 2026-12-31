@@ -110,6 +110,18 @@ describe('decodePcm', () => {
         expect(host.webview.releaseBuffer).not.toHaveBeenCalled();
     });
 
+    it.each([true, false])('forwards replayGain=%s to the host', async (replayGain) => {
+        const host = makeHost();
+        host.native.invoke.mockResolvedValue({ success: true, taskId: 'pcm_rg', status: 'pending' });
+        const { decodePcm } = await load(host);
+        const promise = decodePcm('C:\\a.flac', { replayGain });
+        await flush();
+        host.post('pcm_rg');
+        host.emit('audio:pcmReady', readyPayload('pcm_rg'));
+        (await promise).release();
+        expect(host.native.invoke).toHaveBeenCalledWith('audio.decodePcm', { path: 'C:\\a.flac', replayGain });
+    });
+
     it('resolves when audio:pcmReady comes before the buffer', async () => {
         const host = makeHost();
         host.native.invoke.mockResolvedValue({ success: true, taskId: 'pcm_2', status: 'pending' });

@@ -45,6 +45,7 @@ struct PathSecuritySpec {
     // 嵌套模式: 元素也可以直接是路径字符串（handles[] 收 "path" 或 { path, subsong }）；
     // 既不是字符串、也不带字符串 nestedKey 的元素不带路径，不校验，交给 handler 计入无效项
     bool stringElements = false;
+    std::string validationReason;  // 形状或路径校验失败时，方法约定的 details.reason
 };
 
 // 路径校验结果

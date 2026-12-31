@@ -42,7 +42,9 @@ for (const row of res.results) {
 
 Signature: `fb.replaygain.getMode(): Promise<ReplaygainGetModeResponse>`
 
-Returns `sourceMode` and `processingMode`. `sourceMode` defines the gain source applied during playback: `none` applies no gain, `track` and `album` use their respective tags, and `auto` follows the active playback order (track gain during shuffle, album gain otherwise). `processingMode` specifies the processing behavior: `gain` applies volume adjustments only, `peak` applies peak limiting only, `gain_and_peak` applies both, and `none` disables ReplayGain processing.
+Returns `sourceMode` and `processingMode`. For `sourceMode`, `none` ignores gain tags, while `track` and `album` use their respective tags. In `auto` mode, repeat track, random and shuffle tracks use track gain. The other built-in playback orders use album gain.
+
+For `processingMode`, `gain` applies gain, `peak` prevents clipping, `gain_and_peak` does both, and `none` disables ReplayGain processing.
 
 ```javascript
 const result = await fb.replaygain.getMode();
@@ -62,7 +64,7 @@ const result = await fb.replaygain.getPreamp();
 
 Signature: `fb.replaygain.getSettings(): Promise<ReplaygainGetSettingsResponse>`
 
-Returns the source mode, processing mode, both preamp values, and active state in one snapshot: `sourceMode`, `processingMode`, `preampWithRg`, `preampWithoutRg` (dB), and `active`. `active` is `false` when the source mode is `none` or `auto`, or the processing mode is `none`. To start analysis, call `scan(paths, { mode? })`.
+Returns `sourceMode`, `processingMode`, the two preamps in dB (`preampWithRg` and `preampWithoutRg`), and the `active` flag. When `processingMode` is `none`, `active` is `false`. In `auto` source mode, `active` always reads `false`, even when foobar2000 applies gain according to the [playback order](#getmode). To start analysis, call `scan(paths, { mode? })`.
 
 ```javascript
 const result = await fb.replaygain.getSettings();

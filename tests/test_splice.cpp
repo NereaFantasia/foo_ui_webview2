@@ -1,0 +1,363 @@
+﻿#include "pch.h"
+#include "compat/fb2k_types.h"
+#include "api/SpliceMath.h"
+#include "api/TypedApi.h"
+#include "api/generated/AudioSchema.h"
+#include <barrier>
+#include <limits>
+#include <thread>
+
+namespace {
+using namespace splice_pcm;
+
+TEST(Splice, CancellationAndFirstReplacementAreMutuallyExclusive) {
+    for (int i = 0; i < 64; ++i) {
+        std::atomic<Phase> phase{Phase::Waiting};
+        bool started = false;
+        std::barrier start(2);
+        std::thread dsp([&] { start.arrive_and_wait(); started = LeaveWaiting(phase, Phase::From); });
+        start.arrive_and_wait();
+        const bool cancelled = LeaveWaiting(phase, Phase::Closed);
+        dsp.join();
+        EXPECT_NE(started, cancelled);
+        EXPECT_EQ(phase.load(), started ? Phase::From : Phase::Closed);
+        EXPECT_FALSE(LeaveWaiting(phase, Phase::Closed));
+    }
+}
+
+TEST(Splice, ChangesOnlyProtectAnUnclaimedSuccessorOnce) {
+    EXPECT_EQ(NextStep(Phase::Waiting, Successor::Open, false, false, false), NextAction::Abort);
+    EXPECT_EQ(NextStep(Phase::From, Successor::Open, false, true, false), NextAction::Keep);
+    EXPECT_EQ(NextStep(Phase::From, Successor::Open, false, false, false), NextAction::Place);
+    EXPECT_EQ(NextStep(Phase::From, Successor::Open, false, false, true), NextAction::Fade);
+    EXPECT_EQ(NextStep(Phase::From, Successor::Open, true, true, false), NextAction::Fade);
+    EXPECT_EQ(NextStep(Phase::From, Successor::Taken, true, false, true), NextAction::Keep);
+    EXPECT_EQ(NextStep(Phase::To, Successor::Taken, false, false, false), NextAction::Keep);
+    EXPECT_EQ(NextStep(Phase::Draining, Successor::Taken, true, false, true), NextAction::Keep);
+}
+
+TEST(Splice, FirstSuccessorDecisionWinsForAllLaterChunks) {
+    for (const auto first : {Successor::Original, Successor::Taken}) {
+        std::atomic<Successor> choice{Successor::Open};
+        EXPECT_TRUE(SelectNext(choice, first));
+        EXPECT_FALSE(SelectNext(choice, first == Successor::Original ? Successor::Taken : Successor::Original));
+        EXPECT_TRUE(SelectNext(choice, first));
+        EXPECT_EQ(choice.load(), first);
+    }
+}
+
+using Pin = Reservation<char, int>;
+using Entries = std::vector<Pin::Item>;
+constexpr Pin::Item b{'B', 1, 1}, c{'C', 1, 2}, d{'D', 1, 4};
+
+TEST(Splice, WithdrawOnlyTheHostEntryAndRestoreAPromotedUserEntry) {
+    for (const auto& before : {Entries{c, d}, Entries{c, b, d}}) {
+        Pin pin;
+        auto queue = before;
+        EXPECT_FALSE(pin.Withdraw(queue));
+        pin.Place(queue, b);
+        EXPECT_EQ(queue, (Entries{b, c, d}));
+        EXPECT_TRUE(pin.Withdraw(queue));
+        EXPECT_EQ(queue, before);
+        EXPECT_FALSE(pin.Withdraw(queue));
+        EXPECT_TRUE(pin.placed);
+    }
+}
+
+TEST(Splice, UserRequeueAfterWithdrawalIsNotOwnedByThePlan) {
+    Pin pin;
+    Entries queue{c};
+    pin.Place(queue, b);
+    queue.erase(queue.begin());
+    EXPECT_FALSE(pin.Withdraw(queue));
+    queue.push_back(b);
+    EXPECT_FALSE(pin.Withdraw(queue));
+    EXPECT_EQ(queue, (Entries{c, b}));
+}
+
+TEST(Splice, NeverWithdrawAnotherOccurrenceAfterAdvance) {
+    Pin pin;
+    Entries queue{c};
+    pin.Place(queue, b);
+    pin.ticket.reset();
+    EXPECT_FALSE(pin.Withdraw(queue));
+    EXPECT_EQ(queue, (Entries{b, c}));
+}
+
+TEST(Splice, AQueueEditRequiresTheSamePlaylistRowAndTrackAtTheHead) {
+    for (const auto& head : {Pin::Item{'B', 2, 1}, Pin::Item{'B', 1, 3}, Pin::Item{'A', 1, 1}, c}) {
+        Pin pin;
+        Entries queue{c};
+        pin.Place(queue, b);
+        queue.insert(queue.begin(), head);
+        pin.queueChanged = true;
+        pin.Observe(queue);
+        EXPECT_FALSE(pin.Withdraw(queue));
+        EXPECT_EQ(queue, (Entries{head, b, c}));
+        queue.erase(queue.begin());
+        EXPECT_FALSE(pin.Withdraw(queue));
+    }
+}
+
+TEST(Splice, SilentPlaylistEditsUpdateTheTicketBeforeTheNextQueueEdit) {
+    for (const auto& head : {Pin::Item{'B', 1, 0}, Pin::Item{'B', 0, SIZE_MAX}}) {
+        Pin pin;
+        Entries queue{c};
+        pin.Place(queue, b);
+        queue.front() = head;
+        pin.Observe(queue);
+        queue.push_back(d);
+        pin.queueChanged = true;
+        EXPECT_TRUE(pin.Withdraw(queue));
+        EXPECT_EQ(queue, (Entries{c, d}));
+    }
+}
+
+TEST(Splice, APromotedEntryPrecedesTheFirstSurvivingFollowerByTrackOrGoesLast) {
+    const Pin::Item otherB{'B', 1, 3}, movedD{'D', 2, 0}, e{'E', 1, 5}, f{'F', 1, 6};
+    for (const bool keepD : {true, false}) {
+        Pin pin;
+        Entries queue{c, otherB, b, e, d};
+        pin.Place(queue, b);
+        queue = keepD ? Entries{b, otherB, movedD, f} : Entries{b, otherB, f};
+        pin.queueChanged = true;
+        EXPECT_TRUE(pin.Withdraw(queue));
+        EXPECT_EQ(queue, (keepD ? Entries{otherB, b, movedD, f} : Entries{otherB, f, b}));
+    }
+}
+
+TEST(Splice, OnlyTheExpectedNextAttemptCanConsumeB) {
+    EXPECT_EQ(TrackChange(Phase::Waiting, 40, 41, true), End::Replaced);
+    EXPECT_EQ(TrackChange(Phase::From, 40, 41, true), End::Replaced);
+    EXPECT_EQ(TrackChange(Phase::To, 40, 41, true), End::Active);
+    EXPECT_EQ(TrackChange(Phase::Draining, 40, 41, true), End::Active);
+    EXPECT_EQ(TrackChange(Phase::To, 40, 42, true), End::Replaced);
+    EXPECT_EQ(TrackChange(Phase::Draining, 40, 42, false), End::Finished);
+    EXPECT_EQ(TrackChange(Phase::Draining, 40, 42, true), End::Finished);
+    EXPECT_EQ(TrackChange(Phase::To, 40, 41, false), End::NextChanged);
+}
+
+TEST(Splice, DecodedPcmDefinesTheFormatAndTheUploadRateDefinesTheTimeline) {
+    for (const auto hz : {88200u, 176400u}) {
+        EXPECT_TRUE(MatchesFormat(hz, 2, hz));
+        EXPECT_FALSE(MatchesFormat(hz, 1, hz));
+        EXPECT_FALSE(MatchesFormat(hz, 6, hz));
+        EXPECT_FALSE(MatchesFormat(hz, 2, 48000));
+        EXPECT_EQ(At(2.5, hz), hz * 5 / 2);
+    }
+}
+
+TEST(Splice, ASourceRateChangeTakesPrecedenceOverTheUploadFormat) {
+    for (const auto hz : {44100u, 176400u}) {
+        EXPECT_EQ(SourceFormat(2822400, hz, 2, hz), End::UnsupportedSource);
+        EXPECT_EQ(SourceFormat(2822400, hz, 2, 48000), End::UnsupportedSource);
+        EXPECT_EQ(SourceFormat(hz, hz, 2, 48000), End::Mismatch);
+        EXPECT_EQ(SourceFormat(hz, hz, 1, hz), End::Mismatch);
+        EXPECT_EQ(SourceFormat(hz, hz, 2, hz), End::Active);
+    }
+}
+
+TEST(Splice, SecondsUseNearestFrameAndRejectBadValues) {
+    EXPECT_EQ(At(260, 44100), 11466000);
+    EXPECT_EQ(At(35, 48000), 1680000);
+    EXPECT_EQ(At(.006, 44100), 265);
+    EXPECT_EQ(At(.020, 44100), 882);
+    EXPECT_EQ(At(.5 / 44100, 44100), 1);
+    EXPECT_FALSE(At(-1, 44100));
+    EXPECT_FALSE(At(1, 0));
+    EXPECT_FALSE(At(std::numeric_limits<double>::quiet_NaN(), 44100));
+    EXPECT_FALSE(At(1e300, 44100));
+}
+
+TEST(Splice, NeitherSideNeedsMoreFramesThanTheInputChunkHolds) {
+    for (const Frame block : {1, 15, 257, 441, 1024, 4096, 24000, 47104, 262144}) {
+        for (const Frame length : {48000, 72000, 178913}) {
+            for (const Frame lead : {Frame{0}, length - 48000}) {
+                Frame left = length, out = 48000;
+                while (left > 0) {
+                    const auto step = std::min(left, block);
+                    const auto emit = Pace(out, left, step, lead - (length - left));
+                    ASSERT_GE(emit, 0);
+                    ASSERT_LE(emit, step);
+                    ASSERT_LE(emit, out);
+                    out -= emit;
+                    left -= step;
+                    if (lead) EXPECT_EQ(out, std::min<Frame>(left, 48000));
+                }
+                EXPECT_EQ(out, 0);
+            }
+        }
+    }
+}
+
+TEST(Splice, SeekOnlyRearmsBeforeTheCut) {
+    EXPECT_EQ(OnSeek(Phase::Waiting, true, 20, 30), SeekAction::Relocate);
+    EXPECT_EQ(OnSeek(Phase::Waiting, true, 30, 30), SeekAction::Past);
+    EXPECT_EQ(OnSeek(Phase::From, true, 10, 30), SeekAction::Relocate);
+    EXPECT_EQ(OnSeek(Phase::To, true, 10, 30), SeekAction::Relocate);
+    EXPECT_EQ(OnSeek(Phase::Draining, true, 10, 30), SeekAction::Relocate);
+    EXPECT_EQ(OnSeek(Phase::Draining, true, 30, 30), SeekAction::Past);
+    EXPECT_EQ(OnSeek(Phase::To, false, 10, 30), SeekAction::Abort);
+    EXPECT_EQ(OnSeek(Phase::Draining, false, 10, 30), SeekAction::Abort);
+}
+
+TEST(Splice, ReturnRequiresTheRightInstanceFormatAndFrame) {
+    EXPECT_FALSE(MayResume(Phase::From, true, true, 10, 2, 10));
+    EXPECT_FALSE(MayResume(Phase::To, false, true, 10, 2, 10));
+    EXPECT_FALSE(MayResume(Phase::To, true, false, 10, 2, 10));
+    EXPECT_FALSE(MayResume(Phase::To, true, true, 8, 2, 10));
+    EXPECT_TRUE(MayResume(Phase::To, true, true, 9, 2, 10));
+    EXPECT_TRUE(MayResume(Phase::To, true, true, 10, 2, 10));
+}
+
+TEST(Splice, ANewOrRebuiltDspMustLocateItsOwnInput) {
+    InputPosition cursor;
+    cursor.Advance(4096);
+    EXPECT_FALSE(cursor.Known());
+    cursor.LocateAt(90112);
+    cursor.Advance(1024);
+    EXPECT_TRUE(cursor.Known());
+    EXPECT_EQ(cursor.FrameIndex(), 91136);
+    cursor = InputPosition{};
+    EXPECT_FALSE(cursor.Known());
+    EXPECT_FALSE(cursor.AwaitingSeek());
+}
+
+TEST(Splice, NewTrackStartsAtZeroAndIdleChunksAdvanceTheSource) {
+    InputPosition cursor;
+    cursor.NextTrack();
+    ASSERT_TRUE(cursor.Known());
+    EXPECT_EQ(cursor.FrameIndex(), 0);
+    cursor.Advance(264600);
+    cursor.Advance(4096);
+    cursor.Advance(1024);
+    EXPECT_EQ(cursor.FrameIndex(), 269720);
+    cursor.NextTrack();
+    EXPECT_EQ(cursor.FrameIndex(), 0);
+}
+
+TEST(Splice, SeekCountsOnlyFramesPassedSinceTheLastFlush) {
+    InputPosition cursor;
+    cursor.LocateAt(118327);
+    cursor.Flush();
+    EXPECT_FALSE(cursor.Known());
+    EXPECT_TRUE(cursor.AwaitingSeek());
+    cursor.Advance(1024);
+    cursor.Advance(512);
+    cursor.SeekTo(28665);
+    EXPECT_TRUE(cursor.Known());
+    EXPECT_EQ(cursor.FrameIndex(), 30201);
+    cursor.Flush();
+    cursor.Advance(100);
+    cursor.Flush();
+    cursor.SeekTo(750);
+    EXPECT_EQ(cursor.FrameIndex(), 750);
+    cursor.Flush();
+    cursor.NextTrack();
+    EXPECT_FALSE(cursor.AwaitingSeek());
+    EXPECT_EQ(cursor.FrameIndex(), 0);
+}
+
+TEST(Splice, OnlyOneExactMatchOfBothChannelsOver128FramesIsUsable) {
+    std::vector<float> samples(1024);
+    EXPECT_FALSE(Locate(samples, samples.data(), 128));
+    for (size_t i = 0; i < samples.size(); ++i) samples[i] = static_cast<float>(i);
+    ASSERT_EQ(Locate(samples, samples.data() + 36, 128), 18);
+    EXPECT_FALSE(Locate(samples, samples.data() + 36, 127));
+    EXPECT_FALSE(Locate(samples, samples.data() + 35, 128));
+    std::copy_n(samples.begin() + 36, 256, samples.begin() + 768);
+    EXPECT_FALSE(Locate(samples, samples.data() + 36, 128));
+    samples.back() += 1;
+    EXPECT_EQ(Locate(samples, samples.data() + 36, 129), 18);
+    EXPECT_EQ(Locate(samples, samples.data() + 768, 128), 384);
+    LocationAttempts attempts;
+    for (unsigned i = 0; i < 5; ++i) EXPECT_FALSE(attempts.ExhaustedAfterMiss());
+    EXPECT_TRUE(attempts.ExhaustedAfterMiss());
+}
+
+TEST(Splice, BothTrackMembersRequireMediaReadAndErrorsStayScoped) {
+    const auto specs = api::PathSecuritySpecsOf<api::audio::CommitSpliceParams>(Reason(End::Invalid));
+    ASSERT_EQ(specs.size(), 2u);
+    EXPECT_EQ(specs[0].paramKey, "from");
+    EXPECT_EQ(specs[1].paramKey, "to");
+    for (const auto& spec : specs) {
+        EXPECT_EQ(spec.level, SecurityLevel::MediaRead);
+        EXPECT_EQ(spec.nestedKey, "path");
+        EXPECT_FALSE(spec.isArray);
+        EXPECT_FALSE(spec.skipInvalid);
+        EXPECT_EQ(spec.validationReason, "invalid-params");
+    }
+
+    api::audio::BeginSpliceParams parsed;
+    json raw{{"frames", MaxFrames}, {"channels", 2}, {"sampleRate", 48000}};
+    EXPECT_FALSE(api::ParseForCaller(raw, parsed, Reason(End::Invalid)));
+    raw["frames"] = MaxFrames + 1;
+    const auto failure = api::ParseForCaller(raw, parsed, Reason(End::Invalid));
+    if (!failure) FAIL() << "An upload past the frame limit must fail";
+    EXPECT_EQ(failure->at("code"), "INVALID_PARAMS");
+    EXPECT_EQ(failure->at("details").at("reason"), "invalid-params");
+    EXPECT_EQ(failure->at("error"), "frames is out of range");
+    const auto plain = api::ParseForCaller(raw, parsed, {});
+    if (!plain) FAIL() << "The frame limit is independent of error reporting";
+    EXPECT_EQ(plain->at("error"), "frames is out of range");
+    EXPECT_FALSE(plain->contains("details"));
+}
+
+TEST(Splice, ParserChecksCutAndReturnAndRejectsExtraKeys) {
+    api::audio::CommitSpliceParams parsed;
+    json request{
+        {"id", "12"},
+        {"from", {{"path", "A"}, {"leaveAt", 2.0}}},
+        {"to", {{"path", "B"}, {"enterAt", 1.0}}},
+    };
+    std::string error;
+    ASSERT_TRUE(FromJson(request, parsed, error)) << error;
+    EXPECT_DOUBLE_EQ(parsed.from.leaveAt, 2);
+    EXPECT_DOUBLE_EQ(parsed.to.enterAt, 1);
+    request["from"]["leaveAt"] = "3";
+    EXPECT_FALSE(FromJson(request, parsed, error));
+    EXPECT_EQ(error, "from.leaveAt must be a number");
+    request["from"]["leaveAt"] = 3.0;
+    request["to"]["extra"] = 0;
+    EXPECT_FALSE(FromJson(request, parsed, error));
+    EXPECT_EQ(error, "unknown parameter 'to.extra'");
+}
+
+TEST(Splice, InternalOutcomesShareThePublicReason) {
+    EXPECT_STREQ(Reason(End::Seek), "seek");
+    EXPECT_STREQ(Reason(End::SeekPast), Reason(End::Seek));
+    EXPECT_STREQ(Reason(End::EarlyEnd), "source-ended");
+    EXPECT_STREQ(Reason(End::Format), Reason(End::EarlyEnd));
+    EXPECT_STREQ(Reason(End::NextChanged), "next-changed");
+    EXPECT_STREQ(Reason(End::Mismatch), "format-mismatch");
+    EXPECT_STREQ(Reason(End::Invalid), "invalid-params");
+    EXPECT_STREQ(Reason(End::Active), "");
+    EXPECT_STREQ(Reason(End::Finished), "");
+}
+
+TEST(Splice, PublicationRechecksPendingWorkAndHonorsTheFirstInterruption) {
+    EXPECT_EQ(PreparationState{}.Check(), End::Active);
+    EXPECT_EQ(PreparationState{.sameDocument = false}.Check(), End::Cancelled);
+    EXPECT_EQ(PreparationState{.playing = false}.Check(), End::Stopped);
+    EXPECT_EQ(PreparationState{.sameTrack = false}.Check(), End::Replaced);
+    EXPECT_EQ(PreparationState{.sameNext = false}.Check(), End::NextChanged);
+    EXPECT_EQ(PreparationState{.sameChain = false}.Check(), End::Chain);
+    EXPECT_EQ(PreparationState{.jitActive = true}.Check(), End::Jit);
+    PreparationState status{.interrupted = End::Cancelled, .playing = false, .sameNext = false};
+    EXPECT_EQ(status.Check(), End::Cancelled);
+    status.interrupted = End::Replaced;
+    EXPECT_EQ(status.Check(), End::Replaced);
+}
+
+TEST(Splice, EarlyInsertionNeverAssumesThatStartupResumeStartsAtZero) {
+    EXPECT_FALSE(PlaybackStart(false, false, false).insert);
+    EXPECT_FALSE(PlaybackStart(false, false, false).startsAtZero);
+    EXPECT_TRUE(PlaybackStart(true, false, false).insert);
+    EXPECT_TRUE(PlaybackStart(true, false, false).startsAtZero);
+    EXPECT_TRUE(PlaybackStart(true, false, true).insert);
+    EXPECT_FALSE(PlaybackStart(true, false, true).startsAtZero);
+    EXPECT_FALSE(PlaybackStart(true, true, false).insert);
+    EXPECT_TRUE(PlaybackStart(false, true, false).startsAtZero);
+    EXPECT_FALSE(PlaybackStart(false, true, true).startsAtZero);
+}
+} // namespace

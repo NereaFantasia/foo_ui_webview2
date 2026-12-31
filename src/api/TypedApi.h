@@ -43,11 +43,12 @@ static_assert(static_cast<int>(params::PathAccess::FileWrite) == static_cast<int
 static_assert(static_cast<int>(params::PathAccess::FileRemove) == static_cast<int>(SecurityLevel::FileRemove));
 
 template <class P>
-std::vector<PathSecuritySpec> PathSecuritySpecsOf() {
+std::vector<PathSecuritySpec> PathSecuritySpecsOf(const std::string& validationReason = {}) {
     std::vector<PathSecuritySpec> specs;
     for (const params::PathParam& p : P::kPathParams) {
         PathSecuritySpec spec;
         spec.paramKey = p.key;
+        spec.validationReason = validationReason;
         spec.level = static_cast<SecurityLevel>(p.access);
         spec.isArray = p.isArray;
         spec.skipInvalid = p.skipInvalid;
@@ -88,22 +89,29 @@ void RegisterApi(std::type_identity_t<MethodName<P>> method, Result<R> (*handler
         PathSecuritySpecsOf<P>());
 }
 
+// 对外约定了 details.reason 的方法在参数解析和路径校验时也使用相同的失败信封
+template <class P>
+std::optional<json> ParseForCaller(const json& raw, P& parsed, const std::string& validationReason) {
+    std::string error;
+    if (FromJson(raw, parsed, error)) return std::nullopt;
+    if (validationReason.empty()) return ApiEnvelope::MakeError(error, ApiErrorCode::INVALID_PARAMS);
+    return ApiEnvelope::MakeError(error, ApiErrorCode::INVALID_PARAMS, {{"reason", validationReason}});
+}
+
 // handler 还要知道是哪个页面发起的调用时用这个重载：以下划线开头的键不进声明，
 // 生成的结构体里没有 _callerHwnd，由包装层拿原始参数建 CallerContext 一并交给 handler。
 template <class P, class R>
-void RegisterApi(std::type_identity_t<MethodName<P>> method, Result<R> (*handler)(const P&, const CallerContext&)) {
+void RegisterApi(std::type_identity_t<MethodName<P>> method, Result<R> (*handler)(const P&, const CallerContext&),
+                 const std::string& validationReason = {}) {
     static_assert(std::is_same_v<R, typename P::Result>, "handler returns the result type of another method");
     detail::Registrar::Register(
         method.value,
-        [handler](const json& raw) -> json {
+        [handler, validationReason](const json& raw) -> json {
             P parsed;
-            std::string error;
-            if (!FromJson(raw, parsed, error)) {
-                return ApiEnvelope::MakeError(error, ApiErrorCode::INVALID_PARAMS);
-            }
+            if (auto error = ParseForCaller(raw, parsed, validationReason)) return std::move(*error);
             return handler(parsed, CallerContext::FromParams(raw)).ToJson();
         },
-        PathSecuritySpecsOf<P>());
+        PathSecuritySpecsOf<P>(validationReason));
 }
 
 // 序列化在调用线程完成，主线程只剩拼信封、转 UTF-16 与投递；可以从任何线程调用。
@@ -142,18 +150,18 @@ void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method,
 
 template <class P>
 void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method,
-                         void (*handler)(const P&, const CallerContext&, const DeferredResponder&)) {
+                         void (*handler)(const P&, const CallerContext&, const DeferredResponder&),
+                         const std::string& validationReason = {}) {
     detail::Registrar::RegisterDeferred(
         method.value,
-        [handler](const json& raw, DeferredResponder responder) {
+        [handler, validationReason](const json& raw, DeferredResponder responder) {
             P parsed;
-            std::string error;
-            if (!FromJson(raw, parsed, error)) {
-                responder.SendJson(ApiEnvelope::MakeError(error, ApiErrorCode::INVALID_PARAMS));
+            if (auto error = ParseForCaller(raw, parsed, validationReason)) {
+                responder.SendJson(std::move(*error));
                 return;
             }
             handler(parsed, CallerContext::FromParams(raw), responder);
-        }, PathSecuritySpecsOf<P>());
+        }, PathSecuritySpecsOf<P>(validationReason));
 }
 
 // handler 写法与同步方法相同，但路径校验、参数解析与 handler 都在 runOn 的后台队列上执行，

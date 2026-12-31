@@ -24,8 +24,8 @@ export interface Api {
   applyPreset(params: ApplyPresetParams): ApplyPresetResult;
 
   /**
-   * List every installed DSP processor.
-   * @zh 列出宿主中已安装的所有 DSP 音效处理器及其配置支持状态
+   * List the processors available for selection in foobar2000's DSP Manager.
+   * @zh 列出 foobar2000 DSP 管理器中可选的处理器及其配置支持状态
    */
   getAvailable(): GetAvailableResult;
 
@@ -196,7 +196,7 @@ interface ApplyPresetResult {
   appliedIndex: Int;
 }
 
-/** One installed processor. */
+/** One selectable processor. */
 interface DspAvailableEntry {
   /**
    * GUID of the processor, rendered as `{...}`; what `addDsp` and `setChain` take.
@@ -217,13 +217,13 @@ interface DspAvailableEntry {
 
 interface GetAvailableResult {
   /**
-   * Every installed processor, in service enumeration order.
-   * @zh 宿主中已安装的所有处理器列表（按服务枚举顺序排列）
+   * Selectable processors in service enumeration order.
+   * @zh 按服务枚举顺序排列的可选处理器
    */
   dsps: DspAvailableEntry[];
   /**
    * Number of entries in `dsps`.
-   * @zh 已安装的处理器总数
+   * @zh `dsps` 中的条目数
    */
   count: Int;
 }

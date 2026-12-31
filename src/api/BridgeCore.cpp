@@ -77,14 +77,14 @@ static std::string FirstPathArgument(const json& params, const std::vector<PathS
         const auto it = params.find(spec.paramKey);
         if (it == params.end()) continue;
         const json* value = &*it;
-        if (spec.isArray || !spec.nestedKey.empty()) {
+        if (spec.isArray) {
             if (!value->is_array() || value->empty()) continue;
             value = &value->front();
-            if (!spec.nestedKey.empty() && value->is_object()) {
-                const auto nested = value->find(spec.nestedKey);
-                if (nested == value->end()) continue;
-                value = &*nested;
-            }
+        }
+        if (!spec.nestedKey.empty() && value->is_object()) {
+            const auto nested = value->find(spec.nestedKey);
+            if (nested == value->end()) continue;
+            value = &*nested;
         }
         if (value->is_string()) return value->get<std::string>();
     }
@@ -112,9 +112,12 @@ void BridgeCore::RegisterUndeclaredApi(const std::string& method, ApiHandler han
 
 // 先按声明的路径规格逐个校验，再调 handler。skipInvalid 跳过的条目从交给 handler 的参数里
 // 去掉，被拒绝的路径因此到不了 handler；跳过的条数照旧写进成功响应的 skippedPaths。
-static json PathValidationError(const api::PathValidationBatch::Failure& failure) {
-    return ApiEnvelope::MakeError(failure.message,
-        failure.shapeError ? ApiErrorCode::INVALID_PARAMS : ApiErrorCode::PERMISSION_DENIED);
+static json PathValidationError(const api::PathValidationBatch::Failure& failure, const std::vector<PathSecuritySpec>& specs) {
+    const auto code = failure.shapeError ? ApiErrorCode::INVALID_PARAMS : ApiErrorCode::PERMISSION_DENIED;
+    if (!specs.empty() && !specs.front().validationReason.empty()) {
+        return ApiEnvelope::MakeError(failure.message, code, {{"reason", specs.front().validationReason}});
+    }
+    return ApiEnvelope::MakeError(failure.message, code);
 }
 
 static json InvokeWithPathSecurity(const ApiHandler& handler, const std::vector<PathSecuritySpec>& specs,
@@ -122,7 +125,7 @@ static json InvokeWithPathSecurity(const ApiHandler& handler, const std::vector<
     auto checked = api::CheckPathSpecs(params, specs, [&methodName](const json& raw, const PathSecuritySpec& spec) {
         return ValidatePathParam(raw, spec, methodName);
     });
-    if (checked.error) return PathValidationError(*checked.error);
+    if (checked.error) return PathValidationError(*checked.error, specs);
     json result = checked.skipped.empty() ? handler(params) : handler(api::WithoutSkippedEntries(params, checked.skipped));
     api::AddSkippedPathCount(result, checked.skippedCount);
     return result;
@@ -151,7 +154,7 @@ void BridgeCore::RegisterApiDeferred(const std::string& method, DeferredApiHandl
             return ValidatePathParam(raw, spec, methodName);
         });
         if (checked.error) {
-            responder.SendJson(PathValidationError(*checked.error));
+            responder.SendJson(PathValidationError(*checked.error, specs));
             return;
         }
         responder.skippedPaths_ = checked.skippedCount;
@@ -951,7 +954,13 @@ ValidationResult ValidatePathParam(const json& params,
     const PathCaller caller = PathCallerOf(params);
     
     if (!spec.nestedKey.empty()) {
-        return ValidateNestedArrayParam(val, spec, caller, methodName);
+        if (spec.isArray) return ValidateNestedArrayParam(val, spec, caller, methodName);
+        // 对象或路径成员缺失时，生成的解析器会指出缺少哪个必填参数
+        const auto member = val.find(spec.nestedKey);
+        if (member == val.end()) return {};
+        auto field = spec;
+        field.paramKey += "." + spec.nestedKey;
+        return ValidateScalarParam(*member, field, caller, methodName);
     }
     if (spec.isArray) {
         return ValidateArrayParam(val, spec, caller, methodName);

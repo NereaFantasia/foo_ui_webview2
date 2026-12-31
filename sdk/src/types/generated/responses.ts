@@ -12,7 +12,7 @@ import type { JsonValue } from '../json.js';
 
 import type { ApiFailure } from '../responses.js';
 
-import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ConsoleLine, ContainerAttachment, ContainerChapter, ContainerTrack, CredentialEntry, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DndHoverCounts, DndPlaylistItem, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, HostColours, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, ResolvedItem, SpectrumDebugSubscription, SpectrumDebugTarget, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, VideoKeyframe, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
+import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ConsoleLine, ContainerAttachment, ContainerChapter, ContainerTrack, CredentialEntry, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DndHoverCounts, DndPlaylistItem, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, HostColours, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmSpliceState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, ResolvedItem, SpectrumDebugSubscription, SpectrumDebugTarget, SpliceSnapshot, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, VideoKeyframe, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
 
 /**
  * Successful response from `artwork.getAvailableArtwork`.
@@ -323,6 +323,23 @@ export interface AudioAnalyzeBPMSuccess {
 export type AudioAnalyzeBPMResponse = AudioAnalyzeBPMSuccess | ApiFailure;
 
 /**
+ * Successful response from `audio.beginSplice`.
+ * @experimental
+ */
+export interface AudioBeginSpliceSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Identifies the upload and the resulting transition. */
+    id: string;
+}
+
+/**
+ * Response from `audio.beginSplice`: `AudioBeginSpliceSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioBeginSpliceResponse = AudioBeginSpliceSuccess | ApiFailure;
+
+/**
  * Successful response from `audio.cancelDecodePcm`.
  * @experimental
  */
@@ -353,6 +370,42 @@ export interface AudioCancelFullWaveformSuccess {
  * Response from `audio.cancelFullWaveform`: `AudioCancelFullWaveformSuccess`, or `ApiFailure` when the call failed.
  */
 export type AudioCancelFullWaveformResponse = AudioCancelFullWaveformSuccess | ApiFailure;
+
+/**
+ * Successful response from `audio.cancelSplice`.
+ * @experimental
+ */
+export interface AudioCancelSpliceSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** True only if this call prevented the transition from starting. */
+    cancelled: boolean;
+    /** State after the cancellation attempt. */
+    splice: SpliceSnapshot;
+}
+
+/**
+ * Response from `audio.cancelSplice`: `AudioCancelSpliceSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioCancelSpliceResponse = AudioCancelSpliceSuccess | ApiFailure;
+
+/**
+ * Successful response from `audio.commitSplice`.
+ * @experimental
+ */
+export interface AudioCommitSpliceSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Snapshot after preparation. */
+    splice: SpliceSnapshot;
+}
+
+/**
+ * Response from `audio.commitSplice`: `AudioCommitSpliceSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioCommitSpliceResponse = AudioCommitSpliceSuccess | ApiFailure;
 
 /**
  * Successful response from `audio.decodePcm`.
@@ -476,10 +529,12 @@ export interface AudioGetPcmDebugStateSuccess {
     success: true;
     /** Shared-buffer support of the calling page; both flags are `false` when the page cannot be located. */
     runtime: PcmRuntimeState;
-    /** The decodePcm task queue. */
+    /** Queue shared by offline decoding and transition preparation. */
     decode: PcmDecodeState;
     /** The stream capture callback and every stream subscription of every page. */
     stream: PcmStreamState;
+    /** Resources held by playback transitions. */
+    splice: PcmSpliceState;
 }
 
 /**
@@ -595,6 +650,23 @@ export interface AudioGetSpectrumDebugStateSuccess {
  * Response from `audio.getSpectrumDebugState`: `AudioGetSpectrumDebugStateSuccess`, or `ApiFailure` when the call failed.
  */
 export type AudioGetSpectrumDebugStateResponse = AudioGetSpectrumDebugStateSuccess | ApiFailure;
+
+/**
+ * Successful response from `audio.getSpliceState`.
+ * @experimental
+ */
+export interface AudioGetSpliceStateSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Null when no matching transition belongs to this window and origin. */
+    splice: SpliceSnapshot | null;
+}
+
+/**
+ * Response from `audio.getSpliceState`: `AudioGetSpliceStateSuccess`, or `ApiFailure` when the call failed.
+ * @experimental
+ */
+export type AudioGetSpliceStateResponse = AudioGetSpliceStateSuccess | ApiFailure;
 
 /**
  * Successful response from `audio.getStreamInfo`.
@@ -2555,7 +2627,7 @@ export type DspApplyPresetResponse = DspApplyPresetSuccess | ApiFailure;
 export interface DspGetAvailableSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Every installed processor, in service enumeration order. */
+    /** Selectable processors in service enumeration order. */
     dsps: DspAvailableEntry[];
     /** Number of entries in `dsps`. */
     count: number;
@@ -7322,7 +7394,7 @@ export type ReplaygainGetResponse = ReplaygainGetSuccess | ApiFailure;
 export interface ReplaygainGetModeSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Where the gain applied during playback comes from: `none` applies no gain, `track` and `album` use the respective stored value, `auto` follows the playback order (track gain in shuffle, album gain otherwise). */
+    /** `none` ignores gain tags. `track` and `album` use the corresponding tags. `auto` uses track gain for repeat track, random and shuffle tracks, and album gain for the other built-in orders. */
     sourceMode: "none" | "track" | "album" | "auto";
     /** What is applied: `gain` the gain only, `peak` peak limiting only, `gain_and_peak` both, `none` nothing. */
     processingMode: "none" | "gain" | "gain_and_peak" | "peak";
@@ -7356,7 +7428,7 @@ export type ReplaygainGetPreampResponse = ReplaygainGetPreampSuccess | ApiFailur
 export interface ReplaygainGetSettingsSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Where the gain applied during playback comes from: `none` applies no gain, `track` and `album` use the respective stored value, `auto` follows the playback order (track gain in shuffle, album gain otherwise). */
+    /** `none` ignores gain tags. `track` and `album` use the corresponding tags. `auto` uses track gain for repeat track, random and shuffle tracks, and album gain for the other built-in orders. */
     sourceMode: "none" | "track" | "album" | "auto";
     /** What is applied: `gain` the gain only, `peak` peak limiting only, `gain_and_peak` both, `none` nothing. */
     processingMode: "none" | "gain" | "gain_and_peak" | "peak";
@@ -7364,7 +7436,7 @@ export interface ReplaygainGetSettingsSuccess {
     preampWithRg: number;
     /** Preamp applied to tracks without ReplayGain, in dB. */
     preampWithoutRg: number;
-    /** Whether ReplayGain changes the output: `false` when the source mode is `none` or `auto`, or the processing mode is `none`. */
+    /** foobar2000 reports `false` when `processingMode` is `none`. It also reports `false` whenever `sourceMode` is `auto`, even when playback applies gain based on the playback order. */
     active: boolean;
 }
 
@@ -7398,7 +7470,7 @@ export type ReplaygainScanResponse = ReplaygainScanSuccess | ApiFailure;
 export interface ReplaygainSetModeSuccess {
     /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
     success: true;
-    /** Where the gain applied during playback comes from: `none` applies no gain, `track` and `album` use the respective stored value, `auto` follows the playback order (track gain in shuffle, album gain otherwise). */
+    /** `none` ignores gain tags. `track` and `album` use the corresponding tags. `auto` uses track gain for repeat track, random and shuffle tracks, and album gain for the other built-in orders. */
     sourceMode: "none" | "track" | "album" | "auto";
     /** What is applied: `gain` the gain only, `peak` peak limiting only, `gain_and_peak` both, `none` nothing. */
     processingMode: "none" | "gain" | "gain_and_peak" | "peak";
@@ -9718,8 +9790,14 @@ export interface ApiResponseMap {
     "artwork.getMetadata": ArtworkGetMetadataResponse;
     "audio.analyzeBPM": AudioAnalyzeBPMResponse;
     /** @experimental */
+    "audio.beginSplice": AudioBeginSpliceResponse;
+    /** @experimental */
     "audio.cancelDecodePcm": AudioCancelDecodePcmResponse;
     "audio.cancelFullWaveform": AudioCancelFullWaveformResponse;
+    /** @experimental */
+    "audio.cancelSplice": AudioCancelSpliceResponse;
+    /** @experimental */
+    "audio.commitSplice": AudioCommitSpliceResponse;
     /** @experimental */
     "audio.decodePcm": AudioDecodePcmResponse;
     "audio.generateFullWaveform": AudioGenerateFullWaveformResponse;
@@ -9732,6 +9810,8 @@ export interface ApiResponseMap {
     "audio.getPcmDebugState": AudioGetPcmDebugStateResponse;
     "audio.getSpectrum": AudioGetSpectrumResponse;
     "audio.getSpectrumDebugState": AudioGetSpectrumDebugStateResponse;
+    /** @experimental */
+    "audio.getSpliceState": AudioGetSpliceStateResponse;
     "audio.getStreamInfo": AudioGetStreamInfoResponse;
     "audio.getWaveform": AudioGetWaveformResponse;
     "audio.isVisualizationAvailable": AudioIsVisualizationAvailableResponse;

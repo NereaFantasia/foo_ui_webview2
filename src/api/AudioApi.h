@@ -22,6 +22,10 @@
 // - audio.cancelFullWaveform       取消整轨波形请求
 // - audio.decodePcm                把曲目或区间解成 PCM，经共享缓冲交给页面
 // - audio.cancelDecodePcm          取消 decodePcm 任务
+// - audio.beginSplice         申请可写的双声道上传缓冲
+// - audio.commitSplice        准备当前曲目到下一首的过渡
+// - audio.cancelSplice        取消尚未切入的过渡
+// - audio.getSpliceState      查询过渡状态
 // - audio.getPcmDebugState         共享缓冲支持情况与解码队列（调试用）
 //=============================================================================
 /** @brief Register the audio.* API handlers (spectrum / waveform). */
@@ -38,3 +42,16 @@ void CancelAllWaveformTasksForWindow(const std::string& windowId);
 /** @brief Drop the decodePcm requests a closing window made, without events; decodes nobody
  *  else waits for are aborted. Called from PopupWindow teardown. */
 void CancelAllPcmForWindow(const std::string& windowId);
+
+class SharedPcmBuffer;
+
+namespace fb2k_pcm {
+
+// 与离线解码共用一个执行名额。主线程提交与取消，完成回调也在主线程运行。
+// 取消尚在队列中的任务时同步收尾，运行中的任务在工作线程停止访问缓冲后收尾
+using WorkComplete = std::function<void(const std::exception_ptr&, std::unique_ptr<SharedPcmBuffer>)>;
+std::string QueueWork(std::unique_ptr<SharedPcmBuffer> buffer, std::function<void(abort_callback&)> work,
+                      WorkComplete complete);
+void CancelWork(const std::string& taskId);
+
+}  // namespace fb2k_pcm

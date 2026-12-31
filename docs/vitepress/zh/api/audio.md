@@ -533,6 +533,7 @@ if (pending.status === 'pending') {
 | `end` | `number` | 否 | 区间终点，单位为秒，须为大于 `start` 的有限数值。网络流时长未知时必填。时长已知时缺省到曲目末尾，超过曲目长度时按末尾截取。不小于 `0`。 |
 | `sampleRate` | `integer` | 否 | 用 foobar2000 的重采样器转换到的采样率；缺省用源采样率。取值 `8000` 到 `192000`（含端点）。 |
 | `mono` | `boolean` | 否 | 各声道等权平均成单声道。 |
+| `replayGain` | `boolean` | 否 | 在重采样和混合为单声道之前，按提交请求时的 foobar2000 设置应用回放增益。默认 `false`。 |
 
 **返回值**
 
@@ -584,6 +585,111 @@ window.chrome.webview.addEventListener('sharedbufferreceived', (e) => {
     window.chrome.webview.releaseBuffer(buffer);
 });
 ```
+
+### audio.beginSplice
+
+<!-- api-schema:begin audio.beginSplice -->
+实验性 API，后续版本可能发生变化。
+
+申请可写的双声道 float32 共享缓冲，左右声道交错排列。`sharedbufferreceived` 事件通过 `additionalData.id` 标识上传。请在缓冲送达后 15 秒内提交
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `frames` | `integer` | 是 | 双声道帧数，样本总量上限为 64 MiB。取值 `1` 到 `8388608`（含端点）。 |
+| `channels` | `integer` | 是 | 声道数须为 2。取值 `2` 到 `2`（含端点）。 |
+| `sampleRate` | `integer` | 是 | 两首曲目解码后的 PCM 采样率，单位为 Hz。取值 `3000` 到 `768000`（含端点）。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `string` | 上传与过渡共用的标识 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+### audio.cancelSplice
+
+<!-- api-schema:begin audio.cancelSplice -->
+实验性 API，后续版本可能发生变化。
+
+取消上传或尚未开始的过渡。DSP 开始替换样本后，过渡继续播放
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 是 | 要取消的上传或过渡标识。不能为空。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `cancelled` | `boolean` | 仅当本次取消阻止了过渡开始时为真 |
+| `splice` | `SpliceSnapshot` | 尝试取消后的状态快照 |
+| `splice.id` | `string` | `audio.beginSplice` 返回的上传标识 |
+| `splice.state` | `"pending" \| "playing" \| "finished" \| "aborted"` | 后台准备和等待切入都属于 `pending` |
+| `splice.warnings` | `string[]` | 片段两端与原声的偏差提示，不影响播放 |
+| `splice.reason` | `"invalid-params" \| "format-mismatch" \| "unsupported-source" \| "source-mismatch" \| "next-mismatch" \| "too-late" \| "busy" \| "jit-active" \| "incompatible-chain" \| "unsupported" \| "prepare-failed" \| "cancelled" \| "next-changed" \| "playback-changed" \| "stopped" \| "seek" \| "chain-changed" \| "position-unknown" \| "source-ended"` | 过渡中止时可供程序判断的原因 |
+| `splice.message` | `string` | 中止原因的详细说明，仅在中止时提供 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+### audio.commitSplice
+
+<!-- api-schema:begin audio.commitSplice -->
+实验性 API，后续版本可能发生变化。
+
+异步准备当前曲目与确定的下一首之间的过渡。两首曲目须在本地、可跳转且格式与上传片段一致。任一曲目的解码采样率与曲目信息不符时（如 DSD），`details.reason` 为 `unsupported-source`
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 是 | 当前文档调用 `audio.beginSplice` 得到的上传标识。不能为空。 |
+| `from` | `SpliceFrom` | 是 | 当前曲目与切入位置 |
+| `from.path` | `string` | 是 | 正在播放的曲目。CUE 子曲目须传入带序号的 `track.handle`。不能为空。 |
+| `from.leaveAt` | `number` | 是 | 从当前曲目的第几秒开始替换原声。`leaveAt + switchAt` 不能超过当前曲目的时长。不小于 `0`。 |
+| `to` | `SpliceTo` | 是 | 下一首曲目与接回位置 |
+| `to.path` | `string` | 是 | 下一首曲目。CUE 子曲目须传入带序号的 `track.handle`。不能为空。 |
+| `to.enterAt` | `number` | 是 | 片段结束后，从下一首的第几秒接回原声。`enterAt` 不能小于片段在 `switchAt` 之后的时长。不小于 `0`。 |
+| `switchAt` | `number` | 否 | 播放器从片段的第几秒起显示下一首，默认取片段中点。不小于 `0`。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `splice` | `SpliceSnapshot` | 准备完成时的状态快照 |
+| `splice.id` | `string` | `audio.beginSplice` 返回的上传标识 |
+| `splice.state` | `"pending" \| "playing" \| "finished" \| "aborted"` | 后台准备和等待切入都属于 `pending` |
+| `splice.warnings` | `string[]` | 片段两端与原声的偏差提示，不影响播放 |
+| `splice.reason` | `"invalid-params" \| "format-mismatch" \| "unsupported-source" \| "source-mismatch" \| "next-mismatch" \| "too-late" \| "busy" \| "jit-active" \| "incompatible-chain" \| "unsupported" \| "prepare-failed" \| "cancelled" \| "next-changed" \| "playback-changed" \| "stopped" \| "seek" \| "chain-changed" \| "position-unknown" \| "source-ended"` | 过渡中止时可供程序判断的原因 |
+| `splice.message` | `string` | 中止原因的详细说明，仅在中止时提供 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
+
+### audio.getSpliceState
+
+<!-- api-schema:begin audio.getSpliceState -->
+实验性 API，后续版本可能发生变化。
+
+查询当前窗口的过渡。同一来源的页面重载后可继续接收状态变化
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 否 | 指定标识时也可查询最近一次结束的过渡。省略时只查询当前过渡。不能为空。 |
+
+**返回值**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `splice` | `SpliceSnapshot \| null` | 当前窗口和来源没有匹配的过渡时为 null |
+| `splice.id` | `string` | `audio.beginSplice` 返回的上传标识 |
+| `splice.state` | `"pending" \| "playing" \| "finished" \| "aborted"` | 后台准备和等待切入都属于 `pending` |
+| `splice.warnings` | `string[]` | 片段两端与原声的偏差提示，不影响播放 |
+| `splice.reason` | `"invalid-params" \| "format-mismatch" \| "unsupported-source" \| "source-mismatch" \| "next-mismatch" \| "too-late" \| "busy" \| "jit-active" \| "incompatible-chain" \| "unsupported" \| "prepare-failed" \| "cancelled" \| "next-changed" \| "playback-changed" \| "stopped" \| "seek" \| "chain-changed" \| "position-unknown" \| "source-ended"` | 过渡中止时可供程序判断的原因 |
+| `splice.message` | `string` | 中止原因的详细说明，仅在中止时提供 |
+
+成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
+<!-- api-schema:end -->
 
 ### audio.cancelDecodePcm
 
@@ -941,7 +1047,7 @@ console.log(debug.subscriptions);
 | `runtime.version` | `string` | 本机安装的 WebView2 运行时版本，如 `153.0.4234.48`；读不到时为空串。 |
 | `runtime.environment12` | `boolean` | 页面所在环境能建共享缓冲（`ICoreWebView2Environment12`）。 |
 | `runtime.webview17` | `boolean` | 页面的 webview 能接收共享缓冲（`ICoreWebView2_17`）。 |
-| `decode` | `PcmDecodeState` | decodePcm 任务队列。 |
+| `decode` | `PcmDecodeState` | 离线解码与过渡准备共用的任务队列 |
 | `decode.active` | `integer` | 解码中的任务数，含已发中止、worker 还没返回的。 |
 | `decode.queued` | `integer` | 排队等空位的任务数。 |
 | `decode.openBufferBytes` | `integer` | 宿主侧还没关闭的解码缓冲字节数合计。 |
@@ -956,6 +1062,11 @@ console.log(debug.subscriptions);
 | `stream.subscriptions[].epoch` | `integer` | 缓冲代数，首块音频到达前为 `0`。 |
 | `stream.subscriptions[].capacityFrames` | `integer` | 当前环的容量（帧）；首块前为 `0`。 |
 | `stream.subscriptions[].writeFrames` | `integer` | 当前环累计写入的帧数，2^32 回绕。 |
+| `splice` | `PcmSpliceState` | 播放过渡占用的资源 |
+| `splice.plans` | `integer` | 正在准备、播放或等待读者退出后回收的计划数 |
+| `splice.uploads` | `integer` | 宿主尚未关闭的可写上传缓冲数 |
+| `splice.readers` | `integer` | 可能推迟计划回收的读者数 |
+| `splice.inChain` | `boolean` | 播放链中是否存在过渡 DSP |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->

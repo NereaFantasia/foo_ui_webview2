@@ -3,6 +3,8 @@
 //
 // 样本类型在 x64 是 double、Win32 是 float，两种都跑一遍。
 #include "pch.h"
+#include "compat/fb2k_types.h"
+#include "api/generated/AudioSchema.h"
 #include "../src/api/PcmPack.h"
 
 #include <vector>
@@ -29,6 +31,21 @@ std::vector<Sample> Interleaved(std::uint32_t frames, std::uint32_t channels, st
 constexpr float kSentinel = -12345.0f;
 
 }  // namespace
+
+TEST(DecodePcm, ReplayGainIsOptInAndRequiresABoolean) {
+    api::audio::DecodePcmParams params;
+    std::string error;
+    nlohmann::json request{{"path", "test.wav"}};
+    ASSERT_TRUE(api::audio::FromJson(request, params, error, "")) << error;
+    EXPECT_FALSE(params.replayGain);
+    for (const bool enabled : {true, false}) {
+        request["replayGain"] = enabled;
+        ASSERT_TRUE(api::audio::FromJson(request, params, error, "")) << error;
+        EXPECT_EQ(params.replayGain, enabled);
+    }
+    request["replayGain"] = "true";
+    EXPECT_FALSE(api::audio::FromJson(request, params, error, ""));
+}
 
 template <class Sample>
 class PcmPackTest : public ::testing::Test {};

@@ -10,7 +10,7 @@
 
 import type { JsonValue } from '../json.js';
 
-import type { ArtworkBatchItem, BrowseInfoEntry, CredentialField, DndReceiveRect, DndReceiveViewport, DndRowSource, DspChainSpec, FileFilter, FileOpEntry, LibraryListDirectory, LibrarySortKey, MetadataWriteBatchItem, QueueContentRef, QueueHostList, QueueListRef, ResolveHandle, ThumbnailButton, TitleformatListPage, TrayMenuConfig, TrayMenuItem, UiMenuItem, WindowRegion } from './schema-types.js';
+import type { ArtworkBatchItem, BrowseInfoEntry, CredentialField, DndReceiveRect, DndReceiveViewport, DndRowSource, DspChainSpec, FileFilter, FileOpEntry, LibraryListDirectory, LibrarySortKey, MetadataWriteBatchItem, QueueContentRef, QueueHostList, QueueListRef, ResolveHandle, SpliceFrom, SpliceTo, ThumbnailButton, TitleformatListPage, TrayMenuConfig, TrayMenuItem, UiMenuItem, WindowRegion } from './schema-types.js';
 
 /**
  * Parameters for `artwork.getAvailableArtwork`.
@@ -193,6 +193,20 @@ export interface AudioAnalyzeBPMParams {
 }
 
 /**
+ * Parameters for `audio.beginSplice`.
+ * Request a writable buffer for interleaved stereo float32 PCM. The `sharedbufferreceived` event carries the upload id in `additionalData.id`. Commit within 15 seconds of delivery.
+ * @experimental
+ */
+export interface AudioBeginSpliceParams {
+    /** Number of stereo frames, up to 64 MiB of samples. */
+    frames: number;
+    /** The buffer must have two channels. */
+    channels: number;
+    /** Sample rate of the decoded PCM from both tracks, in Hz. */
+    sampleRate: number;
+}
+
+/**
  * Parameters for `audio.cancelDecodePcm`.
  * Cancel a pending decodePcm task started by the same page.
  * @experimental
@@ -209,6 +223,32 @@ export interface AudioCancelDecodePcmParams {
 export interface AudioCancelFullWaveformParams {
     /** Task id from a `pending` answer of generateFullWaveform. */
     taskId: string;
+}
+
+/**
+ * Parameters for `audio.cancelSplice`.
+ * Cancel an upload or pending transition. Once the DSP starts replacing samples, playback continues.
+ * @experimental
+ */
+export interface AudioCancelSpliceParams {
+    /** Upload or transition to cancel. */
+    id: string;
+}
+
+/**
+ * Parameters for `audio.commitSplice`.
+ * Prepare a transition from the playing track to its known successor. Both tracks must be local, seekable and match the uploaded format. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
+ * @experimental
+ */
+export interface AudioCommitSpliceParams {
+    /** Upload id returned by `audio.beginSplice` in this document. */
+    id: string;
+    /** Current track and cut position. */
+    from: SpliceFrom;
+    /** Next track and return position. */
+    to: SpliceTo;
+    /** Time in the segment, in seconds, when the player switches tracks. Defaults to the midpoint. */
+    switchAt?: number;
 }
 
 /**
@@ -229,6 +269,11 @@ export interface AudioDecodePcmParams {
     sampleRate?: number;
     /** Average all channels into one. */
     mono?: boolean;
+    /**
+     * Apply foobar2000's ReplayGain settings as of the request, before resampling or mixing down to mono.
+     * @default false
+     */
+    replayGain?: boolean;
 }
 
 /**
@@ -341,6 +386,16 @@ export interface AudioGetSpectrumParams {
  * Report the spectrum runtime as the host sees it, for tests and diagnostics. The shape is not a stable contract.
  */
 export type AudioGetSpectrumDebugStateParams = Record<string, never>;
+
+/**
+ * Parameters for `audio.getSpliceState`.
+ * Read the transition in the calling window. A page from the same origin can resume observation after reloading.
+ * @experimental
+ */
+export interface AudioGetSpliceStateParams {
+    /** Include the last terminal state when its id matches. Omit to query only the active transition. */
+    id?: string;
+}
 
 /**
  * Parameters for `audio.getStreamInfo`.
@@ -1408,7 +1463,7 @@ export interface DspApplyPresetParams {
 
 /**
  * Parameters for `dsp.getAvailable`.
- * List every installed DSP processor.
+ * List the processors available for selection in foobar2000's DSP Manager.
  */
 export type DspGetAvailableParams = Record<string, never>;
 
@@ -4874,7 +4929,7 @@ export type ReplaygainGetPreampParams = Record<string, never>;
 
 /**
  * Parameters for `replaygain.getSettings`.
- * Read the whole ReplayGain configuration: source mode, processing mode, both preamps and whether ReplayGain is in effect.
+ * Read the ReplayGain source mode, processing mode, preamps and `active` flag.
  */
 export type ReplaygainGetSettingsParams = Record<string, never>;
 
@@ -6536,8 +6591,14 @@ export interface ApiParamsMap {
     "artwork.getMetadata": ArtworkGetMetadataParams;
     "audio.analyzeBPM": AudioAnalyzeBPMParams;
     /** @experimental */
+    "audio.beginSplice": AudioBeginSpliceParams;
+    /** @experimental */
     "audio.cancelDecodePcm": AudioCancelDecodePcmParams;
     "audio.cancelFullWaveform": AudioCancelFullWaveformParams;
+    /** @experimental */
+    "audio.cancelSplice": AudioCancelSpliceParams;
+    /** @experimental */
+    "audio.commitSplice": AudioCommitSpliceParams;
     /** @experimental */
     "audio.decodePcm": AudioDecodePcmParams;
     "audio.generateFullWaveform": AudioGenerateFullWaveformParams;
@@ -6550,6 +6611,8 @@ export interface ApiParamsMap {
     "audio.getPcmDebugState": AudioGetPcmDebugStateParams;
     "audio.getSpectrum": AudioGetSpectrumParams;
     "audio.getSpectrumDebugState": AudioGetSpectrumDebugStateParams;
+    /** @experimental */
+    "audio.getSpliceState": AudioGetSpliceStateParams;
     "audio.getStreamInfo": AudioGetStreamInfoParams;
     "audio.getWaveform": AudioGetWaveformParams;
     "audio.isVisualizationAvailable": AudioIsVisualizationAvailableParams;

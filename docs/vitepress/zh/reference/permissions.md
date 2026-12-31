@@ -9,11 +9,11 @@
 | --- | ---: | --- |
 | `Read` | 0 | 普通文件系统只读校验 |
 | `Write` | 0 | 严格写入目标（配置/临时目录策略） |
-| `MediaRead` | 66 | 媒体上下文只读校验 |
+| `MediaRead` | 68 | 媒体上下文只读校验 |
 | `MediaWrite` | 1 | 媒体上下文写校验 |
 | `FileWrite` | 17 | 文件写入、下载与标签编辑 |
 | `FileRemove` | 5 | 删除或移走（`FileWrite`，用户文件夹本身及包含它的文件夹除外） |
-| **合计** | **89** | **83 个唯一 API** |
+| **合计** | **91** | **84 个唯一 API** |
 <!-- api-schema:end -->
 
 ## 七级权限模型
@@ -109,7 +109,7 @@ if (result.success === false) {
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:MediaRead -->
-### MediaRead — 读取媒体文件（66 条）
+### MediaRead — 读取媒体文件（68 条）
 
 | API | 参数 | 数组 | 嵌套键 |
 | --- | --- | --- | --- |
@@ -125,6 +125,8 @@ if (result.success === false) {
 | `artwork.getLyrics` | `path` | — | — |
 | `artwork.getMetadata` | `path` | — | — |
 | `audio.analyzeBPM` | `path` | — | — |
+| `audio.commitSplice` | `from` | — | `path` |
+| `audio.commitSplice` | `to` | — | `path` |
 | `audio.decodePcm` | `path` | — | — |
 | `audio.generateFullWaveform` | `path` | — | — |
 | `audio.getAudioStreamSelection` | `path` | — | — |

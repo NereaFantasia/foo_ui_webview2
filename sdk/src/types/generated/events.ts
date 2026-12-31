@@ -194,6 +194,24 @@ export interface AudioSpectrumPayload {
 }
 
 /**
+ * Payload of the `audio:spliceStateChanged` event.
+ * The transition changed state. Only the submitting window receives updates, including after a same-origin reload.
+ * @experimental
+ */
+export interface AudioSpliceStateChangedPayload {
+    /** Upload id returned by `audio.beginSplice`. */
+    id: string;
+    /** Preparation and the wait for the first replacement frame both count as `pending`. */
+    state: "pending" | "playing" | "finished" | "aborted";
+    /** Non-fatal differences between the uploaded audio and either join. */
+    warnings: string[];
+    /** Machine-readable cause of an aborted transition. */
+    reason?: "invalid-params" | "format-mismatch" | "unsupported-source" | "source-mismatch" | "next-mismatch" | "too-late" | "busy" | "jit-active" | "incompatible-chain" | "unsupported" | "prepare-failed" | "cancelled" | "next-changed" | "playback-changed" | "stopped" | "seek" | "chain-changed" | "position-unknown" | "source-ended";
+    /** Explanation of the interruption, present only when aborted. */
+    message?: string;
+}
+
+/**
  * Payload of the `audio:stream` event.
  * The host stopped writing one epoch of an `audio.subscribeStream` buffer because the sample rate or channel count changed; the next epoch's buffer arrives as its own `sharedbufferreceived` event. Other endings (unsubscribe, page gone, host exit) are not reported this way: the buffer's `ended` flag is the signal. Sent to the page that subscribed.
  */
@@ -1818,6 +1836,7 @@ export type FBEventName =
     | "audio:pcmReady"
     | "audio:replaygainModeChanged"
     | "audio:spectrum"
+    | "audio:spliceStateChanged"
     | "audio:stream"
     | "console:lines"
     | "cursor:hiddenChanged"
@@ -1951,6 +1970,7 @@ export interface FBEventPayloadMap {
     "audio:pcmReady": AudioPcmReadyPayload;
     "audio:replaygainModeChanged": AudioReplaygainModeChangedPayload;
     "audio:spectrum": AudioSpectrumPayload;
+    "audio:spliceStateChanged": AudioSpliceStateChangedPayload;
     "audio:stream": AudioStreamPayload;
     "console:lines": ConsoleLinesPayload;
     "cursor:hiddenChanged": CursorHiddenChangedPayload;

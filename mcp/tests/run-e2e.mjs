@@ -64,6 +64,7 @@ const SUITES = [
     "e2e-dsp-equalizer.mjs",
     "e2e-audio-viz.mjs",
     "e2e-audio-pcm.mjs",
+    "e2e-audio-splice.mjs",
     "e2e-audio-stream.mjs",
     "e2e-audio-streams.mjs",
     "e2e-media-read.mjs",

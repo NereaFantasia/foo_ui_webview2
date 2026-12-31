@@ -14,7 +14,7 @@ import type { JsonObject, JsonValue } from './json.js';
 import type {
     AdvancedConfigItem, ArtworkAvailableEntry, ArtworkUrlRow, ConfigComponentInfo, ConfigDspPreset,
     AlbumInfo, ArtistAlbumRef, ArtistInfo, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, KeyboardHotkey,
-    LibraryRootInfo, LibraryTrack, MenuTreeNode, PanelConfig, PlaylistColumnDefinition, SystemApiInfo, SystemPluginInfo,
+    LibraryRootInfo, LibraryTrack, MenuTreeNode, PanelConfig, PlaylistColumnDefinition, SpliceSnapshot, SystemApiInfo, SystemPluginInfo,
 } from './generated/schema-types.js';
 import type {
     ArtworkGetAvailableArtworkResponse, ArtworkGetByPathResponse, ArtworkGetByPlaylistItemResponse,
@@ -939,6 +939,12 @@ export type AudioOutputInfoResponse = AudioGetOutputInfoResponse;
 
 /** The `audio.getStreamInfo` response under its earlier name. */
 export type AudioStreamInfoResponse = AudioGetStreamInfoResponse;
+
+/**
+ * Identify why a transition was refused or interrupted, independently of the message.
+ * @experimental
+ */
+export type SpliceReason = NonNullable<SpliceSnapshot['reason']>;
 
 /**
  * `audio.generateFullWaveform` options: the host parameters without `path`,

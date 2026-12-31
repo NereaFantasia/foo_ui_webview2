@@ -48,7 +48,7 @@ export const dsp = {
                 ? { name: indexOrName }
                 : { index: indexOrName }),
         ),
-    /** List every installed DSP processor. */
+    /** List the processors available for selection in foobar2000's DSP Manager. */
     getAvailable: () =>
         call('dsp.getAvailable'),
     /** Insert a processor into the active chain with its default settings. */

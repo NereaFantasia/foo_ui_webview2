@@ -873,6 +873,30 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\api\SpliceApi.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\SpliceQueue.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\SplicePrepare.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\callbacks\SpliceDsp.cpp">
+      <Filter>src\callbacks</Filter>
+    </ClCompile>
+    <ClInclude Include="src\api\SpliceApi.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\SpliceMath.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\SplicePlan.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\SplicePrepare.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
     <ClCompile Include="src\api\AudioStreamApi.cpp">
       <Filter>src\api</Filter>
     </ClCompile>

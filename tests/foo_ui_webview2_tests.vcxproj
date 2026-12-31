@@ -305,6 +305,7 @@
     <ClCompile Include="test_pcm_layout.cpp" />
     <ClCompile Include="test_pcm_pack.cpp" />
     <ClCompile Include="test_pcm_ring.cpp" />
+    <ClCompile Include="test_splice.cpp" />
   </ItemGroup>
 
   <!-- Headers -->

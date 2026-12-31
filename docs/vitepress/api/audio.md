@@ -37,6 +37,111 @@ if (result.success === true) {
 }
 ```
 
+### audio.beginSplice
+
+<!-- api-schema:begin audio.beginSplice -->
+Experimental API; it may change in future releases.
+
+Request a writable buffer for interleaved stereo float32 PCM. The `sharedbufferreceived` event carries the upload id in `additionalData.id`. Commit within 15 seconds of delivery.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `frames` | `integer` | Yes | Number of stereo frames, up to 64 MiB of samples. Between `1` and `8388608` inclusive. |
+| `channels` | `integer` | Yes | The buffer must have two channels. Between `2` and `2` inclusive. |
+| `sampleRate` | `integer` | Yes | Sample rate of the decoded PCM from both tracks, in Hz. Between `3000` and `768000` inclusive. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Identifies the upload and the resulting transition. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+### audio.cancelSplice
+
+<!-- api-schema:begin audio.cancelSplice -->
+Experimental API; it may change in future releases.
+
+Cancel an upload or pending transition. Once the DSP starts replacing samples, playback continues.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Yes | Upload or transition to cancel. Must not be empty. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `cancelled` | `boolean` | True only if this call prevented the transition from starting. |
+| `splice` | `SpliceSnapshot` | State after the cancellation attempt. |
+| `splice.id` | `string` | Upload id returned by `audio.beginSplice`. |
+| `splice.state` | `"pending" \| "playing" \| "finished" \| "aborted"` | Preparation and the wait for the first replacement frame both count as `pending`. |
+| `splice.warnings` | `string[]` | Non-fatal differences between the uploaded audio and either join. |
+| `splice.reason` | `"invalid-params" \| "format-mismatch" \| "unsupported-source" \| "source-mismatch" \| "next-mismatch" \| "too-late" \| "busy" \| "jit-active" \| "incompatible-chain" \| "unsupported" \| "prepare-failed" \| "cancelled" \| "next-changed" \| "playback-changed" \| "stopped" \| "seek" \| "chain-changed" \| "position-unknown" \| "source-ended"` | Machine-readable cause of an aborted transition. |
+| `splice.message` | `string` | Explanation of the interruption, present only when aborted. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+### audio.commitSplice
+
+<!-- api-schema:begin audio.commitSplice -->
+Experimental API; it may change in future releases.
+
+Prepare a transition from the playing track to its known successor. Both tracks must be local, seekable and match the uploaded format. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Yes | Upload id returned by `audio.beginSplice` in this document. Must not be empty. |
+| `from` | `SpliceFrom` | Yes | Current track and cut position. |
+| `from.path` | `string` | Yes | The playing track. Use `track.handle` to include the subsong index for a cue sheet. Must not be empty. |
+| `from.leaveAt` | `number` | Yes | Position in seconds where the mix starts. The current track must last through `leaveAt + switchAt`. At least `0`. |
+| `to` | `SpliceTo` | Yes | Next track and return position. |
+| `to.path` | `string` | Yes | The next track. Use `track.handle` to include the subsong index for a cue sheet. Must not be empty. |
+| `to.enterAt` | `number` | Yes | Position in seconds where the next track resumes. Allow at least the duration of the mix after `switchAt`. At least `0`. |
+| `switchAt` | `number` | No | Time in the segment, in seconds, when the player switches tracks. Defaults to the midpoint. At least `0`. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `splice` | `SpliceSnapshot` | Snapshot after preparation. |
+| `splice.id` | `string` | Upload id returned by `audio.beginSplice`. |
+| `splice.state` | `"pending" \| "playing" \| "finished" \| "aborted"` | Preparation and the wait for the first replacement frame both count as `pending`. |
+| `splice.warnings` | `string[]` | Non-fatal differences between the uploaded audio and either join. |
+| `splice.reason` | `"invalid-params" \| "format-mismatch" \| "unsupported-source" \| "source-mismatch" \| "next-mismatch" \| "too-late" \| "busy" \| "jit-active" \| "incompatible-chain" \| "unsupported" \| "prepare-failed" \| "cancelled" \| "next-changed" \| "playback-changed" \| "stopped" \| "seek" \| "chain-changed" \| "position-unknown" \| "source-ended"` | Machine-readable cause of an aborted transition. |
+| `splice.message` | `string` | Explanation of the interruption, present only when aborted. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
+### audio.getSpliceState
+
+<!-- api-schema:begin audio.getSpliceState -->
+Experimental API; it may change in future releases.
+
+Read the transition in the calling window. A page from the same origin can resume observation after reloading.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | No | Include the last terminal state when its id matches. Omit to query only the active transition. Must not be empty. |
+
+**Returns**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `splice` | `SpliceSnapshot \| null` | Null when no matching transition belongs to this window and origin. |
+| `splice.id` | `string` | Upload id returned by `audio.beginSplice`. |
+| `splice.state` | `"pending" \| "playing" \| "finished" \| "aborted"` | Preparation and the wait for the first replacement frame both count as `pending`. |
+| `splice.warnings` | `string[]` | Non-fatal differences between the uploaded audio and either join. |
+| `splice.reason` | `"invalid-params" \| "format-mismatch" \| "unsupported-source" \| "source-mismatch" \| "next-mismatch" \| "too-late" \| "busy" \| "jit-active" \| "incompatible-chain" \| "unsupported" \| "prepare-failed" \| "cancelled" \| "next-changed" \| "playback-changed" \| "stopped" \| "seek" \| "chain-changed" \| "position-unknown" \| "source-ended"` | Machine-readable cause of an aborted transition. |
+| `splice.message` | `string` | Explanation of the interruption, present only when aborted. |
+
+`success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
+<!-- api-schema:end -->
+
 ### audio.cancelDecodePcm
 
 <!-- api-schema:begin audio.cancelDecodePcm -->
@@ -108,6 +213,7 @@ Decode a track, or a range of it, into float32 planar PCM delivered through a sh
 | `end` | `number` | No | End of the range in seconds. Must be finite and greater than `start`. Required for streams of unknown duration. Otherwise defaults to the end of the track and is capped at its length. At least `0`. |
 | `sampleRate` | `integer` | No | Sample rate to convert to with foobar2000's resampler; defaults to the source rate. Between `8000` and `192000` inclusive. |
 | `mono` | `boolean` | No | Average all channels into one. |
+| `replayGain` | `boolean` | No | Apply foobar2000's ReplayGain settings as of the request, before resampling or mixing down to mono. Default: `false`. |
 
 **Returns**
 
@@ -264,7 +370,7 @@ This method takes no parameters.
 | `runtime.version` | `string` | Version of the WebView2 runtime installed on the machine, such as `153.0.4234.48`; empty when it cannot be read. |
 | `runtime.environment12` | `boolean` | The page's environment can create shared buffers (`ICoreWebView2Environment12`). |
 | `runtime.webview17` | `boolean` | The page's webview can receive shared buffers (`ICoreWebView2_17`). |
-| `decode` | `PcmDecodeState` | The decodePcm task queue. |
+| `decode` | `PcmDecodeState` | Queue shared by offline decoding and transition preparation. |
 | `decode.active` | `integer` | Tasks decoding, including aborted ones whose worker has not returned yet. |
 | `decode.queued` | `integer` | Tasks waiting for a free slot. |
 | `decode.openBufferBytes` | `integer` | Bytes of decode buffers the host has not closed yet. |
@@ -279,6 +385,11 @@ This method takes no parameters.
 | `stream.subscriptions[].epoch` | `integer` | Buffer generation, `0` before the first chunk of audio arrived. |
 | `stream.subscriptions[].capacityFrames` | `integer` | Frames the current ring holds; `0` before the first chunk. |
 | `stream.subscriptions[].writeFrames` | `integer` | Frames written into the current ring so far, wrapping at 2^32. |
+| `splice` | `PcmSpliceState` | Resources held by playback transitions. |
+| `splice.plans` | `integer` | Plans being prepared, playing, or awaiting release after the last reader exits. |
+| `splice.uploads` | `integer` | Writable upload buffers still open on the host. |
+| `splice.readers` | `integer` | In-flight readers that can delay plan reclamation. |
+| `splice.inChain` | `boolean` | Whether the transition DSP is installed in the playback chain. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->

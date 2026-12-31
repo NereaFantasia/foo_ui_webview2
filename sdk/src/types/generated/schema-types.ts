@@ -330,6 +330,33 @@ export interface AudioStreamInfo {
     info: Record<string, string>;
 }
 
+export interface SpliceFrom {
+    /** The playing track. Use `track.handle` to include the subsong index for a cue sheet. */
+    path: string;
+    /** Position in seconds where the mix starts. The current track must last through `leaveAt + switchAt`. */
+    leaveAt: number;
+}
+
+export interface SpliceTo {
+    /** The next track. Use `track.handle` to include the subsong index for a cue sheet. */
+    path: string;
+    /** Position in seconds where the next track resumes. Allow at least the duration of the mix after `switchAt`. */
+    enterAt: number;
+}
+
+export interface SpliceSnapshot {
+    /** Upload id returned by `audio.beginSplice`. */
+    id: string;
+    /** Preparation and the wait for the first replacement frame both count as `pending`. */
+    state: "pending" | "playing" | "finished" | "aborted";
+    /** Non-fatal differences between the uploaded audio and either join. */
+    warnings: string[];
+    /** Machine-readable cause of an aborted transition. */
+    reason?: "invalid-params" | "format-mismatch" | "unsupported-source" | "source-mismatch" | "next-mismatch" | "too-late" | "busy" | "jit-active" | "incompatible-chain" | "unsupported" | "prepare-failed" | "cancelled" | "next-changed" | "playback-changed" | "stopped" | "seek" | "chain-changed" | "position-unknown" | "source-ended";
+    /** Explanation of the interruption, present only when aborted. */
+    message?: string;
+}
+
 export interface PcmRuntimeState {
     /** Version of the WebView2 runtime installed on the machine, such as `153.0.4234.48`; empty when it cannot be read. */
     version: string;
@@ -372,6 +399,17 @@ export interface PcmStreamState {
     chunkCycles: number;
     /** Every live stream subscription. */
     subscriptions: PcmStreamDebugEntry[];
+}
+
+export interface PcmSpliceState {
+    /** Plans being prepared, playing, or awaiting release after the last reader exits. */
+    plans: number;
+    /** Writable upload buffers still open on the host. */
+    uploads: number;
+    /** In-flight readers that can delay plan reclamation. */
+    readers: number;
+    /** Whether the transition DSP is installed in the playback chain. */
+    inChain: boolean;
 }
 
 /**
@@ -873,7 +911,7 @@ export interface DspPresetEntry {
 }
 
 /**
- * One installed processor.
+ * One selectable processor.
  */
 export interface DspAvailableEntry {
     /** GUID of the processor, rendered as `{...}`; what `addDsp` and `setChain` take. */

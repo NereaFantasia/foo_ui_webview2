@@ -2,9 +2,8 @@ import type { Int } from './common.js';
 
 export interface Api {
   /**
-   * Read the whole ReplayGain configuration: source mode, processing mode, both preamps and
-   * whether ReplayGain is in effect.
-   * @zh 获取完整 ReplayGain 配置（包含音源模式、处理模式、两项预增益 dB 值及当前是否实际生效）
+   * Read the ReplayGain source mode, processing mode, preamps and `active` flag.
+   * @zh 读取 ReplayGain 的音源模式、处理模式、两项预增益和 `active` 标志
    */
   getSettings(): GetSettingsResult;
 
@@ -58,10 +57,9 @@ export interface Api {
 }
 
 /**
- * Where the gain applied during playback comes from: `none` applies no gain, `track` and
- * `album` use the respective stored value, `auto` follows the playback order (track gain in
- * shuffle, album gain otherwise).
- * @zh 播放时应用的增益音源模式（none 为不应用；track 与 album 使用对应存储的增益值；auto 跟随播放顺序，随机模式使用音轨增益，其余顺序使用专辑增益）
+ * `none` ignores gain tags. `track` and `album` use the corresponding tags. `auto` uses track
+ * gain for repeat track, random and shuffle tracks, and album gain for the other built-in orders.
+ * @zh `none` 忽略增益标签，`track` 和 `album` 使用相应的标签。`auto` 在单曲循环、随机播放和乱序播放曲目时使用单曲增益，在其他内置播放顺序下使用专辑增益
  */
 type SourceMode = 'none' | 'track' | 'album' | 'auto';
 
@@ -92,9 +90,9 @@ interface GetSettingsResult {
    */
   preampWithoutRg: number;
   /**
-   * Whether ReplayGain changes the output: `false` when the source mode is `none` or `auto`, or
-   * the processing mode is `none`.
-   * @zh ReplayGain 是否正在实际调节音频输出（音源模式为 none、auto 或处理模式为 none 时为 false）
+   * foobar2000 reports `false` when `processingMode` is `none`. It also reports `false` whenever
+   * `sourceMode` is `auto`, even when playback applies gain based on the playback order.
+   * @zh `processingMode` 为 `none` 时返回 `false`。`sourceMode` 为 `auto` 时也始终返回 `false`，此时播放仍可按播放顺序应用增益，不能据此判断增益是否生效
    */
   active: boolean;
 }

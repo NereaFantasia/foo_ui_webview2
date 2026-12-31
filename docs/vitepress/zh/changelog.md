@@ -11,6 +11,7 @@
 - **更改设置前可查看是否需要重启。** [高级首选项树](./api/config.md#config-getadvancedconfig)和单项读取均可返回 `needsRestart` 和 `needsPlaybackRestart`，分别提示是否需要重启 foobar2000 和重新开始播放。
 
 #### 播放
+- **歌单里的歌曲可以逐首混合过渡（实验性）。** 主题可以[把上一首的结尾与下一首的开头混在一起](./how-to/blend-tracks.md)，过渡后直接接回下一首，已经听过的开头不会重播。
 - **收听历史可记录实际计数时间。** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) 新增 `hostTime`，即 foobar2000 计入这次播放时的 Unix 整数毫秒。即使事件延迟送达，主题也能记录原来的时间。
 
 #### 播放列表
@@ -37,6 +38,7 @@
 - **新建播放列表时默认避开已有名称。** 省略 `name` 时，[`playlist.create`](./api/playlist.md#playlist-create) 从 `New Playlist`、`New Playlist (2)`、`New Playlist (3)` 等名称中依次选取第一个未使用的名称。两种自动播放列表都从 `New Autoplaylist` 开始。显式指定的名称仍可重复或为空。
 
 #### 音频
+- **主题播放解码后的样本时可沿用 foobar2000 的回放增益。** 调用 [`fb.audio.decodePcm()`](./sdk/audio.md#decodepcm-path-options) 时传入 `{ replayGain: true }` 即可。默认保留原始电平，便于分析音频和绘制波形。
 - **在线点播曲目无需先入队或播放即可分析。** [`audio.decodePcm`](./api/audio.md#audio-decodepcm) 会在后台读取尚未缓存的曲目技术信息。直接调用桥接接口的页面应监听 [`audio:pcmFailed`](./api/events.md#audio-pcmfailed)，以便处理返回 `pending` 后发生的错误。
 - **[播放前可判断地址能否打开](./sdk/audio.md#check-url-before-playback)。** 指定有限的 `end` 即可解码时长未知的网络流片段。若能确定失败原因，`audio:pcmFailed` 事件和 `PcmDecodeError` 的 `reason` 字段可区分格式不受支持、找不到音频源和读取失败。
 

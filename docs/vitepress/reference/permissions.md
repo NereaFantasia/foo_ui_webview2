@@ -9,11 +9,11 @@ Counts are taken from the `@security` and `@pathKey` declarations in `src/api/sc
 | --- | ---: | --- |
 | `Read` | 0 | Ordinary filesystem read checks |
 | `Write` | 0 | Strict write destinations (config/temp style policy) |
-| `MediaRead` | 66 | Media-context read checks |
+| `MediaRead` | 68 | Media-context read checks |
 | `MediaWrite` | 1 | Media-context write checks |
 | `FileWrite` | 17 | File writes, downloads and tag edits |
 | `FileRemove` | 5 | Deleting or moving away (`FileWrite`, except a user folder itself or a folder that contains one) |
-| **Total** | **89** | **83 unique APIs** |
+| **Total** | **91** | **84 unique APIs** |
 <!-- api-schema:end -->
 
 ## Seven-level model
@@ -114,7 +114,7 @@ The grant belongs to the page that made the call: a frame of another origin in t
 <!-- api-schema:end -->
 
 <!-- api-schema:begin permissions:MediaRead -->
-### MediaRead — media reads (66 specs)
+### MediaRead — media reads (68 specs)
 
 | API | Parameter | Array | Nested key |
 | --- | --- | --- | --- |
@@ -130,6 +130,8 @@ The grant belongs to the page that made the call: a frame of another origin in t
 | `artwork.getLyrics` | `path` | — | — |
 | `artwork.getMetadata` | `path` | — | — |
 | `audio.analyzeBPM` | `path` | — | — |
+| `audio.commitSplice` | `from` | — | `path` |
+| `audio.commitSplice` | `to` | — | `path` |
 | `audio.decodePcm` | `path` | — | — |
 | `audio.generateFullWaveform` | `path` | — | — |
 | `audio.getAudioStreamSelection` | `path` | — | — |

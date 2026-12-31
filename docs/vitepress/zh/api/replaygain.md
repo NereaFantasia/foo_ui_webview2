@@ -9,7 +9,7 @@ ReplayGain 音量标准化设置。
 ### replaygain.getSettings
 
 <!-- api-schema:begin replaygain.getSettings -->
-获取完整 ReplayGain 配置（包含音源模式、处理模式、两项预增益 dB 值及当前是否实际生效）
+读取 ReplayGain 的音源模式、处理模式、两项预增益和 `active` 标志
 
 无参数。
 
@@ -17,11 +17,11 @@ ReplayGain 音量标准化设置。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | 播放时应用的增益音源模式（none 为不应用；track 与 album 使用对应存储的增益值；auto 跟随播放顺序，随机模式使用音轨增益，其余顺序使用专辑增益） |
+| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | `none` 忽略增益标签，`track` 和 `album` 使用相应的标签。`auto` 在单曲循环、随机播放和乱序播放曲目时使用单曲增益，在其他内置播放顺序下使用专辑增益 |
 | `processingMode` | `"none" \| "gain" \| "gain_and_peak" \| "peak"` | ReplayGain 处理模式（gain 仅应用增益调节；peak 仅执行峰值防削波限制；gain_and_peak 两者兼具；none 不进行任何处理） |
 | `preampWithRg` | `number` | 对带有 ReplayGain 标签的曲目应用的预增益数值（单位 dB） |
 | `preampWithoutRg` | `number` | 对缺少 ReplayGain 标签的曲目应用的预增益数值（单位 dB） |
-| `active` | `boolean` | ReplayGain 是否正在实际调节音频输出（音源模式为 none、auto 或处理模式为 none 时为 false） |
+| `active` | `boolean` | `processingMode` 为 `none` 时返回 `false`。`sourceMode` 为 `auto` 时也始终返回 `false`，此时播放仍可按播放顺序应用增益，不能据此判断增益是否生效 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
@@ -37,7 +37,7 @@ ReplayGain 音量标准化设置。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | 播放时应用的增益音源模式（none 为不应用；track 与 album 使用对应存储的增益值；auto 跟随播放顺序，随机模式使用音轨增益，其余顺序使用专辑增益） |
+| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | `none` 忽略增益标签，`track` 和 `album` 使用相应的标签。`auto` 在单曲循环、随机播放和乱序播放曲目时使用单曲增益，在其他内置播放顺序下使用专辑增益 |
 | `processingMode` | `"none" \| "gain" \| "gain_and_peak" \| "peak"` | ReplayGain 处理模式（gain 仅应用增益调节；peak 仅执行峰值防削波限制；gain_and_peak 两者兼具；none 不进行任何处理） |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
@@ -57,7 +57,7 @@ ReplayGain 音量标准化设置。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | 播放时应用的增益音源模式（none 为不应用；track 与 album 使用对应存储的增益值；auto 跟随播放顺序，随机模式使用音轨增益，其余顺序使用专辑增益） |
+| `sourceMode` | `"none" \| "track" \| "album" \| "auto"` | `none` 忽略增益标签，`track` 和 `album` 使用相应的标签。`auto` 在单曲循环、随机播放和乱序播放曲目时使用单曲增益，在其他内置播放顺序下使用专辑增益 |
 | `processingMode` | `"none" \| "gain" \| "gain_and_peak" \| "peak"` | ReplayGain 处理模式（gain 仅应用增益调节；peak 仅执行峰值防削波限制；gain_and_peak 两者兼具；none 不进行任何处理） |
 | `changed` | `boolean` | 本次设置调用是否实际修改了模式配置 |
 

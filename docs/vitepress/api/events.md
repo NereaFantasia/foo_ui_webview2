@@ -130,6 +130,26 @@ Sent to the page that owns the subscription or task.
 | `reason` | `"not-found" \| "unsupported-format" \| "read-error"` | `not-found` means the source was not found, `unsupported-format` means foobar2000 could not recognize the format, and `read-error` covers other I/O errors. Omitted for unknown causes, cancellation and failures unrelated to opening or reading the source. |
 <!-- api-schema:end -->
 
+### audio:spliceStateChanged
+
+<!-- api-schema:begin event:audio:spliceStateChanged -->
+Experimental event. It may change in future releases.
+
+The transition changed state. Only the submitting window receives updates, including after a same-origin reload.
+
+Sent to the page that owns the subscription or task.
+
+**Payload**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Upload id returned by `audio.beginSplice`. |
+| `state` | `"pending" \| "playing" \| "finished" \| "aborted"` | Preparation and the wait for the first replacement frame both count as `pending`. |
+| `warnings` | `string[]` | Non-fatal differences between the uploaded audio and either join. |
+| `reason` | `"invalid-params" \| "format-mismatch" \| "unsupported-source" \| "source-mismatch" \| "next-mismatch" \| "too-late" \| "busy" \| "jit-active" \| "incompatible-chain" \| "unsupported" \| "prepare-failed" \| "cancelled" \| "next-changed" \| "playback-changed" \| "stopped" \| "seek" \| "chain-changed" \| "position-unknown" \| "source-ended"` | Machine-readable cause of an aborted transition. |
+| `message` | `string` | Explanation of the interruption, present only when aborted. |
+<!-- api-schema:end -->
+
 ### audio:pcmReady
 
 <!-- api-schema:begin event:audio:pcmReady -->
