@@ -605,6 +605,29 @@ describe('menu overlay Phase 3 orientation / ARIA / focus helpers', () => {
     assert.match(js, /if\(interactionMode==="editor"\)/);
   });
 
+  test('shortcut hints use a separate text node between the label and submenu arrow', () => {
+    const js = fs.readFileSync(path.join(OVERLAY, 'menu-overlay.js'), 'utf8');
+    const rows = js.match(/function appendItems\([^\n]+\{([\s\S]*?)\n    \}/)?.[1];
+    assert.ok(rows);
+    const lastRichControl = rows.indexOf('buildSegmented(');
+    const label = rows.indexOf('"item-label"');
+    const shortcut = rows.indexOf('"item-shortcut"');
+    const arrow = rows.indexOf('"submenu-arrow"');
+    assert.ok(lastRichControl >= 0 && lastRichControl < label && label < shortcut && shortcut < arrow);
+    const hint = rows.slice(label, arrow);
+    assert.match(hint, /typeof it\.shortcut==="string"\s*&&\s*it\.shortcut\.trim\(\)/);
+    assert.match(hint, /className="fb-shortcut"/);
+    assert.match(hint, /\.textContent=it\.shortcut/);
+    assert.doesNotMatch(hint, /innerHTML|addEventListener/);
+
+    // A percentage alone cannot limit the intrinsic width of a content-sized window.
+    const css = fs.readFileSync(path.join(OVERLAY, 'menu-overlay.css'), 'utf8');
+    const rule = css.match(/\.fb-item>\.fb-shortcut\{([^}]+)\}/)?.[1];
+    assert.ok(rule);
+    assert.match(rule, /max-width:\s*[\d.]+(?:em|rem|px)\b/);
+    assert.match(rule, /text-overflow:\s*ellipsis/);
+  });
+
   test('measureElement keeps un-ceiled CSS floats (single physical ceil)', () => {
     const js = fs.readFileSync(path.join(OVERLAY, 'menu-overlay.js'), 'utf8');
     const body = js.match(/function measureElement\(el\)\{([\s\S]*?)\n    \}/);

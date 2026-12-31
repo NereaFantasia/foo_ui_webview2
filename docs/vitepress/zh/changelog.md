@@ -4,6 +4,10 @@
 
 ### 新功能
 
+#### 菜单
+- **菜单标签右侧可显示快捷键。** 在[自绘菜单](./sdk/menu.md#菜单项-menupopupitem)或自绘托盘菜单的条目上设置 `shortcut` 即可显示已有的快捷键，按键行为保持不变。
+- **高分屏上的托盘封面更清晰。** 自绘托盘菜单可以通过 [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) 设置自动填充的封面最长边，取值为 1–256 物理像素，初值 64。
+
 #### 元数据
 - **流媒体曲目可以有封面**：[`metadata.setBrowseInfo`](./api/metadata.md#metadata-setbrowseinfo) 的每首曲目可以带 `artworkUrl`。曲目没有其他图片时，foobar2000 从这个地址下载正面封面，用于它自己的视图、Windows 媒体控件、`artwork.*` 方法与 `fb2k://artwork/` URL。
 

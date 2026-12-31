@@ -178,6 +178,7 @@ TrayMenuItem ToStored(const tray::TrayMenuItem& item) {
     TrayMenuItem m;
     m.id = item.id.value_or("");
     m.label = item.label.value_or("");
+    m.shortcut = item.shortcut;
     m.type = item.type;
     m.enabled = item.enabled;
     m.visible = item.visible;
@@ -270,6 +271,7 @@ tray::TrayMenuItem ToDeclared(const TrayMenuItem& m) {
     tray::TrayMenuItem out;
     out.id = m.id;
     out.label = m.label;
+    out.shortcut = m.shortcut;
     out.type = m.type.empty() ? "normal" : m.type;
     out.enabled = m.enabled;
     out.visible = m.visible;
@@ -360,6 +362,7 @@ TrayMenuConfig MergeMenuConfig(TrayMenuConfig conf, const tray::TrayMenuConfig& 
     if (cfg.customPosition.has_value()) conf.customPosition = ParsePosition(*cfg.customPosition);
     if (cfg.render.has_value()) conf.render = (*cfg.render == "webview") ? TrayMenuRender::WebView : TrayMenuRender::Native;
     if (cfg.autoNowPlaying.has_value()) conf.autoNowPlaying = *cfg.autoNowPlaying;
+    if (cfg.nowPlayingCoverSize) conf.nowPlayingCoverSize = static_cast<int>(*cfg.nowPlayingCoverSize);
     if (cfg.css.has_value()) conf.css = *cfg.css;
     if (cfg.cssReplace.has_value()) conf.cssReplace = *cfg.cssReplace;
     if (cfg.backdrop.has_value()) conf.backdrop = *cfg.backdrop;

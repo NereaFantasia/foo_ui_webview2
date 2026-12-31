@@ -319,7 +319,7 @@ const result = await fb2k.invoke('menu.close', { reason: 'api' });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `items` | `any[]` | 否 | 自绘菜单条目定义列表（单项字段结构详见 SDK 的 `MenuPopupItem`；超出 32 KiB 的条目图标将自动忽略） |
+| `items` | `any[]` | 否 | 自绘菜单条目，字段见 SDK 的 `MenuPopupItem`。普通项的 `shortcut` 在标签右侧显示快捷键文本，不注册按键。超过 32 KiB 的条目图标将自动忽略 |
 | `x` | `integer` | 否 | 弹出锚点屏幕横坐标 X（物理像素；缺省或传入负数时使用当前鼠标光标位置） |
 | `y` | `integer` | 否 | 弹出锚点屏幕纵坐标 Y（物理像素；缺省或传入负数时使用当前鼠标光标位置） |
 | `windowModel` | `string` | 否 | 弹窗窗口渲染模型：传入 `contentSized` 各级面板在独立自适应窗口中渲染，其他值采用全屏透明遮罩覆盖窗口 |
@@ -341,13 +341,15 @@ const result = await fb2k.invoke('menu.close', { reason: 'api' });
 ```js
 const res = await fb2k.invoke('menu.show', {
     items: [
-        { id: 'play', label: '播放' },
+        { id: 'play', label: '播放', shortcut: 'Space' },
         { id: 'enqueue', label: '加入播放列表' },
     ],
 });
 if (res.success === false) throw new Error(res.error);
 const { menuId } = res;
 ```
+
+用 `shortcut` 在普通项、勾选项和子菜单入口上显示已有的快捷键。提示按纯文本绘制，标签、选中时返回的 ID 和按键行为保持不变。可通过 `.fb-shortcut` 或 `[part="item-shortcut"]` 设置样式。
 
 <!-- phase3-supplement:menu.getContextMenu -->
 ### Contract 补充：`menu.getContextMenu`

@@ -4,6 +4,10 @@
 
 ### New features
 
+#### Menus
+- **Show shortcut hints beside menu labels.** Set `shortcut` on [self-drawn menu rows](./sdk/menu.md#menupopupitem) or WebView tray items. The hint displays an existing binding without changing keyboard behavior.
+- **Sharper tray artwork on high-DPI displays.** Set [`nowPlayingCoverSize`](./api/tray.md#tray-setcontextmenu) to change the longest edge of automatically supplied covers from the initial 64 physical pixels to a value from 1 to 256.
+
 #### Metadata
 - **Stream tracks can have a cover**: [`metadata.setBrowseInfo`](./api/metadata.md#metadata-setbrowseinfo) accepts an `artworkUrl` for each track. When a track has no other picture, foobar2000 downloads the front cover from there for its own views, its Windows media controls, the `artwork.*` methods and `fb2k://artwork/` URLs.
 

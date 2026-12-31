@@ -34,6 +34,7 @@ struct TrayStateLook {
 struct TrayMenuItem {
     std::string id;
     std::string label;
+    std::optional<std::string> shortcut;  // Display text for the WebView menu only.
     // "normal" | "separator" | "checkbox" | "submenu" plus the webview-only rich
     // kinds "nowplaying" | "rating" | "slider" | "segmented" (degraded on the
     // native backend; segmented degrades to a plain text item).
@@ -155,6 +156,7 @@ struct TrayMenuConfig {
     // backend-fallback). cover auto-fill is webview-only; the native degrade
     // fills text (title/artist) only.
     bool autoNowPlaying = false;
+    int nowPlayingCoverSize = 64;  // Longest edge in physical pixels, independent of menu DPI.
 
     // Frontend style takeover for the self-drawn (webview) tray menu only
     // css is injected into the overlay's

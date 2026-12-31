@@ -192,7 +192,7 @@ const result = await fb.menu.showNativePopup({ mode: 'selection' });
 ```javascript
 const id = await fb.menu.popup(
   [
-    { id: 'play', label: '播放' },
+    { id: 'play', label: '播放', shortcut: 'Space' },
     { id: 'queue', label: '加入队列', checked: true },
     { type: 'separator' },
     { id: 'more', label: '更多', submenu: [
@@ -312,6 +312,7 @@ await fb.menu.close('api');
 | --- | --- | --- |
 | `id` | `string` | 选中时通过 `menu:select` 回传 |
 | `label` | `string` | 行文本（分隔线可省略） |
+| `shortcut` | `string` | 普通项标签右侧的快捷键提示，也适用于勾选项和子菜单入口。只显示纯文本，不注册按键 |
 | `type` | `'normal' \| 'separator' \| 'nowplaying' \| 'rating' \| 'slider' \| 'segmented'` | `separator` 渲染分隔线；富类型渲染内联控件 |
 | `enabled` | `boolean` | 默认 `true`；`false` 灰显不可选 |
 | `checked` | `boolean` | 渲染勾选标记 |
@@ -325,6 +326,8 @@ await fb.menu.close('api');
 | `orientation` | `'horizontal' \| 'vertical'` | `'slider'` 轴向，默认水平 |
 | `segments` | `{ label?, iconSvg?, enabled? }[]` | `'segmented'` 的各段，渲染为一行互斥单选 |
 | `submenu` | `MenuPopupItem[]` | 子菜单，渲染右展开箭头 |
+
+`show` 和 `popup` 都支持快捷键提示。省略 `shortcut` 或传空字符串时保留原布局。可通过 `.fb-shortcut` 或 `[part="item-shortcut"]` 设置提示样式。
 
 #### 富控件
 

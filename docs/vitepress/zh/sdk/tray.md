@@ -94,7 +94,19 @@ const result = await fb.tray.setCloseToTray(true);
 替换 `config` 所指分区的菜单项，其他分区不变。`config` 另含渲染器、布局、样式与行为选项。
 
 ```javascript
-const result = await fb.tray.setContextMenu([{ id: 'settings', label: '设置' }]);
+const result = await fb.tray.setContextMenu([
+    { id: 'settings', label: '设置', shortcut: 'Ctrl+P' },
+], { render: 'webview' });
+```
+
+自绘菜单的普通项、勾选项和子菜单入口可用 `shortcut` 在标签右侧显示快捷键。该字段只显示提示，不注册按键。可通过 `.fb-shortcut` 或 `[part="item-shortcut"]` 设置样式。原生托盘菜单和富控件忽略提示。
+
+高分屏上可以用 `nowPlayingCoverSize` 提高封面分辨率。最长边按物理像素计，范围 1–256，初值 64。两种菜单设置方法省略该字段时都保留上次的值。只有自绘菜单会从内存缓存填充留空的封面，小图不放大。
+
+```ts
+await fb.tray.setContextMenu([{ type: 'nowplaying' }], {
+    render: 'webview', autoNowPlaying: true, nowPlayingCoverSize: 160,
+});
 ```
 
 ## setIcon(icon?)

@@ -1978,6 +1978,8 @@ export interface TrayMenuItem {
     id?: string;
     /** Display text. */
     label?: string;
+    /** Shortcut hint to the right of the label on a normal WebView menu row, including checkable rows and submenu parents. The text does not register a key binding. Native tray menus, separators and rich controls ignore it. */
+    shortcut?: string;
     /**
      * Row kind. `checkbox` is an older spelling of a checkable `normal` row; a checkmark is otherwise driven by `checked`.
      * @default "normal"
@@ -2045,8 +2047,10 @@ export interface TrayMenuConfig {
     customPosition?: "top" | "playback" | "bottom";
     /** Menu backend: the Win32 menu, or the self-drawn WebView2 overlay that renders the rich row kinds and the styling options below. */
     render?: "native" | "webview";
-    /** Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing track when the menu opens; a value given by the caller always wins. Art is downscaled to 64 px and omitted above 256 KiB; `cover` filling is `webview` only. */
+    /** Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing track when the menu opens. Supplied values take precedence. Only the WebView menu fills `cover`, using the in-memory art cache. Off by default. */
     autoNowPlaying?: boolean;
+    /** Longest edge in physical pixels for covers supplied by `autoNowPlaying` in the WebView menu. Initially 64. Omit to keep the current size. Smaller images are never enlarged. */
+    nowPlayingCoverSize?: number;
     /** Stylesheet injected into the `webview` menu on every opening, on top of the built-in styles; target the menu's stable class names (`.fb-menu`, `.fb-item`, `.fb-sep`, ...). */
     css?: string;
     /** `true` disables the built-in styles so only `css` and the protected structural layer apply (`webview` only). */

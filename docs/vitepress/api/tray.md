@@ -14,6 +14,7 @@ Append items to one menu zone using the validation rules of `setContextMenu`. Re
 | `items` | `TrayMenuItem[]` | Yes | Rows to append. |
 | `items[].id` | `string` | No | Identifier reported by `tray:menuItemClicked`; omit for separators. The exact ids `_sys_show` and `_sys_exit` are the native show-main-window and exit rows, which keep the caller's label and skip the matching built-in injection. |
 | `items[].label` | `string` | No | Display text. |
+| `items[].shortcut` | `string` | No | Shortcut hint to the right of the label on a normal WebView menu row, including checkable rows and submenu parents. The text does not register a key binding. Native tray menus, separators and rich controls ignore it. |
 | `items[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | No | Row kind. `checkbox` is an older spelling of a checkable `normal` row; a checkmark is otherwise driven by `checked`. Default: `"normal"`. |
 | `items[].enabled` | `boolean` | No | Whether the row can be clicked. Default: `true`. |
 | `items[].visible` | `boolean` | No | Whether the row is shown. Default: `true`. |
@@ -133,6 +134,7 @@ This method takes no parameters.
 | `items` | `TrayMenuItem[]` | The stored user rows. |
 | `items[].id` | `string` | Identifier reported by `tray:menuItemClicked`; omit for separators. The exact ids `_sys_show` and `_sys_exit` are the native show-main-window and exit rows, which keep the caller's label and skip the matching built-in injection. |
 | `items[].label` | `string` | Display text. |
+| `items[].shortcut` | `string` | Shortcut hint to the right of the label on a normal WebView menu row, including checkable rows and submenu parents. The text does not register a key binding. Native tray menus, separators and rich controls ignore it. |
 | `items[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | Row kind. `checkbox` is an older spelling of a checkable `normal` row; a checkmark is otherwise driven by `checked`. |
 | `items[].enabled` | `boolean` | Whether the row can be clicked. |
 | `items[].visible` | `boolean` | Whether the row is shown. |
@@ -244,6 +246,7 @@ Replace the custom items in one menu zone. `config.customPosition` defaults to `
 | `items` | `TrayMenuItem[]` | Yes | The rows of the zone. |
 | `items[].id` | `string` | No | Identifier reported by `tray:menuItemClicked`; omit for separators. The exact ids `_sys_show` and `_sys_exit` are the native show-main-window and exit rows, which keep the caller's label and skip the matching built-in injection. |
 | `items[].label` | `string` | No | Display text. |
+| `items[].shortcut` | `string` | No | Shortcut hint to the right of the label on a normal WebView menu row, including checkable rows and submenu parents. The text does not register a key binding. Native tray menus, separators and rich controls ignore it. |
 | `items[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | No | Row kind. `checkbox` is an older spelling of a checkable `normal` row; a checkmark is otherwise driven by `checked`. Default: `"normal"`. |
 | `items[].enabled` | `boolean` | No | Whether the row can be clicked. Default: `true`. |
 | `items[].visible` | `boolean` | No | Whether the row is shown. Default: `true`. |
@@ -278,7 +281,8 @@ Replace the custom items in one menu zone. `config.customPosition` defaults to `
 | `config.showSystemItems` | `boolean` | No | Inject the native show-main-window and exit rows into the `bottom` zone; both keep working while the page is suspended. |
 | `config.customPosition` | `"top" \| "playback" \| "bottom"` | No | The zone `setContextMenu` writes its rows into. |
 | `config.render` | `"native" \| "webview"` | No | Menu backend: the Win32 menu, or the self-drawn WebView2 overlay that renders the rich row kinds and the styling options below. |
-| `config.autoNowPlaying` | `boolean` | No | Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing track when the menu opens; a value given by the caller always wins. Art is downscaled to 64 px and omitted above 256 KiB; `cover` filling is `webview` only. |
+| `config.autoNowPlaying` | `boolean` | No | Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing track when the menu opens. Supplied values take precedence. Only the WebView menu fills `cover`, using the in-memory art cache. Off by default. |
+| `config.nowPlayingCoverSize` | `integer` | No | Longest edge in physical pixels for covers supplied by `autoNowPlaying` in the WebView menu. Initially 64. Omit to keep the current size. Smaller images are never enlarged. Between `1` and `256` inclusive. |
 | `config.css` | `string` | No | Stylesheet injected into the `webview` menu on every opening, on top of the built-in styles; target the menu's stable class names (`.fb-menu`, `.fb-item`, `.fb-sep`, ...). |
 | `config.cssReplace` | `boolean` | No | `true` disables the built-in styles so only `css` and the protected structural layer apply (`webview` only). |
 | `config.backdrop` | `"acrylic" \| "mica" \| "mica-alt" \| "none"` | No | DWM backdrop of the `webview` menu, the same vocabulary as the windows. It snaps in and out with the window and cannot fade with CSS. |
@@ -300,12 +304,17 @@ fields on a `type: 'nowplaying'` item are automatically populated from the activ
 menu opens; explicitly specified fields take precedence. `cover` auto-fill is
 `render: 'webview'` only and reads the now-playing in-memory art cache with no
 disk fallback, so it stays empty for sources foobar2000 cannot extract art from
-(most streams — pass `cover` yourself there). Art whose longest side exceeds
-64 px is downscaled to 64 px and re-encoded as JPEG when resizing succeeds.
-Smaller originals, or a failed resize, retain the original bytes and format.
-The cover is omitted if those image bytes exceed 256 KiB, before base64 encoding.
-The default stylesheet draws it at 40x40 CSS px; a 64 px thumbnail rendered above
-roughly 51 CSS px at 125% display scaling is upscaled.
+(you can supply `cover` in that case).
+
+`config.nowPlayingCoverSize` sets the longest edge in physical pixels (integer
+1–256, initially 64). Both menu setters keep the current size when you omit it.
+For a 76 CSS pixel square at 200% display scaling, use at least 152 pixels.
+This setting changes the image resolution. CSS still controls the displayed size.
+
+The host never enlarges the original. Images that fit both the chosen size and
+256 KiB retain their original bytes. Larger images are encoded as JPEG, reducing
+the dimensions only when necessary. If conversion fails, the original is used.
+The final image must fit 256 KiB before Base64 encoding or the cover is omitted.
 
 ```js
 await fb2k.invoke('tray.setContextMenu', {
@@ -377,6 +386,7 @@ Replace all three menu zones at once. Omitted zones are cleared. Items and `conf
 | `top` | `TrayMenuItem[]` | No | Rows of the `top` zone; omitted clears the zone. |
 | `top[].id` | `string` | No | Identifier reported by `tray:menuItemClicked`; omit for separators. The exact ids `_sys_show` and `_sys_exit` are the native show-main-window and exit rows, which keep the caller's label and skip the matching built-in injection. |
 | `top[].label` | `string` | No | Display text. |
+| `top[].shortcut` | `string` | No | Shortcut hint to the right of the label on a normal WebView menu row, including checkable rows and submenu parents. The text does not register a key binding. Native tray menus, separators and rich controls ignore it. |
 | `top[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | No | Row kind. `checkbox` is an older spelling of a checkable `normal` row; a checkmark is otherwise driven by `checked`. Default: `"normal"`. |
 | `top[].enabled` | `boolean` | No | Whether the row can be clicked. Default: `true`. |
 | `top[].visible` | `boolean` | No | Whether the row is shown. Default: `true`. |
@@ -409,6 +419,7 @@ Replace all three menu zones at once. Omitted zones are cleared. Items and `conf
 | `playback` | `TrayMenuItem[]` | No | Rows of the `playback` zone; omitted clears the zone. The rows `config.showPlaybackControls` injects are not stored in the zone, so clearing it leaves them in place. |
 | `playback[].id` | `string` | No | Identifier reported by `tray:menuItemClicked`; omit for separators. The exact ids `_sys_show` and `_sys_exit` are the native show-main-window and exit rows, which keep the caller's label and skip the matching built-in injection. |
 | `playback[].label` | `string` | No | Display text. |
+| `playback[].shortcut` | `string` | No | Shortcut hint to the right of the label on a normal WebView menu row, including checkable rows and submenu parents. The text does not register a key binding. Native tray menus, separators and rich controls ignore it. |
 | `playback[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | No | Row kind. `checkbox` is an older spelling of a checkable `normal` row; a checkmark is otherwise driven by `checked`. Default: `"normal"`. |
 | `playback[].enabled` | `boolean` | No | Whether the row can be clicked. Default: `true`. |
 | `playback[].visible` | `boolean` | No | Whether the row is shown. Default: `true`. |
@@ -441,6 +452,7 @@ Replace all three menu zones at once. Omitted zones are cleared. Items and `conf
 | `bottom` | `TrayMenuItem[]` | No | Rows of the `bottom` zone; omitted clears the zone. The rows `config.showSystemItems` injects are not stored in the zone, so clearing it leaves them in place. |
 | `bottom[].id` | `string` | No | Identifier reported by `tray:menuItemClicked`; omit for separators. The exact ids `_sys_show` and `_sys_exit` are the native show-main-window and exit rows, which keep the caller's label and skip the matching built-in injection. |
 | `bottom[].label` | `string` | No | Display text. |
+| `bottom[].shortcut` | `string` | No | Shortcut hint to the right of the label on a normal WebView menu row, including checkable rows and submenu parents. The text does not register a key binding. Native tray menus, separators and rich controls ignore it. |
 | `bottom[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | No | Row kind. `checkbox` is an older spelling of a checkable `normal` row; a checkmark is otherwise driven by `checked`. Default: `"normal"`. |
 | `bottom[].enabled` | `boolean` | No | Whether the row can be clicked. Default: `true`. |
 | `bottom[].visible` | `boolean` | No | Whether the row is shown. Default: `true`. |
@@ -475,7 +487,8 @@ Replace all three menu zones at once. Omitted zones are cleared. Items and `conf
 | `config.showSystemItems` | `boolean` | No | Inject the native show-main-window and exit rows into the `bottom` zone; both keep working while the page is suspended. |
 | `config.customPosition` | `"top" \| "playback" \| "bottom"` | No | The zone `setContextMenu` writes its rows into. |
 | `config.render` | `"native" \| "webview"` | No | Menu backend: the Win32 menu, or the self-drawn WebView2 overlay that renders the rich row kinds and the styling options below. |
-| `config.autoNowPlaying` | `boolean` | No | Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing track when the menu opens; a value given by the caller always wins. Art is downscaled to 64 px and omitted above 256 KiB; `cover` filling is `webview` only. |
+| `config.autoNowPlaying` | `boolean` | No | Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing track when the menu opens. Supplied values take precedence. Only the WebView menu fills `cover`, using the in-memory art cache. Off by default. |
+| `config.nowPlayingCoverSize` | `integer` | No | Longest edge in physical pixels for covers supplied by `autoNowPlaying` in the WebView menu. Initially 64. Omit to keep the current size. Smaller images are never enlarged. Between `1` and `256` inclusive. |
 | `config.css` | `string` | No | Stylesheet injected into the `webview` menu on every opening, on top of the built-in styles; target the menu's stable class names (`.fb-menu`, `.fb-item`, `.fb-sep`, ...). |
 | `config.cssReplace` | `boolean` | No | `true` disables the built-in styles so only `css` and the protected structural layer apply (`webview` only). |
 | `config.backdrop` | `"acrylic" \| "mica" \| "mica-alt" \| "none"` | No | DWM backdrop of the `webview` menu, the same vocabulary as the windows. It snaps in and out with the window and cannot fade with CSS. |

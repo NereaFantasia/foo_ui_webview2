@@ -361,6 +361,13 @@ interface TrayMenuItem {
    */
   label?: string;
   /**
+   * Shortcut hint to the right of the label on a normal WebView menu row, including
+   * checkable rows and submenu parents. The text does not register a key binding.
+   * Native tray menus, separators and rich controls ignore it.
+   * @zh 自绘托盘菜单中普通项标签右侧的快捷键提示，可用于勾选项和子菜单入口。只显示文本，不注册按键。原生托盘菜单、分隔线和富控件忽略此字段
+   */
+  shortcut?: string;
+  /**
    * Row kind. `checkbox` is an older spelling of a checkable `normal` row; a checkmark is
    * otherwise driven by `checked`.
    * @zh 菜单项展现类型（checkbox 为可勾选 normal 项的历史兼容写法，建议统一通过 checked 属性控制勾选状态）
@@ -568,11 +575,19 @@ interface TrayMenuConfig {
   render?: 'native' | 'webview';
   /**
    * Fill the empty `cover`, `title` and `subtitle` of `nowplaying` rows from the playing
-   * track when the menu opens; a value given by the caller always wins. Art is downscaled to
-   * 64 px and omitted above 256 KiB; `cover` filling is `webview` only.
-   * @zh 展开菜单时是否自动使用当前播放曲目填充 nowplaying 卡片中留空的 cover、title 与 subtitle 字段（调用方显式指定的字段优先；封面图像自动下采样至 64 像素且限制最大 256 KiB；仅 webview 后端生效；缺省为 false）
+   * track when the menu opens. Supplied values take precedence. Only the WebView menu
+   * fills `cover`, using the in-memory art cache. Off by default.
+   * @zh 打开菜单时用当前播放曲目填充 `nowplaying` 行留空的封面、标题和副标题。调用方提供的内容优先。只有自绘菜单填充封面，且只读内存缓存。初始关闭
    */
   autoNowPlaying?: boolean;
+  /**
+   * Longest edge in physical pixels for covers supplied by `autoNowPlaying` in the WebView
+   * menu. Initially 64. Omit to keep the current size. Smaller images are never enlarged.
+   * @zh 自绘托盘菜单中 `autoNowPlaying` 自动填充的封面最长边，单位为物理像素，初值 64。省略时保留当前设置，小图不放大
+   * @minimum 1
+   * @maximum 256
+   */
+  nowPlayingCoverSize?: Int;
   /**
    * Stylesheet injected into the `webview` menu on every opening, on top of the built-in
    * styles; target the menu's stable class names (`.fb-menu`, `.fb-item`, `.fb-sep`, ...).

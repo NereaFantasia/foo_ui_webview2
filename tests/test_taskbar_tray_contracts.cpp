@@ -2,6 +2,8 @@
 // origin routing, opaque menu tokens and overlay submenu gates
 #include "pch.h"
 #include <Windows.h>
+#include "compat/fb2k_types.h"
+#include "api/generated/TraySchema.h"
 #include "window/TaskbarIntegration.h"
 #include "window/TaskbarTrayContracts.h"
 #include "window/TrayIcon.h"
@@ -11,6 +13,56 @@
 #include "harness/TrayMenuTestSupport.h"
 
 using json = nlohmann::json;
+
+TEST(TaskbarTrayContractsTest, ShortcutHintsSurviveNestedRowsWithoutChangingSelection) {
+    const json leaf = {{"id", "open"}, {"label", "Open"}, {"shortcut", "Ctrl+O"}};
+    const json parent = {{"label", "File"}, {"shortcut", "Alt+F"}, {"submenu", json::array({leaf})}};
+    api::tray::AppendMenuItemsParams params;
+    std::string error;
+    ASSERT_TRUE(api::tray::FromJson({{"items", json::array({parent})}}, params, error)) << error;
+    ASSERT_EQ(params.items.size(), 1u);
+    json items = json::array({api::tray::ToJson(params.items.front())});
+    MenuTokenTable tokens;
+    int serial = 0;
+    ASSERT_TRUE(tokens.Rebuild(items, [&] { return std::to_string(++serial); }));
+    EXPECT_EQ(items.at(0).at("shortcut"), "Alt+F");
+    const auto& child = items.at(0).at("submenu").at(0);
+    EXPECT_EQ(child.at("label"), "Open");
+    EXPECT_EQ(child.at("shortcut"), "Ctrl+O");
+    const auto selected = tokens.ResolveSelect(child.at("_token").get<std::string>());
+    ASSERT_TRUE(selected);
+    EXPECT_EQ(selected->publicId, "open");
+    EXPECT_FALSE(api::tray::ToJson(api::tray::TrayMenuItem{}).contains("shortcut"));
+    api::tray::TrayMenuItem invalid;
+    EXPECT_FALSE(api::tray::FromJson({{"shortcut", 42}}, invalid, error));
+}
+
+TEST(TaskbarTrayContractsTest, AutoCoverSizeUsesTheStoredDefaultAndValidatesBothMenuWriters) {
+    EXPECT_EQ(TrayMenuConfig{}.nowPlayingCoverSize, 64);
+    std::string error;
+    api::tray::SetMenuZonesParams partial;
+    ASSERT_TRUE(api::tray::FromJson({{"config", {{"autoNowPlaying", true}}}}, partial, error)) << error;
+    ASSERT_TRUE(partial.config);
+    EXPECT_FALSE(partial.config->nowPlayingCoverSize.has_value());
+
+    for (const auto size : {1, 64, 160, 256}) {
+        const json config = {{"nowPlayingCoverSize", size}};
+        api::tray::SetContextMenuParams one;
+        api::tray::SetMenuZonesParams all;
+        ASSERT_TRUE(api::tray::FromJson({{"items", json::array()}, {"config", config}}, one, error)) << error;
+        ASSERT_TRUE(api::tray::FromJson({{"config", config}}, all, error)) << error;
+        ASSERT_TRUE(one.config && all.config);
+        EXPECT_EQ(one.config->nowPlayingCoverSize, size);
+        EXPECT_EQ(all.config->nowPlayingCoverSize, size);
+    }
+    for (const auto& size : json::array({-1, 0, 257, 1.5, "160", false})) {
+        const json config = {{"nowPlayingCoverSize", size}};
+        api::tray::SetContextMenuParams one;
+        api::tray::SetMenuZonesParams all;
+        EXPECT_FALSE(api::tray::FromJson({{"items", json::array()}, {"config", config}}, one, error));
+        EXPECT_FALSE(api::tray::FromJson({{"config", config}}, all, error));
+    }
+}
 
 TEST(TaskbarTrayContractsTest, UserButtonsCanReplaceImplicitDefaultsBeforeCustomAdd) {
     EXPECT_TRUE(taskbar_tray_contracts::CanInstallUserThumbnailButtons(

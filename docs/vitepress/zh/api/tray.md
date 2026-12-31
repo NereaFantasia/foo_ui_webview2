@@ -109,6 +109,7 @@ fb2k.on('playback:trackChanged', async (track) => {
 | `items` | `TrayMenuItem[]` | 是 | 写入目标分区的自定义菜单项列表 |
 | `items[].id` | `string` | 否 | 菜单项唯一标识符（由 tray:menuItemClicked 事件上报；分隔线可省略；预留的 _sys_show 与 _sys_exit 将绑定原生显示主窗口与退出行为并抑制默认系统项注入） |
 | `items[].label` | `string` | 否 | 菜单项显示文本 |
+| `items[].shortcut` | `string` | 否 | 自绘托盘菜单中普通项标签右侧的快捷键提示，可用于勾选项和子菜单入口。只显示文本，不注册按键。原生托盘菜单、分隔线和富控件忽略此字段 |
 | `items[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | 否 | 菜单项展现类型（checkbox 为可勾选 normal 项的历史兼容写法，建议统一通过 checked 属性控制勾选状态）。默认 `"normal"`。 |
 | `items[].enabled` | `boolean` | 否 | 菜单项是否处于启用可交互状态。默认 `true`。 |
 | `items[].visible` | `boolean` | 否 | 菜单项是否可见。默认 `true`。 |
@@ -143,7 +144,8 @@ fb2k.on('playback:trackChanged', async (track) => {
 | `config.showSystemItems` | `boolean` | 否 | 是否在 bottom 分区自动注入显示主窗口与退出等原生系统控制项（支持在页面深度挂起状态下可靠响应；缺省为 true） |
 | `config.customPosition` | `"top" \| "playback" \| "bottom"` | 否 | setContextMenu 默认写入的目标菜单分区（缺省为 top） |
 | `config.render` | `"native" \| "webview"` | 否 | 菜单渲染后端（native 为 Win32 原生菜单；webview 为基于 WebView2 的自绘现代浮层，支持富控件与自定义 CSS 样式；缺省为 native） |
-| `config.autoNowPlaying` | `boolean` | 否 | 展开菜单时是否自动使用当前播放曲目填充 nowplaying 卡片中留空的 cover、title 与 subtitle 字段（调用方显式指定的字段优先；封面图像自动下采样至 64 像素且限制最大 256 KiB；仅 webview 后端生效；缺省为 false） |
+| `config.autoNowPlaying` | `boolean` | 否 | 打开菜单时用当前播放曲目填充 `nowplaying` 行留空的封面、标题和副标题。调用方提供的内容优先。只有自绘菜单填充封面，且只读内存缓存。初始关闭 |
+| `config.nowPlayingCoverSize` | `integer` | 否 | 自绘托盘菜单中 `autoNowPlaying` 自动填充的封面最长边，单位为物理像素，初值 64。省略时保留当前设置，小图不放大。取值 `1` 到 `256`（含端点）。 |
 | `config.css` | `string` | 否 | 注入 webview 自绘菜单的自定义 CSS 样式代码（叠加在内置样式之上，可通过 .fb-menu、.fb-item、.fb-sep 等稳定类名定制视觉样式） |
 | `config.cssReplace` | `boolean` | 否 | 是否完全停用内置 CSS 样式（仅保留受保护的 DOM 结构层与用户自定义 css 规则；仅 webview 后端生效；缺省为 false） |
 | `config.backdrop` | `"acrylic" \| "mica" \| "mica-alt" \| "none"` | 否 | webview 自绘菜单的 Windows DWM 材质背景效果（acrylic 亚克力、mica、mica-alt 或 none；材质紧贴窗口即时切换，不支持 CSS 透明度渐变过渡；缺省为 acrylic） |
@@ -222,7 +224,11 @@ await fb2k.invoke('tray.setContextMenu', {
 
 **正在播放自动填充（`autoNowPlaying`）**：启用后，若 `type: 'nowplaying'` 菜单项未显式指定 `title`、`subtitle` 或 `cover`，宿主将在弹出菜单时使用当前曲目信息自动填充；显式传入的字段优先。`title` 采用 `%title%` 模式（缺失时回退为文件名），`subtitle` 采用 `%artist%` 模式，兼容流媒体动态标题。
 
-`cover` 自动补全仅适用于 `render: 'webview'`，只读 now-playing 的**内存封面缓存**，不做磁盘回退。缓存无封面时字段留空，前端可自行传入 `cover`，支持 `http(s)://`、`data:` 和裸 base64。最长边超过 **64 px** 时尝试缩到 64 px 并重编码为 JPEG；原图不超过 64 px，或缩图失败时，沿用原始字节与格式。所选图像字节超过 **256 KiB** 时省略封面，此检查发生在 base64 编码之前。默认样式表以 40×40 CSS px 绘制；64 px 缩略图在 125% 显示缩放下绘制到约 51 CSS px 以上时会放大采样。
+`cover` 自动填充仅适用于 `render: 'webview'`，只读当前播放曲目的内存封面缓存。缓存无图时封面留空，也可以自行传入 `cover`（HTTP、HTTPS 或 data URL，或裸 Base64）。
+
+`config.nowPlayingCoverSize` 指定封面最长边的物理像素数，取 1–256 的整数，初值为 64。两种菜单设置方法省略该字段时均保留现值。在 200% 显示缩放下，76 CSS 像素的方形封面至少需要 152 物理像素。该设置控制图片分辨率，显示尺寸仍由 CSS 决定。
+
+宿主不放大小图。原图既不超过指定边长又不超过 256 KiB 时，保留原始字节。超过任一限制时重新编码为 JPEG，仅在超出边长时缩小。转换失败时沿用原图。最终图像在 Base64 编码前超过 256 KiB 时省略封面。
 
 ```javascript
 // 纯本地：只声明空 nowplaying，cover/title/subtitle 全自动
@@ -342,6 +348,7 @@ await fb2k.invoke('tray.setContextMenu', {
 | `top` | `TrayMenuItem[]` | 否 | top 分区菜单项列表（省略时清空该分区） |
 | `top[].id` | `string` | 否 | 菜单项唯一标识符（由 tray:menuItemClicked 事件上报；分隔线可省略；预留的 _sys_show 与 _sys_exit 将绑定原生显示主窗口与退出行为并抑制默认系统项注入） |
 | `top[].label` | `string` | 否 | 菜单项显示文本 |
+| `top[].shortcut` | `string` | 否 | 自绘托盘菜单中普通项标签右侧的快捷键提示，可用于勾选项和子菜单入口。只显示文本，不注册按键。原生托盘菜单、分隔线和富控件忽略此字段 |
 | `top[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | 否 | 菜单项展现类型（checkbox 为可勾选 normal 项的历史兼容写法，建议统一通过 checked 属性控制勾选状态）。默认 `"normal"`。 |
 | `top[].enabled` | `boolean` | 否 | 菜单项是否处于启用可交互状态。默认 `true`。 |
 | `top[].visible` | `boolean` | 否 | 菜单项是否可见。默认 `true`。 |
@@ -374,6 +381,7 @@ await fb2k.invoke('tray.setContextMenu', {
 | `playback` | `TrayMenuItem[]` | 否 | playback 分区菜单项列表（省略时清空该分区；showPlaybackControls 注入的原生项独立维护，不受此清空影响） |
 | `playback[].id` | `string` | 否 | 菜单项唯一标识符（由 tray:menuItemClicked 事件上报；分隔线可省略；预留的 _sys_show 与 _sys_exit 将绑定原生显示主窗口与退出行为并抑制默认系统项注入） |
 | `playback[].label` | `string` | 否 | 菜单项显示文本 |
+| `playback[].shortcut` | `string` | 否 | 自绘托盘菜单中普通项标签右侧的快捷键提示，可用于勾选项和子菜单入口。只显示文本，不注册按键。原生托盘菜单、分隔线和富控件忽略此字段 |
 | `playback[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | 否 | 菜单项展现类型（checkbox 为可勾选 normal 项的历史兼容写法，建议统一通过 checked 属性控制勾选状态）。默认 `"normal"`。 |
 | `playback[].enabled` | `boolean` | 否 | 菜单项是否处于启用可交互状态。默认 `true`。 |
 | `playback[].visible` | `boolean` | 否 | 菜单项是否可见。默认 `true`。 |
@@ -406,6 +414,7 @@ await fb2k.invoke('tray.setContextMenu', {
 | `bottom` | `TrayMenuItem[]` | 否 | bottom 分区菜单项列表（省略时清空该分区；showSystemItems 注入的原生项独立维护，不受此清空影响） |
 | `bottom[].id` | `string` | 否 | 菜单项唯一标识符（由 tray:menuItemClicked 事件上报；分隔线可省略；预留的 _sys_show 与 _sys_exit 将绑定原生显示主窗口与退出行为并抑制默认系统项注入） |
 | `bottom[].label` | `string` | 否 | 菜单项显示文本 |
+| `bottom[].shortcut` | `string` | 否 | 自绘托盘菜单中普通项标签右侧的快捷键提示，可用于勾选项和子菜单入口。只显示文本，不注册按键。原生托盘菜单、分隔线和富控件忽略此字段 |
 | `bottom[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | 否 | 菜单项展现类型（checkbox 为可勾选 normal 项的历史兼容写法，建议统一通过 checked 属性控制勾选状态）。默认 `"normal"`。 |
 | `bottom[].enabled` | `boolean` | 否 | 菜单项是否处于启用可交互状态。默认 `true`。 |
 | `bottom[].visible` | `boolean` | 否 | 菜单项是否可见。默认 `true`。 |
@@ -440,7 +449,8 @@ await fb2k.invoke('tray.setContextMenu', {
 | `config.showSystemItems` | `boolean` | 否 | 是否在 bottom 分区自动注入显示主窗口与退出等原生系统控制项（支持在页面深度挂起状态下可靠响应；缺省为 true） |
 | `config.customPosition` | `"top" \| "playback" \| "bottom"` | 否 | setContextMenu 默认写入的目标菜单分区（缺省为 top） |
 | `config.render` | `"native" \| "webview"` | 否 | 菜单渲染后端（native 为 Win32 原生菜单；webview 为基于 WebView2 的自绘现代浮层，支持富控件与自定义 CSS 样式；缺省为 native） |
-| `config.autoNowPlaying` | `boolean` | 否 | 展开菜单时是否自动使用当前播放曲目填充 nowplaying 卡片中留空的 cover、title 与 subtitle 字段（调用方显式指定的字段优先；封面图像自动下采样至 64 像素且限制最大 256 KiB；仅 webview 后端生效；缺省为 false） |
+| `config.autoNowPlaying` | `boolean` | 否 | 打开菜单时用当前播放曲目填充 `nowplaying` 行留空的封面、标题和副标题。调用方提供的内容优先。只有自绘菜单填充封面，且只读内存缓存。初始关闭 |
+| `config.nowPlayingCoverSize` | `integer` | 否 | 自绘托盘菜单中 `autoNowPlaying` 自动填充的封面最长边，单位为物理像素，初值 64。省略时保留当前设置，小图不放大。取值 `1` 到 `256`（含端点）。 |
 | `config.css` | `string` | 否 | 注入 webview 自绘菜单的自定义 CSS 样式代码（叠加在内置样式之上，可通过 .fb-menu、.fb-item、.fb-sep 等稳定类名定制视觉样式） |
 | `config.cssReplace` | `boolean` | 否 | 是否完全停用内置 CSS 样式（仅保留受保护的 DOM 结构层与用户自定义 css 规则；仅 webview 后端生效；缺省为 false） |
 | `config.backdrop` | `"acrylic" \| "mica" \| "mica-alt" \| "none"` | 否 | webview 自绘菜单的 Windows DWM 材质背景效果（acrylic 亚克力、mica、mica-alt 或 none；材质紧贴窗口即时切换，不支持 CSS 透明度渐变过渡；缺省为 acrylic） |
@@ -528,6 +538,7 @@ await fb2k.invoke('tray.setMenuZones', {
 | `items` | `TrayMenuItem[]` | 是 | 待追加的菜单项列表 |
 | `items[].id` | `string` | 否 | 菜单项唯一标识符（由 tray:menuItemClicked 事件上报；分隔线可省略；预留的 _sys_show 与 _sys_exit 将绑定原生显示主窗口与退出行为并抑制默认系统项注入） |
 | `items[].label` | `string` | 否 | 菜单项显示文本 |
+| `items[].shortcut` | `string` | 否 | 自绘托盘菜单中普通项标签右侧的快捷键提示，可用于勾选项和子菜单入口。只显示文本，不注册按键。原生托盘菜单、分隔线和富控件忽略此字段 |
 | `items[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | 否 | 菜单项展现类型（checkbox 为可勾选 normal 项的历史兼容写法，建议统一通过 checked 属性控制勾选状态）。默认 `"normal"`。 |
 | `items[].enabled` | `boolean` | 否 | 菜单项是否处于启用可交互状态。默认 `true`。 |
 | `items[].visible` | `boolean` | 否 | 菜单项是否可见。默认 `true`。 |
@@ -616,6 +627,7 @@ await fb2k.invoke('tray.setMenuZones', {
 | `items` | `TrayMenuItem[]` | 当前存储的全部自定义菜单项列表（按 top、playback、bottom 分区顺序平铺展示） |
 | `items[].id` | `string` | 菜单项唯一标识符（由 tray:menuItemClicked 事件上报；分隔线可省略；预留的 _sys_show 与 _sys_exit 将绑定原生显示主窗口与退出行为并抑制默认系统项注入） |
 | `items[].label` | `string` | 菜单项显示文本 |
+| `items[].shortcut` | `string` | 自绘托盘菜单中普通项标签右侧的快捷键提示，可用于勾选项和子菜单入口。只显示文本，不注册按键。原生托盘菜单、分隔线和富控件忽略此字段 |
 | `items[].type` | `"normal" \| "separator" \| "checkbox" \| "submenu" \| "nowplaying" \| "rating" \| "slider" \| "segmented"` | 菜单项展现类型（checkbox 为可勾选 normal 项的历史兼容写法，建议统一通过 checked 属性控制勾选状态） |
 | `items[].enabled` | `boolean` | 菜单项是否处于启用可交互状态 |
 | `items[].visible` | `boolean` | 菜单项是否可见 |

@@ -561,6 +561,13 @@
           d.appendChild(ic);
         }
         var lab=document.createElement("span"); lab.setAttribute("part","item-label"); lab.textContent=(it&&it.label)||""; d.appendChild(lab);
+        if(it && typeof it.shortcut==="string" && it.shortcut.trim()){
+          var hint=document.createElement("span");
+          hint.className="fb-shortcut";
+          hint.setAttribute("part","item-shortcut");
+          hint.textContent=it.shortcut;
+          d.appendChild(hint);
+        }
         if(hasSub){ var ar=document.createElement("span"); ar.className="fb-arrow"; ar.setAttribute("part","submenu-arrow"); ar.setAttribute("aria-hidden","true"); ar.textContent="\u25B6"; d.appendChild(ar); }
         menuEl.appendChild(d);
         var row={el:d, item:it, navigable:(en&&(hasSub||(it&&it._token))), hasSub:hasSub, zone:z, checkable:checkable};

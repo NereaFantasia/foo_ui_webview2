@@ -196,7 +196,7 @@ Preferred convenience API. It displays a self-drawn menu and waits for a selecti
 ```javascript
 const id = await fb.menu.popup(
   [
-    { id: 'play', label: 'Play' },
+    { id: 'play', label: 'Play', shortcut: 'Space' },
     { id: 'queue', label: 'Add to queue', checked: true },
     { type: 'separator' },
     { id: 'more', label: 'More', submenu: [
@@ -317,6 +317,7 @@ await fb.menu.close('api');
 | --- | --- | --- |
 | `id` | `string` | Stable ID echoed through `menu:select` |
 | `label` | `string` | Visible row text; omitted for separators |
+| `shortcut` | `string` | Plain text to the right of a normal row's label. Also works on checkable rows and submenu parents. Does not register a key binding. |
 | `type` | `'normal' \| 'separator' \| 'nowplaying' \| 'rating' \| 'slider' \| 'segmented'` | `'separator'` renders a divider; the rich kinds render an inline control |
 | `enabled` | `boolean` | Disabled rows cannot be selected; defaults to enabled |
 | `checked` | `boolean` | Displays a check mark |
@@ -330,6 +331,9 @@ await fb.menu.close('api');
 | `orientation` | `'horizontal' \| 'vertical'` | `'slider'` axis; defaults to horizontal |
 | `segments` | `{ label?, iconSvg?, enabled? }[]` | `'segmented'` options, rendered as one row of mutually exclusive choices |
 | `submenu` | `MenuPopupItem[]` | Nested child items rendered as a flyout |
+
+Both `show` and `popup` display the hint. Omit `shortcut` or pass an empty string to
+leave the row unchanged. To style hints, target `.fb-shortcut` or `[part="item-shortcut"]`.
 
 #### Rich items
 

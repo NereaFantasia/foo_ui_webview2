@@ -1207,6 +1207,8 @@ export type MenuPopupItem = {
     id?: string;
     /** Visible row text; omitted for separators. */
     label?: string;
+    /** Text to the right of a normal row's label, such as `Ctrl+O`. Does not bind the key. */
+    shortcut?: string;
     /**
      * Row kind. `'separator'` renders a divider; any other value is a normal row.
      *

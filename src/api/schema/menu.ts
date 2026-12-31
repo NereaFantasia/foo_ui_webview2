@@ -647,8 +647,10 @@ interface ShowNativePopupParams {
 
 interface ShowParams {
   /**
-   * Menu rows; the SDK's `MenuPopupItem` describes their fields. A row icon over 32 KiB is dropped.
-   * @zh 自绘菜单条目定义列表（单项字段结构详见 SDK 的 `MenuPopupItem`；超出 32 KiB 的条目图标将自动忽略）
+   * Rows as described by the SDK's `MenuPopupItem`. On a normal row, `shortcut` displays
+   * a text hint to the right of the label without registering a key binding. A row icon
+   * over 32 KiB is dropped.
+   * @zh 自绘菜单条目，字段见 SDK 的 `MenuPopupItem`。普通项的 `shortcut` 在标签右侧显示快捷键文本，不注册按键。超过 32 KiB 的条目图标将自动忽略
    */
   items?: Json[];
   /**

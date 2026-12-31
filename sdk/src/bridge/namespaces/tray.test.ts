@@ -68,6 +68,39 @@ describe('tray.setContextMenu layoutMode', () => {
         });
     });
 
+    it('preserves the automatic cover size across the two menu APIs without adding a default', async () => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true });
+        vi.stubGlobal('window', { fb2k: native });
+        const { tray } = await import('./tray.js');
+        const items = [{ type: 'nowplaying' as const }];
+        await tray.setContextMenu(items, { autoNowPlaying: true, nowPlayingCoverSize: 160 });
+        await tray.setMenuZones({ top: items }, { nowPlayingCoverSize: 256 });
+        await tray.setMenuZones({ top: items }, { autoNowPlaying: true });
+
+        expect(native.invoke.mock.calls).toEqual([
+            ['tray.setContextMenu', { items, config: { autoNowPlaying: true, nowPlayingCoverSize: 160 } }],
+            ['tray.setMenuZones', { top: items, config: { nowPlayingCoverSize: 256 } }],
+            ['tray.setMenuZones', { top: items, config: { autoNowPlaying: true } }],
+        ]);
+    });
+
+    it('keeps shortcut hints when replacing, zoning and appending tray items', async () => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true });
+        vi.stubGlobal('window', { fb2k: native });
+        const { tray } = await import('./tray.js');
+        const items = [{ label: 'Tools', submenu: [{ id: 'lib', label: 'Library', shortcut: 'Ctrl+L' }] }];
+        await tray.setContextMenu(items);
+        await tray.setMenuZones({ bottom: items });
+        await tray.appendMenuItems(items, 'bottom');
+        expect(native.invoke.mock.calls).toEqual([
+            ['tray.setContextMenu', { items }],
+            ['tray.setMenuZones', { bottom: items }],
+            ['tray.appendMenuItems', { items, position: 'bottom' }],
+        ]);
+    });
+
     it('forwards layoutMode zones without rewriting defaults', async () => {
         const native = makeNative();
         native.invoke.mockResolvedValue({ success: true });

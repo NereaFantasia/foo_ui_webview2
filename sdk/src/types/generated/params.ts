@@ -3229,7 +3229,7 @@ export interface MenuRunMainMenuCommandParams {
  * Show a self-drawn menu. The choice arrives as `menu:select` and a dismissal as `menu:dismiss`; changing a rating, slider or segmented row reports `menu:valueChanged` and leaves the menu open. Too many rows, too deep nesting, too many segments or too much style text fail with `INVALID_PARAMS` and `details`.
  */
 export interface MenuShowParams {
-    /** Menu rows; the SDK's `MenuPopupItem` describes their fields. A row icon over 32 KiB is dropped. */
+    /** Rows as described by the SDK's `MenuPopupItem`. On a normal row, `shortcut` displays a text hint to the right of the label without registering a key binding. A row icon over 32 KiB is dropped. */
     items?: JsonValue[];
     /** Screen x of the anchor in physical pixels; absent or negative uses the mouse pointer. */
     x?: number;

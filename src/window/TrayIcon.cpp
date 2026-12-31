@@ -47,11 +47,8 @@ const char* DetectImageMime(const uint8_t* d, size_t n) {
 }
 
 // Build a small data: URL for the current track's FRONT cover, or "" on miss.
-// CACHE-ONLY: reads the now-playing in-memory art cache (no disk I/O), so it never
-// blocks the right-click popup; on a cache miss it returns "" (no cover) rather
-// than falling back to a synchronous extractor read. WIC-downscales to a <=64px
-// thumbnail and bounds the embedded payload (~256KB).
-std::string BuildCurrentCoverDataUrl() {
+// Opening the menu must never trigger a synchronous artwork read from disk.
+std::string BuildCurrentCoverDataUrl(int maxSize) {
     try {
         album_art_data::ptr data = now_playing_album_art_notify_manager::get()->current();
         if (!data.is_valid() || data->get_size() == 0) {
@@ -62,7 +59,8 @@ std::string BuildCurrentCoverDataUrl() {
 
         int outW = 0, outH = 0;
         const char* outMime = "image/jpeg";
-        std::vector<uint8_t> resized = ResizeImageWIC(src, srcLen, 64, outW, outH, outMime);
+        constexpr size_t kCoverByteCap = 256 * 1024;
+        std::vector<uint8_t> resized = ResizeImageWIC(src, srcLen, maxSize, outW, outH, outMime, kCoverByteCap);
 
         const uint8_t* bytes;
         size_t size;
@@ -71,13 +69,12 @@ std::string BuildCurrentCoverDataUrl() {
             bytes = resized.data();
             size  = resized.size();
             mime  = outMime;
-        } else {                           // already <=64px or resize unavailable: use original
+        } else {                           // Already fits or resizing is unavailable.
             bytes = src;
             size  = srcLen;
             mime  = DetectImageMime(src, srcLen);
         }
 
-        constexpr size_t kCoverByteCap = 256 * 1024;  // bound embedded payload (~256KB)
         if (size == 0 || size > kCoverByteCap) {
             return std::string();
         }
@@ -113,7 +110,10 @@ bool FormatCurrentTitleArtist(std::string& title, std::string& artist) {
 // Now-playing smart fallback (generic; any frontend). For each nowplaying item,
 // fill any field the frontend left empty from the current track (frontend-first).
 // cover is webview-only; the native degrade fills text (title/artist) only.
-void AutoFillNowPlaying(std::vector<TrayMenuItem>& items, bool autoOn, bool includeCover) {
+void AutoFillNowPlaying(std::vector<TrayMenuItem>& items, const TrayMenuConfig& config,
+                        std::optional<std::string>& cover) {
+    const bool autoOn = config.autoNowPlaying;
+    const bool includeCover = config.render == TrayMenuRender::WebView;
     if (!autoOn) return;
     for (auto& it : items) {
         if (it.type == "nowplaying") {
@@ -128,11 +128,11 @@ void AutoFillNowPlaying(std::vector<TrayMenuItem>& items, bool autoOn, bool incl
             }
             if (includeCover &&
                 taskbar_tray_contracts::TrayShouldAutoFillField(autoOn, !it.cover.empty())) {
-                std::string url = BuildCurrentCoverDataUrl();
-                if (!url.empty()) it.cover = url;
+                if (!cover) cover = BuildCurrentCoverDataUrl(config.nowPlayingCoverSize);
+                if (!cover->empty()) it.cover = *cover;
             }
         }
-        if (!it.submenu.empty()) AutoFillNowPlaying(it.submenu, autoOn, includeCover);
+        if (!it.submenu.empty()) AutoFillNowPlaying(it.submenu, config, cover);
     }
 }
 
@@ -571,6 +571,7 @@ json TrayItemToMenuJson(const TrayMenuItem& m, const char* zone = nullptr) {
     }
     json j;
     j["label"] = m.label;
+    if (m.shortcut) j["shortcut"] = *m.shortcut;
     j["enabled"] = m.enabled;
     // Preserve checkable field existence (including checked:false) for ARIA
     // menuitemcheckbox mapping in the overlay.
@@ -824,9 +825,11 @@ void TrayIcon::ShowContextMenu() {
     // cover auto-fill is webview-only; the native degrade fills text (title/artist) only.
     // Apply on effective zones first so flat/zones/native share one filled source.
     const bool webview = m_menuConfig.render == TrayMenuRender::WebView;
-    AutoFillNowPlaying(effective.top, m_menuConfig.autoNowPlaying, webview);
-    AutoFillNowPlaying(effective.playback, m_menuConfig.autoNowPlaying, webview);
-    AutoFillNowPlaying(effective.bottom, m_menuConfig.autoNowPlaying, webview);
+    // Share one lookup and WIC conversion across all zones and submenus, including a cache miss.
+    std::optional<std::string> cover;
+    AutoFillNowPlaying(effective.top, m_menuConfig, cover);
+    AutoFillNowPlaying(effective.playback, m_menuConfig, cover);
+    AutoFillNowPlaying(effective.bottom, m_menuConfig, cover);
     // Host-bound rows reflect the state at this moment: the page may be suspended
     // and unable to have sent an up-to-date menu.
     const TrayHostSnapshot host = ReadTrayHostSnapshot();

@@ -115,7 +115,23 @@ Signature: `fb.tray.setContextMenu(items: TrayMenuItem[], config?: TrayMenuConfi
 Replaces items in the configured zone; the other zones remain intact.
 
 ```javascript
-const result = await fb.tray.setContextMenu([{ id: 'settings', label: 'Settings' }]);
+const result = await fb.tray.setContextMenu([
+    { id: 'settings', label: 'Settings', shortcut: 'Ctrl+P' },
+], { render: 'webview' });
+```
+
+On normal rows, including checkable rows and submenu parents, `shortcut` displays a hint
+to the right of the label. It does not register the key. Style it with `.fb-shortcut` or
+`[part="item-shortcut"]`. Native tray menus and rich controls ignore the hint.
+
+For sharper artwork on high-DPI displays, set `nowPlayingCoverSize` in physical pixels
+(1–256, initially 64). Both menu setters keep the last size when you omit it.
+Only the WebView menu fills an empty cover from the in-memory cache. It never enlarges a small image.
+
+```ts
+await fb.tray.setContextMenu([{ type: 'nowplaying' }], {
+    render: 'webview', autoNowPlaying: true, nowPlayingCoverSize: 160,
+});
 ```
 
 ## setIcon(icon?)

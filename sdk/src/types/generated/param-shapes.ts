@@ -30,6 +30,7 @@ export const PARAM_SHAPE_TYPES: { readonly [name: string]: ParamShape } = {
         "keys": {
             "id": null,
             "label": null,
+            "shortcut": null,
             "type": null,
             "enabled": null,
             "visible": null,
@@ -3307,6 +3308,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "id": null,
                     "label": null,
+                    "shortcut": null,
                     "type": null,
                     "enabled": null,
                     "visible": null,
@@ -3412,6 +3414,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "id": null,
                     "label": null,
+                    "shortcut": null,
                     "type": null,
                     "enabled": null,
                     "visible": null,
@@ -3467,6 +3470,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "customPosition": null,
                     "render": null,
                     "autoNowPlaying": null,
+                    "nowPlayingCoverSize": null,
                     "css": null,
                     "cssReplace": null,
                     "backdrop": null,
@@ -3501,6 +3505,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "id": null,
                     "label": null,
+                    "shortcut": null,
                     "type": null,
                     "enabled": null,
                     "visible": null,
@@ -3553,6 +3558,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "id": null,
                     "label": null,
+                    "shortcut": null,
                     "type": null,
                     "enabled": null,
                     "visible": null,
@@ -3605,6 +3611,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                 "keys": {
                     "id": null,
                     "label": null,
+                    "shortcut": null,
                     "type": null,
                     "enabled": null,
                     "visible": null,
@@ -3660,6 +3667,7 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "customPosition": null,
                     "render": null,
                     "autoNowPlaying": null,
+                    "nowPlayingCoverSize": null,
                     "css": null,
                     "cssReplace": null,
                     "backdrop": null,

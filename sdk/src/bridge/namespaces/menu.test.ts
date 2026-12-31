@@ -89,6 +89,23 @@ describe('menu.show', () => {
         expect(result).toEqual({ success: true, menuId: 'menu-1' });
     });
 
+    it('passes shortcut text through on parent and child rows without changing their labels', async () => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true, menuId: 'menu-1' });
+        vi.stubGlobal('window', { fb2k: native });
+        const { menu } = await import('./menu.js');
+        await menu.show([{
+            label: 'File', shortcut: 'Alt+F',
+            submenu: [{ id: 'open', label: 'Open', shortcut: 'Ctrl+O' }],
+        }]);
+        expect(native.invoke).toHaveBeenCalledWith('menu.show', {
+            items: [{
+                label: 'File', shortcut: 'Alt+F',
+                submenu: [{ id: 'open', label: 'Open', shortcut: 'Ctrl+O' }],
+            }],
+        });
+    });
+
     it('forwards x/y when a position is given', async () => {
         const native = makeNative();
         native.invoke.mockResolvedValue({ success: true, menuId: 'menu-2' });
