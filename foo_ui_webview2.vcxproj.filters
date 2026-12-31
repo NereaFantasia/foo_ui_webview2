@@ -321,6 +321,9 @@
     <ClCompile Include="src\api\AutoplaylistEditor.cpp">
       <Filter>src\api</Filter>
     </ClCompile>
+    <ClCompile Include="src\api\PrefsApi.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
     <ClCompile Include="src\domain\autoplaylist\AutoplaylistConfig.cpp">
       <Filter>src\domain</Filter>
     </ClCompile>
@@ -545,6 +548,9 @@
     <ClInclude Include="src\prefs\PreferencesStore.h">
       <Filter>src\prefs</Filter>
     </ClInclude>
+    <ClInclude Include="src\prefs\PreferencesWire.h">
+      <Filter>src\prefs</Filter>
+    </ClInclude>
     <ClInclude Include="src\prefs\PreferencesLayout.h">
       <Filter>src\prefs</Filter>
     </ClInclude>
@@ -684,6 +690,15 @@
       <Filter>src\api</Filter>
     </ClInclude>
     <ClInclude Include="src\api\AutoplaylistQuery.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\PrefsApi.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\PrefsAccess.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
+    <ClInclude Include="src\api\generated\PrefsSchema.h">
       <Filter>src\api</Filter>
     </ClInclude>
     <ClInclude Include="src\domain\autoplaylist\AutoplaylistConfig.h">

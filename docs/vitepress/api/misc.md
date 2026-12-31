@@ -162,22 +162,31 @@ await fb2k.invoke('misc.showPopupMessage', {
 ### misc.showPreferences
 
 <!-- api-schema:begin misc.showPreferences -->
-Open the foobar2000 Preferences dialog.
+Open foobar2000 Preferences, optionally at a registered page or branch.
 
-This method takes no parameters.
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `guid` | `string` | No | Page or branch GUID in braces, as returned by `config.getPreferencesPages`. Omit it to run the standard Preferences command. |
 
 **Returns**
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
+Pass a [component page GUID](../sdk/misc.md#component-preference-pages) or a page or branch identifier from [`config.getPreferencesPages`](./config.md#config-getpreferencespages) (v2.5.0+). [`config.getPreferencesStandardGuids`](./config.md#config-getpreferencesstandardguids) provides identifiers for built-in pages such as Playback and Output. A malformed GUID returns `INVALID_PARAMS`. An unregistered GUID returns `NOT_FOUND`. A branch may have no visible page of its own, so prefer a child page. The call does not wait for the dialog to close.
+
 ```js
 const result = await fb2k.invoke('misc.showPreferences');
 ```
 
+```js
+const pages = await fb2k.invoke('config.getPreferencesStandardGuids');
+if (pages.success) await fb2k.invoke('misc.showPreferences', { guid: pages.output });
+```
+
 ## Owner-family behavior and limits
 
-- `misc.showPopupMessage` requires a non-empty `message` and defaults `title` to `"Message"`; a call that still sends `msg` is refused with `INVALID_PARAMS` (`unknown parameter 'msg'`). `misc.showConsole`, `misc.showPreferences`, `misc.restart` and `misc.exit` run the corresponding foobar2000 standard command and fail with `OPERATION_FAILED` when foobar2000 declines to run it.
+- `misc.showPopupMessage` requires a non-empty `message` and defaults `title` to `"Message"`; a call that still sends `msg` is refused with `INVALID_PARAMS` (`unknown parameter 'msg'`). `misc.showConsole`, `misc.showPreferences` without a `guid`, `misc.restart` and `misc.exit` run the corresponding foobar2000 standard command and fail with `OPERATION_FAILED` when foobar2000 declines to run it.
 
 ## Contract supplements
 

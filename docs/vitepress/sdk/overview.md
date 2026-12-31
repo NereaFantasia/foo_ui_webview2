@@ -9,6 +9,7 @@ The **foo_ui_webview2 SDK** is a typed, high-level facade over the native bridge
 | `window.fb2k.invoke('playback.play', {})` | `fb.player.play()` |
 | `window.fb2k.invoke('playlist.addPaths', { playlist: 0, paths: [...] })` | `fb.playlist.add(0, paths)` |
 | `window.fb2k.invoke('playback.setVolume', { volume: 80 })` | `fb.player.setVolume(80)` |
+| `window.fb2k.invoke('prefs.set', { zoomPercent: 125 })` | [`fb.prefs.set({ zoomPercent: 125 })`](./prefs.md) |
 
 ## Package entry points
 

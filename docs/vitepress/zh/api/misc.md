@@ -92,17 +92,28 @@ await fb2k.invoke('misc.showConsole');
 ### misc.showPreferences
 
 <!-- api-schema:begin misc.showPreferences -->
-弹出并激活 foobar2000 宿主首选项设置对话框
+打开 foobar2000 首选项，可指定已注册的页或分支
 
-无参数。
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `guid` | `string` | 否 | 页或分支的 GUID，含花括号，格式同 `config.getPreferencesPages` 的返回值。省略时执行标准的首选项命令 |
 
 **返回值**
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
 
+传入[组件页 GUID](../sdk/misc.md#component-preference-pages)，或使用 [`config.getPreferencesPages`](./config.md#config-getpreferencespages) 返回的页或分支标识（v2.5.0+）。[`config.getPreferencesStandardGuids`](./config.md#config-getpreferencesstandardguids) 提供“播放”“输出”等内置页面的标识。GUID 格式错误时返回 `INVALID_PARAMS`，未注册时返回 `NOT_FOUND`。分支可能没有可显示的页面，建议直接选择子页。调用不等待用户关闭对话框。
+
+省略 `guid` 时执行标准命令。如果 foobar2000 拒绝执行，返回 `OPERATION_FAILED`。
+
 ```javascript
 await fb2k.invoke('misc.showPreferences');
+```
+
+```js
+const pages = await fb2k.invoke('config.getPreferencesStandardGuids');
+if (pages.success) await fb2k.invoke('misc.showPreferences', { guid: pages.output });
 ```
 
 ### misc.showLibrarySearch

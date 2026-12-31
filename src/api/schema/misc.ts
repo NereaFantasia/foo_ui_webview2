@@ -24,10 +24,10 @@ export interface Api {
   showConsole(): void;
 
   /**
-   * Open the foobar2000 Preferences dialog.
-   * @zh 弹出并激活 foobar2000 宿主首选项设置对话框
+   * Open foobar2000 Preferences, optionally at a registered page or branch.
+   * @zh 打开 foobar2000 首选项，可指定已注册的页或分支
    */
-  showPreferences(): void;
+  showPreferences(params: ShowPreferencesParams): void;
 
   /**
    * Open the media library search window, optionally with a query filled in.
@@ -66,6 +66,14 @@ interface PathResult {
    * @zh 原生目录完整文件路径（保留供兼容读取 value 的主题）
    */
   value: string;
+}
+
+interface ShowPreferencesParams {
+  /**
+   * Page or branch GUID in braces, as returned by `config.getPreferencesPages`. Omit it to run the standard Preferences command.
+   * @zh 页或分支的 GUID，含花括号，格式同 `config.getPreferencesPages` 的返回值。省略时执行标准的首选项命令
+   */
+  guid?: string;
 }
 
 interface ShowLibrarySearchParams {

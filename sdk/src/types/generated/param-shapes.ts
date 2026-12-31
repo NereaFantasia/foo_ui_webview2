@@ -2329,7 +2329,9 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
         ]
     },
     "misc.showPreferences": {
-        "keys": {}
+        "keys": {
+            "guid": null
+        }
     },
     "output.getDevices": {
         "keys": {}
@@ -2995,6 +2997,31 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
             "targetPortId",
             "message"
         ]
+    },
+    "prefs.get": {
+        "keys": {}
+    },
+    "prefs.set": {
+        "keys": {
+            "backdrop": null,
+            "language": null,
+            "rememberPosition": null,
+            "backgroundMode": null,
+            "restoreVisibility": null,
+            "minimizeToTray": null,
+            "closeToTray": null,
+            "taskbarButtons": null,
+            "taskbarProgress": null,
+            "relayCtrl": null,
+            "relayAlt": null,
+            "relayWin": null,
+            "relayFKeys": null,
+            "relayMedia": null,
+            "relayBare": null,
+            "preheat": null,
+            "deepSuspend": null,
+            "zoomPercent": null
+        }
     },
     "queue.add": {
         "keys": {

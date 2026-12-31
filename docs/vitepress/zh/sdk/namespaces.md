@@ -1,6 +1,6 @@
 # SDK 命名空间
 
-SDK 通过聚合 `fb` 对象提供 41 个运行时命名空间，此外还有响应式 `fb.state` 镜像，顶层的 `fb.on`、`fb.off`、`fb.once`、`fb.invoke`、`fb.isAvailable()`、`fb.ready()` 辅助方法，以及处理失败的 `fb.unwrap` 与 `fb.ApiCallError`。每个命名空间各有一页；响应式镜像见 [fb.state](./state.md)，事件订阅见 [SDK 事件系统](./events.md)。
+SDK 通过聚合 `fb` 对象提供 45 个运行时命名空间，此外还有响应式 `fb.state` 镜像，顶层的 `fb.on`、`fb.off`、`fb.once`、`fb.invoke`、`fb.isAvailable()`、`fb.ready()` 辅助方法，以及处理失败的 `fb.unwrap` 与 `fb.ApiCallError`。每个命名空间各有一页；响应式镜像见 [fb.state](./state.md)，事件订阅见 [SDK 事件系统](./events.md)。
 
 ## 核心命名空间
 
@@ -11,6 +11,7 @@ SDK 通过聚合 `fb` 对象提供 41 个运行时命名空间，此外还有响
 | [`fb.library`](./library.md) | 媒体库查询与遍历 | `fb.library.search('query')` |
 | [`fb.ui`](./ui.md) | 窗口与弹出窗口管理 | `fb.ui.minimize()` |
 | [`fb.config`](./config.md) | 便携配置与宿主设置 | `fb.config.get('key')` |
+| [`fb.prefs`](./prefs.md) | 组件首选项与重启提示 | `fb.prefs.get()` |
 | [`fb.artwork`](./artwork.md) | 获取专辑封面 | `fb.artwork.getCurrent()` |
 | [`fb.audio`](./audio.md) | 音频分析与波形 | `fb.audio.subscribeSpectrum()` |
 | [`fb.media`](./media.md) | 本地媒体地址与容器信息 | `fb.media.getContainerInfo(path)` |
@@ -19,6 +20,7 @@ SDK 通过聚合 `fb` 对象提供 41 个运行时命名空间，此外还有响
 | [`fb.replaygain`](./replaygain.md) | ReplayGain 设置 | `fb.replaygain.getMode()` |
 | [`fb.queue`](./queue.md) | 播放队列 | `fb.queue.get()` |
 | [`fb.jitQueue`](./jit-queue.md) | JIT 即时队列 | `fb.jitQueue.enqueueNext()` |
+| [`fb.jitSession`](./jit-session.md) | JIT 播放会话（实验性） | `fb.jitSession.getCapabilities()` |
 
 ## 元数据与数据访问
 
@@ -32,6 +34,7 @@ SDK 通过聚合 `fb` 对象提供 41 个运行时命名空间，此外还有响
 | [`fb.file`](./file.md) | 文件读写 | `fb.file.read(path)` |
 | [`fb.http`](./http.md) | HTTP 请求 | `fb.http.get(url)` |
 | [`fb.clipboard`](./clipboard.md) | 剪贴板 | `fb.clipboard.read()` |
+| [`fb.credential`](./credential.md) | 当前页面的凭据 | `fb.credential.list()` |
 | [`fb.dialog`](./dialog.md) | 原生对话框 | `fb.dialog.openFile()` |
 
 ## 跨窗口与桌面集成

@@ -1577,6 +1577,41 @@ foobar2000 报告它的默认播放列表格式变了。
 | `message` | `any` | 发送方传入的消息正文数据（原样透传，非 null） |
 <!-- api-schema:end -->
 
+## prefs 事件
+
+### prefs:changed
+
+<!-- api-schema:begin event:prefs:changed -->
+`prefs.set` 或首选项页的“应用”更改保存值时，所有窗口和面板各收到一次通知，发起调用的页面也会收到
+
+发给所有窗口。
+
+**载荷**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `changes` | `PrefsValuesPartial` | 只含发生变化的键及其新保存值 |
+| `changes.backdrop` | `"none" \| "mica" \| "mica-alt" \| "acrylic" \| "tabbed"` | 立即更新沿用默认背景的窗口。可用效果取决于 Windows 版本 |
+| `changes.language` | `"auto" \| "en" \| "zh"` | 新打开的组件对话框使用此语言。`auto` 跟随 Windows 显示语言。已缓存的名称在重启后更新 |
+| `changes.rememberPosition` | `boolean` | 记住主窗口的位置和大小，供下次打开时恢复。立即生效 |
+| `changes.backgroundMode` | `boolean` | 使用其他用户界面时仍运行 WebView2。重启后生效 |
+| `changes.restoreVisibility` | `boolean` | 启用后台模式时，下次启动恢复后台窗口上次的显示或隐藏状态。单独修改此项不提示重启 |
+| `changes.minimizeToTray` | `boolean` | 最小化时将主窗口隐藏到托盘。主题已创建托盘图标时立即生效 |
+| `changes.closeToTray` | `boolean` | 关闭时将主窗口隐藏到托盘。主题已创建托盘图标时立即生效 |
+| `changes.taskbarButtons` | `boolean` | 重启后在任务栏缩略图上显示内置播放按钮。主题自定义的按钮不受影响 |
+| `changes.taskbarProgress` | `boolean` | 曲目时长已知时，在任务栏按钮上显示播放进度。立即生效 |
+| `changes.relayCtrl` | `boolean` | 页面有焦点时，将 Ctrl 组合键转发给匹配的 foobar2000 快捷键。从下次按键起生效 |
+| `changes.relayAlt` | `boolean` | 页面有焦点时，将 Alt 组合键转发给匹配的 foobar2000 快捷键。从下次按键起生效 |
+| `changes.relayWin` | `boolean` | 页面有焦点时，将 Win 组合键转发给匹配的 foobar2000 快捷键。从下次按键起生效 |
+| `changes.relayFKeys` | `boolean` | 页面有焦点时，将 F1 至 F24 及其组合键转发给 foobar2000，组件保留的按键除外。从下次按键起生效 |
+| `changes.relayMedia` | `boolean` | 页面有焦点时，将媒体键转发给 foobar2000。从下次按键起生效。Windows 也可能发送同一命令，导致重复执行 |
+| `changes.relayBare` | `boolean` | 在文本框外，将空格、方向键等其他按键转发给 foobar2000。从下次按键起生效 |
+| `changes.preheat` | `boolean` | 启动时预先创建 WebView2 环境，缩短首次打开页面的等待时间。重启后生效 |
+| `changes.deepSuspend` | `boolean` | 主窗口隐藏时暂停页面脚本，保活期间除外。下次隐藏或恢复窗口时读取 |
+| `changes.zoomPercent` | `integer` | 默认内容缩放比例为 50% 至 200%，每档相差 25 个百分点。立即生效，主题已单独设置缩放的 WebView 除外 |
+| `restartRequired` | `string[]` | 所有与启动值不同且需要重启的键。改回启动值后移除对应的键 |
+<!-- api-schema:end -->
+
 ## selection 事件
 
 ### selection:changed

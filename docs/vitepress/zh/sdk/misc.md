@@ -98,12 +98,33 @@ await fb.misc.showLibrarySearch('artist IS Beatles');
 await fb.misc.showPopupMessage('操作完成', '提示');
 ```
 
-## showPreferences()
+## showPreferences(options?) {#showpreferences}
 
-签名：`fb.misc.showPreferences(): Promise<MiscShowPreferencesResponse>`
+签名：`fb.misc.showPreferences(options?: MiscShowPreferencesParams): Promise<MiscShowPreferencesResponse>`
 
-打开 foobar2000 原生首选项设置对话框。
+不传参数时执行 foobar2000 的标准首选项命令。可以直接将 `fb.misc.showPreferences` 用作点击回调。
+
+要打开指定页面（v2.5.0+），传入含花括号的 `guid`。可用 [`fb.config.getPreferencesPages()`](./config.md#getpreferencespages) 列出已注册的页与分支，或从 [`fb.config.getPreferencesStandardGuids()`](./config.md#getpreferencesstandardguids) 取得“播放”“输出”等内置页面的标识。GUID 格式错误时返回 `INVALID_PARAMS`，未注册时返回 `NOT_FOUND`。
+
+调用成功表示宿主已收到打开请求，无需等用户关闭对话框。分支只用于组织子页，foobar2000 可能不会显示它。需要定位到具体设置时，请选择 `isBranch` 不为 `true` 的页面。
 
 ```javascript
 await fb.misc.showPreferences();
+```
+
+### 组件首选项页 GUID {#component-preference-pages}
+
+以下 GUID 标识首选项页。切换显示语言后仍可使用同一 GUID。
+
+| 页 | GUID |
+| --- | --- |
+| 总览（WebView2 UI） | `{B7E8F3A1-4C5D-2E9F-8A1B-6C7D8E9F0A2B}` |
+| 窗口 | `{6B183CC5-7F46-49AD-A382-9D2087C5C64E}` |
+| 性能 | `{660F36C1-92C8-4792-9140-2B8D46E38DEF}` |
+| 开发者 | `{4D357687-5AB8-4CEE-8942-6DCFA6669ABA}` |
+
+```js
+fb.unwrap(await fb.misc.showPreferences({
+    guid: '{660F36C1-92C8-4792-9140-2B8D46E38DEF}',
+}));
 ```

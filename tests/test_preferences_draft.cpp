@@ -327,6 +327,36 @@ TEST(PreferencesDraftConflicts, ReportsEveryConflictingEditedField) {
     EXPECT_TRUE(Contains(conflicts, Language));
 }
 
+TEST(PreferencesDraftRefresh, ReopeningAPageUpdatesOnlyUneditedValuesAndKeepsConflicts) {
+    Snapshot initial = NonDefaultInitial();
+    Snapshot draft = initial;
+    draft.SetInt(Backdrop, 2);
+    Snapshot current = initial;
+    current.SetInt(Backdrop, 4);
+    current.SetInt(Language, 1);
+
+    EXPECT_TRUE(RefreshUnedited(initial, draft, current));
+    EXPECT_EQ(initial.GetInt(Language), 1);
+    EXPECT_EQ(draft.GetInt(Language), 1);
+    EXPECT_EQ(initial.GetInt(Backdrop), 3);
+    EXPECT_EQ(draft.GetInt(Backdrop), 2);
+    EXPECT_EQ(DetectConflicts(initial, draft, current), (std::vector<size_t>{Backdrop}));
+    EXPECT_FALSE(RefreshUnedited(initial, draft, current));
+}
+
+TEST(PreferencesDraftRefresh, APageWithNoEditsStaysClean) {
+    Snapshot initial = Defaults(window::Table());
+    Snapshot draft = initial;
+    Snapshot current = initial;
+    current.SetBool(window::RememberPosition, false);
+    current.SetBool(window::BackgroundMode, true);
+
+    EXPECT_TRUE(RefreshUnedited(initial, draft, current));
+    EXPECT_EQ(draft, current);
+    EXPECT_FALSE(IsDirty(initial, draft));
+    EXPECT_TRUE(NeedsRestart(window::Table(), Defaults(window::Table()), draft));
+}
+
 TEST(PreferencesDraftRebase, RetryKeepsEditedUrlAndUsesCurrentServerSwitch) {
     namespace developer = prefs_fields::developer;
     const Snapshot initial = Defaults(developer::Table());

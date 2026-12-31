@@ -164,6 +164,7 @@ Value controls report `{ id, value }`. Ratings use `0..max` (five stars by defau
 | Event | Emitted when | Payload |
 | --- | --- | --- |
 | `app:beforeQuit` | foobar2000 is about to quit; sent once to every page, panels included, whatever the interface; best effort, the host does not wait for handlers | Empty object |
+| [`prefs:changed`](./prefs.md#onchanged-listener) | Saved component preferences change. Every window and panel receives one event. | `{ changes, restartRequired }` |
 | `keyboard:hotkey` | A registered hotkey fires | `{ id, key, action }` |
 | `menu:show` | A custom menu opens | `{ menuId }` |
 | `menu:select` | A custom-menu item is selected | `{ menuId, itemId }` |

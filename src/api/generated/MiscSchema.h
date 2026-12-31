@@ -136,12 +136,15 @@ struct ShowPreferencesParams {
     static constexpr const char* kMethod = "misc.showPreferences";
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
     using Result = void;
+
+    std::optional<std::string> guid{};
 };
 
-inline bool FromJson(const json& j, ShowPreferencesParams&, std::string& error, const std::string& where) {
+inline bool FromJson(const json& j, ShowPreferencesParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({});
+        && r.OnlyKeys({"guid"})
+        && r.Optional("guid", out.guid);
 }
 
 struct ShowLibrarySearchResult {

@@ -163,6 +163,7 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 | 事件名 | 触发时机 | 数据 |
 | --- | --- | --- |
 | app:beforeQuit | foobar2000 即将退出；不论界面是哪个，都给包括面板在内的每个页面发一次；尽力而为，宿主不等处理函数 | - |
+| [`prefs:changed`](./prefs.md#onchanged-listener) | 组件首选项的保存值改变，所有窗口和面板各收到一次通知 | `{ changes, restartRequired }` |
 | keyboard:hotkey | 已注册快捷键触发 | {id, key, action} |
 | menu:show | 自定义菜单打开 | {menuId} |
 | menu:select | 选中自定义菜单项 | {menuId, itemId} |

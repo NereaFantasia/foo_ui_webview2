@@ -1,4 +1,17 @@
 import { call } from '../call.js';
+import type { MiscShowPreferencesParams } from '../../types/generated/params.js';
+import type { MiscShowPreferencesResponse } from '../../types/responses.js';
+
+/** Open Preferences with the standard command, including when used as a click handler. */
+function showPreferences(): Promise<MiscShowPreferencesResponse>;
+/** Open a registered page or branch by its GUID in braces. */
+function showPreferences(options?: MiscShowPreferencesParams): Promise<MiscShowPreferencesResponse>;
+function showPreferences(options?: MiscShowPreferencesParams) {
+    if (options?.guid === undefined || 'preventDefault' in options) {
+        return call('misc.showPreferences');
+    }
+    return call('misc.showPreferences', { guid: options.guid });
+}
 
 /**
  * `misc` — miscellaneous host actions (exit, paths, popups).
@@ -30,7 +43,6 @@ export const misc = {
             message,
             ...(title ? { title } : {}),
         }),
-    /** Open the foobar2000 Preferences dialog. */
-    showPreferences: () =>
-        call('misc.showPreferences'),
+    /** Open Preferences at the requested page or use the standard command. */
+    showPreferences,
 };

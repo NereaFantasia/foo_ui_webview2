@@ -49,6 +49,7 @@ import { player } from './namespaces/player.js';
 import { playcount } from './namespaces/playcount.js';
 import { playlist } from './namespaces/playlist.js';
 import { port } from './namespaces/port.js';
+import { prefs } from './namespaces/prefs.js';
 import { queue } from './namespaces/queue.js';
 import { rating } from './namespaces/rating.js';
 import { replaygain } from './namespaces/replaygain.js';
@@ -150,6 +151,7 @@ export { playcount } from './namespaces/playcount.js';
 export { playlist } from './namespaces/playlist.js';
 export type { PlaylistRef } from './playlistRef.js';
 export { port } from './namespaces/port.js';
+export { prefs } from './namespaces/prefs.js';
 export { queue } from './namespaces/queue.js';
 export type { QueueContentRef, QueueListRef } from './namespaces/queue.js';
 export { rating } from './namespaces/rating.js';
@@ -245,6 +247,7 @@ export const fb = {
     player,
     playlist,
     port,
+    prefs,
     queue,
     rating,
     replaygain,

@@ -20,6 +20,7 @@
 #include "api/generated/PlaylistSchema.h"
 #include "api/generated/PluginSchema.h"
 #include "api/generated/PortSchema.h"
+#include "api/generated/PrefsSchema.h"
 #include "api/generated/SelectionSchema.h"
 #include "api/generated/StateSchema.h"
 #include "api/generated/SystemSchema.h"
@@ -136,6 +137,7 @@ using All = std::tuple<
     api::port::events::Connected,
     api::port::events::Disconnected,
     api::port::events::Message,
+    api::prefs::events::Changed,
     api::selection::events::Changed,
     api::state::events::Changed,
     api::state::events::Deleted,

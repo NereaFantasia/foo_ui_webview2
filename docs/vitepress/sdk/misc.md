@@ -98,12 +98,33 @@ Displays a native foobar2000 popup message dialog. The call resolves immediately
 await fb.misc.showPopupMessage('Operation completed', 'Notice');
 ```
 
-## showPreferences()
+## showPreferences(options?) {#showpreferences}
 
-Signature: `fb.misc.showPreferences(): Promise<MiscShowPreferencesResponse>`
+Signature: `fb.misc.showPreferences(options?: MiscShowPreferencesParams): Promise<MiscShowPreferencesResponse>`
 
-Opens the native foobar2000 Preferences dialog.
+Omit the argument to run the standard foobar2000 Preferences command. You can pass `fb.misc.showPreferences` directly as a click handler.
+
+To open a specific page (v2.5.0+), pass a `guid` in braces. [`fb.config.getPreferencesPages()`](./config.md#getpreferencespages) lists registered pages and branches. [`fb.config.getPreferencesStandardGuids()`](./config.md#getpreferencesstandardguids) supplies identifiers for built-in pages such as Playback and Output. A malformed GUID returns `INVALID_PARAMS`. An unregistered GUID returns `NOT_FOUND`.
+
+The call completes once the host receives the request, without waiting for the user to close the dialog. A branch groups child pages and foobar2000 may leave it hidden. To show a specific setting, choose a page where `isBranch` is absent or false.
 
 ```javascript
 await fb.misc.showPreferences();
+```
+
+### Component preference page GUIDs {#component-preference-pages}
+
+These GUIDs identify pages and stay the same across display languages.
+
+| Page | GUID |
+| --- | --- |
+| Overview (WebView2 UI) | `{B7E8F3A1-4C5D-2E9F-8A1B-6C7D8E9F0A2B}` |
+| Window | `{6B183CC5-7F46-49AD-A382-9D2087C5C64E}` |
+| Performance | `{660F36C1-92C8-4792-9140-2B8D46E38DEF}` |
+| Developer | `{4D357687-5AB8-4CEE-8942-6DCFA6669ABA}` |
+
+```js
+fb.unwrap(await fb.misc.showPreferences({
+    guid: '{660F36C1-92C8-4792-9140-2B8D46E38DEF}',
+}));
 ```

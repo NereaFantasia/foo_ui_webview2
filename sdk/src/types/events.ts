@@ -105,6 +105,7 @@ export type {
     PortConnectedPayload,
     PortDisconnectedPayload,
     PortMessagePayload,
+    PrefsChangedPayload,
     SelectionChangedPayload,
     StateDeletedPayload,
     SystemThemeChangedPayload,

@@ -382,6 +382,8 @@ import type {
     PortGetPortsParams,
     PortPostMessageParams,
     PortPostMessageToParams,
+    PrefsGetParams,
+    PrefsSetParams,
     QueueAddParams,
     QueueAddPathsParams,
     QueueClearParams,
@@ -908,6 +910,8 @@ import type {
     PortGetPortsResponse,
     PortPostMessageResponse,
     PortPostMessageToResponse,
+    PrefsGetResponse,
+    PrefsSetResponse,
     QueueAddResponse,
     QueueAddPathsResponse,
     QueueClearResponse,
@@ -1490,6 +1494,8 @@ export interface ApiMethodMap {
     "port.getPorts": [PortGetPortsParams, PortGetPortsResponse];
     "port.postMessage": [PortPostMessageParams, PortPostMessageResponse];
     "port.postMessageTo": [PortPostMessageToParams, PortPostMessageToResponse];
+    "prefs.get": [PrefsGetParams, PrefsGetResponse];
+    "prefs.set": [PrefsSetParams, PrefsSetResponse];
     "queue.add": [QueueAddParams, QueueAddResponse];
     "queue.addPaths": [QueueAddPathsParams, QueueAddPathsResponse];
     "queue.clear": [QueueClearParams, QueueClearResponse];

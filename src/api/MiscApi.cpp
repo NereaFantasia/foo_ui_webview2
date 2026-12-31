@@ -5,6 +5,9 @@
 #include "api/MiscApi.h"
 #include "api/TypedApi.h"
 #include "api/generated/MiscSchema.h"
+#include "utils/GuidUtils.h"
+#include <foobar2000/SDK/preferences_page.h>
+#include <foobar2000/SDK/ui.h>
 #include <foobar2000/SDK/menu_helpers.h>
 #include <foobar2000/SDK/popup_message.h>
 #include <foobar2000/SDK/library_manager.h>
@@ -96,7 +99,29 @@ api::Result<void> MiscShowConsole(const misc::ShowConsoleParams& /*params*/) {
 }
 
 
-api::Result<void> MiscShowPreferences(const misc::ShowPreferencesParams& /*params*/) {
+template <class Entry>
+bool HasPreferencesEntry(const GUID& guid) {
+    service_enum_t<Entry> entries;
+    service_ptr_t<Entry> entry;
+    while (entries.next(entry)) {
+        if (entry->get_guid() == guid) return true;
+    }
+    return false;
+}
+
+api::Result<void> MiscShowPreferences(const misc::ShowPreferencesParams& params) {
+    if (params.guid) {
+        GUID guid{};
+        if (!GuidUtils::StringToGuid(*params.guid, guid) ||
+            _stricmp(params.guid->c_str(), GuidUtils::GuidToString(guid).c_str()) != 0) {
+            return api::Fail("Invalid preferences GUID format", ApiErrorCode::INVALID_PARAMS);
+        }
+        if (!HasPreferencesEntry<preferences_page>(guid) && !HasPreferencesEntry<preferences_branch>(guid)) {
+            return api::Fail("Preferences page or branch not found", ApiErrorCode::NOT_FOUND);
+        }
+        ui_control::get()->show_preferences(guid);
+        return api::Ok();
+    }
     return RunMainCommand(standard_commands::guid_main_preferences, "preferences");
 }
 

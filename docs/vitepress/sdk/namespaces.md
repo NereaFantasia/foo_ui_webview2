@@ -1,6 +1,6 @@
 # SDK namespaces
 
-The aggregate `fb` object exposes 41 runtime namespaces, plus the reactive `fb.state` mirror, the top-level `fb.on`, `fb.off`, `fb.once`, `fb.invoke`, `fb.isAvailable()`, and `fb.ready()` helpers, and the failure helpers `fb.unwrap` and `fb.ApiCallError`. Each namespace has its own page; the reactive mirror is described in [fb.state](./state.md) and event subscription in [SDK event system](./events.md).
+The aggregate `fb` object exposes 45 runtime namespaces, plus the reactive `fb.state` mirror, the top-level `fb.on`, `fb.off`, `fb.once`, `fb.invoke`, `fb.isAvailable()`, and `fb.ready()` helpers, and the failure helpers `fb.unwrap` and `fb.ApiCallError`. Each namespace has its own page; the reactive mirror is described in [fb.state](./state.md) and event subscription in [SDK event system](./events.md).
 
 ## Core media and UI
 
@@ -11,6 +11,7 @@ The aggregate `fb` object exposes 41 runtime namespaces, plus the reactive `fb.s
 | [`fb.library`](./library.md) | Media-library queries and traversal | `fb.library.search('query')` |
 | [`fb.ui`](./ui.md) | Window and popup management | `fb.ui.minimize()` |
 | [`fb.config`](./config.md) | Portable configuration and host settings | `fb.config.get('key')` |
+| [`fb.prefs`](./prefs.md) | Saved component preferences and restart hints | `fb.prefs.get()` |
 | [`fb.artwork`](./artwork.md) | Album-art retrieval | `fb.artwork.getCurrent()` |
 | [`fb.audio`](./audio.md) | Audio analysis and waveform operations | `fb.audio.subscribeSpectrum()` |
 | [`fb.media`](./media.md) | Local media URLs and container metadata | `fb.media.getContainerInfo(path)` |
@@ -19,6 +20,7 @@ The aggregate `fb` object exposes 41 runtime namespaces, plus the reactive `fb.s
 | [`fb.replaygain`](./replaygain.md) | ReplayGain configuration | `fb.replaygain.getMode()` |
 | [`fb.queue`](./queue.md) | Playback queue | `fb.queue.get()` |
 | [`fb.jitQueue`](./jit-queue.md) | Just-in-time queue | `fb.jitQueue.enqueueNext()` |
+| [`fb.jitSession`](./jit-session.md) | JIT playback sessions (experimental) | `fb.jitSession.getCapabilities()` |
 
 ## Metadata and data access
 
@@ -32,6 +34,7 @@ The aggregate `fb` object exposes 41 runtime namespaces, plus the reactive `fb.s
 | [`fb.file`](./file.md) | File I/O | `fb.file.read(path)` |
 | [`fb.http`](./http.md) | HTTP requests | `fb.http.get(url)` |
 | [`fb.clipboard`](./clipboard.md) | Clipboard access | `fb.clipboard.read()` |
+| [`fb.credential`](./credential.md) | Credentials for the current page | `fb.credential.list()` |
 | [`fb.dialog`](./dialog.md) | Native dialogs | `fb.dialog.openFile()` |
 
 ## Cross-window and desktop integration

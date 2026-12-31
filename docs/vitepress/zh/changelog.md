@@ -8,6 +8,7 @@
 - **主题可以显示 foobar2000 的诊断信息。** 用 [`fb.console.read()`](./sdk/console.md#read-options) 读取最近的消息，用 `fb.console.onLines()` 接收新消息，包括 foobar2000 写入控制台的播放错误。
 
 #### 首选项
+- **主题可以在自己的设置页里读写组件首选项。** [`fb.prefs`](./sdk/prefs.md) 支持默认缩放、窗口背景、快捷键转发等 18 项设置，保存后通知所有窗口并列出需要重启的项。用 [`fb.misc.showPreferences({ guid })`](./sdk/misc.md#component-preference-pages) 可直接打开指定的首选项页。
 - **更改设置前可查看是否需要重启。** [高级首选项树](./api/config.md#config-getadvancedconfig)和单项读取均可返回 `needsRestart` 和 `needsPlaybackRestart`，分别提示是否需要重启 foobar2000 和重新开始播放。
 
 #### 播放

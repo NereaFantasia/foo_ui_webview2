@@ -352,6 +352,7 @@
     <ClCompile Include="src\api\OutputApi.cpp" />
     <ClCompile Include="src\api\ConsoleApi.cpp" />
     <ClCompile Include="src\api\MiscApi.cpp" />
+    <ClCompile Include="src\api\PrefsApi.cpp" />
     <ClCompile Include="src\api\MenuApi.cpp" />
     <ClCompile Include="src\api\DndApi.cpp" />
     <ClCompile Include="src\api\QueueApi.cpp" />
@@ -422,6 +423,7 @@
     <ClInclude Include="src\prefs\PreferencesPageInternal.h" />
     <ClInclude Include="src\prefs\PreferencesPageBase.h" />
     <ClInclude Include="src\prefs\PreferencesStore.h" />
+    <ClInclude Include="src\prefs\PreferencesWire.h" />
     <ClInclude Include="src\prefs\PreferencesLayout.h" />
     <ClInclude Include="src\prefs\PreferencesLayoutBuilder.h" />
     <ClInclude Include="src\prefs\PreferencesDraft.h" />
@@ -575,6 +577,7 @@
     <ClInclude Include="src\api\generated\MetadataSchema.h" />
     <ClInclude Include="src\api\generated\MetadbSchema.h" />
     <ClInclude Include="src\api\generated\MiscSchema.h" />
+    <ClInclude Include="src\api\generated\PrefsSchema.h" />
     <ClInclude Include="src\api\generated\OutputSchema.h" />
     <ClInclude Include="src\api\generated\PanelSchema.h" />
     <ClInclude Include="src\api\generated\PlaybackSchema.h" />
@@ -641,6 +644,8 @@
     <ClInclude Include="src\api\ConsoleApi.h" />
     <ClInclude Include="src\api\ConsoleHistory.h" />
     <ClInclude Include="src\api\MiscApi.h" />
+    <ClInclude Include="src\api\PrefsApi.h" />
+    <ClInclude Include="src\api\PrefsAccess.h" />
     <ClInclude Include="src\api\MenuApi.h" />
     <ClInclude Include="src\api\DndApi.h" />
     <ClInclude Include="src\api\QueueApi.h" />

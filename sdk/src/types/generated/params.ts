@@ -3582,9 +3582,12 @@ export interface MiscShowPopupMessageParams {
 
 /**
  * Parameters for `misc.showPreferences`.
- * Open the foobar2000 Preferences dialog.
+ * Open foobar2000 Preferences, optionally at a registered page or branch.
  */
-export type MiscShowPreferencesParams = Record<string, never>;
+export interface MiscShowPreferencesParams {
+    /** Page or branch GUID in braces, as returned by `config.getPreferencesPages`. Omit it to run the standard Preferences command. */
+    guid?: string;
+}
 
 /**
  * Parameters for `output.getDevices`.
@@ -4737,6 +4740,55 @@ export interface PortPostMessageToParams {
     targetPortId: string;
     /** The message, delivered as `message` of the event. `null` counts as missing. */
     message: JsonValue;
+}
+
+/**
+ * Parameters for `prefs.get`.
+ * Read the saved component preferences shared by all windows and panels. Temporary overrides are excluded.
+ */
+export type PrefsGetParams = Record<string, never>;
+
+/**
+ * Parameters for `prefs.set`.
+ * Save only the supplied preferences. The host validates the entire request before writing and skips unchanged values.
+ */
+export interface PrefsSetParams {
+    /** Apply the default backdrop immediately to windows that inherit it. Available effects depend on Windows. */
+    backdrop?: "none" | "mica" | "mica-alt" | "acrylic" | "tabbed";
+    /** Use this language in new component dialogs. `auto` follows the Windows display language. Restart to update cached labels. */
+    language?: "auto" | "en" | "zh";
+    /** Save and restore the main window position and size. Applies immediately. */
+    rememberPosition?: boolean;
+    /** Keep WebView2 running when another user interface is active. Takes effect after a restart. */
+    backgroundMode?: boolean;
+    /** In background mode, restore the previous window visibility at the next startup. This setting alone requires no restart prompt. */
+    restoreVisibility?: boolean;
+    /** Hide the main window in the tray on minimize. Applies immediately if the theme has created a tray icon. */
+    minimizeToTray?: boolean;
+    /** Hide the main window in the tray on close. Applies immediately if the theme has created a tray icon. */
+    closeToTray?: boolean;
+    /** Show the built-in playback controls on the taskbar thumbnail after a restart. Custom theme buttons are unaffected. */
+    taskbarButtons?: boolean;
+    /** Show playback progress on the taskbar immediately when the track length is known. */
+    taskbarProgress?: boolean;
+    /** Forward Ctrl combinations to matching foobar2000 shortcuts from the next keypress while the page has focus. */
+    relayCtrl?: boolean;
+    /** Forward Alt combinations to matching foobar2000 shortcuts from the next keypress while the page has focus. */
+    relayAlt?: boolean;
+    /** Forward Windows key combinations to matching foobar2000 shortcuts from the next keypress while the page has focus. */
+    relayWin?: boolean;
+    /** Forward F1–F24 and their combinations to foobar2000 from the next keypress while the page has focus. Reserved keys stay with the component. */
+    relayFKeys?: boolean;
+    /** Forward media keys to foobar2000 from the next keypress while the page has focus. Windows may also deliver the same command. */
+    relayMedia?: boolean;
+    /** Forward other keys such as Space and the arrow keys to foobar2000 from the next keypress, outside text fields. */
+    relayBare?: boolean;
+    /** Prepare the WebView2 environment at startup to shorten the wait for the first page. Takes effect after a restart. */
+    preheat?: boolean;
+    /** Suspend scripts while the main window is hidden unless a keep-alive policy applies. Checked when the window is next hidden or restored. */
+    deepSuspend?: boolean;
+    /** Set the default content zoom from 50% to 200% in steps of 25 percentage points. Applies immediately except in WebViews where the theme set the zoom. */
+    zoomPercent?: number;
 }
 
 /**
@@ -6992,6 +7044,8 @@ export interface ApiParamsMap {
     "port.getPorts": PortGetPortsParams;
     "port.postMessage": PortPostMessageParams;
     "port.postMessageTo": PortPostMessageToParams;
+    "prefs.get": PrefsGetParams;
+    "prefs.set": PrefsSetParams;
     "queue.add": QueueAddParams;
     "queue.addPaths": QueueAddPathsParams;
     "queue.clear": QueueClearParams;

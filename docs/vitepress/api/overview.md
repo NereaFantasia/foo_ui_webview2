@@ -3,7 +3,7 @@
 The methods a page calls with `fb2k.invoke('namespace.method', params)`, by namespace. Events are listed in [Events API](./events.md). The SDK wraps these methods as `fb.*`; see [SDK namespaces](../sdk/namespaces.md).
 
 <!-- api-schema:begin index:namespaces -->
-524 methods in 43 namespaces.
+526 methods in 44 namespaces.
 
 | Namespace | Methods | Documented on |
 | --- | ---: | --- |
@@ -37,6 +37,7 @@ The methods a page calls with `fb2k.invoke('namespace.method', params)`, by name
 | `playcount` | 4 | [Playcount API](./playcount.md) |
 | `playlist` | 58 | [Playlist API](./playlist.md) |
 | `port` | 5 | [Port API](./port.md) |
+| `prefs` | 2 | [Preferences API](./prefs.md) |
 | `queue` | 11 | [Queue API](./queue.md) |
 | `rating` | 2 | [Rating API](./rating.md) |
 | `replaygain` | 8 | [ReplayGain API](./replaygain.md) |

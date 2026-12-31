@@ -60,6 +60,7 @@ const SUITES = [
     "e2e-dnd-resolve.mjs",
     "e2e-dnd-copy.mjs",
     "e2e-config-discovery.mjs",
+    "e2e-prefs.mjs",
     "e2e-audio-chain.mjs",
     "e2e-dsp-equalizer.mjs",
     "e2e-audio-viz.mjs",

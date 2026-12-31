@@ -4,6 +4,7 @@
 
 #include "pch.h"
 #include "prefs/PreferencesPageBase.h"
+#include "api/PrefsApi.h"
 #include "prefs/PreferencesLayout.h"
 #include "settings/SecurityConfig.h"
 #include "ui/MessageDialog.h"
@@ -231,7 +232,7 @@ void PreferencesPageBase::apply() {
     }
 
     // 2. 以当前配置为准判定冲突：只看已编辑字段，外部写成别的值就拒绝，不用旧快照覆盖别人。
-    const std::vector<size_t> edited = prefs_draft::Diff(initial_, draft_);
+    std::vector<size_t> edited = prefs_draft::Diff(initial_, draft_);
     const std::vector<size_t> conflicts = prefs_draft::DetectConflicts(initial_, draft_, current);
     if (!conflicts.empty()) {
         std::wstring message = TR(
@@ -246,6 +247,9 @@ void PreferencesPageBase::apply() {
         RebaseAfterFailure(current, message);
         return;
     }
+
+    // 页面打开期间其他写入者可能已经保存了相同的值
+    std::erase_if(edited, [&](size_t field) { return current.at(field) == draft_.at(field); });
 
     // 3. 写入中断时只刷新失败项之前已写成的设置
     for (size_t i = 0; i < edited.size(); ++i) {
@@ -269,6 +273,7 @@ void PreferencesPageBase::apply() {
 
     // 5. 只刷新本页写入的项，保留其他设置在各窗口的临时覆盖
     prefs_store::AfterWrite(section_, edited);
+    NotifyPreferencesChanged(section_, edited);
 }
 
 std::wstring PreferencesPageBase::ValidationMessage(const prefs_draft::ValidationResult& result) const {
@@ -303,6 +308,7 @@ void PreferencesPageBase::RebaseAfterFailure(const prefs_draft::Snapshot& snapsh
     initial_ = snapshot;
     SyncControlsFromDraft();
     if (!written.empty()) prefs_store::AfterWrite(section_, written);
+    NotifyPreferencesChanged(section_, written);
     ShowApplyError(message.c_str());
 
     // 宿主在 apply() 返回后禁用“应用”。等错误框关闭并退出本次调用，再通知宿主仍有未保存的编辑
@@ -364,6 +370,17 @@ INT_PTR PreferencesPageBase::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, L
         SetWindowLongPtrW(hwnd, DWLP_USER, 0);
         hwnd_ = nullptr;
         return FALSE;
+
+    case WM_WINDOWPOSCHANGED: {
+        // foobar2000 在切换树节点时隐藏并复用原来的子对话框
+        const auto* position = reinterpret_cast<const WINDOWPOS*>(lParam);
+        if (hwnd_ && position && (position->flags & SWP_SHOWWINDOW) &&
+            prefs_draft::RefreshUnedited(initial_, draft_, prefs_store::Read(section_))) {
+            SyncControlsFromDraft();
+            UpdateState();
+        }
+        return FALSE;
+    }
 
     case WM_SIZE:
         LayoutControls();

@@ -10,7 +10,7 @@
 
 import type { JsonValue } from '../json.js';
 
-import type { ConsoleLine, FileOpResultItem, HostColourScheme, JitSessionOperation, JitSessionSnapshot, LibraryTrack, LocatedTrack, MetadataProbeResultItem, MetadbChangedTrackItem, PlayedTrack, SystemApiInfo, SystemPluginInfo, Track, WindowPopupBehaviorState } from './schema-types.js';
+import type { ConsoleLine, FileOpResultItem, HostColourScheme, JitSessionOperation, JitSessionSnapshot, LibraryTrack, LocatedTrack, MetadataProbeResultItem, MetadbChangedTrackItem, PlayedTrack, PrefsValuesPartial, SystemApiInfo, SystemPluginInfo, Track, WindowPopupBehaviorState } from './schema-types.js';
 
 /**
  * Payload of the `api:registered` event.
@@ -1501,6 +1501,17 @@ export interface PortMessagePayload {
 }
 
 /**
+ * Payload of the `prefs:changed` event.
+ * All windows and panels, including the caller, receive one event when `prefs.set` or Apply in Preferences changes saved values.
+ */
+export interface PrefsChangedPayload {
+    /** Only the keys that changed, with their new saved values. */
+    changes: PrefsValuesPartial;
+    /** All keys that still differ from their startup values and require a restart. Restoring a startup value removes its key. */
+    restartRequired: string[];
+}
+
+/**
  * Payload of the `selection:changed` event.
  * foobar2000's global selection changed. A change less than 50 ms after the previous event is dropped, not delayed, so the last of several quick changes may go unannounced; read `selection.get` when the current value matters.
  */
@@ -1926,6 +1937,7 @@ export type FBEventName =
     | "port:connected"
     | "port:disconnected"
     | "port:message"
+    | "prefs:changed"
     | "selection:changed"
     | "state:changed"
     | "state:deleted"
@@ -2060,6 +2072,7 @@ export interface FBEventPayloadMap {
     "port:connected": PortConnectedPayload;
     "port:disconnected": PortDisconnectedPayload;
     "port:message": PortMessagePayload;
+    "prefs:changed": PrefsChangedPayload;
     "selection:changed": SelectionChangedPayload;
     "state:changed": StateChangedPayload;
     "state:deleted": StateDeletedPayload;

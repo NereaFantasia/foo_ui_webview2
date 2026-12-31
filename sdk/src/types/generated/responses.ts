@@ -12,7 +12,7 @@ import type { JsonValue } from '../json.js';
 
 import type { ApiFailure } from '../responses.js';
 
-import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ConsoleLine, ContainerAttachment, ContainerChapter, ContainerTrack, CredentialEntry, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DndHoverCounts, DndPlaylistItem, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, HostColours, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmSpliceState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, ResolvedItem, SpectrumDebugSubscription, SpectrumDebugTarget, SpliceSnapshot, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, VideoKeyframe, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
+import type { AdvancedConfigItem, AlbumInfo, ArtistInfo, ArtworkAvailableEntry, ArtworkBatchRow, ArtworkFolderImage, ArtworkUrlRow, AudioStreamInfo, ConfigComponentInfo, ConfigDspPreset, ConfigLibraryFilePattern, ConfigOutputDevice, ConfigPreferencesPage, ConsoleLine, ContainerAttachment, ContainerChapter, ContainerTrack, CredentialEntry, DiscoveryComponentInfo, DiscoveryContextMenuCommand, DiscoveryContextMenuTreeNode, DiscoveryDspEntryInfo, DiscoveryInputFormatType, DiscoveryMainMenuCommand, DiscoveryMainMenuGroup, DiscoveryOutputDeviceEntry, DiscoveryPreferencePageInfo, DiscoverySearchResult, DiscoveryServiceCounts, DiscoveryUIElementInfo, DndHoverCounts, DndPlaylistItem, DspAvailableEntry, DspChainEntry, DspPresetEntry, EvalBatchRow, EvalFieldsBatchRow, HostColours, JitNativeContextDetail, JitNativeEntry, JitNativeTrack, JitSessionDiscovery, JitSessionOperation, JitSessionSnapshot, KeyboardHotkey, LibraryDirectoryNodeInfo, LibraryRootInfo, LibraryTrack, LibraryTrackPartial, LibraryValueCount, MenuTreeNode, MetadataReadBatchItem, MetadataWriteBatchError, OutputDevice, OutputEntry, PanelConfig, PcmDecodeState, PcmRuntimeState, PcmSpliceState, PcmStreamState, PlaycountRow, PlaylistColumnDefinition, PlaylistGroupRun, PlaylistInfo, PlaylistTrack, PlaylistTrackPartial, PortInfo, PrefsValues, QueueItem, RecentLibraryTrack, ReplayGainTrackInfo, ResolvedItem, SpectrumDebugSubscription, SpectrumDebugTarget, SpliceSnapshot, SystemApiInfo, SystemPluginInfo, Track, TrackTechnicalInfo, TrayMenuItem, UiModule, VideoKeyframe, WindowBackdropPolicyState, WindowInfo, WindowPopupBehaviorState } from './schema-types.js';
 
 /**
  * Successful response from `artwork.getAvailableArtwork`.
@@ -7112,6 +7112,40 @@ export interface PortPostMessageToSuccess {
 export type PortPostMessageToResponse = PortPostMessageToSuccess | ApiFailure;
 
 /**
+ * Successful response from `prefs.get`.
+ */
+export interface PrefsGetSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Current saved values, including changes pending a restart. */
+    values: PrefsValues;
+    /** All keys that still differ from their startup values and require a restart. Restoring a startup value removes its key. */
+    restartRequired: string[];
+}
+
+/**
+ * Response from `prefs.get`: `PrefsGetSuccess`, or `ApiFailure` when the call failed.
+ */
+export type PrefsGetResponse = PrefsGetSuccess | ApiFailure;
+
+/**
+ * Successful response from `prefs.set`.
+ */
+export interface PrefsSetSuccess {
+    /** Always `true` here; a failed call resolves with `ApiFailure` instead. */
+    success: true;
+    /** Keys changed by this call. An empty list means nothing was written. */
+    changed: string[];
+    /** All keys that still differ from their startup values and require a restart. Restoring a startup value removes its key. */
+    restartRequired: string[];
+}
+
+/**
+ * Response from `prefs.set`: `PrefsSetSuccess`, or `ApiFailure` when the call failed.
+ */
+export type PrefsSetResponse = PrefsSetSuccess | ApiFailure;
+
+/**
  * Successful response from `queue.add`.
  */
 export interface QueueAddSuccess {
@@ -10193,6 +10227,8 @@ export interface ApiResponseMap {
     "port.getPorts": PortGetPortsResponse;
     "port.postMessage": PortPostMessageResponse;
     "port.postMessageTo": PortPostMessageToResponse;
+    "prefs.get": PrefsGetResponse;
+    "prefs.set": PrefsSetResponse;
     "queue.add": QueueAddResponse;
     "queue.addPaths": QueueAddPathsResponse;
     "queue.clear": QueueClearResponse;

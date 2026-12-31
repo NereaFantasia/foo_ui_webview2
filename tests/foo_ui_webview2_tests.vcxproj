@@ -188,6 +188,7 @@
     <ClCompile Include="test_window_utils.cpp" />
     <ClCompile Include="test_preferences_layout.cpp" />
     <ClCompile Include="test_preferences_draft.cpp" />
+    <ClCompile Include="test_prefs_api.cpp" />
     <ClCompile Include="test_preferences_template_name.cpp" />
     <ClCompile Include="test_frontend_directory_policy.cpp" />
     <ClCompile Include="test_template_install_plan.cpp" />

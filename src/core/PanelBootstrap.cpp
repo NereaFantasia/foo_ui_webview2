@@ -5,6 +5,7 @@
 
 #include "api/PlaybackApi.h"
 #include "api/ConfigApi.h"
+#include "api/PrefsApi.h"
 #include "api/PlaylistApi.h"
 #include "api/LibraryApi.h"
 #include "api/WindowApi.h"
@@ -50,6 +51,7 @@ void WebViewPanel::RegisterAllApis() {
     
     RegisterPlaybackApi();
     RegisterConfigApi();
+    RegisterPrefsApi();
     RegisterPlaylistApi();
     RegisterLibraryApi();
     RegisterWindowApi();

@@ -163,6 +163,18 @@ inline std::vector<size_t> DetectConflicts(const Snapshot& initial, const Snapsh
     return conflicts;
 }
 
+// 重新显示缓存的页面时只同步未编辑项。已编辑项的原始基线仍用于检测外部冲突
+inline bool RefreshUnedited(Snapshot& initial, Snapshot& draft, const Snapshot& current) {
+    bool changed = false;
+    for (size_t field : Diff(initial, current)) {
+        if (field >= draft.size() || draft.at(field) != initial.at(field)) continue;
+        initial.at(field) = current.at(field);
+        draft.at(field) = current.at(field);
+        changed = true;
+    }
+    return changed;
+}
+
 // 换基线前先按原基线识别编辑，避免重试时把未编辑字段的旧值写回配置
 inline Snapshot RebaseDraft(const Snapshot& initial, const Snapshot& draft, const Snapshot& current) {
     Snapshot rebased = current;
