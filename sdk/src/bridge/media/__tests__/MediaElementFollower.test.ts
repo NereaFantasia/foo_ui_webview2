@@ -133,6 +133,30 @@ async function realClockFollower(overrides: Record<string, unknown> = {}, before
     return { follower, actualClock, answers, emit };
 }
 
+function recordWrites(key: 'currentTime' | 'playbackRate') {
+    let value = element[key];
+    const writes: number[] = [];
+    Object.defineProperty(element, key, {
+        configurable: true,
+        get: () => value,
+        set: (next: number) => { writes.push(next); value = next; },
+    });
+    return writes;
+}
+
+async function stalledFollower() {
+    // The clock reads at 1000 ms. The second equal sample also forces a resync.
+    const host = await realClockFollower({
+        'playback.getPosition': { success: true, position: 10, duration: 100, hostTime: 600 },
+    });
+    element.playbackRate = 0.95;
+    element.pause.mockClear();
+    const seeks = recordWrites('currentTime');
+    const rates = recordWrites('playbackRate');
+    for (const hostTime of [600, 1000]) host.emit('playback:timeHighRes', { position: 10, hostTime });
+    return { ...host, seeks, rates };
+}
+
 describe('MediaElementFollower', () => {
     beforeEach(() => {
         vi.useFakeTimers();
@@ -463,6 +487,164 @@ describe('MediaElementFollower', () => {
         clock.emit('state');
         expect(element.paused).toBe(true);
         expect(element.currentTime).toBe(0);
+    });
+
+    it('holds the current frame across a clock stall and aligns once on recovery', async () => {
+        const { actualClock, emit, seeks, rates } = await stalledFollower();
+        expect(actualClock.state).toBe('playing');
+        expect(actualClock.stalled).toBe(true);
+        expect(element.paused).toBe(true);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(element.pause).toHaveBeenCalledTimes(1);
+        expect(element.play).toHaveBeenCalledTimes(1);
+        expect(element.currentTime).toBeCloseTo(10.4);
+        expect(seeks).toEqual([]);
+        expect(rates).toEqual([]);
+
+        emit('playback:timeHighRes', { position: 10.2, hostTime: 1001 });
+        await vi.advanceTimersByTimeAsync(500);
+        expect(actualClock.stalled).toBe(false);
+        expect(element.paused).toBe(false);
+        expect(element.play).toHaveBeenCalledTimes(2);
+        expect(seeks).toEqual([10.2]);
+        expect(element.playbackRate).toBe(1);
+    });
+
+    it('keeps the frame and rate when a visibility refresh confirms the stall', async () => {
+        const { answers, emit, seeks, rates } = await stalledFollower();
+        answers['playback.getPosition'] = { success: true, position: 10, duration: 100, hostTime: 1000 };
+        page.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(element.paused).toBe(true);
+        expect(seeks).toEqual([]);
+        expect(rates).toEqual([]);
+        emit('playback:timeHighRes', { position: 10.2, hostTime: 1001 });
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.paused).toBe(false);
+        expect(seeks).toEqual([10.2]);
+    });
+
+    it.each(['paused', 'stopped'] as const)('follows a host %s event during a stall', async (state) => {
+        const { actualClock, emit, seeks } = await stalledFollower();
+        emit('playback:stateChanged', { state, position: 10, duration: 100, hostTime: 1001 });
+        await vi.advanceTimersByTimeAsync(500);
+        expect(actualClock.stalled).toBe(false);
+        expect(element.paused).toBe(true);
+        expect(seeks).toEqual([state === 'paused' ? 10 : 0]);
+        expect(element.play).toHaveBeenCalledTimes(1);
+    });
+
+    it('follows a seek immediately during a stall', async () => {
+        const { emit, seeks } = await stalledFollower();
+        emit('playback:seeked', { position: 22, hostTime: 1001 });
+        expect(element.paused).toBe(false);
+        await vi.advanceTimersByTimeAsync(500);
+        expect(seeks).toEqual([22]);
+    });
+
+    it('keeps the held frame across a track change until a source is selected', async () => {
+        const { follower, emit, seeks } = await stalledFollower();
+        emit('playback:trackChanged', { duration: 100 });
+        emit('playback:timeHighRes', { position: 3, hostTime: 1001 });
+        await vi.advanceTimersByTimeAsync(500);
+        expect(element.paused).toBe(true);
+        expect(seeks).toEqual([]);
+        await follower.setSource('next.mp4');
+        element.metadata();
+        expect(element.paused).toBe(false);
+        expect(seeks).toEqual([3]);
+    });
+
+    it.each(['clock', 'theme'])('waits for both the clock and the theme when %s resumes first', async (first) => {
+        const { follower, emit, seeks } = await stalledFollower();
+        follower.suspend();
+        const recover = () => emit('playback:timeHighRes', { position: 10.2, hostTime: 1001 });
+        if (first === 'clock') recover();
+        else follower.resume();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(element.paused).toBe(true);
+        expect(seeks).toEqual([]);
+        if (first === 'clock') follower.resume();
+        else recover();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.paused).toBe(false);
+        expect(element.play).toHaveBeenCalledTimes(2);
+        expect(seeks).toEqual([]);
+        expect(element.playbackRate).toBe(0.95);
+    });
+
+    it('does not infer a stall from a supplied clock with a constant position', async () => {
+        await playing();
+        element.currentTime = 10.5;
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(element.paused).toBe(false);
+        expect(element.currentTime).toBe(10);
+    });
+
+    it.each(['clock', 'element'])('ignores an interrupted play when the %s finishes buffering first', async (first) => {
+        const pending = deferred<void>();
+        element.play.mockImplementationOnce(() => { element.paused = false; return pending.promise; });
+        const supplied = Object.assign(clock, { stalled: false });
+        const follower = await playing();
+        const errors = vi.fn();
+        follower.onError(errors);
+        element.dispatchEvent(new Event('waiting'));
+        supplied.stalled = true;
+        const seeks = recordWrites('currentTime');
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.paused).toBe(true);
+        const canPlay = () => {
+            element.readyState = 4;
+            element.dispatchEvent(new Event('canplay'));
+        };
+        if (first === 'clock') supplied.stalled = false;
+        else canPlay();
+        await vi.advanceTimersByTimeAsync(300);
+        expect(element.play).toHaveBeenCalledTimes(first === 'clock' ? 2 : 1);
+        if (first === 'clock') canPlay();
+        else supplied.stalled = false;
+        await vi.advanceTimersByTimeAsync(100);
+        pending.reject(new Error('play interrupted by pause'));
+        await flush();
+        expect(element.play).toHaveBeenCalledTimes(2);
+        expect(element.paused).toBe(false);
+        expect(seeks).toEqual([]);
+        expect(errors).not.toHaveBeenCalled();
+        expect(follower.error).toBeNull();
+    });
+
+    it('waits for a pending seek across a stall and keeps the slow seek correction', async () => {
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const supplied = Object.assign(clock, { stalled: false });
+        await playing();
+        element.seeking = true;
+        const seeks = recordWrites('currentTime');
+        supplied.stalled = true;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.paused).toBe(true);
+        supplied.stalled = false;
+        supplied.seconds = 11;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.paused).toBe(true);
+        now = 500;
+        element.seeking = false;
+        element.dispatchEvent(new Event('seeked'));
+        await vi.advanceTimersByTimeAsync(100);
+        expect(element.paused).toBe(false);
+        expect(element.playbackRate).toBe(2);
+        expect(seeks).toEqual([]);
+    });
+
+    it('keeps an ended element paused when the clock advances past its duration', async () => {
+        const { emit, seeks } = await stalledFollower();
+        element.duration = element.currentTime;
+        element.dispatchEvent(new Event('ended'));
+        emit('playback:timeHighRes', { position: 10.6, hostTime: 1001 });
+        await vi.advanceTimersByTimeAsync(500);
+        expect(element.paused).toBe(true);
+        expect(element.play).toHaveBeenCalledTimes(1);
+        expect(seeks).toEqual([element.duration]);
     });
 
     it('aligns a paused element only when its frame is visibly off', async () => {

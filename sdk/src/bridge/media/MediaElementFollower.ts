@@ -7,8 +7,10 @@ import { unwrap } from '../unwrap.js';
  * resync must honor rejectOnFailure: resolving it authorizes playback, so an
  * incomplete or failed refresh must reject. ready must settle even if the initial
  * read fails; the follower performs a strict refresh before starting playback.
+ * Omit `stalled` if the clock cannot detect buffering.
  */
-export type MediaFollowerClock = Pick<PlaybackClock, 'ready' | 'state' | 'duration' | 'position' | 'onChange' | 'resync'>;
+export type MediaFollowerClock = Pick<PlaybackClock, 'ready' | 'state' | 'duration' | 'position' | 'onChange' | 'resync'>
+    & Partial<Pick<PlaybackClock, 'stalled'>>;
 
 /** Clock ownership and the mapping from the host to the media timeline. */
 export interface MediaElementFollowerOptions {
@@ -58,6 +60,8 @@ const isDirectUrl = (source: string): boolean => /^https?:\/\//i.test(source);
 
 /**
  * Keep a muted media element on foobar2000's timeline using PlaybackClock.
+ * When the clock reports a stall, the element holds its current frame without
+ * seeking or changing speed. It resumes from the clock position after the stall.
  * Every 100 ms during playback, drift up to 50 ms leaves time unchanged, drift
  * below 250 ms adjusts playbackRate within 0.95–1.05, and larger drift or a seek
  * aligns time. Larger drift adjusts playbackRate within 0.25–4 instead while the
@@ -97,6 +101,7 @@ export class MediaElementFollower {
     private seekSeconds = 0;
     private disposed = false;
     private suspended = false;
+    private pausedForStall = false;
     private clockReady = false;
     private metadataReady = false;
     private refreshing = true;
@@ -218,7 +223,7 @@ export class MediaElementFollower {
         const generation = this.generation;
         const refresh = ++this.refreshGeneration;
         this.refreshing = true;
-        this.pause();
+        if (!this.pausedForStall) this.pause();
         try {
             await this.clock.resync({ rejectOnFailure: true });
         } catch (error) {
@@ -290,11 +295,12 @@ export class MediaElementFollower {
         return !this.disposed && generation === this.generation;
     }
 
-    private pause(): void {
+    private pause(forStall = false): void {
+        this.pausedForStall = forStall;
         this.playAttempt += 1;
         this.playPending = false;
         this.element.pause();
-        this.element.playbackRate = 1;
+        if (!forStall) this.element.playbackRate = 1;
     }
 
     private clearSource(): void {
@@ -388,6 +394,10 @@ export class MediaElementFollower {
 
     private synchronize(hard: boolean): void {
         if (this.disposed || this.suspended || this.terminal || !this.path || !this.clockReady || !this.metadataReady || this.refreshing) return;
+        if (this.clock.state === 'playing' && this.clock.stalled === true) {
+            if (!this.element.paused || this.playPending) this.pause(true);
+            return;
+        }
         const rawTarget = this.timelineOffset + (this.clock.state === 'stopped' ? 0 : this.clock.position() + this.offset);
         const duration = this.element.duration;
         const target = Math.max(0, Number.isFinite(duration) ? Math.min(rawTarget, duration) : rawTarget);
@@ -400,7 +410,9 @@ export class MediaElementFollower {
         // Assigning currentTime seeks even to the same position and drops readyState to
         // HAVE_METADATA until the frame is ready again, so a paused element tolerates the
         // same small drift as a playing one instead of seeking on every tick.
-        const limit = shouldPlay ? LARGE_DRIFT_SECONDS : SMALL_DRIFT_SECONDS;
+        // Use the paused threshold once on recovery. At 0.95x a held frame can stay ahead for seconds.
+        const limit = shouldPlay && !this.pausedForStall ? LARGE_DRIFT_SECONDS : SMALL_DRIFT_SECONDS;
+        this.pausedForStall = false;
         // Every seek decodes from the preceding keyframe, which can be minutes away, and the clock
         // moves on meanwhile. Seeking again would leave a similar gap, so a gap that a rate change
         // closes about as fast as the last seek took is not worth another seek.

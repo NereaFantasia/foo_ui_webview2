@@ -76,6 +76,8 @@ const CLOCK_TOLERANCE_MS = 2;
 // Share of the error a small disagreement moves the estimate by, so the
 // position does not stutter on the host's reading jitter.
 const CORRECTION_GAIN = 0.25;
+// Allow short runs of equal readings at startup and after a seek.
+const STALL_MS = 300;
 // After a seek, updates read this soon after it can still carry the old
 // position; they are ignored when they disagree with the seek target.
 const SEEK_GUARD_MS = 250;
@@ -84,6 +86,8 @@ interface Anchor {
     /** Position in seconds at monotonic time `at`. */
     position: number;
     at: number;
+    /** Raw position and the first host timestamp in its run of equal readings. */
+    sample?: { position: number; since: number; stalled: boolean };
 }
 
 const defaultMonotonicNow = (): number =>
@@ -94,6 +98,9 @@ const defaultMonotonicNow = (): number =>
  * `playback:stateChanged` and `playback:trackChanged`, and reads the state and
  * position once at creation, again when the page becomes visible, and on
  * {@link PlaybackClock.resync}. Call {@link PlaybackClock.dispose} when done.
+ *
+ * When timestamped readings stop advancing during buffering, the clock holds
+ * the reported position until it changes. Buffering alone does not change `state`.
  *
  * With a host that does not send `hostTime`, updates count as read when they
  * arrive, so the estimate trails the audio by the delivery delay.
@@ -164,6 +171,11 @@ export class PlaybackClock {
         return this.currentState;
     }
 
+    /** True while repeated timestamped readings hold the clock at one position with `state` still `playing`. */
+    get stalled(): boolean {
+        return this.anchor.sample?.stalled ?? false;
+    }
+
     /** Length of the playing track in seconds; `0` when unknown or stopped. */
     get duration(): number {
         return this.currentDuration;
@@ -176,7 +188,8 @@ export class PlaybackClock {
      */
     position(at: number = this.monotonicNow()): number {
         const { position, at: anchoredAt } = this.anchor;
-        const moved = this.currentState === 'playing' ? position + (at - anchoredAt) / 1000 : position;
+        const advancing = this.currentState === 'playing' && !this.stalled;
+        const moved = advancing ? position + (at - anchoredAt) / 1000 : position;
         const upper = this.currentDuration > 0 ? this.currentDuration : Number.POSITIVE_INFINITY;
         return Math.min(Math.max(moved, 0), upper);
     }
@@ -264,10 +277,15 @@ export class PlaybackClock {
         readGeneration: number,
         reason: PlaybackClockChangeReason,
     ): void {
-        if (state && stateGeneration === this.stateGeneration) this.currentState = state.state;
+        if (state && stateGeneration === this.stateGeneration) {
+            if (state.state !== this.currentState) this.anchor.sample = undefined;
+            this.currentState = state.state;
+        }
         if (position && this.isNewest(position.hostTime)) {
             this.currentDuration = position.duration;
-            this.place(position.position, this.readAt(position.hostTime, true) ?? this.monotonicNow());
+            const at = this.readAt(position.hostTime, true) ?? this.monotonicNow();
+            const same = this.anchor.sample?.position === position.position && Number.isFinite(position.hostTime);
+            this.place(position.position, at, same ? this.anchor.sample : undefined);
         }
         // A partial non-strict read cannot release callers waiting for a full snapshot.
         if (state && position) this.completeReadGeneration = readGeneration;
@@ -295,16 +313,23 @@ export class PlaybackClock {
     private onTick(payload: PlaybackTimeHighResPayload): void {
         const at = this.readAt(payload.hostTime, false);
         if (at === null || !this.isNewest(payload.hostTime)) return;
-        const error = payload.position - this.position(at);
+        const estimate = this.position(at);
+        const error = payload.position - estimate;
         const disagrees = Math.abs(error) > this.resyncThreshold;
         if (disagrees && typeof payload.hostTime === 'number' && payload.hostTime < this.seekGuardUntil) return;
-        if (this.replaceNext || this.currentState !== 'playing' || disagrees) {
+        const previous = this.anchor.sample;
+        const since = previous?.position === payload.position ? previous.since : payload.hostTime;
+        const sample = this.currentState === 'playing' && Number.isFinite(payload.hostTime)
+            ? { position: payload.position, since, stalled: payload.hostTime - since >= STALL_MS }
+            : undefined;
+        const resumed = previous?.stalled && error > 0;
+        if (this.replaceNext || this.currentState !== 'playing' || disagrees || sample?.stalled || resumed) {
             const jumped = !this.replaceNext && disagrees && this.currentState === 'playing';
-            this.place(payload.position, at);
+            this.place(payload.position, at, sample);
             if (jumped) this.emit('resync');
             return;
         }
-        this.anchor = { position: this.position(at) + error * CORRECTION_GAIN, at };
+        this.anchor = { position: estimate + error * CORRECTION_GAIN, at, sample };
     }
 
     private onSeeked(payload: PlaybackSeekedPayload): void {
@@ -360,8 +385,8 @@ export class PlaybackClock {
         return true;
     }
 
-    private place(position: number, at: number): void {
-        this.anchor = { position, at };
+    private place(position: number, at: number, sample?: Anchor['sample']): void {
+        this.anchor = { position, at, sample };
         this.replaceNext = false;
     }
 
