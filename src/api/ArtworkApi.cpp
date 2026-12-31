@@ -17,6 +17,7 @@
 #include "api/MediaReadQueue.h"
 #include "api/PlaylistApi.h"
 #include "api/PlaylistTarget.h"
+#include "api/TrackResolve.h"
 #include "api/TypedApi.h"
 #include "api/generated/ArtworkSchema.h"
 #include "api/MetaAccess.h"
@@ -1075,8 +1076,9 @@ api::Result<art::GetFolderImagesResult> ArtworkGetFolderImages(const art::GetFol
 
 void RegisterArtworkApi() {
     // 路径参数的安全级别来自声明（生成头里的 kPathParams），不再在这里登记。
-    // Methods that open media files or folders answer from the media read queue;
-    // the URL builders only format strings and stay synchronous.
+    // Methods that open media files or folders answer from the media read queue. The by-path
+    // URL builders open nothing, but their path check can probe a network share, so they run
+    // on the track read queue and do not wait behind cover reads.
     api::RegisterApiDeferred("artwork.getCurrent", ArtworkGetCurrent);
     api::RegisterApiDeferred("artwork.getByPath",
         OnArtworkRead<art::GetByPathParams, ArtworkGetByPath>);
@@ -1085,13 +1087,13 @@ void RegisterArtworkApi() {
     api::RegisterApiDeferred("artwork.getByPlaylistItem", ArtworkGetByPlaylistItem);
     api::RegisterApiDeferred("artwork.getAvailableTypes", ArtworkGetAvailableTypes);
     api::RegisterApi("artwork.getFb2kUrl", ArtworkGetFb2kUrl);
-    api::RegisterApi("artwork.getFb2kUrlByPath", ArtworkGetFb2kUrlByPath);
+    api::RegisterApiDeferred("artwork.getFb2kUrlByPath", ArtworkGetFb2kUrlByPath, api::RunOnTrackRead);
     api::RegisterApiDeferred("artwork.getLyrics", ArtworkGetLyrics);
     api::RegisterApiDeferred("artwork.getMetadata", ArtworkGetMetadata);
     api::RegisterApiDeferred("artwork.getBatch",
         api::OnMediaRead<art::GetBatchParams, art::GetBatchResult, ArtworkGetBatch>);
     api::RegisterApiDeferred("artwork.getAvailableArtwork", ArtworkGetAvailableArtwork);
-    api::RegisterApi("artwork.getFb2kUrlByPathBatch", ArtworkGetFb2kUrlByPathBatch);
+    api::RegisterApiDeferred("artwork.getFb2kUrlByPathBatch", ArtworkGetFb2kUrlByPathBatch, api::RunOnTrackRead);
     api::RegisterApiDeferred("artwork.getFolderImages",
         api::OnMediaRead<art::GetFolderImagesParams, art::GetFolderImagesResult, ArtworkGetFolderImages>);
 

@@ -174,6 +174,14 @@ async function measureArtwork(measure, paths, localPath) {
     return { ...timing, rows: result, local: await local };
 }
 
+async function measureArtworkUrls(measure, paths) {
+    const { result: [single, batch], ...timing } = await measure(Promise.all([
+        window.fb2k.invoke("artwork.getFb2kUrlByPath", { path: paths[0] }),
+        window.fb2k.invoke("artwork.getFb2kUrlByPathBatch", { paths }),
+    ]), performance.now());
+    return { ...timing, single: single.available, batch: batch.artworks?.filter((row) => row.available).length };
+}
+
 async function checkArtworkAccess(bare, protectedPath, portable) {
     const size = { width: 48, height: 32 };
     const data = makeSolidPng(size);
@@ -207,7 +215,13 @@ async function checkArtworkResponsiveness({ cover, bytes }) {
     const host = process.env.FB2K_E2E_OFFLINE_HOST;
     if (!host) return;
     checkOfflineHost(host);
-    // 用新的共享根和本地路径，避免命中上一次探测或取图的缓存
+    // 每项检查各用新的共享根，避免命中上一次探测的缓存
+    const urls = await timeOnPage(measureArtworkUrls,
+        Array.from({ length: 50 }, (_, i) => `\\\\${host}\\${runId}-url\\t${i}.flac`));
+    recorder.assertCase("MRP-18 共享离线时生成封面地址不占用窗口，单个与批量都返回地址",
+        urls.single === true && urls.batch === 50 && urls.pings > 1 && urls.maxPingMs <= 20,
+        urls, { single: true, batch: 50, maxPingMs: 20 });
+
     const offline = Array.from({ length: 50 }, (_, i) => `\\\\${host}\\${runId}\\t${i}.flac`);
     const local = join(area.dir, "concurrent.flac");
     linkSync(cover, local);

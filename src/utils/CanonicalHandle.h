@@ -9,8 +9,6 @@
 #include <string>
 #include <string_view>
 
-#include "utils/SubsongPath.h"
-
 namespace fb2k_paths {
 
     // 输入已拆掉子曲目后缀。便携版的相对路径由核心决定，不能从盘符路径推算
@@ -47,19 +45,6 @@ namespace fb2k_paths {
                                    HandleCreate&& handleCreate) {
         std::string canonicalPath;
         return CreateCanonicalHandleWith(path, subsong, canonicalize, handleCreate, canonicalPath);
-    }
-
-    // 调用方给的曲目路径（可带 "|subsong:N"）建 handle：先按 SplitSubsongPath 拆掉
-    // 后缀，拆出的路径经上面的模板规范化，拆出的序号随之交给 handleCreate。后缀
-    // 不能留给规范化，否则会被当成文件名的一部分。parts 收到拆分结果，供调用方
-    // 判断要不要为读不出的序号记日志。
-    template <typename Canonicalize, typename HandleCreate>
-    auto CreateTrackHandleWith(std::string_view trackPath,
-                               Canonicalize&& canonicalize,
-                               HandleCreate&& handleCreate,
-                               SubsongPath& parts) {
-        parts = SplitSubsongPath(trackPath);
-        return CreateCanonicalHandleWith(parts.path.c_str(), parts.subsong, canonicalize, handleCreate);
     }
 
 } // namespace fb2k_paths
