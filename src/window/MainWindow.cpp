@@ -838,6 +838,7 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             EnsureSurfaceConvergedAfterNativeFrame(reason);
             CaptureRuntimeDomProbe("WM_DEFERRED_SURFACE_CONVERGE.done");
             FinalizeStartupRevealSettlement();
+            SyncWebViewFocusIfHostFocused("WM_DEFERRED_SURFACE_CONVERGE");
             return 0;
         }
 
@@ -983,17 +984,28 @@ LRESULT MainWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             // Visual Hosting (CompositionController) 模式下 WebView2 没有独立子 HWND，
             // Alt+Tab / 任务栏切回窗口时系统把键盘焦点交给顶层 HWND，
             // 若不主动把焦点转交给 Chromium，页面收不到键盘输入（必须点击一次才恢复）。
-            // 这里在宿主窗口拿到焦点时调用 MoveFocus 把焦点路由进 WebView 内容。
+            // 这里在宿主窗口拿到焦点且 WebView 已就绪可见时调用 MoveFocus；
+            // 启动首帧隐藏期或后台挂起期则延后到对应收敛点补齐。
+            const auto focusInput = CaptureHostFocusSyncInput();
+            const bool shouldMoveFocus =
+                webview_focus_policy::ShouldMoveFocusOnHostSetFocus(focusInput);
+            bool movedFocus = false;
+            if (shouldMoveFocus) {
+                movedFocus = webView_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
             {
                 std::ostringstream stream;
                 stream << "[ActivationEvidence] source=WM_SETFOCUS"
                        << " t=" << WindowChromeTrace::RelativeMs() << "ms"
                        << " prevFocusHwnd=0x" << pfc::format_hex((size_t)(HWND)wParam)
-                       << " webViewReady=" << WindowChromeTrace::BoolText(webView_ && webView_->IsReady());
+                       << " webViewReady=" << WindowChromeTrace::BoolText(focusInput.webViewReady)
+                       << " startupSurfaceCommitPending="
+                       << WindowChromeTrace::BoolText(focusInput.startupSurfaceCommitPending)
+                       << " bgSuspendPageHidden="
+                       << WindowChromeTrace::BoolText(focusInput.bgSuspendPageHidden)
+                       << " shouldMoveFocus=" << WindowChromeTrace::BoolText(shouldMoveFocus)
+                       << " movedFocus=" << WindowChromeTrace::BoolText(movedFocus);
                 S_EmitEvidenceLine(stream.str());
-            }
-            if (webView_ && webView_->IsReady() && !isMinimized_) {
-                webView_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
             break;  // 交给 DefWindowProc 维持默认焦点语义
         }
@@ -1586,6 +1598,10 @@ void MainWindow::OnWebViewReady() {
     if (startupRevealCommitted_) {
         FinalizeStartupRevealSettlement();
     }
+
+    // ShortRevealTimer / crash rebuild can leave MainWindow visible and Win32-focused
+    // before the WebView2 controller finishes initializing; hand focus to Chromium now.
+    SyncWebViewFocusIfHostFocused("OnWebViewReady");
     
     LOG("MainWindow::OnWebViewReady completed");
 }
@@ -1616,6 +1632,7 @@ void MainWindow::OnNavigationCompleted(bool success) {
     ApplyStartupPresentationDecision(
         startupPresentationCoordinator_.OnNavigationCompleted(success, IsStartupRevealChromeReady()),
         success ? "OnNavigationCompleted" : "OnNavigationCompletedFailed");
+    SyncWebViewFocusIfHostFocused("OnNavigationCompleted");
 }
 
 void MainWindow::OnWindowReadySignal(const std::string& source) {
@@ -1677,10 +1694,12 @@ void MainWindow::OnWebViewProcessFailed(COREWEBVIEW2_PROCESS_FAILED_KIND failedK
         S_EmitEvidenceLine(stream.str());
     }
 
-    // 渲染进程类崩溃：WebViewHost 已自行 Reload，恢复后重新把焦点路由进页面，
-    // 避免"恢复但键盘失灵"。
-    if (recovered && webView_ && webView_->IsReady() && !isMinimized_) {
-        webView_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    // 渲染进程类崩溃：WebViewHost 已自行 Reload，恢复后仅在主窗口仍可见且处于前台时
+    // 重新把焦点路由进页面，避免"恢复但键盘失灵"，也不从其他应用窃取前台焦点。
+    if (recovered) {
+        if (webview_focus_policy::ShouldRestoreFocusAfterRecoveredCrash(CaptureHostFocusSyncInput())) {
+            webView_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
         return;
     }
 
@@ -1724,6 +1743,42 @@ bool MainWindow::IsForegroundOwnedByMainWindow() const {
     }
 
     return foreground == hwnd_ || IsChild(hwnd_, foreground) != FALSE;
+}
+
+webview_focus_policy::HostFocusSyncInput MainWindow::CaptureHostFocusSyncInput() const {
+    webview_focus_policy::HostFocusSyncInput input;
+    const bool validHwnd = hwnd_ && IsWindow(hwnd_);
+    input.windowValidAndVisible = validHwnd && IsWindowVisible(hwnd_) != FALSE;
+    input.isMinimized = isMinimized_;
+    input.isTrayHidden = IsHiddenToTray();
+    input.bgSuspendPageHidden = bgSuspendPageHidden_;
+    input.startupRevealPending = startupRevealPending_;
+    input.startupRevealCommitted = startupRevealCommitted_;
+    input.startupSurfaceCommitPending = startupSurfaceCommitPending_;
+    input.webViewReady = webView_ && webView_->IsReady();
+    input.webViewProcessDead = IsWebViewProcessDead();
+    input.webViewHasFocus = HasFocus();
+    input.hostOwnsForeground = IsForegroundOwnedByMainWindow();
+    input.hostOwnsWin32Focus = validHwnd && (::GetFocus() == hwnd_);
+    return input;
+}
+
+bool MainWindow::SyncWebViewFocusIfHostFocused(const char* reason) {
+    const auto input = CaptureHostFocusSyncInput();
+    if (!webview_focus_policy::ShouldSyncFocusWhenHostFocused(input)) {
+        return false;
+    }
+    const bool moved = webView_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    {
+        std::ostringstream stream;
+        stream << "[ActivationEvidence] source=MainWindow::SyncWebViewFocusIfHostFocused"
+               << " t=" << WindowChromeTrace::RelativeMs() << "ms"
+               << " reason=" << (reason && reason[0] ? reason : "-")
+               << " moved=" << WindowChromeTrace::BoolText(moved)
+               << " hasFocus=" << WindowChromeTrace::BoolText(HasFocus());
+        S_EmitEvidenceLine(stream.str());
+    }
+    return moved;
 }
 
 void MainWindow::MaybeCommitStartupRevealAfterChromeReady(const char* reason) {
@@ -2240,6 +2295,11 @@ void MainWindow::TryCommitStartupReveal() {
     // 只记下原因，由 OnWebViewReady 补做
     if (!startupVisibilityHint_) {
         SetBgSuspend(kBgSuspendTrayHidden, true, "startup-hidden");
+    } else if (!isMinimized_) {
+        // ShowWindow's synchronous WM_SETFOCUS ran while controller was hidden/zero-bounds
+        // (or before WebView ready). Now that post-show SetVisible(true)+Resize landed,
+        // hand focus to Chromium if MainWindow still owns Win32 foreground and focus.
+        SyncWebViewFocusIfHostFocused("TryCommitStartupReveal");
     }
 
     LOG("MainWindow: Startup reveal committed, reason=",

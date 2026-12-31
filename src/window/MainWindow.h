@@ -4,6 +4,7 @@
 #include "window/BackgroundSuspendPolicy.h"
 #include "window/MaximizeButtonRegion.h"
 #include "window/StartupPresentationCoordinator.h"
+#include "window/WebViewFocusPolicy.h"
 #include "window/WindowChromeApplier.h"
 #include "window/WindowChromeState.h"
 #include "window/WindowShellBase.h"
@@ -467,6 +468,8 @@ private:
     void MaybeCommitStartupRevealAfterChromeReady(const char* reason);
     bool IsStartupRevealChromeReady() const;
     bool IsForegroundOwnedByMainWindow() const;
+    webview_focus_policy::HostFocusSyncInput CaptureHostFocusSyncInput() const;
+    bool SyncWebViewFocusIfHostFocused(const char* reason);
     void ApplyWindowActivationState(bool active, const char* reason);
     void SyncStartupRevealProjection();
     void BypassStartupRevealForImmediateShow();

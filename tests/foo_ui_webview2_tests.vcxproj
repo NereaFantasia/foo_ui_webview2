@@ -240,6 +240,7 @@
     <ClCompile Include="test_window_target_policy.cpp" />
     <ClCompile Include="test_child_window_request.cpp" />
     <ClCompile Include="test_window_caller_identity.cpp" />
+    <ClCompile Include="test_webview_focus_policy.cpp" />
     <ClCompile Include="test_dnd_hdrop_parse.cpp" />
     <ClCompile Include="test_dnd_effect_policy.cpp" />
     <ClCompile Include="test_dnd_drag_out_source.cpp" />
@@ -326,6 +327,7 @@
     <ClInclude Include="..\src\window\MaximizeButtonRegion.h" />
     <ClInclude Include="..\src\window\WindowTargetPolicy.h" />
     <ClInclude Include="..\src\window\ChildWindowRequest.h" />
+    <ClInclude Include="..\src\window\WebViewFocusPolicy.h" />
     <ClInclude Include="..\src\core\FrontendDirectoryPolicy.h" />
     <ClInclude Include="..\src\core\HttpFetchRules.h" />
     <ClInclude Include="..\src\core\DefaultThemeSource.h" />

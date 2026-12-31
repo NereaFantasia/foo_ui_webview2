@@ -492,6 +492,7 @@
     <None Include="src\window\menu-overlay\menu-overlay.js" />
     <None Include="src\window\menu-overlay\svg-allowlist.mjs" />
     <ClInclude Include="src\window\StartupPresentationCoordinator.h" />
+    <ClInclude Include="src\window\WebViewFocusPolicy.h" />
     <ClInclude Include="src\window\TaskbarTrayContracts.h" />
     <ClInclude Include="src\window\TaskbarProgressPolicy.h" />
     <ClInclude Include="src\window\WindowChromeState.h" />
