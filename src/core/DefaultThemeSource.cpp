@@ -400,7 +400,7 @@ std::optional<int> CompareVersions(std::string_view a, std::string_view b) {
 
 bool Satisfies(std::string_view version, std::string_view range) {
     if (!IsRangeText(range)) return false;
-    const auto order = CompareVersions(version, range.substr(2));
+    const auto order = CompareVersions(version.substr(0, version.find_first_of("-+")), range.substr(2));
     return order && *order >= 0;
 }
 

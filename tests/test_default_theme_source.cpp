@@ -358,6 +358,7 @@ TEST(DefaultThemeSelect, SkipsUnusableCandidates) {
 
     EXPECT_EQ(SelectCandidate(reading.root, "1.0.0")->version, "0.1.0");
     EXPECT_EQ(SelectCandidate(reading.root, "2.4.0")->version, "0.7.0");
+    EXPECT_EQ(SelectCandidate(reading.root, "2.5.0-nightly.2026123101")->version, "0.7.0");
 }
 
 TEST(DefaultThemeSelect, NoneWithoutPackages) {
@@ -382,6 +383,11 @@ TEST(DefaultThemeVersion, ComparesAndMatchesRanges) {
     EXPECT_FALSE(Satisfies("2.3.0", "2.3.0"));
     EXPECT_FALSE(Satisfies("2.3.0", "> =2.3.0"));
     EXPECT_FALSE(Satisfies("2.3.0", ">=2.3"));
+
+    EXPECT_TRUE(Satisfies("2.4.0-nightly.1", ">=2.4.0"));
+    EXPECT_FALSE(Satisfies("2.3.9-nightly.1", ">=2.4.0"));
+    EXPECT_FALSE(Satisfies("2.5-nightly.1", ">=2.4.0"));
+    EXPECT_FALSE(Satisfies("2.5.0", ">=2.4.0-nightly.1"));
 }
 
 TEST(DefaultThemeEncoding, DecodesStrictBase64AndHashes) {
