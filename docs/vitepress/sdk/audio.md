@@ -257,14 +257,14 @@ Experimental API; it may change in future releases.
 
 Decodes a track, or a range of it, into float32 PCM and resolves with a `PcmBuffer` that reads the samples in place, the way Web Audio's `decodeAudioData` hands back an `AudioBuffer`. The host posts the samples as a shared buffer; the SDK pairs it with the `audio:pcmReady` event, so do not handle `sharedbufferreceived` for `audio.decodePcm` yourself on a page that uses this method.
 
-You can pass an on-demand URL without queueing or playing the track first. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. The SDK handles `audio:pcmFailed` and rejects the promise with a `PcmDecodeError`. Its `code` is `DECODER_FAILED` if the URL cannot be opened, `DECODE_FAILED` if the track lacks a finite positive duration, sample rate or channel count, or `INVALID_PARAMS` if the estimated buffer is too large.
+You can pass a URL without queueing or playing the track first. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. If the stream has no known duration, the host needs a valid sample rate, channel count and a finite `end` to size the buffer. If the stream ends early, you receive the frames decoded so far. Decoding fails if the range contains no frames.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
 | path | string | Track path; a `\|subsong:N` suffix selects a subsong |
 | options.cueIndex | number | Cue subsong index, 0-based; takes precedence over a subsong in `path` |
 | options.start | number | Start of the range in seconds; defaults to `0` |
-| options.end | number | End of the range in seconds; defaults to the end of the track and is cut to the track length |
+| options.end | number | End in seconds, finite and greater than `start`. Required for streams of unknown duration. Otherwise defaults to the end of the track and is capped at its length |
 | options.sampleRate | number | Sample rate to convert to, 8000 to 192000; defaults to the source rate |
 | options.mono | boolean | Average all channels into one |
 | options.signal | AbortSignal | Aborting cancels the host task and rejects with a `DOMException` named `AbortError` |
@@ -291,7 +291,7 @@ You can pass an on-demand URL without queueing or playing the track first. For a
 
 Call `release()` when finished to free shared memory. After `transfer()` is invoked, this `PcmBuffer` can no longer create new views and `release()` becomes a no-op; views obtained earlier remain readable until the buffer is transferred via `postMessage`, after which they become detached (`byteLength` 0). A Web Worker cannot release the buffer; to free it early, transfer it back to the page and pass it to `chrome.webview.releaseBuffer`. The buffer header contains audio format metadata readable via `readPcmHeader()`.
 
-**Failures** reject with a `PcmDecodeError`, whose `code` is the host's: `INVALID_PARAMS` (also for a range too large for one buffer: 256 MiB in 64-bit foobar2000, 64 MiB in 32-bit), `INVALID_PATH`, `NO_INFO`, `NOT_SUPPORTED` (outside a WebView2 host, on a runtime without shared buffers, or with no resampler for the conversion), `CANCELLED`, `DECODE_FAILED` and the other codes listed under [`audio.decodePcm`](../api/audio.md#audio-decodepcm). A timeout rejects with code `TIMEOUT`. Both an abort and a timeout cancel the host task.
+**Buffer limit.** A single buffer can hold up to 256 MiB in 64-bit foobar2000 or 64 MiB in 32-bit foobar2000. For a stream of unknown duration, the estimate covers `end - start` plus one second. A larger estimate fails with `INVALID_PARAMS`.
 
 One task runs at a time. Queueing and reading track information both count toward `timeoutMs`. Identical requests in flight share one decode.
 
@@ -309,6 +309,43 @@ try {
     console.log('RMS', Math.sqrt(sum / pcm.frames));
 } finally {
     pcm.release();
+}
+```
+
+### PcmDecodeError
+
+If the host rejects the request or sends [`audio:pcmFailed`](../api/events.md#audio-pcmfailed), the promise rejects with a `PcmDecodeError`. Use its read-only fields to inspect the failure.
+
+| Field | Meaning |
+| --- | --- |
+| `code` | The [host error code](../api/audio.md#audio-decodepcm), `NOT_SUPPORTED` outside WebView2, or `TIMEOUT` when the SDK stops waiting |
+| `taskId` | Set once the host accepts the request |
+| `reason` | `'not-found'`, `'unsupported-format'` or `'read-error'` when the host can identify why opening or reading the source failed. Otherwise `undefined`, including on older hosts |
+
+Aborting with `signal` cancels the host task and rejects with a `DOMException` named `AbortError`.
+
+### Check a URL before playback {#check-url-before-playback}
+
+Decode the first 50 ms to check whether foobar2000 can open the URL and decode audio. This makes real network requests and may read more than 50 ms of data. Set `timeoutMs` because a server can accept a connection and then send no data for a long time. The SDK cancels the host task on timeout.
+
+If `reason` is `unsupported-format`, try playing the source in the page. A `read-error`, `not-found` or `TIMEOUT` only describes this attempt. Allow a retry without permanently marking the format as unsupported.
+
+```ts
+import fb, { PcmDecodeError } from 'foo-webview-sdk';
+
+async function choosePlayer(url: string) {
+    try {
+        const pcm = await fb.audio.decodePcm(url, { start: 0, end: 0.05, timeoutMs: 5000 });
+        pcm.release();
+        return 'foobar2000';
+    } catch (error) {
+        if (!(error instanceof PcmDecodeError)) throw error;
+        if (error.reason === 'unsupported-format') return 'page';
+        if (error.reason === 'read-error' || error.reason === 'not-found' || error.code === 'TIMEOUT') {
+            return 'retry';
+        }
+        throw error;
+    }
 }
 ```
 

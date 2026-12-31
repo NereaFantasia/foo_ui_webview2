@@ -1214,12 +1214,13 @@ inline json ToJson(const PcmReadyPayload& v) {
 }
 
 struct PcmFailedPayload {
-    static constexpr std::array<std::string_view, 4> kFields{{"taskId", "path", "error", "code"}};
+    static constexpr std::array<std::string_view, 5> kFields{{"taskId", "path", "error", "code", "reason"}};
 
     std::string taskId{};
     std::string path{};
     std::string error{};
     std::string code{};
+    std::optional<std::string> reason{};
 };
 
 inline json ToJson(const PcmFailedPayload& v) {
@@ -1228,6 +1229,7 @@ inline json ToJson(const PcmFailedPayload& v) {
     api::results::Put(j, "path", v.path);
     api::results::Put(j, "error", v.error);
     api::results::Put(j, "code", v.code);
+    api::results::Put(j, "reason", v.reason);
     return j;
 }
 

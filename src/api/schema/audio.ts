@@ -120,10 +120,11 @@ export interface Api {
   /**
    * Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer.
    * Returns a task id immediately. For a recognized remote URL with subsong 0, the host reads
-   * missing technical information in the background. Samples arrive in a `sharedbufferreceived`
-   * event on `chrome.webview` along with `audio:pcmReady`. Task failures, including errors reading
-   * the track information, arrive as `audio:pcmFailed`.
-   * @zh 将整首曲目或指定区间解码为 float32 平面 PCM，经共享缓冲交给页面。受理后立即返回任务 ID。对于可识别的远程地址，子曲目序号为 0 且缓存的技术信息不全时，宿主在后台读取信息。样本随 `chrome.webview` 的 `sharedbufferreceived` 事件与 `audio:pcmReady` 一起到达。读取信息或解码失败时，页面收到 `audio:pcmFailed`
+   * missing technical information in the background. For streams of unknown duration, specify a
+   * finite `end`. If the stream ends early, the host returns the frames decoded so far. The task
+   * fails if the range contains no frames. Samples arrive in a `sharedbufferreceived` event on
+   * `chrome.webview` along with `audio:pcmReady`. Task failures arrive as `audio:pcmFailed`.
+   * @zh 将整首曲目或指定区间解码为 float32 平面 PCM，经共享缓冲交给页面。受理后立即返回任务 ID。远程地址可识别、子曲目序号为 0 且缓存的技术信息不全时，宿主在后台读取信息。网络流时长未知时须指定有限的 `end`。若流提前结束，宿主返回已解出的帧。区间内没有解出任何帧时，任务失败。样本随 `chrome.webview` 的 `sharedbufferreceived` 事件与 `audio:pcmReady` 一起到达。任务失败时，页面收到 `audio:pcmFailed`
    * @experimental
    */
   decodePcm(params: DecodePcmParams): DecodePcmResult;
@@ -1343,9 +1344,9 @@ interface DecodePcmParams {
    */
   start?: number;
   /**
-   * End of the range, in seconds; defaults to the end of the track and is cut to the track length.
-   * Must be greater than `start`.
-   * @zh 终点，秒；缺省到曲目末尾，超过曲目长度时按末尾截。必须大于 start。
+   * End of the range in seconds. Must be finite and greater than `start`. Required for streams
+   * of unknown duration. Otherwise defaults to the end of the track and is capped at its length.
+   * @zh 区间终点，单位为秒，须为大于 `start` 的有限数值。网络流时长未知时必填。时长已知时缺省到曲目末尾，超过曲目长度时按末尾截取
    * @minimum 0
    */
   end?: number;
@@ -1755,6 +1756,13 @@ interface PcmFailedPayload {
     | 'DECODE_FAILED'
     | 'NOT_SUPPORTED'
     | 'UNKNOWN_ERROR';
+  /**
+   * `not-found` means the source was not found, `unsupported-format` means foobar2000 could not
+   * recognize the format, and `read-error` covers other I/O errors. Omitted for unknown causes,
+   * cancellation and failures unrelated to opening or reading the source.
+   * @zh `not-found` 表示找不到音频源，`unsupported-format` 表示 foobar2000 无法识别格式，`read-error` 表示其他 I/O 错误。无法确定原因、任务取消或失败与打开、读取音频源无关时省略
+   */
+  reason?: 'not-found' | 'unsupported-format' | 'read-error';
 }
 
 interface StreamPayload {

@@ -25,18 +25,19 @@
  * to encode a temporary stereo FLAC. They catch the regression only with a
  * component such as foo_input_sacd whose resampler passes one frame through.
  * The HTTP cases use a fresh URL per track. FB2K_E2E_FFMPEG supplies the
- * encoder for the MP3 file and the stream without a duration header.
+ * encoder for MP3, raw AAC and M4A. Build sdk/dist to test SDK timeouts
+ * in a separate popup.
  *
  * Usage: node mcp/tests/e2e-audio-pcm.mjs
  * Environment: FB2K_CDP_PORT, FB2K_E2E_TIMEOUT_MS, FB2K_E2E_PCM_FIXTURE_DIR, FB2K_E2E_FFMPEG.
  */
 
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 
 import CDP from "chrome-remote-interface";
 
@@ -99,6 +100,8 @@ function writeWav(path, { sampleRate, seconds, channels, sample }) {
     writeFileSync(path, buf);
 }
 
+const tone = (sampleRate) => (i) => 32767 * Math.sin((2 * Math.PI * 1000 * i) / sampleRate);
+
 /** Writes the fixtures unless files of the expected size already exist. */
 function ensureFixtures() {
     try {
@@ -106,7 +109,6 @@ function ensureFixtures() {
     } catch (error) {
         throw blockedError(`fixture directory is not writable: ${FIXTURE_DIR}`, { error: String(error?.message ?? error) });
     }
-    const tone = (sampleRate) => (i) => 32767 * Math.sin((2 * Math.PI * 1000 * i) / sampleRate);
     const specs = {
         mono: { file: "pcm_sine_1k_0dBFS_48k_mono_20s.wav", sampleRate: 48000, seconds: 20, channels: 1, sample: tone(48000) },
         left: {
@@ -137,8 +139,9 @@ function ensureFixtures() {
 
 const SOURCE_RATE = 48000;
 const FLAC_FRAMES = 8193;
+const encode = promisify(execFile);
 
-function writeShortBlockFlac(path) {
+async function writeShortBlockFlac(path) {
     const raw = Buffer.alloc(FLAC_FRAMES * 6);
     for (let i = 0; i < FLAC_FRAMES; i += 1) {
         const phase = (2 * Math.PI * i) / SOURCE_RATE;
@@ -146,14 +149,16 @@ function writeShortBlockFlac(path) {
         raw.writeIntLE(Math.round(6000000 * Math.sin(1733 * phase + 0.3)), i * 6 + 3, 3);
     }
     try {
-        execFileSync(
+        const encoder = encode(
             "flac.exe",
             [
                 "--silent", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=2", "--bps=24",
                 `--sample-rate=${SOURCE_RATE}`, "--blocksize=1024", "-o", path, "-",
             ],
-            { input: raw, windowsHide: true },
+            { windowsHide: true },
         );
+        encoder.child.stdin.end(raw);
+        await encoder;
         return true;
     } catch (error) {
         if (error.code === "ENOENT") return false;
@@ -161,23 +166,38 @@ function writeShortBlockFlac(path) {
     }
 }
 
-function encodeHttpFixtures(dir, wav) {
+async function encodeHttpFixtures(dir, wav) {
     const flac = join(dir, "stereo.flac");
-    const mp3 = join(dir, "stereo.mp3");
-    const stream = join(dir, "live.mp3");
+    const unknown = join(dir, "unknown.bin");
+    const html = join(dir, "page.html");
+    const short = join(dir, "short.wav");
+    writeFileSync(unknown, Buffer.alloc(4096, 0x55));
+    writeFileSync(html, "<!doctype html><title>Not an audio stream</title>");
+    // Half of this WAV cannot satisfy a 50 ms probe.
+    writeWav(short, { sampleRate: SOURCE_RATE, seconds: 0.08, channels: 2, sample: tone(SOURCE_RATE) });
+    const files = { wav, unknown, html, short };
     try {
-        execFileSync("flac.exe", ["--silent", "-o", flac, wav], { windowsHide: true });
+        await encode("flac.exe", ["--silent", "-o", flac, wav], { windowsHide: true });
+        files.flac = flac;
     } catch (error) {
         if (error.code !== "ENOENT") throw error;
     }
     const ffmpeg = process.env.FB2K_E2E_FFMPEG;
     if (ffmpeg && existsSync(ffmpeg)) {
-        const args = ["-loglevel", "error", "-i", wav, "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "192k"];
-        execFileSync(ffmpeg, [...args, mp3], { windowsHide: true });
+        files.mp3 = join(dir, "stereo.mp3");
+        files.stream = join(dir, "live.mp3");
+        files.aac = join(dir, "raw.aac");
+        files.m4a = join(dir, "stereo.m4a");
+        const mp3 = ["-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "192k"];
+        const aac = ["-map_metadata", "-1", "-c:a", "aac", "-b:a", "192k"];
         // A Xing header would give the decoder a finite frame count even without Content-Length.
-        execFileSync(ffmpeg, [...args, "-write_xing", "0", "-id3v2_version", "0", stream], { windowsHide: true });
+        await encode(ffmpeg, [
+            "-loglevel", "error", "-i", wav, ...mp3, files.mp3,
+            ...mp3, "-write_xing", "0", "-id3v2_version", "0", files.stream,
+            ...aac, files.aac, ...aac, "-movflags", "+faststart", files.m4a,
+        ], { windowsHide: true });
     }
-    return { flac: existsSync(flac) ? flac : null, mp3: existsSync(mp3) ? mp3 : null, stream: existsSync(stream) ? stream : null };
+    return files;
 }
 
 async function openPcmServer() {
@@ -189,10 +209,20 @@ async function openPcmServer() {
         const { body, type, mode } = route;
         const head = req.method === "HEAD";
         if (!head) route.gets++;
-        if (mode === "missing") return res.writeHead(404).end();
-        if (mode === "live") {
-            res.writeHead(200, { "Content-Type": type, "Accept-Ranges": "none" });
+        if (typeof mode === "number") return res.writeHead(mode).end();
+        // Let the client time out while waiting for the first byte of the response.
+        if (mode === "no-headers") return;
+        if (!head && (!req.headers.range || req.headers.range.startsWith("bytes=0-"))) route.opens++;
+        if (mode === "fail-open" && route.opens >= 2) return res.writeHead(503).end();
+        if (mode === "live" || mode === "chunked") {
+            res.writeHead(200, { "Content-Type": type, "Accept-Ranges": "none", "Transfer-Encoding": "chunked" });
             if (head) return res.end();
+            if (mode === "chunked") {
+                res.write(body.subarray(0, 8192));
+                return res.end(body.subarray(8192));
+            }
+            route.liveSockets++;
+            req.socket.once("close", () => route.liveSockets--);
             let offset = 0;
             const send = () => {
                 if (res.writableNeedDrain) return;
@@ -218,7 +248,7 @@ async function openPcmServer() {
             res.end(head ? undefined : body.subarray(start, end + 1));
         };
         // Delay a specific GET so the test can verify the phase against the host's open buffer size.
-        if (!head && ((mode === "slow" && route.gets === 1) || (mode === "slow-decode" && route.gets === 2))) {
+        if (!head && ((mode === "slow" && route.gets === 1) || (mode === "slow-decode" && route.opens === 2))) {
             route.waiting = true;
             const timer = setTimeout(() => {
                 route.waiting = false;
@@ -229,7 +259,7 @@ async function openPcmServer() {
                 route.waiting = false;
                 clearTimeout(timer);
             });
-        } else if (!head && mode === "disconnect" && route.gets >= 2) {
+        } else if (!head && mode === "disconnect" && route.opens >= 2) {
             const cut = Math.floor(body.length / 2);
             if (start >= cut) return res.destroy();
             res.writeHead(range ? 206 : 200, headers);
@@ -243,10 +273,13 @@ async function openPcmServer() {
         track(file, mode = "range") {
             if (!files.has(file)) files.set(file, readFileSync(file));
             const ext = extname(file);
-            const type = { ".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav" }[ext];
+            const type = {
+                ".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aac": "audio/aac",
+                ".m4a": "audio/mp4", ".html": "text/html", ".bin": "application/octet-stream",
+            }[ext];
             const name = `/pcm-${runId}/${routes.size}-${mode}${ext}`;
             const path = `http://127.0.0.1:${server.address().port}${name}`;
-            const route = { path, mode, type, body: files.get(file), gets: 0, waiting: false, replied: false };
+            const route = { path, mode, type, body: files.get(file), gets: 0, opens: 0, liveSockets: 0, waiting: false, replied: false };
             routes.set(name, route);
             return route;
         },
@@ -498,7 +531,7 @@ async function runShortBlockCases(bridge, recorder, collector) {
     const dir = mkdtempSync(join(tmpdir(), "fb2k-pcm-short-"));
     try {
         const path = join(dir, "stereo.flac");
-        if (!writeShortBlockFlac(path)) {
+        if (!(await writeShortBlockFlac(path))) {
             recorder.addCase(
                 "PC-13–PC-15 short FLAC blocks: skipped, not run",
                 true,
@@ -565,7 +598,7 @@ async function checkShortBlocks(bridge, recorder, collector, path) {
 
         for (const [first, end] of [[0, 1], [1023, 1024], [0, 2]]) {
             const { valid, payload, failed } = await read(first, end);
-            const explained = failed && payload.code === "NOT_SUPPORTED" &&
+            const explained = failed && payload.code === "NOT_SUPPORTED" && !("reason" in payload) &&
                 payload.error?.includes(`${sampleRate} Hz, 2 channels`) && payload.error.includes(`${SOURCE_RATE} Hz, 2 channels`);
             isolated.push({ sampleRate, first, end, frames: payload.frames, code: payload.code, error: payload.error, valid: valid || explained });
         }
@@ -605,21 +638,23 @@ async function runRefusalCases(bridge, recorder, fixtures) {
     const missing = await call({ path: join(FIXTURE_DIR, `missing-${runId}.wav`) });
     const oversize = await call({ path: fixtures.long.path, sampleRate: 192000 });
     const after = (await debugState(bridge))?.decode;
-    const allInvalid = Object.values(refused).every((res) => res?.success === false && res.code === "INVALID_PARAMS");
+    const allInvalid = Object.values(refused).every((res) =>
+        res?.success === false && res.code === "INVALID_PARAMS" && res.details?.reason === undefined);
     recorder.assertCase(
         "PC-06 (A-C4) out-of-range, mistyped and undeclared parameters answer INVALID_PARAMS synchronously, a missing file INVALID_PATH, and none of them queues a task",
         allInvalid &&
             missing?.success === false &&
-            missing.code === "INVALID_PATH" &&
+            missing.code === "INVALID_PATH" && missing.details?.reason === "not-found" &&
             JSON.stringify(before) === JSON.stringify(after),
         { refused, missing, before, after },
-        { refused: "INVALID_PARAMS each", missing: "INVALID_PATH", queue: "unchanged" },
+        { refused: "INVALID_PARAMS each", missing: "INVALID_PATH with not-found", queue: "unchanged" },
     );
     recorder.assertCase(
         "PC-07 (A-C4, D9) a range whose estimate exceeds the single-buffer limit (200 s stereo at 192 kHz) answers INVALID_PARAMS with the estimate and the 256 MiB limit in details",
         oversize?.success === false &&
             oversize.code === "INVALID_PARAMS" &&
             oversize.details?.limitBytes === LIMIT_BYTES &&
+            !("reason" in oversize.details) &&
             oversize.details.estimatedBytes > LIMIT_BYTES &&
             typeof oversize.details.suggestion === "string",
         oversize,
@@ -654,6 +689,7 @@ async function runCancelCases(bridge, recorder, collector, fixtures) {
             events.length === 1 &&
             events[0].name === "audio:pcmFailed" &&
             events[0].payload.code === "CANCELLED" &&
+            !("reason" in events[0].payload) &&
             views.length === 0 &&
             idle?.active === 0 &&
             idle.openBufferBytes === 0,
@@ -877,16 +913,85 @@ async function checkHttpTiming(bridge, recorder, collector, server, file) {
     );
 }
 
-async function checkHttpFailures(bridge, recorder, collector, server, file, long, stream) {
+const PROBE_RANGE = { start: 0, end: 0.05 };
+
+async function checkHttpProbes(bridge, recorder, collector, server, files) {
     const cases = [
-        ["PC-21", "404", server.track(file, "missing"), {}, "DECODER_FAILED"],
+        ["PC-32", "WAV", files.wav],
+        ["PC-33", "FLAC", files.flac],
+        ["PC-34", "MP3", files.mp3],
+        ["PC-35", "M4A", files.m4a],
+        ["PC-36", "raw AAC", files.aac],
+        ["PC-37", "chunked MP3 without Content-Length", files.stream, "chunked"],
+        ["PC-38", "continuous MP3", files.stream, "live"],
+    ];
+    for (const [id, label, file, mode] of cases) {
+        if (!file) {
+            const encoder = label === "FLAC" ? "flac.exe" : "FB2K_E2E_FFMPEG";
+            recorder.addCase(`${id} HTTP ${label}: skipped, not run`, true, { skipped: `${encoder} unavailable` }, { requires: encoder });
+            continue;
+        }
+        const route = server.track(file, mode);
+        const task = await decode(bridge, collector, { path: route.path, ...PROBE_RANGE });
+        if (task.res.taskId && !task.events.length) await bridge.invoke("audio.cancelDecodePcm", { taskId: task.res.taskId });
+        const ready = task.events[0]?.payload;
+        const idle = (await waitIdle(bridge)).decode;
+        const deadline = Date.now() + 3000;
+        while (route.liveSockets && Date.now() < deadline) await sleep(20);
+        recorder.assertCase(
+            `${id} a 50 ms HTTP ${label} probe returns 2400 frames and releases the decoder`,
+            isReady(task) && ready.sampleRate === SOURCE_RATE && ready.channels === 2 && ready.frames === 2400 &&
+                ready.start === 0 && ready.end === PROBE_RANGE.end && !ready.truncated &&
+                task.views[0].header.writeFrames === ready.frames && isIdle(idle) &&
+                (mode !== "live" || (route.gets >= 2 && route.liveSockets === 0)),
+            { events: task.events, buffers: task.views.length, idle, gets: route.gets, liveSockets: route.liveSockets },
+            { frames: 2400, sampleRate: SOURCE_RATE, channels: 2, idle: true, liveSockets: 0 },
+        );
+    }
+
+    if (!files.stream) {
+        recorder.addCase("PC-39 early EOF: skipped, not run", true, { skipped: "FB2K_E2E_FFMPEG unavailable" }, { requires: "MP3" });
+        return;
+    }
+    const early = await decode(bridge, collector, { path: server.track(files.stream, "chunked").path, start: 1, end: 30 });
+    const ready = early.events[0]?.payload;
+    recorder.assertCase(
+        "PC-39 a chunked MP3 ending before the requested end returns the frames after the start",
+        isReady(early) && ready.start === 1 && within(ready.end, 20, 0.1) && !ready.truncated &&
+            ready.frames === early.views[0].header.writeFrames && ready.duration === ready.frames / SOURCE_RATE,
+        { events: early.events, buffers: early.views.length },
+        { start: 1, end: "20 ± 0.1", truncated: false },
+    );
+}
+
+async function checkHttpFailures(bridge, recorder, collector, server, files, long) {
+    const { stream, wav, flac, unknown, html, short } = files;
+    const file = flac ?? wav;
+    // Reserve a loopback port, then release it so the connection is refused.
+    const closed = await openPcmServer();
+    const refused = closed.track(short);
+    closed.close();
+    const cases = [
+        ["PC-21", "404", server.track(file, 404), PROBE_RANGE, "DECODER_FAILED", null, "not-found"],
         ["PC-22", "unknown duration", stream && server.track(stream, "live"), {}, "DECODE_FAILED", /duration/i],
         ["PC-23", "oversize", server.track(long), { sampleRate: 192000 }, "INVALID_PARAMS", /308736064.*268435456/],
         ["PC-24", "start past EOF", server.track(file), { start: 25 }, "INVALID_PARAMS", /start/i],
+        ["PC-40", "oversize live MP3", stream && server.track(stream, "live"), { end: 10000 }, "INVALID_PARAMS", /3840384064.*268435456/],
+        ["PC-41", "empty MP3 range", stream && server.track(stream, "chunked"), { start: 21, end: 22 }, "INVALID_PARAMS", /start/i],
+        ["PC-42", "unknown format", server.track(unknown), PROBE_RANGE, "DECODER_FAILED", null, "unsupported-format"],
+        ["PC-43", "HTML", server.track(html), PROBE_RANGE, "DECODER_FAILED", null, "unsupported-format"],
+        ["PC-44", "403", server.track(file, 403), PROBE_RANGE, "DECODER_FAILED", null, "read-error"],
+        ["PC-45", "503", server.track(file, 503), PROBE_RANGE, "DECODER_FAILED", null, "read-error"],
+        ["PC-46", "connection refused", refused, PROBE_RANGE, "DECODER_FAILED", null, "read-error"],
+        ["PC-47", "no response headers", server.track(file, "no-headers"), PROBE_RANGE, "DECODER_FAILED", null, "read-error"],
+        ["PC-48", "503 on decoder open", server.track(file, "fail-open"), PROBE_RANGE, "DECODE_FAILED", null, "read-error"],
+        ["PC-49", "WAV cut in half", server.track(short, "disconnect"), PROBE_RANGE, "DECODE_FAILED", null, "read-error"],
+        ["PC-50", "disconnect during decoding", server.track(file, "disconnect"), { end: 18 }, "DECODE_FAILED", null, "read-error"],
     ];
-    for (const [id, label, route, options, code, message] of cases) {
+    const completed = [];
+    for (const [id, label, route, options, code, message, reason] of cases) {
         if (!route) {
-            recorder.addCase(`${id} live MP3: skipped, not run`, true, { skipped: "FB2K_E2E_FFMPEG is unset or missing" }, { requires: "MP3" });
+            recorder.addCase(`${id} ${label}: skipped, not run`, true, { skipped: "FB2K_E2E_FFMPEG is unset or missing" }, { requires: "MP3" });
             continue;
         }
         const res = await startDecode(bridge, { path: route.path, ...options });
@@ -894,17 +999,22 @@ async function checkHttpFailures(bridge, recorder, collector, server, file, long
             // A decoder waiting for EOF on the live stream would block every later case.
             await bridge.invoke("audio.cancelDecodePcm", { taskId: res.taskId });
         }
-        await sleep(QUIET_MS);
-        await collector.drain();
+        completed.push({ id, label, route, res, code, message, reason });
+    }
+    await sleep(QUIET_MS);
+    await collector.drain();
+    for (const { id, label, route, res, code, message, reason } of completed) {
         const events = eventsOf(collector, res.taskId);
         const views = await readAndRelease(bridge, res.taskId);
         const failure = events[0]?.payload;
         recorder.assertCase(
-            `${id} HTTP ${label} produces one ${code} event and no buffer`,
-            res.status === "pending" && route.gets > 0 && events.length === 1 && events[0].name === "audio:pcmFailed" &&
-                failure.path === route.path && failure.code === code && (!message || message.test(failure.error)) && !views.length,
-            { res, events, buffers: views.length },
-            { status: "pending", code, events: 1, buffers: 0 },
+            `${id} HTTP ${label} produces one ${code} event with ${reason ?? "no reason"} and no buffer`,
+            res.status === "pending" && (route === refused || route.gets > 0) && route.liveSockets === 0 &&
+                events.length === 1 && events[0].name === "audio:pcmFailed" &&
+                failure.path === route.path && failure.code === code && failure.reason === reason &&
+                (!message || message.test(failure.error)) && !views.length,
+            { res, events, buffers: views.length, gets: route.gets, opens: route.opens, liveSockets: route.liveSockets },
+            { status: "pending", code, reason, events: 1, buffers: 0 },
         );
     }
 }
@@ -942,7 +1052,7 @@ async function checkHttpCancellation(bridge, recorder, collector, server, file) 
             `${id} cancelling an HTTP task while ${phase} sends one CANCELLED and no buffer`,
             task.status === "pending" && reached && busy.active === 1 && cancelled.cancelled === true &&
                 events.length === 1 && events[0].name === "audio:pcmFailed" && events[0].payload.code === "CANCELLED" &&
-                views.length === 0 && isIdle(idle),
+                !("reason" in events[0].payload) && views.length === 0 && isIdle(idle),
             { task, reached, busy, cancelled, events, buffers: views.length, idle },
             { terminal: "one CANCELLED", buffers: 0, idle: true },
         );
@@ -979,11 +1089,64 @@ async function checkHttpPopupClose(bridge, recorder, collector, server, file) {
     );
 }
 
+async function checkSdkProbe(bridge, recorder, server, files) {
+    const sdk = new URL("../../sdk/dist/bridge.global.js", import.meta.url);
+    const popup = existsSync(sdk) && await openPopup(bridge);
+    if (!popup) {
+        recorder.addCase("PC-51 SDK probe: skipped, not run", true,
+            { skipped: existsSync(sdk) ? "no popup page" : "SDK bundle missing" }, { requires: "popup and sdk/dist" });
+        return;
+    }
+    const slow = server.track(files.wav, "slow");
+    const unsupported = server.track(files.unknown);
+    const playable = files.stream ? server.track(files.stream, "chunked") : server.track(files.wav);
+    let collector;
+    try {
+        collector = await createEventCollector(popup.bridge, EVENTS);
+        const result = await popup.bridge.evaluateValue(`(async () => {
+            ${readFileSync(sdk, "utf8")}
+            async function probe(path, timeoutMs) {
+                try {
+                    const pcm = await fb.audio.decodePcm(path, { start: 0, end: 0.05, timeoutMs });
+                    pcm.release();
+                    return { frames: pcm.frames };
+                } catch (error) {
+                    return { name: error.name, code: error.code, reason: error.reason, taskId: error.taskId };
+                }
+            }
+            return {
+                playable: await probe(${JSON.stringify(playable.path)}, 5000),
+                remote: await probe(${JSON.stringify(unsupported.path)}, 5000),
+                local: await probe(${JSON.stringify(files.unknown)}, 5000),
+                timeout: await probe(${JSON.stringify(slow.path)}, 500),
+            };
+        })()`, true, 15000);
+        const events = await waitTerminal(collector, result.timeout.taskId, 3000);
+        const idle = (await waitIdle(bridge)).decode;
+        recorder.assertCase(
+            "PC-51 the SDK preserves source errors and times out a stalled request by cancelling the host task",
+            result.playable.frames === 2400 && result.remote.name === "PcmDecodeError" && result.remote.code === "DECODER_FAILED" &&
+                result.remote.reason === "unsupported-format" && result.remote.taskId &&
+                result.local.code === "NO_INFO" && result.local.reason === "unsupported-format" && !result.local.taskId &&
+                slow.gets > 0 && !slow.replied && result.timeout.code === "TIMEOUT" && !("reason" in result.timeout) &&
+                events.length === 1 && events[0].name === "audio:pcmFailed" && events[0].payload.code === "CANCELLED" &&
+                !("reason" in events[0].payload) && isIdle(idle),
+            { result, events, gets: slow.gets, replied: slow.replied, idle },
+            { frames: 2400, reason: "unsupported-format", timeout: "TIMEOUT", terminal: "CANCELLED", idle: true },
+        );
+    } finally {
+        await collector?.stop();
+        await closeClient(popup.client);
+        await bridge.invoke("window.closePopup", { windowId: popup.popupId });
+    }
+}
+
 async function runHttpCases(bridge, recorder, collector, fixtures) {
     const dir = mkdtempSync(join(tmpdir(), "fb2k-pcm-http-"));
     let server;
     try {
-        const { flac, mp3, stream } = encodeHttpFixtures(dir, fixtures.left.path);
+        const files = await encodeHttpFixtures(dir, fixtures.left.path);
+        const { flac, mp3 } = files;
         const file = flac ?? fixtures.left.path;
         server = await openPcmServer();
         const snapshot = async () => ({
@@ -993,6 +1156,7 @@ async function runHttpCases(bridge, recorder, collector, fixtures) {
         const before = await snapshot();
         await compareHttpFile(bridge, recorder, collector, server, flac, "PC-16", "FLAC");
         await compareHttpFile(bridge, recorder, collector, server, mp3, "PC-17", "MP3");
+        await checkHttpProbes(bridge, recorder, collector, server, files);
         const after = await snapshot();
         recorder.assertCase(
             "PC-18 HTTP decoding preserves playback and the queue",
@@ -1012,7 +1176,7 @@ async function runHttpCases(bridge, recorder, collector, fixtures) {
             { start: 5, end: 7, sampleRate: 22050, channels: 1, frames: 44100 },
         );
         await checkHttpTiming(bridge, recorder, collector, server, file);
-        await checkHttpFailures(bridge, recorder, collector, server, file, fixtures.long.path, stream);
+        await checkHttpFailures(bridge, recorder, collector, server, files, fixtures.long.path);
         for (const [id, mode] of [["PC-25", "no-range"], ["PC-26", "disconnect"]]) {
             const route = server.track(file, mode);
             const task = await decode(bridge, collector, { path: route.path });
@@ -1026,6 +1190,7 @@ async function runHttpCases(bridge, recorder, collector, fixtures) {
         }
         await checkHttpCancellation(bridge, recorder, collector, server, file);
         await checkHttpPopupClose(bridge, recorder, collector, server, file);
+        await checkSdkProbe(bridge, recorder, server, files);
         const sub = server.track(file);
         const nonzero = await bridge.invoke("audio.decodePcm", { path: sub.path, cueIndex: 1 });
         const unknown = await bridge.invoke("audio.decodePcm", { path: `unknown-pcm://${runId}/track.flac` });

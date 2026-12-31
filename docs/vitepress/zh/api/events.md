@@ -127,6 +127,7 @@ foobar2000 的输出配置变了，比如输出设备。
 | `path` | `string` | 请求指定的曲目路径 |
 | `error` | `string` | 出错的描述。 |
 | `code` | `"CANCELLED" \| "ORIGIN_DENIED" \| "OPERATION_FAILED" \| "INVALID_PARAMS" \| "DECODER_FAILED" \| "DECODE_FAILED" \| "NOT_SUPPORTED" \| "UNKNOWN_ERROR"` | 取消任务时为 `CANCELLED`，页面来源不再可信时为 `ORIGIN_DENIED`，缓冲分配或投递失败时为 `OPERATION_FAILED`。`INVALID_PARAMS` 表示 `start` 到达或越过曲目末尾，或后台读取信息后估算的缓冲大小超限。其他错误码说明打开曲目或解码失败的原因 |
+| `reason` | `"not-found" \| "unsupported-format" \| "read-error"` | `not-found` 表示找不到音频源，`unsupported-format` 表示 foobar2000 无法识别格式，`read-error` 表示其他 I/O 错误。无法确定原因、任务取消或失败与打开、读取音频源无关时省略 |
 <!-- api-schema:end -->
 
 ### audio:pcmReady

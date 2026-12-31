@@ -523,14 +523,14 @@ if (pending.status === 'pending') {
 <!-- api-schema:begin audio.decodePcm -->
 实验性 API，后续版本可能发生变化。
 
-将整首曲目或指定区间解码为 float32 平面 PCM，经共享缓冲交给页面。受理后立即返回任务 ID。对于可识别的远程地址，子曲目序号为 0 且缓存的技术信息不全时，宿主在后台读取信息。样本随 `chrome.webview` 的 `sharedbufferreceived` 事件与 `audio:pcmReady` 一起到达。读取信息或解码失败时，页面收到 `audio:pcmFailed`
+将整首曲目或指定区间解码为 float32 平面 PCM，经共享缓冲交给页面。受理后立即返回任务 ID。远程地址可识别、子曲目序号为 0 且缓存的技术信息不全时，宿主在后台读取信息。网络流时长未知时须指定有限的 `end`。若流提前结束，宿主返回已解出的帧。区间内没有解出任何帧时，任务失败。样本随 `chrome.webview` 的 `sharedbufferreceived` 事件与 `audio:pcmReady` 一起到达。任务失败时，页面收到 `audio:pcmFailed`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `path` | `string` | 是 | 要解码的曲目路径；带 `\|subsong:N` 后缀时选子曲目。不能为空。 |
 | `cueIndex` | `integer` | 否 | cue 子曲目序号，从 0 起；优先于路径里的子曲目。不小于 `0`。 |
 | `start` | `number` | 否 | 起点，秒。不小于 `0`。 |
-| `end` | `number` | 否 | 终点，秒；缺省到曲目末尾，超过曲目长度时按末尾截。必须大于 start。不小于 `0`。 |
+| `end` | `number` | 否 | 区间终点，单位为秒，须为大于 `start` 的有限数值。网络流时长未知时必填。时长已知时缺省到曲目末尾，超过曲目长度时按末尾截取。不小于 `0`。 |
 | `sampleRate` | `integer` | 否 | 用 foobar2000 的重采样器转换到的采样率；缺省用源采样率。取值 `8000` 到 `192000`（含端点）。 |
 | `mono` | `boolean` | 否 | 各声道等权平均成单声道。 |
 
@@ -549,11 +549,11 @@ if (pending.status === 'pending') {
 - `window.chrome.webview` 上的 `sharedbufferreceived` 事件：`e.getBuffer()` 是样本，`e.additionalData` 为 `{ purpose: 'audio.decodePcm', taskId, sampleRate, channels, frames, headerBytes: 64 }`；
 - `audio:pcmReady` 事件：`{ taskId, path, sampleRate, channels, frames, start, end, duration, truncated, resampled }`，其中 `start`、`end` 是实际解出的区间，单位秒。
 
-任务失败时改为收到一次 `audio:pcmFailed`（`{ taskId, path, code, error }`）。SDK 的 `fb.audio.decodePcm` 会替你配对两条消息并返回 `PcmBuffer`；用了它的页面不要再自己处理这些缓冲。
+任务失败时，页面收到一次 [`audio:pcmFailed`](./events.md#audio-pcmfailed)，载荷包括 `taskId`、`path`、`code`、`error` 和可选的 `reason`。直接调用桥接接口时，请在调用前订阅该事件。使用 SDK 的 [`fb.audio.decodePcm`](../sdk/audio.md#decodepcm-path-options) 时，事件与共享缓冲由 SDK 处理，页面无需另行接收缓冲。
 
-在线点播曲目无需先入队或播放即可解码。若 foobar2000 能识别远程地址，且子曲目序号为 0，缓存的技术信息不全时，请求先返回 `pending`，宿主在后台读取信息。直接调用桥接接口的页面应在调用前监听 `audio:pcmFailed`。地址打不开时，事件报告 `DECODER_FAILED`。时长、采样率或声道数缺失或无效时，事件报告 `DECODE_FAILED`。即使指定了 `end`，曲目时长也必须是有限正数。
+可直接解码网络地址，无需先将曲目入队或播放。读取曲目信息时若无法打开地址，事件报告 `DECODER_FAILED`。采样率或声道数无效时，事件报告 `DECODE_FAILED`。网络流时长为零、负数或非有限值时，省略 `end` 也会得到 `DECODE_FAILED`。指定 `end` 后，宿主按 `end - start` 估算缓冲大小，仍受单块缓冲上限约束。
 
-本地曲目、未识别的协议与非零子曲目缺少技术信息时，仍同步返回 `NO_INFO`。
+本地曲目、未识别的协议与非零子曲目缺少技术信息时，同步返回 `NO_INFO`。若宿主能确定打开或读取音频源失败的原因，同步应答会提供 `details.reason`，异步事件会提供 `reason`。可据此区分格式不受支持、找不到音频源和读取失败。`error` 的文字随语言和输入组件而异。
 
 缓冲开头是 64 字节的小端头部，其后是 float32 样本，每个声道占连续的 `capacityFrames` 个：声道 `c` 的第 `i` 个样本在字节 `64 + (c × capacityFrames + i) × 4`。`capacityFrames` 是头部字节 24 处的 u32；每段只有前 `frames` 个样本是音频（`frames` 也是头部字节 32 处的 u32）。
 

@@ -113,7 +113,7 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 | audio:fullWaveformReady | 完整波形生成完成 | {taskId, path, waveform, duration, ...} |
 | audio:fullWaveformFailed | 完整波形生成失败或被取消（`code` 为 `"CANCELLED"`） | {taskId, path, error, code} |
 | audio:pcmReady | `audio.decodePcm` 任务完成，样本随同一 `taskId` 的共享缓冲到达 | {taskId, path, sampleRate, channels, frames, ...} |
-| audio:pcmFailed | `audio.decodePcm` 任务失败或被取消（`code` 为 `"CANCELLED"`） | {taskId, path, error, code} |
+| audio:pcmFailed | `audio.decodePcm` 任务失败或被取消（`code` 为 `"CANCELLED"`）。若能确定打开或读取音频源失败的原因，事件会提供 [`reason`](../api/events.md#audio-pcmfailed) | `{ taskId, path, error, code, reason? }` |
 
 ## 窗口 / 面板 / UI 事件
 

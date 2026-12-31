@@ -844,7 +844,7 @@ TEST(ApiSchemaEvents, AudioEventsKeepTheirKeys) {
                                    {"signed", false},
                                    {"cached", false}}));
 
-    // 两个失败事件与原先 MakeFailureEvent 的四个键相同。
+    // 取消任务时两个事件都只含这四个键
     au::FullWaveformFailedPayload waveFailed;
     waveFailed.taskId = "wf_2";
     waveFailed.path = "D:/music/b.flac";
@@ -858,6 +858,18 @@ TEST(ApiSchemaEvents, AudioEventsKeepTheirKeys) {
     pcmFailed.error = "Cancelled";
     pcmFailed.code = "CANCELLED";
     EXPECT_EQ(ToJson(pcmFailed), failedShape);
+
+    pcmFailed.taskId = "pcm_2";
+    pcmFailed.code = "DECODE_FAILED";
+    pcmFailed.error = "No samples";
+    EXPECT_FALSE(ToJson(pcmFailed).contains("reason"));
+    pcmFailed.error = "Connection interrupted";
+    pcmFailed.reason = "read-error";
+    EXPECT_EQ(ToJson(pcmFailed), (json{{"taskId", "pcm_2"},
+                                       {"path", "D:/music/b.flac"},
+                                       {"error", "Connection interrupted"},
+                                       {"code", "DECODE_FAILED"},
+                                       {"reason", "read-error"}}));
 
     au::PcmReadyPayload pcm;
     pcm.taskId = "pcm_1";

@@ -115,7 +115,7 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 | `audio:fullWaveformReady` | Full-waveform generation completes | `AudioFullWaveformReadyPayload` |
 | `audio:fullWaveformFailed` | Full-waveform generation fails or is cancelled (`code: "CANCELLED"`) | `{ taskId, path, error, code }` |
 | `audio:pcmReady` | An `audio.decodePcm` task finishes; its samples arrive as a shared buffer with the same `taskId` | `AudioPcmReadyPayload` |
-| `audio:pcmFailed` | An `audio.decodePcm` task fails or is cancelled (`code: "CANCELLED"`) | `{ taskId, path, error, code }` |
+| `audio:pcmFailed` | An `audio.decodePcm` task fails or is cancelled (`code: "CANCELLED"`). [`reason`](../api/events.md#audio-pcmfailed) identifies source errors when known. | `{ taskId, path, error, code, reason? }` |
 
 ## Window, panel, UI, and desktop events
 

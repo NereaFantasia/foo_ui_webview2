@@ -213,7 +213,7 @@ export interface AudioCancelFullWaveformParams {
 
 /**
  * Parameters for `audio.decodePcm`.
- * Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer. Returns a task id immediately. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. Samples arrive in a `sharedbufferreceived` event on `chrome.webview` along with `audio:pcmReady`. Task failures, including errors reading the track information, arrive as `audio:pcmFailed`.
+ * Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer. Returns a task id immediately. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. For streams of unknown duration, specify a finite `end`. If the stream ends early, the host returns the frames decoded so far. The task fails if the range contains no frames. Samples arrive in a `sharedbufferreceived` event on `chrome.webview` along with `audio:pcmReady`. Task failures arrive as `audio:pcmFailed`.
  * @experimental
  */
 export interface AudioDecodePcmParams {
@@ -223,7 +223,7 @@ export interface AudioDecodePcmParams {
     cueIndex?: number;
     /** Start of the range, in seconds. */
     start?: number;
-    /** End of the range, in seconds; defaults to the end of the track and is cut to the track length. Must be greater than `start`. */
+    /** End of the range in seconds. Must be finite and greater than `start`. Required for streams of unknown duration. Otherwise defaults to the end of the track and is capped at its length. */
     end?: number;
     /** Sample rate to convert to with foobar2000's resampler; defaults to the source rate. */
     sampleRate?: number;

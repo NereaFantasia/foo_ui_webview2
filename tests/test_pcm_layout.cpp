@@ -192,6 +192,29 @@ TEST(PcmLayout, OneShotEstimateClampsTheEndAndUsesTheRequestedFormat) {
     EXPECT_EQ(pastEnd.bufferBytes, BufferBytes(48000, 2));
 }
 
+TEST(PcmLayout, UnknownDurationUsesTheRequestedRangeAndRequiresAnEnd) {
+    const double infinity = std::numeric_limits<double>::infinity();
+    const double notANumber = std::numeric_limits<double>::quiet_NaN();
+    for (double duration : {0.0, -1.0, infinity, -infinity, notANumber}) {
+        SCOPED_TRACE(duration);
+        const auto probe = EstimateOneShotBuffer(duration, 48000, 2, 0.0, 0.05, 0, false);
+        EXPECT_EQ(probe.bufferBytes, BufferBytes(48000 + 2400, 2));
+        const auto converted = EstimateOneShotBuffer(duration, 48000, 2, 5.0, 7.0, 22050, true);
+        EXPECT_EQ(converted.bufferBytes, BufferBytes(3 * 22050, 1));
+        EXPECT_FALSE(EstimateOneShotBuffer(duration, 48000, 2, 0.0, std::nullopt, 0, false).bufferBytes);
+        EXPECT_FALSE(EstimateOneShotBuffer(duration, 48000, 2, 0.0, infinity, 0, false).bufferBytes);
+        EXPECT_FALSE(EstimateOneShotBuffer(duration, 48000, 2, 0.0, notANumber, 0, false).bufferBytes);
+        const auto over = EstimateOneShotBuffer(duration, 48000, 2, 0.0, 10000.0, 0, false);
+        EXPECT_FALSE(over.bufferBytes);
+        EXPECT_EQ(over.estimatedBytes, OneShotBufferBytes(0.0, 10000.0, 48000, 2));
+    }
+}
+
+TEST(PcmLayout, UnknownDurationStillRequiresTheSourceFormat) {
+    EXPECT_FALSE(EstimateOneShotBuffer(0.0, 0, 2, 0.0, 0.05, 22050, true).bufferBytes);
+    EXPECT_FALSE(EstimateOneShotBuffer(0.0, 48000, 0, 0.0, 0.05, 22050, true).bufferBytes);
+}
+
 TEST(PcmLayout, OneShotEstimateChecksTheLimitBeforeConvertingToBytes) {
     const double maxDuration = static_cast<double>(CapacityFramesFor(kOneShotLimitBytes, 2)) / 8192 - 1;
     const auto exact = EstimateOneShotBuffer(maxDuration, 8192, 2, 0.0, std::nullopt, 0, false);

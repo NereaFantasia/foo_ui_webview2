@@ -12,6 +12,7 @@
 #include "api/PcmLayout.h"
 #include "api/PcmPack.h"
 #include "api/PcmRing.h"
+#include "api/ProbeFailureClassifier.h"
 #include "api/SpectrumBands.h"
 #include "api/SpectrumSchedule.h"
 #include "api/TypedApi.h"
@@ -1687,14 +1688,18 @@ namespace {
         double duration{0};
         int sampleRate{0};
         int channels{0};
+
+        bool HasFormat() const { return sampleRate > 0 && channels > 0; }
     };
 
-    static bool TryExtractAudioTechnicalInfo(const file_info& info, AudioTechnicalInfo& audioInfo) {
-        audioInfo.duration = info.get_length();
-        audioInfo.sampleRate = static_cast<int>(info.info_get_int("samplerate"));
-        audioInfo.channels = static_cast<int>(info.info_get_int("channels"));
+    static AudioTechnicalInfo ExtractAudioTechnicalInfo(const file_info& info) {
+        return {info.get_length(), static_cast<int>(info.info_get_int("samplerate")),
+                static_cast<int>(info.info_get_int("channels"))};
+    }
 
-        return audioInfo.duration > 0 && audioInfo.sampleRate > 0 && audioInfo.channels > 0;
+    static bool TryExtractAudioTechnicalInfo(const file_info& info, AudioTechnicalInfo& audioInfo) {
+        audioInfo = ExtractAudioTechnicalInfo(info);
+        return audioInfo.duration > 0 && audioInfo.HasFormat();
     }
 
     static bool TryReadDirectAudioInfo(const std::string& canonicalPath, t_uint32 subsong,
@@ -2292,6 +2297,7 @@ namespace {
         fb2k_waveform::JobOutcome outcome = fb2k_waveform::JobOutcome::Failed;
         const char* code = ApiErrorCode::UNKNOWN_ERROR;
         std::string error;
+        const char* reason = nullptr;
         std::uint32_t sampleRate = 0;
         std::uint32_t channels = 0;
         std::uint32_t frames = 0;
@@ -2301,29 +2307,46 @@ namespace {
 
     using PcmInfoResult = std::variant<AudioTechnicalInfo, PcmDecodeResult>;
 
+    using PcmSourceClassifier = probe_failure::Classifier<exception_aborted, exception_io_not_found,
+                                                          exception_io_unsupported_format, exception_io_data, exception_io>;
+
+    // 分类器会把普通 std::exception 也归为 read-error。只传入读取音频源时的 I/O 异常，
+    // 再抛出原异常，让各阶段保留各自的错误码与错误描述
+    template <class Fn>
+    decltype(auto) ReadPcmSource(const char*& reason, Fn&& read) {
+        try {
+            return read();
+        } catch (const exception_io&) {
+            reason = PcmSourceClassifier::Classify([] { throw; }).failure;
+            throw;
+        }
+    }
+
     // 只把估算容量所需的值带回主线程，读取器与文件信息都留在后台线程
-    PcmInfoResult ReadRemotePcmInfo(const std::string& path, abort_callback& abort) {
+    PcmInfoResult ReadRemotePcmInfo(const std::string& path, std::optional<double> end, abort_callback& abort) {
         PcmDecodeResult failure;
         failure.code = ApiErrorCode::DECODER_FAILED;
         try {
             input_info_reader::ptr reader;
-            input_entry::g_open_for_info_read(reader, nullptr, path.c_str(), abort);
+            ReadPcmSource(failure.reason, [&] {
+                input_entry::g_open_for_info_read(reader, nullptr, path.c_str(), abort);
+            });
             if (!reader.is_valid()) {
                 failure.error = "Failed to open the remote track";
                 return failure;
             }
             failure.code = ApiErrorCode::DECODE_FAILED;
             file_info_impl info;
-            reader->get_info(0, info, abort);
-            AudioTechnicalInfo audioInfo;
-            if (TryExtractAudioTechnicalInfo(info, audioInfo) && std::isfinite(audioInfo.duration)) return audioInfo;
-
-            if (!std::isfinite(audioInfo.duration) || audioInfo.duration <= 0) {
+            ReadPcmSource(failure.reason, [&] { reader->get_info(0, info, abort); });
+            const auto audioInfo = ExtractAudioTechnicalInfo(info);
+            if (!fb2k_pcm::OneShotRangeEnd(audioInfo.duration, end)) {
                 failure.error = "The remote track has no finite positive duration";
             } else if (audioInfo.sampleRate <= 0) {
                 failure.error = "The remote track has no valid sample rate";
-            } else {
+            } else if (audioInfo.channels <= 0) {
                 failure.error = "The remote track has no valid channel count";
+            } else {
+                return audioInfo;
             }
         } catch (const exception_aborted&) {
             failure.outcome = fb2k_waveform::JobOutcome::Aborted;
@@ -2352,18 +2375,25 @@ namespace {
         };
         try {
             service_ptr_t<input_decoder> decoder;
-            input_entry::g_open_for_decoding(decoder, nullptr, spec.canonicalPath.c_str(), abort);
+            ReadPcmSource(result.reason, [&] {
+                input_entry::g_open_for_decoding(decoder, nullptr, spec.canonicalPath.c_str(), abort);
+            });
             if (!decoder.is_valid()) {
                 return fail(ApiErrorCode::DECODER_FAILED, "Failed to open decoder");
             }
-            decoder->initialize(spec.subsong, input_flag_no_looping, abort);
-
             // 能 seek 就直接跳到起点，不能就从头解、丢掉起点之前的帧
-            const bool seeked = spec.start > 0 && decoder->can_seek();
-            if (seeked) decoder->seek(spec.start, abort);
+            const bool seeked = ReadPcmSource(result.reason, [&] {
+                decoder->initialize(spec.subsong, input_flag_no_looping, abort);
+                if (spec.start <= 0 || !decoder->can_seek()) return false;
+                decoder->seek(spec.start, abort);
+                return true;
+            });
 
             audio_chunk_impl_temporary chunk;
-            if (!decoder->run(chunk, abort)) return failWithoutFrames();
+            auto readChunk = [&] {
+                return ReadPcmSource(result.reason, [&] { return decoder->run(chunk, abort); });
+            };
+            if (!readChunk()) return failWithoutFrames();
 
             // 格式以解码器实际输出的为准，可能与请求时读到的技术信息不同
             const unsigned sourceRate = chunk.get_srate();
@@ -2434,7 +2464,7 @@ namespace {
                                           : packer.Append(frames, span.take);
                 }
                 if (span.done) break;
-            } while (more && decoder->run(chunk, abort));
+            } while (more && readChunk());
             if (more && resamplerInput && resamplerInput->Finish()) runResampler(dsp::END_OF_TRACK | dsp::FLUSH);
 
             if (!resamplerError.empty()) return fail(ApiErrorCode::NOT_SUPPORTED, resamplerError);
@@ -2549,12 +2579,13 @@ namespace {
     // audio:pcmFailed 的唯一发射点，取消、解码失败、来源不再可信与投递失败共用；放在 handler
     // 之外，生成层才不会把事件字段当成取消端点的应答字段
     void EmitPcmFailed(BridgeCore& bridge, const fb2k_waveform::Waiter& waiter, const char* code,
-                       const std::string& error) {
+                       const std::string& error, const char* reason = nullptr) {
         audio::PcmFailedPayload payload;
         payload.taskId = waiter.taskId;
         payload.path = waiter.path;
         payload.error = error;
         payload.code = code;
+        if (reason) payload.reason = reason;
         api::emit::Emit<audio::events::PcmFailed>(bridge, payload);
     }
 
@@ -2566,12 +2597,12 @@ namespace {
             EmitPcmFailed(*page->bridge, waiter, ApiErrorCode::CANCELLED, "Cancelled");
             return;
         }
-        auto failWith = [&page, &waiter](const char* code, const std::string& error) {
+        auto failWith = [&page, &waiter](const char* code, const std::string& error, const char* reason = nullptr) {
             FailureHook::LogAsync(audio::events::PcmFailed::kName, code, error.c_str(), waiter.taskId.c_str());
-            EmitPcmFailed(*page->bridge, waiter, code, error);
+            EmitPcmFailed(*page->bridge, waiter, code, error, reason);
         };
         if (result.outcome == fb2k_waveform::JobOutcome::Failed) {
-            failWith(result.code, result.error);
+            failWith(result.code, result.error, result.reason);
             return;
         }
         if (!page->host->IsCurrentDocumentTrusted()) {
@@ -2695,8 +2726,8 @@ namespace {
                 StartPcmDecode(jobId, job);
                 continue;
             }
-            fb2k::splitTask([jobId, path = job.spec.canonicalPath, token = job.token]() {
-                auto result = ReadRemotePcmInfo(path, *token);
+            fb2k::splitTask([jobId, path = job.spec.canonicalPath, end = job.spec.end, token = job.token]() {
+                auto result = ReadRemotePcmInfo(path, end, *token);
                 fb2k::inMainThread([jobId, result = std::move(result)]() { OnPcmInfoRead(jobId, result); });
             });
         }
@@ -2786,33 +2817,48 @@ namespace {
             }
             const std::string canonicalPath = handle->get_path();
 
+            const char* reason = nullptr;
+            auto rejectSource = [&](const char* code, const char* message) {
+                return reject(code, message, reason ? json{{"reason", reason}} : json(nullptr));
+            };
+
             // 文件大小与修改时间进解码键，文件改过就不会并入旧任务。远程路径不查，免得在主线程上等网络
             uint64_t fileSize = 0;
             uint64_t modifiedTime = 0;
-            if (!filesystem::g_is_remote_or_unrecognized(canonicalPath.c_str())) {
+            const bool local = !filesystem::g_is_remote_or_unrecognized(canonicalPath.c_str());
+            if (local) {
                 try {
                     abort_callback_impl abort;
                     t_filestats stats;
                     bool isWriteable = false;
-                    filesystem::g_get_stats(canonicalPath.c_str(), stats, isWriteable, abort);
+                    ReadPcmSource(reason, [&] {
+                        filesystem::g_get_stats(canonicalPath.c_str(), stats, isWriteable, abort);
+                    });
                     fileSize = stats.m_size;
                     modifiedTime = stats.m_timestamp;
                 } catch (const std::exception&) {
-                    return reject(ApiErrorCode::INVALID_PATH, "Invalid path or file not found");
+                    return rejectSource(ApiErrorCode::INVALID_PATH, "Invalid path or file not found");
                 }
             }
 
             // 主线程只读本地文件或缓存，避免等待网络（D8）
+            const bool remoteStream =
+                !local && subsong == 0 && filesystem::g_is_recognized_and_remote(canonicalPath.c_str());
             AudioTechnicalInfo info;
             bool hasInfo = false;
             try {
-                const metadb_info_container::ptr infoRef = SubsongUtils::GetInfoOrReadFile(handle);
-                hasInfo = infoRef.is_valid() && TryExtractAudioTechnicalInfo(infoRef->info(), info);
+                const auto infoRef = ReadPcmSource(reason, [&] { return SubsongUtils::GetInfoOrReadFile(handle); });
+                if (infoRef.is_valid()) {
+                    info = ExtractAudioTechnicalInfo(infoRef->info());
+                    const bool bounded = remoteStream ? fb2k_pcm::OneShotRangeEnd(info.duration, p.end).has_value()
+                                                      : info.duration > 0;
+                    hasInfo = info.HasFormat() && bounded;
+                }
             } catch (const std::exception&) {
                 hasInfo = false;
             }
-            if (!hasInfo && (subsong != 0 || !filesystem::g_is_recognized_and_remote(canonicalPath.c_str()))) {
-                return reject(ApiErrorCode::NO_INFO, "Failed to get audio info");
+            if (!hasInfo && !remoteStream) {
+                return rejectSource(ApiErrorCode::NO_INFO, "Failed to get audio info");
             }
 
             const bool mono = p.mono.value_or(false);

@@ -98,14 +98,14 @@ if (pending.status === 'pending') {
 <!-- api-schema:begin audio.decodePcm -->
 Experimental API; it may change in future releases.
 
-Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer. Returns a task id immediately. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. Samples arrive in a `sharedbufferreceived` event on `chrome.webview` along with `audio:pcmReady`. Task failures, including errors reading the track information, arrive as `audio:pcmFailed`.
+Decode a track, or a range of it, into float32 planar PCM delivered through a shared buffer. Returns a task id immediately. For a recognized remote URL with subsong 0, the host reads missing technical information in the background. For streams of unknown duration, specify a finite `end`. If the stream ends early, the host returns the frames decoded so far. The task fails if the range contains no frames. Samples arrive in a `sharedbufferreceived` event on `chrome.webview` along with `audio:pcmReady`. Task failures arrive as `audio:pcmFailed`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | Path of the track to decode; a `\|subsong:N` suffix selects a subsong. Must not be empty. |
 | `cueIndex` | `integer` | No | Cue subsong index, 0-based; takes precedence over a subsong in `path`. At least `0`. |
 | `start` | `number` | No | Start of the range, in seconds. At least `0`. |
-| `end` | `number` | No | End of the range, in seconds; defaults to the end of the track and is cut to the track length. Must be greater than `start`. At least `0`. |
+| `end` | `number` | No | End of the range in seconds. Must be finite and greater than `start`. Required for streams of unknown duration. Otherwise defaults to the end of the track and is capped at its length. At least `0`. |
 | `sampleRate` | `integer` | No | Sample rate to convert to with foobar2000's resampler; defaults to the source rate. Between `8000` and `192000` inclusive. |
 | `mono` | `boolean` | No | Average all channels into one. |
 
@@ -124,11 +124,11 @@ The samples do not travel through the JSON channel. When decoding finishes, the 
 - a `sharedbufferreceived` event on `window.chrome.webview`: `e.getBuffer()` returns the samples and `e.additionalData` is `{ purpose: 'audio.decodePcm', taskId, sampleRate, channels, frames, headerBytes: 64 }`;
 - an `audio:pcmReady` event: `{ taskId, path, sampleRate, channels, frames, start, end, duration, truncated, resampled }`, where `start` and `end` are the range actually decoded, in seconds.
 
-A task that fails sends one `audio:pcmFailed` (`{ taskId, path, code, error }`) instead. The SDK method `fb.audio.decodePcm` pairs the two messages and returns a `PcmBuffer`; a page that uses it should not also handle these buffers itself.
+A failed task sends one [`audio:pcmFailed`](./events.md#audio-pcmfailed) event with `taskId`, `path`, `code`, `error` and an optional `reason`. Subscribe before calling the bridge. The SDK method [`fb.audio.decodePcm`](../sdk/audio.md#decodepcm-path-options) handles the events and shared buffer for you. If you use it, leave buffer handling to the SDK.
 
-You can decode an on-demand URL without queueing or playing it first. If foobar2000 recognizes the remote URL and the subsong is 0, missing technical information is read in the background after the request returns `pending`. Subscribe to `audio:pcmFailed` before calling the bridge. An address that cannot be opened produces `DECODER_FAILED`. A missing or invalid duration, sample rate or channel count produces `DECODE_FAILED`. Even with an explicit `end`, the track must have a finite, positive duration.
+You can decode a URL without queueing or playing it first. If foobar2000 cannot open the URL to read track information, the event reports `DECODER_FAILED`. An invalid sample rate or channel count produces `DECODE_FAILED`. A stream whose duration is zero, negative or non-finite also produces `DECODE_FAILED` if you omit `end`. With `end` set, the host sizes the buffer from `end - start` and applies the usual size limit.
 
-For local tracks, unrecognized protocols and nonzero subsongs, missing technical information still produces an immediate `NO_INFO` response.
+For local tracks, unrecognized protocols and nonzero subsongs, missing technical information produces an immediate `NO_INFO` response. If the host can identify why opening or reading the source failed, it reports the cause in `details.reason` for an immediate failure or `reason` on the event. Use this field to distinguish an unsupported format from a missing or unreadable source. The text in `error` varies by language and input component.
 
 The buffer starts with a 64-byte little-endian header followed by float32 samples, one run of `capacityFrames` samples per channel: sample `i` of channel `c` is at byte `64 + (c × capacityFrames + i) × 4`. `capacityFrames` is the u32 at byte 24 of the header; only the first `frames` samples of each run are audio (`frames` is also the u32 at byte 32).
 

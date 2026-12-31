@@ -35,6 +35,7 @@
 
 #### 音频
 - **在线点播曲目无需先入队或播放即可分析。** [`audio.decodePcm`](./api/audio.md#audio-decodepcm) 会在后台读取尚未缓存的曲目技术信息。直接调用桥接接口的页面应监听 [`audio:pcmFailed`](./api/events.md#audio-pcmfailed)，以便处理返回 `pending` 后发生的错误。
+- **[播放前可判断地址能否打开](./sdk/audio.md#check-url-before-playback)。** 指定有限的 `end` 即可解码时长未知的网络流片段。若能确定失败原因，`audio:pcmFailed` 事件和 `PcmDecodeError` 的 `reason` 字段可区分格式不受支持、找不到音频源和读取失败。
 
 #### 元数据
 - **曲目行包含 `metadata.setBrowseInfo` 设置的字段**：播放、播放列表、队列与选择的方法和事件返回的曲目行，以及 `metadb:changed` 里的标题，在文件标签缺少某个字段时使用它们，与 foobar2000 自己的视图一致。此前没有标签的流在这些行里标题为空。foobar2000 从网络播放列表文件读到的标题同样包含在内。`library.*` 方法与 `metadata.read` 仍然只返回文件自身的标签。

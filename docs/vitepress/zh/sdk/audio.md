@@ -255,14 +255,14 @@ if (pending.status === 'pending') {
 
 把曲目或其中一段解成 float32 PCM，返回一个原地读取样本的 `PcmBuffer`，用法类似 Web Audio 的 `decodeAudioData` 交回 `AudioBuffer`。宿主经共享缓冲投递样本，SDK 负责把它与 `audio:pcmReady` 事件配对；用了这个方法的页面不要再自己处理 `audio.decodePcm` 的 `sharedbufferreceived`。
 
-可直接传入在线点播地址，无需先将曲目入队或播放。对于 foobar2000 能识别的远程地址，子曲目序号为 0 且缓存的技术信息不全时，宿主会在后台读取信息。SDK 会处理 `audio:pcmFailed`，以 `PcmDecodeError` 拒绝 Promise。地址打不开时，`code` 为 `DECODER_FAILED`。时长不是有限正数，或缺少有效采样率、声道数时，`code` 为 `DECODE_FAILED`。估算的缓冲大小超限时，`code` 为 `INVALID_PARAMS`。
+可直接传入网络地址，无需先将曲目入队或播放。若 foobar2000 能识别该地址，且子曲目序号为 0，宿主会在后台读取尚未缓存的技术信息。网络流时长未知时，宿主需要有效的采样率、声道数和有限的 `end` 来估算缓冲大小。若流提前结束，方法返回已解出的帧。区间内没有解出任何帧时，解码失败。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
 | path | string | 曲目路径；带 `\|subsong:N` 后缀时选子曲目 |
 | options.cueIndex | number | cue 子曲目序号，从 0 起；优先于路径里的子曲目 |
 | options.start | number | 起点，秒；缺省为 `0` |
-| options.end | number | 终点，秒；缺省到曲目末尾，超过曲目长度时按末尾截 |
+| options.end | number | 终点，单位为秒，须为大于 `start` 的有限数值。网络流时长未知时必填。时长已知时缺省到曲目末尾，超过曲目长度时按末尾截取 |
 | options.sampleRate | number | 要转换到的采样率，8000 至 192000；缺省用源采样率 |
 | options.mono | boolean | 各声道等权平均成单声道 |
 | options.signal | AbortSignal | 中止时取消宿主任务，并以名为 `AbortError` 的 `DOMException` reject |
@@ -289,9 +289,9 @@ if (pending.status === 'pending') {
 
 处理完成后应调用 `release()` 释放共享内存。执行 `transfer()` 后，该 `PcmBuffer` 将无法再创建新视图且 `release()` 不再有效；此前获取的视图在底层缓冲被 `postMessage` 所有权转移前仍保持可读，转移后原有视图将发生分离（`byteLength` 变为 0）。Web Worker 无法释放缓冲；如需提前释放内存，可将缓冲转移回页面，再传给 `chrome.webview.releaseBuffer`。缓冲区起始处包含音频格式元数据，可通过 SDK 的 `readPcmHeader()` 解析。
 
-**失败**时以 `PcmDecodeError` reject，其 `code` 取宿主的错误码：`INVALID_PARAMS`（区间超出单块缓冲上限时也是它：64 位 foobar2000 为 256 MiB，32 位为 64 MiB）、`INVALID_PATH`、`NO_INFO`、`NOT_SUPPORTED`（不在 WebView2 宿主里、运行时不支持共享缓冲，或没有重采样器支持这次转换）、`CANCELLED`、`DECODE_FAILED`，以及 [`audio.decodePcm`](../api/audio.md#audio-decodepcm) 列出的其他错误码。超时以 `code: 'TIMEOUT'` reject。中止与超时都会取消宿主任务。
+**缓冲上限**为单块 256 MiB（64 位 foobar2000）或 64 MiB（32 位）。网络流时长未知时，宿主按 `end - start` 加一秒余量估算缓冲大小。超限时返回 `INVALID_PARAMS`。
 
-同一时间只运行一个任务，排队与后台读取信息的时间都计入 `timeoutMs`。相同的请求在途时共用一次解码。
+同一时间只运行一个任务，排队与后台读取信息的时间都计入 `timeoutMs`。同时等待的相同请求共用一次解码。
 
 ```javascript
 const pcm = await fb.audio.decodePcm('E:\\Music\\song.flac', {
@@ -307,6 +307,43 @@ try {
     console.log('RMS', Math.sqrt(sum / pcm.frames));
 } finally {
     pcm.release();
+}
+```
+
+### PcmDecodeError
+
+宿主拒绝请求或发出 [`audio:pcmFailed`](../api/events.md#audio-pcmfailed) 时，SDK 以 `PcmDecodeError` 拒绝 Promise。该错误有以下只读字段。
+
+| 字段 | 含义 |
+| --- | --- |
+| `code` | [宿主错误码](../api/audio.md#audio-decodepcm)。在 WebView2 外调用时为 `NOT_SUPPORTED`，SDK 等待超时时为 `TIMEOUT` |
+| `taskId` | 宿主受理请求后才有值 |
+| `reason` | 若宿主能确定打开或读取音频源失败的原因，取值为 `'not-found'`、`'unsupported-format'` 或 `'read-error'`。其他情况及旧版宿主上为 `undefined` |
+
+通过 `signal` 中止时，SDK 取消宿主任务，并以名为 `AbortError` 的 `DOMException` 拒绝 Promise。
+
+### 播放前判断地址能否打开 {#check-url-before-playback}
+
+尝试解码前 50 毫秒。成功说明 foobar2000 能打开该地址并解出音频。探测会发起真实的网络请求，读取量可能超过这 50 毫秒所需的数据。服务器可能在接受连接后长时间不发送数据，因此应设置 `timeoutMs`。超时后，SDK 会取消宿主任务。
+
+若 `reason` 为 `unsupported-format`，可改由页面尝试播放。`read-error`、`not-found` 或 `TIMEOUT` 只说明本次未能读取音频源，可稍后重试，不宜据此将格式永久标为不受支持。
+
+```ts
+import fb, { PcmDecodeError } from 'foo-webview-sdk';
+
+async function choosePlayer(url: string) {
+    try {
+        const pcm = await fb.audio.decodePcm(url, { start: 0, end: 0.05, timeoutMs: 5000 });
+        pcm.release();
+        return 'foobar2000';
+    } catch (error) {
+        if (!(error instanceof PcmDecodeError)) throw error;
+        if (error.reason === 'unsupported-format') return 'page';
+        if (error.reason === 'read-error' || error.reason === 'not-found' || error.code === 'TIMEOUT') {
+            return 'retry';
+        }
+        throw error;
+    }
 }
 ```
 

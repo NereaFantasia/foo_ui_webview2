@@ -127,6 +127,7 @@ Sent to the page that owns the subscription or task.
 | `path` | `string` | Source track path specified in the request. |
 | `error` | `string` | What went wrong. |
 | `code` | `"CANCELLED" \| "ORIGIN_DENIED" \| "OPERATION_FAILED" \| "INVALID_PARAMS" \| "DECODER_FAILED" \| "DECODE_FAILED" \| "NOT_SUPPORTED" \| "UNKNOWN_ERROR"` | `CANCELLED` after `audio.cancelDecodePcm`, `ORIGIN_DENIED` if the page origin lost trust, or `OPERATION_FAILED` if buffer allocation or delivery failed. `INVALID_PARAMS` means `start` is at or beyond the end of the track or the buffer estimate exceeded the limit after the background read. Other codes describe why opening or decoding the track failed. |
+| `reason` | `"not-found" \| "unsupported-format" \| "read-error"` | `not-found` means the source was not found, `unsupported-format` means foobar2000 could not recognize the format, and `read-error` covers other I/O errors. Omitted for unknown causes, cancellation and failures unrelated to opening or reading the source. |
 <!-- api-schema:end -->
 
 ### audio:pcmReady

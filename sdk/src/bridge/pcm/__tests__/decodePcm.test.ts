@@ -176,7 +176,56 @@ describe('decodePcm', () => {
         host.emit('audio:pcmFailed', { taskId: 'pcm_4', path: 'C:\\a.flac', code: 'INVALID_PARAMS', error: 'start is at or beyond the end of the track' });
         const error = await promise.catch((e: unknown) => e);
         expect(error).toBeInstanceOf(PcmDecodeError);
-        expect(error).toMatchObject({ code: 'INVALID_PARAMS', taskId: 'pcm_4' });
+        expect(error).toMatchObject({ code: 'INVALID_PARAMS', taskId: 'pcm_4', reason: undefined });
+    });
+
+    it.each(['not-found', 'unsupported-format', 'read-error'])(
+        'preserves the source failure reason %s even when the event precedes the reply',
+        async (reason) => {
+            const host = makeHost();
+            const path = 'http://127.0.0.1/stream';
+            host.native.invoke.mockImplementation(async () => {
+                host.emit('audio:pcmFailed', { taskId: 'pcm_15', path, code: 'DECODER_FAILED', error: 'Open failed', reason });
+                return { success: true, taskId: 'pcm_15', status: 'pending' };
+            });
+            const { decodePcm } = await load(host);
+            await expect(decodePcm(path, { start: 0, end: 0.05 })).rejects.toMatchObject({
+                name: 'PcmDecodeError', code: 'DECODER_FAILED', message: 'Open failed', taskId: 'pcm_15', reason,
+            });
+        },
+    );
+
+    it('leaves reason undefined when the host only reports a decoder error and message', async () => {
+        const host = makeHost();
+        host.native.invoke.mockResolvedValue({ success: true, taskId: 'pcm_16', status: 'pending' });
+        const { decodePcm } = await load(host);
+        const path = 'http://127.0.0.1/stream';
+        const promise = decodePcm(path, { end: 0.05 });
+        await flush();
+        host.emit('audio:pcmFailed', { taskId: 'pcm_16', path, code: 'DECODER_FAILED', error: 'Unsupported format' });
+        await expect(promise).rejects.toMatchObject({ code: 'DECODER_FAILED', reason: undefined });
+    });
+
+    it('reads a synchronous source failure from details without assigning a task id', async () => {
+        const host = makeHost();
+        host.native.invoke.mockResolvedValue({
+            success: false, code: 'INVALID_PATH', error: 'File not found', details: { reason: 'not-found' },
+        });
+        const { decodePcm } = await load(host);
+        await expect(decodePcm('C:\\missing.flac')).rejects.toMatchObject({
+            code: 'INVALID_PATH', message: 'File not found', taskId: undefined, reason: 'not-found',
+        });
+    });
+
+    it('ignores details unrelated to a source failure', async () => {
+        const host = makeHost();
+        host.native.invoke.mockResolvedValue({
+            success: false, code: 'INVALID_PARAMS', error: 'Invalid range', details: { reason: 'out-of-range' },
+        });
+        const { decodePcm } = await load(host);
+        await expect(decodePcm('C:\\a.flac', { end: 0 })).rejects.toMatchObject({
+            code: 'INVALID_PARAMS', reason: undefined,
+        });
     });
 
     it('is not failed by the failure event of another task', async () => {
@@ -251,7 +300,7 @@ describe('decodePcm', () => {
         const promise = decodePcm('C:\\a.flac', { timeoutMs: 1000 });
         const outcome = promise.catch((e: unknown) => e);
         await vi.advanceTimersByTimeAsync(1000);
-        expect(await outcome).toMatchObject({ code: 'TIMEOUT', taskId: 'pcm_6' });
+        expect(await outcome).toMatchObject({ code: 'TIMEOUT', taskId: 'pcm_6', reason: undefined });
         expect(host.native.invoke).toHaveBeenCalledWith('audio.cancelDecodePcm', { taskId: 'pcm_6' });
     });
 
