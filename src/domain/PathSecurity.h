@@ -74,8 +74,11 @@ public:
     // (播放列表中的 C:\Windows\Media\*.wav 这类已受信对象仍可读)。
     //
     // 可在任意线程调用。媒体库与播放列表只能在主线程查询：从后台线程调用时，
-    // 这一步投递到主线程执行，最多等 5 秒；超时或 foobar2000 正在退出时拒绝
+    // 这一步投递到主线程执行，最多等 30 秒。超时或 foobar2000 正在退出时拒绝
     bool ValidateMediaAccess(const std::wstring& rawPath, std::wstring& errorMsg);
+
+    // 只在后台查询，缓存过期后可能等待网络。结果仅用于避免逐个打开离线文件
+    bool IsShareUnreachable(const std::string& path);
 
     // MediaWrite 用于受信媒体上下文，包括由音频路径派生的外挂歌词和封面
     //

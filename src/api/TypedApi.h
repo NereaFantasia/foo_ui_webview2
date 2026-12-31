@@ -13,6 +13,7 @@
 #include "api/BridgeCore.h"
 #include "api/CallerContext.h"
 #include "api/ErrorEnvelope.h"
+#include "api/PathValidationBatch.h"
 
 #include <algorithm>
 #include <string>
@@ -164,19 +165,51 @@ void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method,
         }, PathSecuritySpecsOf<P>(validationReason));
 }
 
-// handler 写法与同步方法相同，但路径校验、参数解析与 handler 都在 runOn 的后台队列上执行，
-// 主线程只负责投递。路径参数只能是 Read 或 MediaRead 级：Read 只碰文件系统，MediaRead 查媒体库
-// 的那一步由 PathSecurity 转到主线程执行；写入级别的媒体上下文查询没有这样的转发。
-template <class P, class R>
-void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method, Result<R> (*handler)(const P&),
-                         BackgroundRunner runOn) {
-    static_assert(std::is_same_v<R, typename P::Result>, "handler returns the result type of another method");
+// 只有 MediaRead 会把媒体上下文查询投递到主线程，写入级别的校验必须留在主线程
+template <class P>
+std::vector<PathSecuritySpec> BackgroundReadSpecsOf() {
     static_assert(std::ranges::all_of(P::kPathParams,
                                       [](const params::PathParam& p) {
                                           return p.access == params::PathAccess::Read ||
                                                  p.access == params::PathAccess::MediaRead;
                                       }),
                   "only Read and MediaRead path checks can run off the main thread");
+    return PathSecuritySpecsOf<P>();
+}
+
+// 同一方法的无路径分支可以查询调用页面持有的列表，后台分支不接触 CallerContext
+template <class P>
+void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method,
+                         void (*withoutPaths)(const P&, const CallerContext&, const DeferredResponder&),
+                         void (*withPaths)(const P&, const DeferredResponder&), BackgroundRunner runOn) {
+    const auto specs = BackgroundReadSpecsOf<P>();
+    detail::Registrar::RegisterDeferred(
+        method.value,
+        [withoutPaths, withPaths, specs](const json& raw, DeferredResponder responder) {
+            P parsed;
+            if (auto error = ParseForCaller(raw, parsed, {})) {
+                responder.SendJson(std::move(*error));
+                return;
+            }
+            if (withoutPaths && !HasPathArguments(raw, specs)) {
+                withoutPaths(parsed, CallerContext::FromParams(raw), responder);
+            } else {
+                withPaths(parsed, responder);
+            }
+        }, specs, runOn);
+}
+
+template <class P>
+void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method,
+                         void (*handler)(const P&, const DeferredResponder&), BackgroundRunner runOn) {
+    RegisterApiDeferred<P>(method, nullptr, handler, runOn);
+}
+
+// 同步签名的只读 handler 由包装层负责回包
+template <class P, class R>
+void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method, Result<R> (*handler)(const P&),
+                         BackgroundRunner runOn) {
+    static_assert(std::is_same_v<R, typename P::Result>, "handler returns the result type of another method");
     detail::Registrar::RegisterDeferred(
         method.value,
         [handler](const json& raw, DeferredResponder responder) {
@@ -188,7 +221,7 @@ void RegisterApiDeferred(std::type_identity_t<MethodName<P>> method, Result<R> (
             }
             Send(responder, handler(parsed));
         },
-        PathSecuritySpecsOf<P>(), runOn);
+        BackgroundReadSpecsOf<P>(), runOn);
 }
 
 }  // namespace api

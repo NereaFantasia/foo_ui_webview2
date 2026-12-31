@@ -1889,7 +1889,7 @@ namespace {
     // file.read、exists、list、getInfo 连同路径校验在这条队列上执行。放在主线程上时，
     // 离线 NAS 或断开的映射盘一次就让整个 foobar2000 卡二十多秒。
     // ponytail: 单线程 FIFO，一个慢路径会让排在后面的这几个调用跟着等；真成问题再给它加并发。
-    void RunOnFileRead(std::function<void()> work) {
+    void RunOnFileRead(std::function<void()> work, std::vector<std::string>&& /*paths*/) {
         static api::MediaReadQueue queue;
         queue.Add(std::move(work));
     }

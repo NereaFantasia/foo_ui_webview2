@@ -166,7 +166,11 @@ void BridgeCore::RegisterApiDeferred(const std::string& method, DeferredApiHandl
     // 线程池不会替我们回包，这里兜成 INTERNAL_ERROR。
     if (runOn) {
         auto validated = std::make_shared<const DeferredApiHandler>(std::move(wrapped));
-        wrapped = [validated, runOn, methodName = method](const json& params, const DeferredResponder& responder) {
+        wrapped = [validated, runOn, specs, methodName = method](const json& params, const DeferredResponder& responder) {
+            if (!api::HasPathArguments(params, specs)) {
+                (*validated)(params, responder);
+                return;
+            }
             runOn([validated, params, responder, methodName] {
                 try {
                     (*validated)(params, responder);
@@ -175,7 +179,7 @@ void BridgeCore::RegisterApiDeferred(const std::string& method, DeferredApiHandl
                 } catch (...) {
                     responder.SendError("Unknown internal error", ApiErrorCode::INTERNAL_ERROR, methodName);
                 }
-            });
+            }, api::PathArgumentValues(params, specs));
         };
     }
     std::lock_guard lock(mutex_);

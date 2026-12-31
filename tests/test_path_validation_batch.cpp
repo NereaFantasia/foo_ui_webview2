@@ -9,6 +9,7 @@
 #include "api/generated/PlaylistSchema.h"
 #include "api/generated/RatingSchema.h"
 #include "api/generated/ReplaygainSchema.h"
+#include "api/generated/TitleformatSchema.h"
 
 // 直接验证同步与 deferred 共用的规格转换、校验汇总及参数过滤 helper。
 // 校验器替身只提供判定结果；不覆盖 BridgeCore 实际派发、CallerContext 解析或 Win32 路径授权。
@@ -23,6 +24,44 @@ struct Verdict {
     std::vector<size_t> skippedIndices;
     bool shapeError = false;
 };
+}
+
+TEST(PathValidationBatch, MissingAndNullPathsStayOnTheMainThread) {
+    const auto single = api::PathSecuritySpecsOf<api::titleformat::EvalParams>();
+    const auto batch = api::PathSecuritySpecsOf<api::titleformat::EvalBatchParams>();
+    EXPECT_FALSE(api::HasPathArguments(json{{"pattern", "%title%"}}, single));
+    EXPECT_FALSE(api::HasPathArguments(json{{"path", nullptr}}, single));
+    EXPECT_FALSE(api::HasPathArguments(json{{"list", {{"listId", "page"}}}}, batch));
+    EXPECT_FALSE(api::HasPathArguments(json{{"paths", nullptr}}, batch));
+    EXPECT_FALSE(api::HasPathArguments(json{{"path", "ignored"}}, batch));
+    EXPECT_TRUE(api::HasPathArguments(json{{"path", ""}}, single));
+    EXPECT_TRUE(api::HasPathArguments(json{{"paths", json::array()}}, batch));
+    EXPECT_TRUE(api::HasPathArguments(json{{"paths", 42}}, batch));
+    EXPECT_TRUE(api::HasPathArguments(json{{"paths", {"a"}}, {"list", {{"listId", "page"}}}}, batch));
+}
+
+TEST(PathValidationBatch, LaneSelectionOnlyUsesDeclaredPathStringsInOrder) {
+    PathSecuritySpec path{};
+    path.paramKey = "path";
+    PathSecuritySpec paths{};
+    paths.paramKey = "paths";
+    paths.isArray = true;
+    auto items = paths;
+    items.paramKey = "items";
+    items.nestedKey = "file";
+    items.stringElements = true;
+    auto track = path;
+    track.paramKey = "track";
+    track.nestedKey = "file";
+    const std::vector<PathSecuritySpec> specs{path, paths, items, track};
+    const json input = {{"path", nullptr}, {"paths", {"first", 42, "second"}}, {"other", "ignored"},
+                        {"items", json::array({"third", {{"file", "fourth"}}, {{"file", false}}})},
+                        {"track", {{"file", "fifth"}}}};
+    EXPECT_TRUE(api::HasPathArguments(input, specs));
+    EXPECT_EQ(api::PathArgumentValues(input, specs),
+              (std::vector<std::string>{"first", "second", "third", "fourth", "fifth"}));
+    EXPECT_EQ(api::PathArgumentValues(json{{"path", ""}, {"paths", "invalid"}}, specs),
+              (std::vector<std::string>{""}));
 }
 
 TEST(PathValidationBatch, RejectsBeforeDispatchAndPreservesErrorCategory) {

@@ -90,6 +90,14 @@ try {
         set.success && shown === "Browse title|Browse artist|215" && requests("plain-a") === 0,
         { set, shown, requests: requests("plain-a") }, { shown: "Browse title|Browse artist|215", requests: 0 });
 
+    const known = await bridge.invoke("titleformat.evalBatch", {
+        paths: [url("plain-a"), url("plain-unknown")], pattern: "%title%",
+    });
+    recorder.assertCase("BI-01b infoAvailable is true for a URL with browse info and false for an unknown one",
+        known.success && known.results?.[0]?.infoAvailable === true && known.results?.[1]?.infoAvailable === false &&
+        requests("plain-a") === 0 && requests("plain-unknown") === 0,
+        known, { infoAvailable: [true, false], requests: 0 });
+
     const before = await bridge.invoke("queue.get", {});
     await bridge.invoke("queue.insertNext", { paths: [`${url("plain-a")}|subsong:0`], position: before.count });
     await sleep(3000);

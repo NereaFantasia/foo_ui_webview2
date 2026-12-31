@@ -1,5 +1,7 @@
 /** 只读 API 的容器、便携路径与落点拒绝回归；媒体内容来自隔离的 FLAC 副本。 */
 import { readFileSync, writeFileSync, symlinkSync, unlinkSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { isIPv4 } from "node:net";
 import { dirname, join, resolve, win32 } from "node:path";
 import { blockedError, closeClient, connectBridgePage, createBridge, createRecorder, report } from "./lib/e2e-harness.mjs";
 import { resolveFixtureArea, waitForLibraryEntry } from "./lib/fixture-area.mjs";
@@ -14,6 +16,140 @@ let context;
 
 function withoutPath(rows) {
     return rows?.map(({ path, ...row }) => row);
+}
+
+async function checkBatchReads(first, second, portable) {
+    const ordered = [second, portable(first), first, portable(second), first + "|subsong:abc"];
+    const pattern = "%title%|%codec%|%length%|%play_count%|%rating%";
+    const fields = { title: "%title%", codec: "%codec%", length: "%length%", plays: "%play_count%", rating: "%rating%" };
+    const replies = [
+        await bridge.invoke("titleformat.evalBatch", { paths: ordered, pattern }),
+        await bridge.invoke("titleformat.evalFieldsBatch", { paths: ordered, fields }),
+        await bridge.invoke("playcount.get", { paths: ordered }),
+        await bridge.invoke("playcount.getBatch", { paths: ordered }),
+    ];
+    const sameRows = (reply) => {
+        if (!reply.success || reply.results?.length !== ordered.length ||
+            !reply.results.every((r, i) => r.success && r.path === ordered[i])) return false;
+        const values = withoutPath(reply.results).map((row) => JSON.stringify(row));
+        return values[0] === values[3] && values[1] === values[2] && values[2] === values[4];
+    };
+    const tracks = await bridge.invoke("library.getTracks", { handles: ordered, fields: ["handle"] });
+    recorder.assertCase("MRP-10 便携路径与原生路径等价，重复行和错误轨号保留请求顺序与原文",
+        replies.every(sameRows) && replies[0].results.every((r) => r.infoAvailable) &&
+        replies[1].results.every((r) => r.infoAvailable) && tracks.success && !tracks.missing.length &&
+        JSON.stringify(tracks.tracks.map((t) => t.handle)) === JSON.stringify([second, first, first, second, first]),
+        { replies, tracks }, { sameValues: true, ordered: true });
+
+    const protectedPath = join(process.env.SystemRoot, "win.ini");
+    const paths = [first, protectedPath];
+    const denied = [
+        await bridge.invoke("titleformat.eval", { path: protectedPath, pattern }),
+        await bridge.invoke("titleformat.evalFields", { path: protectedPath, fields }),
+        await bridge.invoke("titleformat.evalBatch", { paths, pattern }),
+        await bridge.invoke("titleformat.evalFieldsBatch", { paths, fields }),
+        await bridge.invoke("playcount.get", { paths }),
+        await bridge.invoke("playcount.getBatch", { paths }),
+        await bridge.invoke("titleformat.evalBatch", { paths, pattern, list: { listId: "missing" } }),
+    ];
+    recorder.assertCase("MRP-11 单曲和批量读取拒绝系统文件，路径授权先于来源冲突检查",
+        denied.every((r, i) => !r.success && r.code === "PERMISSION_DENIED" &&
+            r.error?.includes(i < 2 ? "'path'" : "paths[1]")), denied, { code: "PERMISSION_DENIED" });
+}
+
+// 在页面内计时，避免把 CDP 往返算进宿主响应时间
+async function measureRead(method, params, concurrent) {
+    const start = performance.now();
+    let elapsedMs;
+    const pending = window.fb2k.invoke(method, params).finally(() => { elapsedMs = performance.now() - start; });
+    const others = concurrent.map(async (args) => {
+        const result = await window.fb2k.invoke("titleformat.evalBatch", args);
+        return { elapsedMs: performance.now() - start, success: result.success, rows: result.successCount };
+    });
+    let pings = 0;
+    let maxPingMs = 0;
+    do {
+        const sent = performance.now();
+        const pong = await window.fb2k.invoke("library.isEnabled", {});
+        if (!pong.success) throw new Error("library.isEnabled 调用失败");
+        maxPingMs = Math.max(maxPingMs, performance.now() - sent);
+        ++pings;
+        if (elapsedMs === undefined) await new Promise((resolve) => setTimeout(resolve, 1));
+    } while (elapsedMs === undefined);
+    const result = await pending;
+    return {
+        elapsedMs, pings, maxPingMs, concurrent: await Promise.all(others),
+        success: result.success, code: result.code, error: result.error,
+        rows: result.results?.length ?? result.tracks?.length + result.missing?.length,
+        missing: result.missing?.length,
+        failed: result.results?.filter((r) => !r.success).length,
+        unavailable: result.results?.filter((r) => r.infoAvailable === false).length,
+    };
+}
+
+function timedRead(method, paths, concurrent = []) {
+    let params = { paths };
+    if (method === "titleformat.evalBatch") params.pattern = "%title%|%codec%|%length%|%play_count%|%rating%";
+    if (method === "titleformat.evalFieldsBatch") params.fields = { title: "%title%", codec: "%codec%" };
+    if (method === "library.getTracks") params = { handles: paths, fields: ["handle"] };
+    const args = [method, params, concurrent].map((value) => JSON.stringify(value)).join(",");
+    return bridge.evaluateValue(`(${measureRead})(${args})`, true, 60000);
+}
+
+// 只向显式指定且没有链路层地址的内网目标发送离线读取请求
+function checkOfflineHost(host) {
+    if (!isIPv4(host) || !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)) {
+        throw blockedError("离线测试需要同网段的空闲 IPv4 地址");
+    }
+    const ping = spawnSync("ping.exe", ["-4", "-n", "2", "-w", "1000", host], { windowsHide: true });
+    const check = [
+        "$n = @(Get-NetNeighbor -AddressFamily IPv4 -IPAddress $env:FB2K_E2E_OFFLINE_HOST -ErrorAction Stop)",
+        "if ($n.Count -ne 1 -or $n[0].State -notin 'Incomplete','Unreachable' -or",
+        "$n[0].LinkLayerAddress -ne '00-00-00-00-00-00') { exit 1 }",
+    ].join("\n");
+    const neighbor = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", check],
+        { windowsHide: true, env: { ...process.env, PSModulePath: undefined } });
+    if (ping.status !== 1 || neighbor.status !== 0) throw blockedError("无法确认目标主机离线，未访问共享");
+}
+
+async function checkBatchResponsiveness(first, second) {
+    const source = await bridge.invoke("library.query", { query: "ALL", limit: 500, fields: ["absolutePath", "subsong"] });
+    const local = [first, second, ...source.tracks.filter((t) => !t.subsong && /^[A-Za-z]:\\/.test(t.absolutePath))
+        .map((t) => t.absolutePath)];
+    const loopback = Array.from({ length: 200 }, (_, i) => {
+        const path = local[i % local.length];
+        return "\\\\localhost\\" + path[0] + "$" + path.slice(2);
+    });
+    const timings = {};
+    for (const method of ["titleformat.evalBatch", "titleformat.evalFieldsBatch", "library.getTracks", "playcount.get", "playcount.getBatch"]) {
+        timings[method] = await timedRead(method, loopback);
+    }
+    recorder.assertCase("MRP-12 回环共享批量读取期间持续查询媒体库状态",
+        Object.values(timings).every((r) => r.success && r.rows === 200 && !r.failed && r.pings > 1 && r.maxPingMs <= 20),
+        timings, { rows: 200, maxPingMs: 20 });
+
+    const host = process.env.FB2K_E2E_OFFLINE_HOST;
+    if (!host) return;
+    checkOfflineHost(host);
+    const offline = Array.from({ length: 200 }, (_, i) => `\\\\${host}\\music\\dir\\t${i}.flac`);
+    const pattern = "%title%|%codec%|%length%|%play_count%|%rating%";
+    const list = await bridge.invoke("library.createList", { query: "ALL" });
+    if (!list.success) throw new Error(list.error);
+    let cold, warm, missing, counts;
+    try {
+        const concurrent = [{ paths: [first], pattern }, { list: { listId: list.listId, limit: 1 }, pattern }];
+        cold = await timedRead("titleformat.evalBatch", offline, concurrent);
+        warm = await timedRead("titleformat.evalBatch", offline);
+        missing = await timedRead("library.getTracks", offline);
+        counts = await timedRead("playcount.getBatch", offline);
+    } finally {
+        await bridge.invoke("library.releaseList", { listId: list.listId });
+    }
+    recorder.assertCase("MRP-13 离线共享只探测一次，普通路径与列表求值不等待慢队列",
+        [cold, warm, missing, counts].every((r) => r.success && r.rows === 200 && !r.failed && r.maxPingMs <= 20) &&
+        cold.unavailable === 200 && warm.unavailable === 200 && missing.missing === 200 && warm.elapsedMs < 1000 &&
+        cold.concurrent.every((r) => r.success && r.rows === 1 && r.elapsedMs < 1000),
+        { cold, warm, missing, counts }, { rows: 200, maxPingMs: 20, unavailable: 200 });
 }
 
 try {
@@ -124,6 +260,10 @@ try {
     recorder.assertCase("MRP-08 监视目录中的便携路径不能绕过 junction 实际落点检查",
         denied.code === "PERMISSION_DENIED" && nativeDenied.code === "PERMISSION_DENIED",
         { denied, nativeDenied }, { code: "PERMISSION_DENIED" });
+    unlinkSync(junction);
+    junction = undefined;
+    await checkBatchReads(first, second, portable);
+    await checkBatchResponsiveness(first, second);
 } catch (error) {
     fatalError = error;
     blocked = Boolean(error?.blocked);

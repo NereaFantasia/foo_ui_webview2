@@ -64,8 +64,7 @@ bool PathSecurity::ValidateMediaAccess(const std::wstring& rawPath, std::wstring
         if (IsVirtualOrNetworkProtocol(rawPath) &&
             !media_container_path::StartsWith(input, "file-relative://")) return true;
         const auto prepared = media_read_path::Resolve(input, [](const std::string& relative, std::string& native) {
-            // filesystem_v3 的实现可能来自第三方组件，没有通用的跨线程保证。
-            return core_api::is_main_thread() && SubsongUtils::TryResolveNativeMediaPath(relative, native);
+            return SubsongUtils::TryResolveNativeMediaPath(relative, native);
         });
         if (prepared.error != nullptr) {
             errorMsg = pfc::stringcvt::string_wide_from_utf8(prepared.error).get_ptr();
@@ -86,6 +85,20 @@ bool PathSecurity::ValidateMediaAccess(const std::wstring& rawPath, std::wstring
     }
     if (core_api::is_main_thread()) return AdmitByMediaContext(t, rawPath, errorMsg);
     return AdmitByMediaContextOnMainThread(t, rawPath, errorMsg);
+}
+
+bool PathSecurity::IsShareUnreachable(const std::string& path) {
+    if (core_api::is_main_thread()) return false;
+    const auto physical = media_container_path::Unwrap(path);
+    std::wstring native = pfc::stringcvt::string_wide_from_utf8(physical.c_str()).get_ptr();
+    if (native.size() >= 3 && native[1] == L':' && (native[2] == L'\\' || native[2] == L'/')) {
+        auto mapped = shareResolver_.ShareRootOfLetter(native[0]);
+        if (!mapped) return false;
+        native = std::move(*mapped);
+    }
+    if (native.starts_with(LR"(\\?\)") || native.starts_with(LR"(\\.\)")) return false;
+    const auto share = fb2k_utils::SplitUncShareRoot(native);
+    return share && shareResolver_.Classify(share->first).unreachable;
 }
 
 bool PathSecurity::AdmitByMediaContextOnMainThread(const ResolvedTarget& t, const std::wstring& rawPath,
@@ -126,7 +139,7 @@ bool PathSecurity::AdmitByMediaContextOnMainThread(const ResolvedTarget& t, cons
     });
     // 主线程可能正忙于别的同步操作；等不到就拒绝，退出期间不再等待
     constexpr auto kSlice = std::chrono::milliseconds(100);
-    constexpr int kSlices = 50;
+    constexpr auto kSlices = std::chrono::seconds(30) / kSlice;
     std::unique_lock lock(handoff->mutex);
     for (int i = 0; i < kSlices; ++i) {
         handoff->ready.wait_for(lock, kSlice, [&handoff] { return handoff->outcome.has_value(); });

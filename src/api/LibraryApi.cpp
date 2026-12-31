@@ -11,6 +11,7 @@
 #include "api/PlaylistLock.h"
 #include "api/PlaylistTarget.h"
 #include "api/TrackRow.h"
+#include "api/TrackResolve.h"
 #include "api/TrackWireSnapshot.h"
 #include "api/TypedApi.h"
 #include "api/generated/LibrarySchema.h"
@@ -1046,18 +1047,39 @@ api::Result<lb::GetChangesResult> LibraryGetChanges(const lb::GetChangesParams& 
   return result;
 }
 
-// 拼写坏的 handle 也算不在库里，不让整次调用失败。
-metadb_handle_ptr LibraryTrackOf(const library_manager::ptr& lib, const std::string& handle) {
+// 只在主线程捕获库内句柄的标量。解析失败和未收录的请求按原始次序写入 missing
+void SendResolvedLibraryTracks(const std::shared_ptr<QueryWireRequest>& req, const DeferredResponder& responder,
+                               std::vector<api::ResolvedTrack> rows) {
   try {
-    metadb_handle_ptr track = SubsongUtils::CreateTrackHandle(handle);
-    if (track.is_valid() && lib->is_item_in_library(track)) return track;
-  } catch (const std::exception&) {
-    return {};
+    req->caps.reserve(rows.size());
+    for (auto& row : rows) {
+      if (!row.inLibrary) {
+        req->missing.push_back(std::move(row.requested));
+        continue;
+      }
+      try {
+        req->caps.push_back(CaptureQueryTrack(row.track, req->fieldMask));
+      } catch (...) {
+        req->missing.push_back(std::move(row.requested));
+        continue;
+      }
+      req->tracks.add_item(row.track);
+    }
+    req->limit = req->tracks.get_count();
+    req->total = req->tracks.get_count();
+    if (SendEmptyQueryWireResultIfNoRows(req, responder)) return;
+
+    if (req->fieldMask & TrackField::kRating) {
+      static_api_ptr_t<titleformat_compiler>()->compile_safe(req->ratingScript, "%rating%");
+    }
+    fb2k::inCpuWorkerThread([req, responder]() { RunQueryWireWorker(req, responder); });
+  } catch (const std::exception& e) {
+    responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::Tracks, e.what()));
+  } catch (...) {
+    responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::Tracks, "Reading tracks failed"));
   }
-  return {};
 }
 
-// 与 library.query 同一条直写管线：主线程解析 handle、捕获标量，worker 取信息并写行。
 void LibraryGetTracksDeferred(const lb::GetTracksParams& p, const DeferredResponder& responder) {
   const TrackFieldSelection fields = ParseTrackFieldSelection(p.fields);
   if (!fields.valid) {
@@ -1072,39 +1094,20 @@ void LibraryGetTracksDeferred(const lb::GetTracksParams& p, const DeferredRespon
   }
 
   try {
-    auto lib = library_manager::get();
-    const bool enabled = lib->is_library_enabled();
     auto req = std::make_shared<QueryWireRequest>();
-    for (const std::string& handle : p.handles) {
-      metadb_handle_ptr track = enabled ? LibraryTrackOf(lib, handle) : metadb_handle_ptr();
-      if (track.is_valid()) {
-        req->tracks.add_item(track);
-      } else {
-        req->missing.push_back(handle);
-      }
-    }
-
     req->api = QueryWireApi::Tracks;
     req->method = "library.getTracks";
-    req->limit = req->tracks.get_count();
-    req->total = req->tracks.get_count();
     req->fieldMask = fields.mask;
     req->projected = fields.projected;
-
-    if (SendEmptyQueryWireResultIfNoRows(req, responder)) {
+    if (!library_manager::get()->is_library_enabled()) {
+      req->missing = p.handles;
+      SendEmptyQueryWireResultIfNoRows(req, responder);
       return;
     }
 
-    if (req->fieldMask & TrackField::kRating) {
-      static_api_ptr_t<titleformat_compiler>()->compile_safe(req->ratingScript, "%rating%");
-    }
-
-    req->caps.reserve(req->tracks.get_count());
-    for (size_t i = 0; i < req->tracks.get_count(); i++) {
-      req->caps.push_back(CaptureQueryTrack(req->tracks[i], req->fieldMask));
-    }
-
-    fb2k::inCpuWorkerThread([req, responder]() { RunQueryWireWorker(req, responder); });
+    api::ResolveTracks(responder, p.handles, [req, responder](std::vector<api::ResolvedTrack> rows) {
+      SendResolvedLibraryTracks(req, responder, std::move(rows));
+    });
   } catch (const std::exception& e) {
     responder.SendJson(MakeQueryWireErrorBody(QueryWireApi::Tracks, e.what()));
   } catch (...) {

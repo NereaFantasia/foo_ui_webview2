@@ -425,6 +425,9 @@
     <ClInclude Include="src\api\MediaReadQueue.h">
       <Filter>src\api</Filter>
     </ClInclude>
+    <ClInclude Include="src\api\TrackResolve.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
     <ClInclude Include="src\ui\UserInterface.h">
       <Filter>src\ui</Filter>
     </ClInclude>

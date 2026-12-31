@@ -130,8 +130,8 @@ private:
 // Deferred API handler：不返回结果，通过 responder 回包（可跨线程、可延迟）
 using DeferredApiHandler = std::function<void(const json& params, DeferredResponder responder)>;
 
-// 把一段工作交给某条后台队列执行。注册 deferred 方法时给了它，路径校验就连同 handler 一起离开主线程。
-using BackgroundRunner = void (*)(std::function<void()> work);
+// 路径值供队列区分普通读取与慢速读取，此时尚未校验
+using BackgroundRunner = void (*)(std::function<void()> work, std::vector<std::string>&& paths);
 
 // ============================================
 // Bridge Core - C++ <-> JavaScript communication
@@ -215,7 +215,7 @@ private:
     // 注册延迟响应 API：handler 收 responder 而非返回 json，回包时机由 handler 决定。
     // 与 RegisterApi 分表存放（互不覆盖），但在 HasApi / GetRegisteredApiNames /
     // UnregisterApi 三个查询面与同步注册等价可见 —— 见实现处注释。
-    // runOn 为空时路径校验在主线程进行；给了就在 runOn 的队列上校验并调用 handler。
+    // 有 runOn 且本次传入了路径参数时，在该队列上校验并调用 handler
     void RegisterApiDeferred(const std::string& method, DeferredApiHandler handler,
                              std::vector<PathSecuritySpec> specs, BackgroundRunner runOn = nullptr);
 

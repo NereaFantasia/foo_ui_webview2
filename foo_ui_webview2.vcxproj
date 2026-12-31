@@ -623,6 +623,7 @@
     <ClInclude Include="src\api\LyricsApi.h" />
     <ClInclude Include="src\api\LyricsFilePolicy.h" />
     <ClInclude Include="src\api\MediaReadQueue.h" />
+    <ClInclude Include="src\api\TrackResolve.h" />
     <ClInclude Include="src\api\AsyncOperationRegistry.h" />
     <ClInclude Include="src\api\AutoplaylistEditor.h" />
     <ClInclude Include="src\api\AutoplaylistQuery.h" />

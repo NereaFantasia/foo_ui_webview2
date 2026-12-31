@@ -28,24 +28,23 @@ namespace SubsongUtils {
         }
     } // namespace detail
 
-    // 规范化后再建 handle。metadb::handle_create 不做路径规范化——SDK 的约定是
-    // 调用方自己做（metadb.cpp 的 handle_create_replace_path 先
-    // g_get_canonical_path 再转 canonical 版本）。跳过这一步的站点会与经
-    // process_locations 解析出的同一文件产生两种 metadb 身份，去重与存在性
-    // 判定随之失效。全仓所有"路径 → handle"必须经此函数，不得再手写
-    // handle_create(path)；也不得用 process_locations 代替规范化，它是会弹
-    // 模态进度框的解析器，不是规范化实现。
-    //
-    // 契约本体是 SDK-free 的 fb2k_paths::CreateCanonicalHandleWith（单测在那里
-    // 用 fake 验证"先规范化、再以规范化结果建 handle、subsong 透传"）；这里
-    // 只注入真实的 SDK 调用。
-    //
-    // path 必须已拆掉 "|subsong:N"：后缀交给规范化会被当成文件名的一部分，建出
-    // 指向不存在文件的 handle。调用方给的曲目路径先经 ParseSubsongPath，或直接用
-    // 下文的 CreateTrackHandle。
-    // canonicalPath 收到交给 handle_create 的规范化结果。
+    // 只有主线程能查媒体库。候选命中时就是库中已有的身份，无需访问文件系统确认拼写
+    inline metadb_handle_ptr FindLibraryTrack(std::string_view path, t_uint32 subsong,
+                                              std::string* canonicalPath = nullptr) {
+        if (!core_api::is_main_thread()) return {};
+        auto candidate = fb2k_paths::StoredPathCandidate(path);
+        if (candidate.empty()) return {};
+        auto track = detail::HandleCreateWithSdk(candidate.c_str(), subsong);
+        if (!track.is_valid() || !library_manager::get()->is_item_in_library(track)) return {};
+        if (canonicalPath) *canonicalPath = std::move(candidate);
+        return track;
+    }
+
+    // path 必须已拆掉 "|subsong:N"，否则规范化会把后缀当作文件名的一部分
+    // 未命中媒体库时由 SDK 规范化，canonicalPath 始终返回建句柄时使用的路径
     inline metadb_handle_ptr CreateCanonicalHandle(const char* path, t_uint32 subsong,
                                                    std::string& canonicalPath) {
+        if (auto track = FindLibraryTrack(path, subsong, &canonicalPath); track.is_valid()) return track;
         return fb2k_paths::CreateCanonicalHandleWith(
             path, subsong, detail::CanonicalizeWithSdk, detail::HandleCreateWithSdk, canonicalPath);
     }
@@ -97,16 +96,10 @@ namespace SubsongUtils {
         return { std::move(parts.path), parts.subsong };
     }
 
-    // 调用方给的曲目路径（可带 "|subsong:N"）建 handle：拆掉后缀，拆出的路径规范化后
-    // 连同序号交给 handle_create，契约本体是 fb2k_paths::CreateTrackHandleWith。读不出
-    // 序号时与 SplitSubsongPath 一样按 0 并记一行控制台。收曲目路径的端点用这个；
-    // 已经拆好路径与序号的调用方用 CreateCanonicalHandle。
+    // 子曲目序号参与库内身份匹配，须在查库前拆出
     inline metadb_handle_ptr CreateTrackHandle(const std::string& trackPath) {
-        fb2k_paths::SubsongPath parts;
-        metadb_handle_ptr track = fb2k_paths::CreateTrackHandleWith(
-            trackPath, detail::CanonicalizeWithSdk, detail::HandleCreateWithSdk, parts);
-        LogUnreadableSuffix(parts);
-        return track;
+        const auto parts = SplitSubsongPath(trackPath);
+        return CreateCanonicalHandle(parts.path, parts.subsong);
     }
 
     using fb2k_paths::TryMakeNativeMediaPath;
@@ -122,9 +115,8 @@ namespace SubsongUtils {
     // resolve to the container file, not to the track, so a sidecar placed beside
     // the resolved path would belong to the wrong file.
     //
-    // Main thread only. For non-file:// input g_get_native_path forwards to
-    // filesystem_v3::getNativePath, whose implementation may come from a
-    // third-party component and carries no threading guarantee.
+    // 后台校验也可解析便携路径。这里只把核心认领的 file-relative:// 交给
+    // g_get_native_path，其他协议不转交第三方文件系统
     inline bool TryResolveNativeMediaPath(const std::string& in, std::string& out) {
         if (TryMakeNativeMediaPath(in, out)) return true;
 

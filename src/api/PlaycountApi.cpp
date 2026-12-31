@@ -5,6 +5,7 @@
 #include "api/PlaycountApi.h"
 #include "api/BridgeCore.h"
 #include "api/TypedApi.h"
+#include "api/TrackResolve.h"
 #include "api/generated/PlaycountSchema.h"
 #include "utils/SubsongUtils.h"
 
@@ -37,81 +38,48 @@ namespace {
         }
     }
 
-    //==========================================================================
-    // playcount.get / playcount.getBatch - Get playback statistics for files
-    // Both methods have the same params and result shape; R is their own
-    // generated result type.
-    //==========================================================================
-    template <class R>
-    api::Result<R> ReadPlaycounts(const std::vector<std::string>& paths) {
+    api::playcount::PlaycountRow FormatPlaycount(const metadb_v2::ptr& mdb, const api::ResolvedTrack& item,
+                                                const metadb_v2::rec_t& record, const titleformat_object::ptr& script) {
+        api::playcount::PlaycountRow row;
+        if (!item.track.is_valid()) {
+            row.error = "Failed to open file";
+            return row;
+        }
+
+        pfc::string8 formatted;
+        mdb->formatTitle_v2(item.track, record, nullptr, formatted, script, nullptr);
+        const auto parts = SplitString(formatted.c_str(), "|||");
+        row.success = true;
+        row.inLibrary = item.inLibrary;
+        row.playCount = parts.empty() ? 0 : ParseInt(parts[0]);
+        if (parts.size() >= 2 && !parts[1].empty() && parts[1] != "?") row.firstPlayed = parts[1];
+        if (parts.size() >= 3 && !parts[2].empty() && parts[2] != "?") row.lastPlayed = parts[2];
+        if (parts.size() >= 4 && !parts[3].empty() && parts[3] != "?") row.added = parts[3];
+        if (parts.size() >= 5) {
+            const int rating = ParseInt(parts[4]);
+            if (rating > 0) row.rating = rating;
+        }
+        return row;
+    }
+
+    template <class Result>
+    api::Result<Result> FormatPlaycounts(std::vector<api::ResolvedTrack>& rows, const titleformat_object::ptr& script) {
         try {
-            R out;
-
-            // 缓存编译后的 titleformat 脚本，避免每次调用重复编译
-            static titleformat_object::ptr tf;
-            if (!tf.is_valid()) {
-                static_api_ptr_t<titleformat_compiler>()->compile_safe(tf,
-                    "%play_count%|||%first_played%|||%last_played%|||%added%|||%rating%");
-            }
-
-            // 移到循环外，避免 N 次重复服务查找
-            auto libMgr = library_manager::get();
-
-            for (const std::string& requested : paths) {
-                // 拆 |subsong:N、规范化、建 handle 走共享函数；读不出序号时截断、按 0 并记一行控制台。
-                metadb_handle_ptr handle = SubsongUtils::CreateTrackHandle(requested);
-
-                api::playcount::PlaycountRow row;
-                // 成功行与失败行都回请求原样的路径，调用方按 path 对行。
-                row.path = requested;
-                if (!handle.is_valid()) {
+            auto mdb = metadb_v2::get();
+            const auto records = api::QueryTrackRecords(mdb, rows);
+            Result out;
+            out.results.reserve(rows.size());
+            for (size_t i = 0; i < rows.size(); ++i) {
+                auto& row = out.results.emplace_back();
+                try {
+                    row = FormatPlaycount(mdb, rows[i], records[i], script);
+                } catch (const std::exception& e) {
+                    row.error = e.what();
+                } catch (...) {
                     row.error = "Failed to open file";
-                    out.results.push_back(std::move(row));
-                    continue;
                 }
-
-                // 移到 is_valid() 检查之后，修复潜在 UB
-                bool foundInLibrary = libMgr->is_item_in_library(handle);
-
-                // Format the title to get playcount data
-                pfc::string8 formatted;
-                handle->format_title(nullptr, formatted, tf, nullptr);
-
-                // Parse the result: play_count|||first_played|||last_played|||added|||rating
-                std::vector<std::string> parts = SplitString(formatted.c_str(), "|||");
-
-                row.success = true;
-
-                // Parse each field
-                if (parts.size() >= 1) {
-                    row.playCount = ParseInt(parts[0]);
-                }
-
-                if (parts.size() >= 2 && !parts[1].empty() && parts[1] != "?") {
-                    row.firstPlayed = parts[1];
-                }
-
-                if (parts.size() >= 3 && !parts[2].empty() && parts[2] != "?") {
-                    row.lastPlayed = parts[2];
-                }
-
-                if (parts.size() >= 4 && !parts[3].empty() && parts[3] != "?") {
-                    row.added = parts[3];
-                }
-
-                if (parts.size() >= 5) {
-                    int rating = ParseInt(parts[4]);
-                    if (rating > 0) {
-                        row.rating = rating;
-                    }
-                }
-
-                // Add flag to indicate if data is from library
-                row.inLibrary = foundInLibrary;
-
-                out.results.push_back(std::move(row));
+                row.path = std::move(rows[i].requested);
             }
-
             out.count = static_cast<std::int64_t>(out.results.size());
             return out;
         } catch (const std::exception& e) {
@@ -119,12 +87,23 @@ namespace {
         }
     }
 
-    api::Result<api::playcount::GetResult> PlaycountGet(const api::playcount::GetParams& p) {
-        return ReadPlaycounts<api::playcount::GetResult>(p.paths);
-    }
+    template <class Params>
+    void ReadPlaycounts(const Params& p, const DeferredResponder& responder) {
+        using Result = typename Params::Result;
+        api::ResolveTracks(responder, p.paths, [responder](std::vector<api::ResolvedTrack> rows) {
+            try {
+                titleformat_object::ptr script;
+                static_api_ptr_t<titleformat_compiler>()->compile_safe(script,
+                    "%play_count%|||%first_played%|||%last_played%|||%added%|||%rating%");
 
-    api::Result<api::playcount::GetBatchResult> PlaycountGetBatch(const api::playcount::GetBatchParams& p) {
-        return ReadPlaycounts<api::playcount::GetBatchResult>(p.paths);
+                // 统计只取数据库记录，不为未缓存的曲目打开文件
+                api::RunOnTrackRead(responder, [responder, rows = std::move(rows), script]() mutable {
+                    api::Send(responder, FormatPlaycounts<Result>(rows, script));
+                });
+            } catch (const std::exception& e) {
+                api::Send<Result>(responder, api::Fail(e.what(), ApiErrorCode::OPERATION_FAILED));
+            }
+        });
     }
 
     //==========================================================================
@@ -203,8 +182,8 @@ namespace {
 
 // Parameters, results and path security levels come from src/api/schema/playcount.ts through the generated types.
 void RegisterPlaycountApi() {
-    api::RegisterApi("playcount.get", PlaycountGet);
-    api::RegisterApi("playcount.getBatch", PlaycountGetBatch);
+    api::RegisterApiDeferred("playcount.get", ReadPlaycounts<api::playcount::GetParams>, api::RunOnTrackRead);
+    api::RegisterApiDeferred("playcount.getBatch", ReadPlaycounts<api::playcount::GetBatchParams>, api::RunOnTrackRead);
     api::RegisterApi("playcount.set", PlaycountSet);
     api::RegisterApi("playcount.getStats", PlaycountGetStats);
 
