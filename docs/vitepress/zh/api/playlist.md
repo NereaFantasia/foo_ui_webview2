@@ -157,7 +157,7 @@ await fb2k.invoke('playlist.setActive', { playlist: 1 });
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `name` | `string` | 否 | 新播放列表的名称。默认 `"New Playlist"`。 |
+| `name` | `string` | 否 | 省略时，宿主依次尝试 `New Playlist`、`New Playlist (2)`、`New Playlist (3)` 等，取第一个未使用的名称，比较时不区分大小写。可显式传入空字符串或已有名称。 |
 | `position` | `integer` | 否 | 插入到播放列表清单中的位置；省略时放在末尾。不小于 `0`。 |
 
 **返回值**
@@ -683,7 +683,7 @@ await fb2k.invoke('playlist.addHandles', { handles: ['C:\\Music\\song.flac'] });
 ### playlist.addPathsAsync
 
 <!-- api-schema:begin playlist.addPathsAsync -->
-开始向播放列表追加路径，不等它完成：调用返回一张回执，完成情况由带同一 `operationId` 的 `playlist:addComplete` 报告。普通文件与 URL 在调用返回前就已加入；播放列表文件（`.pls`、`.m3u`、`.cue` 等）在后台展开。为空或超过 2048 个字符的项计入 `invalidCount`；一项都不剩时以 `INVALID_PARAMS` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）时以 `LOCKED` 失败。展开出的曲目加进同一张列表，期间它被挪动也一样；期间它被删掉，或锁拒绝加入，这些曲目就丢弃。
+先加入流媒体直链和 `|subsong:N` 指定的曲目，再按传入顺序加入文件与文件夹中的曲目，保留重复项。章节和子曲目的处理与 foobar2000「添加文件」一致，遵循“Present chapters/subsongs as separate playlist items”设置（foobar2000 2.26 起）。加入后返回回执，再在后台展开播放列表文件（`.pls`、`.m3u`、`.cue` 等）。按 `operationId` 匹配 `playlist:addComplete`。列表禁止添加时返回 `LOCKED`，没有可受理的路径时返回 `INVALID_PARAMS`。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -699,7 +699,7 @@ await fb2k.invoke('playlist.addHandles', { handles: ['C:\\Music\\song.flac'] });
 | `playlistGuid` | `string` | 路径要加入的播放列表的 GUID；`playlist:addComplete` 带同一个。 |
 | `status` | `"pending"` | 总是 `pending`。 |
 | `totalCount` | `integer` | 接受处理的条目数。 |
-| `invalidCount` | `integer` | 处理前就拒绝的条目数：为空或超过 2048 个字符。 |
+| `invalidCount` | `integer` | 路径超过 2048 个 UTF-8 字节的条目数，长度不含子曲目后缀。空字符串无法通过路径校验，调用返回 `PERMISSION_DENIED`。 |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
@@ -774,7 +774,7 @@ await fb2k.invoke('playlist.convertToAutoplaylist', { playlist: 0, query: '%genr
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `name` | `string` | 否 | 新播放列表的名称。默认 `"New Autoplaylist"`。 |
+| `name` | `string` | 否 | 省略时，宿主依次尝试 `New Autoplaylist`、`New Autoplaylist (2)`、`New Autoplaylist (3)` 等，取第一个未使用的名称，比较时不区分大小写。可显式传入空字符串或已有名称。 |
 | `query` | `string` | 是 | 选出曲目的媒体库查询，使用 foobar2000 的查询语法。不能为空。 |
 | `sort` | `string` | 否 | 结果的排序依据，Title Formatting 模式。非空时取代 `query` 里的 `SORT BY` 子句。为空时按该子句排序，没有子句时按媒体库顺序。要降序，在 `query` 里写 `SORT DESCENDING BY <模式>`，本字段留空。默认 `""`。 |
 | `keepSorted` | `boolean` | 否 | 让播放列表始终按 `sort` 排序：设置后用户不能手动调整曲目顺序。默认 `false`。 |
@@ -1615,7 +1615,7 @@ if (res.success === false) throw new Error(res.error);
 | `playlist:renamed` | 播放列表重命名后。 | `{ index, name }` |
 | `playlist:lockChanged` | 播放列表锁状态变化后。 | `{ playlist, locked }` |
 | `playlist:defaultFormatChanged` | 默认播放列表格式变化后。 | `{}` |
-| `playlist:addComplete` | 异步路径添加操作完成后。 | `{ operationId, success, addedCount, totalCount }` |
+| [`playlist:addComplete`](./events.md#playlist-addcomplete) | `playlist.addPathsAsync` 返回回执且播放列表文件展开结束后。 | `{ operationId, playlistGuid, success, status, reason?, addedCount, totalCount }` |
 
 当底层 foobar2000 回调未提供具体索引时，`from`、`to`、`oldIndex` 与 `newIndex` 回退为 `-1`。
 ## playlist.createManagedAutoplaylist
@@ -1625,7 +1625,7 @@ if (res.success === false) throw new Error(res.error);
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `name` | `string` | 否 | 新列表名称，最多 65536 个 UTF-8 字节，不含 NUL。默认 `"New Autoplaylist"`。 |
+| `name` | `string` | 否 | 省略时，宿主依次尝试 `New Autoplaylist`、`New Autoplaylist (2)`、`New Autoplaylist (3)` 等，取第一个未使用的名称，比较时不区分大小写。可显式传入空字符串或已有名称。名称最多 65536 个 UTF-8 字节，不含 NUL。 |
 | `query` | `string` | 是 | foobar2000 媒体库查询，最多 65536 个 UTF-8 字节；拒绝空白文本和 NUL。 |
 | `sort` | `string` | 否 | 独立的 Title Formatting 排序。空值使用查询内排序或宿主默认顺序。非空值不能与查询内显式 SORT BY 并用。最多 65536 个 UTF-8 字节，不含 NUL。默认 `""`。 |
 | `keepSorted` | `boolean` | 否 | 持续保持排序，并禁止手动调整曲目顺序。默认 `false`。 |

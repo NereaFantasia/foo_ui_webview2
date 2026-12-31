@@ -458,7 +458,7 @@ struct CreateParams {
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
     using Result = CreateResult;
 
-    std::string name = "New Playlist";
+    std::optional<std::string> name{};
     std::optional<std::int64_t> position{};
 };
 
@@ -752,7 +752,7 @@ struct CreateAutoplaylistParams {
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
     using Result = CreateAutoplaylistResult;
 
-    std::string name = "New Autoplaylist";
+    std::optional<std::string> name{};
     std::string query{};
     std::string sort = "";
     bool keepSorted = false;
@@ -794,7 +794,7 @@ struct CreateManagedAutoplaylistParams {
     static constexpr std::array<api::params::PathParam, 0> kPathParams{};
     using Result = CreateManagedAutoplaylistResult;
 
-    std::string name = "New Autoplaylist";
+    std::optional<std::string> name{};
     std::string query{};
     std::string sort = "";
     bool keepSorted = false;

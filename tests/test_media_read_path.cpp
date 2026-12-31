@@ -1,4 +1,5 @@
 ﻿#include "pch.h"
+#include "api/ArtworkReadPath.h"
 #include "utils/MediaReadPath.h"
 #include "utils/PathProtocolScheme.h"
 #include <stdexcept>
@@ -14,6 +15,40 @@ auto NoNativeResolution() {
         return false;
     };
 }
+}
+
+TEST(ArtworkReadPath, NormalizesOnlyTheSchemeAndPreservesTheSubsong) {
+    const std::string input = R"(FILE-RELATIVE://..\音乐\MiXeD.cue|subsong:2)";
+    const auto path = artwork_internal::PrepareReadPath(input, [](const std::string& relative, std::string& native) {
+        EXPECT_EQ(relative, R"(file-relative://..\音乐\MiXeD.cue|subsong:2)");
+        native = R"(E:\音乐\MiXeD.cue|subsong:2)";
+        return true;
+    });
+    ASSERT_TRUE(path.has_value());
+    EXPECT_EQ(*path, R"(E:\音乐\MiXeD.cue|subsong:2)");
+    EXPECT_EQ(input, R"(FILE-RELATIVE://..\音乐\MiXeD.cue|subsong:2)");
+}
+
+TEST(ArtworkReadPath, FailedResolutionDoesNotReadTheOriginalOrAPartialPath) {
+    const auto path = artwork_internal::PrepareReadPath(
+        "file-relative://song.flac", [](const std::string&, std::string& native) {
+            native = R"(E:\partial.flac)";
+            return false;
+        });
+    EXPECT_FALSE(path.has_value());
+}
+
+TEST(ArtworkReadPath, LeavesNonPortableTracksAndArchiveEntriesIntact) {
+    const std::vector<std::string> paths{
+        R"(E:\音乐\a.flac)", R"(file://E:\音乐\a.flac|subsong:1)", R"(\\nas\music\a.flac)",
+        "https://example.com/a.flac", "archive://file-relative://album.zip|a.flac",
+        Unpack("file-relative://..\\album.zip") + "|subsong:3",
+    };
+    for (const auto& input : paths) {
+        const auto path = artwork_internal::PrepareReadPath(input, NoNativeResolution());
+        ASSERT_TRUE(path.has_value());
+        EXPECT_EQ(*path, input);
+    }
 }
 
 TEST(MediaReadPath, PortableArchiveUsesItsPhysicalContainerWithoutChangingTrackIdentity) {

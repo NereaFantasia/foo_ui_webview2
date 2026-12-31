@@ -472,15 +472,13 @@ export interface Api {
   addPathsSequential(params: AddPathsSequentialParams): AddPathsSequentialResult;
 
   /**
-   * Start appending paths to a playlist without waiting: the call returns a receipt, and
-   * `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs
-   * are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are
-   * expanded in the background. Entries that are empty or longer than 2048 characters are counted
-   * in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. Fails with
-   * `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports. The
-   * expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed
-   * meanwhile, or its lock refuses them, they are dropped.
-   * @zh 开始向播放列表追加路径，不等它完成：调用返回一张回执，完成情况由带同一 `operationId` 的 `playlist:addComplete` 报告。普通文件与 URL 在调用返回前就已加入；播放列表文件（`.pls`、`.m3u`、`.cue` 等）在后台展开。为空或超过 2048 个字符的项计入 `invalidCount`；一项都不剩时以 `INVALID_PARAMS` 失败。列表拦下添加曲目（见 `playlist.getLockInfo`）时以 `LOCKED` 失败。展开出的曲目加进同一张列表，期间它被挪动也一样；期间它被删掉，或锁拒绝加入，这些曲目就丢弃。
+   * Append stream URLs and `|subsong:N` tracks first, then files and folder contents in input
+   * order, including duplicates. foobar2000 reads chapters and subsongs as in Add Files and
+   * honors “Present chapters/subsongs as separate playlist items” (foobar2000 2.26+).
+   * The call returns a receipt after insertion. Playlist files (`.pls`, `.m3u`, `.cue`, etc.)
+   * expand in the background. Match `playlist:addComplete` by `operationId`.
+   * Fails with `LOCKED` if the playlist blocks additions or `INVALID_PARAMS` if no path qualifies.
+   * @zh 先加入流媒体直链和 `|subsong:N` 指定的曲目，再按传入顺序加入文件与文件夹中的曲目，保留重复项。章节和子曲目的处理与 foobar2000「添加文件」一致，遵循“Present chapters/subsongs as separate playlist items”设置（foobar2000 2.26 起）。加入后返回回执，再在后台展开播放列表文件（`.pls`、`.m3u`、`.cue` 等）。按 `operationId` 匹配 `playlist:addComplete`。列表禁止添加时返回 `LOCKED`，没有可受理的路径时返回 `INVALID_PARAMS`。
    */
   addPathsAsync(params: AddPathsAsyncParams): AddPathsAsyncResult;
 
@@ -685,10 +683,9 @@ export interface Events {
   defaultFormatChanged: void;
 
   /**
-   * A `playlist.addPathsAsync` call finished adding its paths. Paths that need expanding (such as
-   * `.cue` or `.m3u`) are expanded first; when every path can be added directly, this follows the
-   * call at once. A call that was answered with an error sends nothing.
-   * @zh 一次 `playlist.addPathsAsync` 调用加完了它的路径。需要展开的路径（如 `.cue`、`.m3u`）先展开；所有路径都能直接加入时，紧跟调用发出。以错误应答的调用不发。
+   * Reports the outcome of `playlist.addPathsAsync` after the receipt and any playlist file
+   * expansion. Calls that return an error emit no event.
+   * @zh `playlist.addPathsAsync` 返回回执后报告添加结果。如有播放列表文件，等展开结束后再发送。调用返回错误时不发送。
    * @delivery broadcast
    */
   addComplete: AddCompletePayload;
@@ -1015,9 +1012,9 @@ interface GetPlayingResult {
 
 interface CreateParams {
   /**
-   * Name of the new playlist.
-   * @zh 新播放列表的名称。
-   * @default "New Playlist"
+   * If omitted, the host tries `New Playlist`, `New Playlist (2)`, `New Playlist (3)` and so on
+   * until it finds an unused name, ignoring case. You can pass an empty string or reuse a name.
+   * @zh 省略时，宿主依次尝试 `New Playlist`、`New Playlist (2)`、`New Playlist (3)` 等，取第一个未使用的名称，比较时不区分大小写。可显式传入空字符串或已有名称。
    */
   name?: string;
   /**
@@ -1264,9 +1261,10 @@ interface IsAutoplaylistResult {
 
 interface CreateManagedAutoplaylistParams {
   /**
-   * Name of the new playlist; at most 65536 UTF-8 bytes, without NUL.
-   * @zh 新列表名称，最多 65536 个 UTF-8 字节，不含 NUL。
-   * @default "New Autoplaylist"
+   * If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)`
+   * and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse
+   * a name. Names are limited to 65536 UTF-8 bytes and cannot contain NUL.
+   * @zh 省略时，宿主依次尝试 `New Autoplaylist`、`New Autoplaylist (2)`、`New Autoplaylist (3)` 等，取第一个未使用的名称，比较时不区分大小写。可显式传入空字符串或已有名称。名称最多 65536 个 UTF-8 字节，不含 NUL。
    */
   name?: string;
   /**
@@ -1365,9 +1363,9 @@ interface AutoplaylistConfigChangedPayload {
 
 interface CreateAutoplaylistParams {
   /**
-   * Name of the new playlist.
-   * @zh 新播放列表的名称。
-   * @default "New Autoplaylist"
+   * If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)`
+   * and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name.
+   * @zh 省略时，宿主依次尝试 `New Autoplaylist`、`New Autoplaylist (2)`、`New Autoplaylist (3)` 等，取第一个未使用的名称，比较时不区分大小写。可显式传入空字符串或已有名称。
    */
   name?: string;
   /**
@@ -2502,8 +2500,9 @@ interface AddPathsAsyncResult {
    */
   totalCount: Int;
   /**
-   * Entries refused before processing: empty or longer than 2048 characters.
-   * @zh 处理前就拒绝的条目数：为空或超过 2048 个字符。
+   * Paths over 2048 UTF-8 bytes, excluding the subsong suffix. An empty string fails the
+   * path check with `PERMISSION_DENIED`.
+   * @zh 路径超过 2048 个 UTF-8 字节的条目数，长度不含子曲目后缀。空字符串无法通过路径校验，调用返回 `PERMISSION_DENIED`。
    */
   invalidCount: Int;
 }
@@ -3091,9 +3090,8 @@ interface AddCompletePayload {
    */
   operationId: string;
   /**
-   * GUID of the playlist the call added to, as the call resolved it; still that playlist when it
-   * was moved meanwhile, and no longer anyone's when it was removed.
-   * @zh 调用加入的那张播放列表的 GUID，取调用解析出的那张；期间被挪动仍指向它，期间被删掉就不再属于任何列表。
+   * Target GUID from the receipt. Tracks still go to the same playlist if it moves.
+   * @zh 回执中的目标播放列表 GUID。列表移动后，曲目仍加入原列表。
    */
   playlistGuid: ReportedPlaylistGuid;
   /**
@@ -3102,12 +3100,9 @@ interface AddCompletePayload {
    */
   success: boolean;
   /**
-   * `completed` when every track the paths resolved to was added. `partial` or `failed` when
-   * some or all of them were dropped, for the cause in `reason`; the dropped ones are normally
-   * the tracks expanded from playlist files and cue sheets, since plain files are added before
-   * the call returns. `cancelled` when the user cancelled the expansion; tracks added before
-   * that stay in the playlist.
-   * @zh `completed` 表示路径解析出的曲目全部加入。`partial`、`failed` 表示其中部分或全部被丢弃，原因见 `reason`；被丢弃的通常是从播放列表文件与 cue 展开的曲目，因为普通文件在调用返回前已加入。`cancelled` 表示用户取消了展开，此前加入的曲目留在列表里。
+   * `completed` if all resolved tracks were added, `partial` or `failed` if some or all were
+   * dropped. Cancelling a read in the progress dialog reports `cancelled` and keeps earlier additions.
+   * @zh `completed` 表示已加入全部解析出的曲目。`partial` 和 `failed` 分别表示部分或全部曲目被丢弃。在进度框中取消读取时报告 `cancelled`，保留已加入的曲目。
    */
   status: 'completed' | 'partial' | 'failed' | 'cancelled';
   /**
@@ -3117,9 +3112,8 @@ interface AddCompletePayload {
    */
   reason?: 'targetRemoved' | 'locked';
   /**
-   * Tracks added, after expanding playlists and cue sheets. Tracks dropped because the playlist
-   * was removed, or its lock refused them, are not counted.
-   * @zh 展开播放列表与 cue 之后加入的曲目数。因列表被删掉或锁拒绝加入而丢弃的曲目不计入。
+   * Rows actually added. A single path can add several rows.
+   * @zh 实际加入的行数。一条路径可对应多行。
    */
   addedCount: Int;
   /**

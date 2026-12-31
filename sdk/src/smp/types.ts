@@ -257,7 +257,8 @@ export interface SMPPlman {
 
     // Async methods
     RenamePlaylist(playlistIdx: number, name: string): Promise<boolean>;
-    CreatePlaylist(position: number, name: string): Promise<number>;
+    /** Create a playlist. Omit `name` to let the host choose an unused name. */
+    CreatePlaylist(position: number, name?: string): Promise<number>;
     RemovePlaylist(playlistIdx: number): Promise<boolean>;
     ClearPlaylist(playlistIdx: number): Promise<boolean>;
 
@@ -294,9 +295,10 @@ export interface SMPPlman {
     UndoBackup(playlistIdx: number): boolean | Promise<boolean>;
     MovePlaylistSelection(playlistIdx: number, delta: number): Promise<boolean>;
 
+    /** Append an autoplaylist. Pass `undefined` for `name` to let the host choose an unused name. */
     CreateAutoPlaylist(
         playlistIdx: number,
-        name: string,
+        name: string | undefined,
         query: string,
         sort?: string,
         flags?: number,

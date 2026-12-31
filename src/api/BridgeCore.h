@@ -93,6 +93,9 @@ public:
     void SendError(std::string message, const char* errorCode = "",
                    std::string method = "") const;
 
+    // 在主线程为长时间读取启用等待通知。完成和取消都必须回包，页面才会停止等待
+    void KeepPageWaiting() const;
+
 private:
     friend class BridgeCore;
 
@@ -106,6 +109,7 @@ private:
         std::string method;
         std::string pathArgument;
         std::chrono::steady_clock::time_point dispatchedAt{};
+        UINT_PTR pendingTimer = 0;  // 仅在主线程读写
     };
 
     DeferredResponder(BridgeCore* bridge, std::string id, WebViewHost* target);
@@ -233,13 +237,16 @@ private:
                                         const std::string& pathArgument,
                                         const DeferredResponder& responder);
 
-    // 同步 handler 跑消息循环（模态对话框、菜单）时，计时器定期通知页面这次调用仍在等待，
-    // 页面据此重置 invoke 的 30 秒超时。键是计时器 id，只在主线程读写
+    // 模态对话框、菜单与主动请求等待的延迟调用共用计时器，页面收到通知后重置 30 秒超时
+    friend class DeferredResponder;
     struct PendingCall {
         std::string id;
         WebViewHost* target = nullptr;
+        std::function<bool()> isCurrentDocument;
     };
     std::unordered_map<UINT_PTR, PendingCall> pendingCalls_;
+    static UINT_PTR StartPendingNotices(PendingCall call);
+    static void StopPendingNotices(UINT_PTR timer);
     static void CALLBACK OnPendingTimer(HWND hwnd, UINT message, UINT_PTR timerId, DWORD time);
     void SendPending(const std::string& id, WebViewHost* target);
 

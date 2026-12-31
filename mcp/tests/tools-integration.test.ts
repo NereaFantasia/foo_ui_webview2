@@ -228,6 +228,14 @@ describe("覆盖表的限制", () => {
         expect(merged).not.toContain("coverMaxSize");
     });
 
+    it("新建自动播放列表时将省略的名称留给宿主，保留显式空名称", () => {
+        for (const api of ["playlist.createAutoplaylist", "playlist.createManagedAutoplaylist"]) {
+            const schema = buildToolInputSchema(action(api));
+            expect(schema.parse({ query: "ALL" })).not.toHaveProperty("name");
+            expect(schema.parse({ query: "ALL", name: "" })).toHaveProperty("name", "");
+        }
+    });
+
     it("必须点名目标的 action", () => {
         expect(action("playlist.playTrack").required).toEqual(["index"]);
         expect(action("playlist.create").required).toEqual(["name"]);

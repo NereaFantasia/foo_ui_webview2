@@ -721,7 +721,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
                 },
                 "name": {
                     "type": "string",
-                    "description": "Creation actions: name of the new playlist. `playlist.rename`: the new name. `playlist.duplicate`: name of the copy; omitted, the original name followed by ` (Copy)`."
+                    "description": "Creation actions: name of the new playlist; omitted for an autoplaylist, the first unused name in `New Autoplaylist`, `New Autoplaylist (2)` and so on. `playlist.rename`: the new name. `playlist.duplicate`: name of the copy; omitted, the original name followed by ` (Copy)`."
                 },
                 "position": {
                     "type": "integer",
@@ -868,8 +868,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
                     "type": "object",
                     "properties": {
                         "name": {
-                            "type": "string",
-                            "default": "New Autoplaylist"
+                            "type": "string"
                         },
                         "query": {
                             "type": "string",
@@ -894,8 +893,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
                     "type": "object",
                     "properties": {
                         "name": {
-                            "type": "string",
-                            "default": "New Autoplaylist"
+                            "type": "string"
                         },
                         "query": {
                             "type": "string"

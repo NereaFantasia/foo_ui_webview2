@@ -195,7 +195,7 @@ plman.ActivePlaylist = 2;
 
 | 方法 | 返回 | 说明 |
 | --- | --- | --- |
-| plman.CreatePlaylist(pos, name) | number | 创建播放列表 |
+| plman.CreatePlaylist(pos, name?) | number | 创建播放列表。省略 `name` 时，宿主选取未使用的名称。 |
 | plman.RemovePlaylist(idx) | boolean | 删除播放列表 |
 | plman.RenamePlaylist(idx, name) | boolean | 重命名 |
 | plman.ClearPlaylist(idx) | boolean | 清空 |
@@ -213,7 +213,7 @@ plman.ActivePlaylist = 2;
 | plman.MovePlaylistSelection(idx, delta) | boolean | 移动选中项 |
 | plman.AddItemToPlaybackQueue(handle) | number | 添加到队列 ⚠️ |
 | plman.GetPlaybackQueueContents() | Array | 获取队列内容 |
-| plman.CreateAutoPlaylist(idx, name, query, sort, flags) | number | 创建智能播放列表 |
+| plman.CreateAutoPlaylist(idx, name, query, sort, flags) | number | 创建自动播放列表。`name` 传入 `undefined` 时，宿主选取未使用的名称。 |
 | plman.FlushPlaybackQueue() | boolean | 清空队列 |
 
 ## 事件系统 {#smp-events}

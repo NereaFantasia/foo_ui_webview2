@@ -1462,7 +1462,7 @@ Sent to every window.
 ### playlist:addComplete
 
 <!-- api-schema:begin event:playlist:addComplete -->
-A `playlist.addPathsAsync` call finished adding its paths. Paths that need expanding (such as `.cue` or `.m3u`) are expanded first; when every path can be added directly, this follows the call at once. A call that was answered with an error sends nothing.
+Reports the outcome of `playlist.addPathsAsync` after the receipt and any playlist file expansion. Calls that return an error emit no event.
 
 Sent to every window.
 
@@ -1471,11 +1471,11 @@ Sent to every window.
 | Field | Type | Description |
 | --- | --- | --- |
 | `operationId` | `string` | Id from the call's answer. |
-| `playlistGuid` | `string` | GUID of the playlist the call added to, as the call resolved it; still that playlist when it was moved meanwhile, and no longer anyone's when it was removed. |
+| `playlistGuid` | `string` | Target GUID from the receipt. Tracks still go to the same playlist if it moves. |
 | `success` | `boolean` | Always `true`; `status` tells how the call ended. |
-| `status` | `"completed" \| "partial" \| "failed" \| "cancelled"` | `completed` when every track the paths resolved to was added. `partial` or `failed` when some or all of them were dropped, for the cause in `reason`; the dropped ones are normally the tracks expanded from playlist files and cue sheets, since plain files are added before the call returns. `cancelled` when the user cancelled the expansion; tracks added before that stay in the playlist. |
+| `status` | `"completed" \| "partial" \| "failed" \| "cancelled"` | `completed` if all resolved tracks were added, `partial` or `failed` if some or all were dropped. Cancelling a read in the progress dialog reports `cancelled` and keeps earlier additions. |
 | `reason` | `"targetRemoved" \| "locked"` | Why tracks were dropped: the playlist was removed before they could be added (`targetRemoved`), or its lock refused them (`locked`). Present with `partial` and `failed`. |
-| `addedCount` | `integer` | Tracks added, after expanding playlists and cue sheets. Tracks dropped because the playlist was removed, or its lock refused them, are not counted. |
+| `addedCount` | `integer` | Rows actually added. A single path can add several rows. |
 | `totalCount` | `integer` | Paths the call accepted. |
 <!-- api-schema:end -->
 

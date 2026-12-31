@@ -424,9 +424,10 @@ export const library = {
      * different artists collapse into one row; tracks whose `album` tag is
      * missing are grouped under `(Unknown Album)` rather than dropped. Both
      * differ from `getAlbums`, which keys on album plus album artist and skips
-     * tracks with no album. Cover art is not inlined: pass
-     * `firstTrackAbsolutePath` to `artwork.getForTrack`, since
-     * `firstTrackPath` can be a `file-relative://` URI that endpoint refuses.
+     * tracks with no album.
+     *
+     * Cover art is not inlined: pass `firstTrackAbsolutePath` or
+     * `firstTrackPath` to `artwork.getForTrack`.
      *
      * There is no `offset`: when `hasMore` is true the only way to see the
      * rest is a larger `limit`.

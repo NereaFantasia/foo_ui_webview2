@@ -255,7 +255,7 @@ The tracks of one `library.getAlbums` row, named by the row's `name` and `albumA
 | `row.genre` | `string` | The first `genre` value found among the tracks; empty when none has one. |
 | `row.label` | `string` | The first `publisher` value found among the tracks, or else the first `label` value; empty when none has either. |
 | `row.firstTrackPath` | `string` | Path of the first track counted, as foobar2000 stores it; it can be a `file-relative://` URI. |
-| `row.firstTrackAbsolutePath` | `string` | `firstTrackPath` as a native file path, the form to pass to `artwork.getForTrack`; absent when there is no first track path. |
+| `row.firstTrackAbsolutePath` | `string` | Native form of `firstTrackPath`, omitted when `firstTrackPath` is empty. `artwork.getForTrack` accepts either field. |
 | `row.coverDataUrl` | `string` | Front cover as a `data:image/...` URL; only `library.getAlbums` with `includeCover` fills it, and only when a cover exists. |
 | `row.tracks` | `AlbumTrackRef[]` | Tracks in track-number order. `library.getAlbums` fills it with `includeTracks`; `library.getArtistAlbums` fills it with the tracks credited to the requested artist in this group. Use these references to keep groups with equal display names apart. |
 | `row.tracks[].subsong` | `integer` | Subsong index; combine with `path` when addressing a track in a multi-track file. |
@@ -322,7 +322,7 @@ Albums of the whole library, grouped by album name plus album artist; tracks wit
 | `albums[].genre` | `string` | The first `genre` value found among the tracks; empty when none has one. |
 | `albums[].label` | `string` | The first `publisher` value found among the tracks, or else the first `label` value; empty when none has either. |
 | `albums[].firstTrackPath` | `string` | Path of the first track counted, as foobar2000 stores it; it can be a `file-relative://` URI. |
-| `albums[].firstTrackAbsolutePath` | `string` | `firstTrackPath` as a native file path, the form to pass to `artwork.getForTrack`; absent when there is no first track path. |
+| `albums[].firstTrackAbsolutePath` | `string` | Native form of `firstTrackPath`, omitted when `firstTrackPath` is empty. `artwork.getForTrack` accepts either field. |
 | `albums[].coverDataUrl` | `string` | Front cover as a `data:image/...` URL; only `library.getAlbums` with `includeCover` fills it, and only when a cover exists. |
 | `albums[].tracks` | `AlbumTrackRef[]` | Tracks in track-number order. `library.getAlbums` fills it with `includeTracks`; `library.getArtistAlbums` fills it with the tracks credited to the requested artist in this group. Use these references to keep groups with equal display names apart. |
 | `albums[].tracks[].subsong` | `integer` | Subsong index; combine with `path` when addressing a track in a multi-track file. |
@@ -437,7 +437,7 @@ The albums an artist appears on. `trackCount`, `duration` and `discCount` count 
 | `albums[].genre` | `string` | The first `genre` value found among the tracks; empty when none has one. |
 | `albums[].label` | `string` | The first `publisher` value found among the tracks, or else the first `label` value; empty when none has either. |
 | `albums[].firstTrackPath` | `string` | Path of the first track counted, as foobar2000 stores it; it can be a `file-relative://` URI. |
-| `albums[].firstTrackAbsolutePath` | `string` | `firstTrackPath` as a native file path, the form to pass to `artwork.getForTrack`; absent when there is no first track path. |
+| `albums[].firstTrackAbsolutePath` | `string` | Native form of `firstTrackPath`, omitted when `firstTrackPath` is empty. `artwork.getForTrack` accepts either field. |
 | `albums[].coverDataUrl` | `string` | Front cover as a `data:image/...` URL; only `library.getAlbums` with `includeCover` fills it, and only when a cover exists. |
 | `albums[].tracks` | `AlbumTrackRef[]` | Tracks in track-number order. `library.getAlbums` fills it with `includeTracks`; `library.getArtistAlbums` fills it with the tracks credited to the requested artist in this group. Use these references to keep groups with equal display names apart. |
 | `albums[].tracks[].subsong` | `integer` | Subsong index; combine with `path` when addressing a track in a multi-track file. |
@@ -450,7 +450,7 @@ The albums an artist appears on. `trackCount`, `duration` and `discCount` count 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
-> Each row carries `name`, `artist`, `albumArtist`, `trackCount`, `discCount`, `duration`, `year`, `genre`, `label`, `firstTrackPath`, `firstTrackAbsolutePath` and `tracks`: the keys of a `library.getAlbums` row except `coverDataUrl` and the canonical `albumId`. `tracks` lists the tracks credited to this artist in the group. For cover art, pass `firstTrackAbsolutePath` to `artwork.getForTrack`; `firstTrackPath` can be a `file-relative://` URI, which that method rejects. A failure reported by the method itself (library disabled, failed search) still includes an empty `albums`; the response to a parameter error has no `albums`.
+> Each row carries `name`, `artist`, `albumArtist`, `trackCount`, `discCount`, `duration`, `year`, `genre`, `label`, `firstTrackPath`, `firstTrackAbsolutePath` and `tracks`: the keys of a `library.getAlbums` row except `coverDataUrl` and the canonical `albumId`. `tracks` lists the tracks credited to this artist in the group. For cover art, pass `firstTrackAbsolutePath` or `firstTrackPath` to `artwork.getForTrack`. A failure reported by the method itself (library disabled, failed search) still includes an empty `albums`; the response to a parameter error has no `albums`.
 
 > **`trackCount`, `duration` and `discCount` count only the tracks this artist appears on**, not the whole album. If the artist appears on only part of an album, values reported here are smaller than the complete album metrics from `library.getAlbums`. To render complete album cards, query `library.getAlbums` instead.
 

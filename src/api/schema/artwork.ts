@@ -12,22 +12,21 @@ export interface Api {
   getCurrent(params: GetCurrentParams): GetCurrentResult;
 
   /**
-   * Read a picture straight from the file at `path` with the album art extractor. The
-   * `|subsong:N` suffix is dropped, since pictures belong to the file; a `file-relative://`
-   * path is refused with `INVALID_PATH`, because only a playlist row can resolve it. A file that
-   * is only in the cloud and not yet downloaded is not opened and has no picture. For a URL whose
-   * track has an `artworkUrl` from `metadata.setBrowseInfo`, the front cover comes from there; the
-   * stream is opened only when that download fails.
-   * @zh 使用专辑封面提取器直接从指定文件路径中读取内嵌图片；自动剥离 `|subsong:N` 子曲目后缀（图片归属于物理文件本身）；`file-relative://` 相对路径以 `INVALID_PATH` 拒绝（仅播放列表行可解析该协议）；仅在云端、尚未下载的文件不会被打开，按无图片处理；路径为 URL 且曲目经 `metadata.setBrowseInfo` 设置了 `artworkUrl` 时，正面封面取自该地址，下载失败时才打开流读取内嵌图片
+   * Read an embedded picture from the file at `path`. The extractor ignores `|subsong:N`.
+   * If foobar2000 cannot resolve a `file-relative://` path, the call fails with `PERMISSION_DENIED`.
+   * A cloud-only file is treated as having no picture and is never opened. For a stream with
+   * an `artworkUrl` set by `metadata.setBrowseInfo`, the front cover comes from that URL.
+   * The extractor opens the stream only if the download fails.
+   * @zh 从指定文件读取内嵌图片。提取器忽略 `|subsong:N` 后缀。若 foobar2000 无法解析 `file-relative://` 路径，调用以 `PERMISSION_DENIED` 失败。仅在云端的文件按无图片处理，不会打开。若已通过 `metadata.setBrowseInfo` 为流媒体曲目设置 `artworkUrl`，则从该地址下载正面封面，下载失败时才打开流读取内嵌图片
    */
   getByPath(params: GetByPathParams): GetByPathResult;
 
   /**
-   * Read a picture through the album art manager, which also finds folder covers, and measure
-   * it. `width` and `height` are read from the PNG header and are `0` for other formats. A
-   * `file-relative://` path is refused with `INVALID_PATH`. A file that is only in the cloud and
-   * not yet downloaded is not opened and has no picture.
-   * @zh 通过专辑封面管理器读取曲目封面（包含内嵌封面及所在目录的外置封面文件）并获取尺寸；从 PNG 头信息解析 `width` 与 `height`（其他格式返回 `0`）；`file-relative://` 路径以 `INVALID_PATH` 拒绝；仅在云端、尚未下载的文件不会被打开，按无图片处理
+   * Read embedded or folder artwork through the album art manager. The `|subsong:N` suffix
+   * selects the subsong. If foobar2000 cannot resolve a `file-relative://` path, the call fails
+   * with `PERMISSION_DENIED`. A cloud-only file is treated as having no picture and is never
+   * opened. `width` and `height` come from the PNG header and are `0` for other formats.
+   * @zh 通过专辑封面管理器读取内嵌封面或曲目所在目录的封面。可用 `|subsong:N` 后缀指定子曲目。若 foobar2000 无法解析 `file-relative://` 路径，调用以 `PERMISSION_DENIED` 失败。仅在云端的文件按无图片处理，不会打开。`width` 与 `height` 取自 PNG 文件头，其他格式均返回 `0`
    * @effect read
    */
   getForTrack(params: GetForTrackParams): GetForTrackResult;
@@ -189,8 +188,8 @@ interface GetCurrentResult {
 
 interface GetByPathParams {
   /**
-   * Track path: native, `file://`, or with a `|subsong:N` suffix.
-   * @zh 目标曲目路径（支持本地路径、`file://` 或附带 `|subsong:N` 后缀）
+   * Track path, including native paths, `file://` and `file-relative://`. May include `|subsong:N`.
+   * @zh 曲目路径，支持原生路径、`file://` 和 `file-relative://`，可带 `|subsong:N` 后缀
    * @minLength 1
    * @security MediaRead
    */
@@ -238,8 +237,8 @@ interface GetByPathResult {
 
 interface GetForTrackParams {
   /**
-   * Track path: native, `file://`, or with a `|subsong:N` suffix.
-   * @zh 目标曲目路径（支持本地路径、`file://` 或附带 `|subsong:N` 后缀）
+   * Track path, including native paths, `file://` and `file-relative://`. May include `|subsong:N`.
+   * @zh 曲目路径，支持原生路径、`file://` 和 `file-relative://`，可带 `|subsong:N` 后缀
    * @minLength 1
    * @security MediaRead
    */

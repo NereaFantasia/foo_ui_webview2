@@ -602,6 +602,7 @@
     <ClInclude Include="src\api\WindowApi.h" />
     <ClInclude Include="src\api\WindowCallerIdentity.h" />
     <ClInclude Include="src\api\ArtworkApi.h" />
+    <ClInclude Include="src\api\ArtworkReadPath.h" />
     <ClInclude Include="src\api\ArtworkRequestParser.h" />
     <ClInclude Include="src\webview\ArtworkRequestLifecycle.h" />
     <ClInclude Include="src\webview\ArtworkRequestInstrumentation.h" />

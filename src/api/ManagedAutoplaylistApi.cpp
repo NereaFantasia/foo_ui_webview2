@@ -53,7 +53,8 @@ std::optional<api::Failure> ResolveManaged(const P& params, std::string& guid) {
 }
 
 api::Result<api::playlist::CreateManagedAutoplaylistResult> CreateManaged(const api::playlist::CreateManagedAutoplaylistParams& params) {
-    return Convert<api::playlist::CreateManagedAutoplaylistResult>(managed_autoplaylist::Create(params.name,
+    const auto name = GetPlaylistService()->resolve_new_playlist_name(params.name, "New Autoplaylist");
+    return Convert<api::playlist::CreateManagedAutoplaylistResult>(managed_autoplaylist::Create(name,
         {params.query, params.sort, params.keepSorted}));
 }
 

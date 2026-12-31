@@ -591,7 +591,7 @@ fb.unwrap(await fb.library.releaseList(listId));
 | options.sort | string | 否 | `name`（默认）、`artist`、`year` 或 `trackCount`；取值无法识别时回退到 `name` |
 | options.match | `'exact' \| 'substring'` | 否 | `exact`（默认）要求整个原子值逐字节相等；`substring` 按包含匹配、大小写规则较宽；取值无法识别时直接拒绝，不回退 |
 
-返回指定艺术家参与的专辑列表。返回行的字段集与 `getAlbums` 一致，但不包含 `coverDataUrl` 与规范专辑的 `albumId`；`tracks` 列出该艺术家在本组中参与的曲目。若需获取封面，建议将返回项中的 `firstTrackAbsolutePath` 传给 `artwork.getForTrack`（`firstTrackPath` 可能为不受理的 `file-relative://` 格式）。
+返回指定艺术家参与的专辑列表。返回行的字段集与 `getAlbums` 一致，但不包含 `coverDataUrl` 与规范专辑的 `albumId`；`tracks` 列出该艺术家在本组中参与的曲目。读取封面时，将 `firstTrackAbsolutePath` 或 `firstTrackPath` 传给 `artwork.getForTrack`。
 
 `trackCount`、`duration` 与 `discCount` 仅统计该艺术家实际参与的曲目，而非整张专辑的总量；若该艺术家仅参与部分曲目，其统计值将不同于 `getAlbums` 的整专数据。每行通过 `tracks` 数组列出该艺术家参与的具体曲目成员，每项包含定位子曲目所需的 `path` 与 `subsong`。由于归组口径不同，此处不提供 `albumId`；完整分组规则参见 [`library.getArtistAlbums`](../api/library.md#library-getartistalbums)。
 

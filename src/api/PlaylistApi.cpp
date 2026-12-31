@@ -676,107 +676,120 @@ private:
     std::function<void()> m_aborted;
 };
 
+// 直接解析流媒体地址会发起网络请求
+bool IsDirectLocation(const std::string& path) {
+    pfc::string8 canonical;
+    filesystem::g_get_canonical_path(path.c_str(), canonical);
+    return filesystem::g_is_remote_or_unrecognized(canonical);
+}
+
+void ResolveLocationsAsync(const pfc::string_list_const& paths, t_uint32 flags,
+                           process_locations_notify::func_t completed, std::function<void()> aborted) {
+    using Filter = playlist_incoming_item_filter_v2;
+    process_locations_notify::ptr notify =
+        new service_impl_t<AddPathsNotify>(std::move(completed), std::move(aborted));
+    Filter::get()->process_locations_async(paths, flags | Filter::op_flag_delay_ui | Filter::op_flag_background,
+                                           nullptr, nullptr, nullptr, notify);
+}
+
+// 每批读取期间列表都可能移动、删除或上锁。锁还可在插入时拒绝整批曲目
+void AppendResolved(const api::PinnedPlaylist& target, metadb_handle_list_cref items,
+                    IPlaylistService::AsyncAddOutcome& outcome) {
+    if (items.get_count() == 0) return;
+    const auto located = target.Locate(Fb2kPlaylistService{});
+    if (!located) {
+        outcome.dropReason = "targetRemoved";
+        return;
+    }
+    if (OperationBlocked(*located, playlist_lock::filter_add)) {
+        outcome.dropReason = "locked";
+        return;
+    }
+
+    auto plm = playlist_manager::get();
+    plm->playlist_undo_backup(*located);
+    const size_t insertPos = plm->playlist_get_item_count(*located);
+    if (plm->playlist_insert_items(*located, insertPos, items, bit_array_false()) == SIZE_MAX) {
+        outcome.dropReason = "locked";
+        return;
+    }
+    outcome.addedCount += items.get_count();
+}
+
 }  // namespace
 
 IPlaylistService::AsyncAddPathsInfo Fb2kPlaylistService::start_add_paths_async(
-    size_t playlist, const json& paths, const std::string& operationId,
+    size_t playlist, const json& paths, const std::string& /*operationId*/,
+    std::function<void(const AsyncAddPathsInfo&)> onAdded,
     std::function<void(const AsyncAddOutcome&)> onComplete) {
-    std::vector<fb2k_paths::SubsongPath> parsedPaths;
-    size_t invalidCount = 0;
-
-    for (const auto& p : paths) {
-        if (p.is_string()) {
-            fb2k_paths::SubsongPath parsed = SubsongUtils::SplitSubsongPath(p.get<std::string>());
-            if (parsed.path.empty()) { invalidCount++; continue; }
-            if (parsed.path.length() > ApiLimits::MAX_STREAM_URL_LENGTH) {
-                invalidCount++;
-                continue;
-            }
-            parsedPaths.push_back(std::move(parsed));
-        } else { invalidCount++; }
-    }
-    if (parsedPaths.empty()) {
-        return { 0, invalidCount };
-    }
-
-    size_t totalCount = parsedPaths.size();
-
-    // 本地路径与流媒体直链同步建 handle，不弹进度框。.pls、.m3u、.cue 等容器交给
-    // process_locations_async 展开。写明 `|subsong:N` 的路径一律直接建 handle：
-    // 外挂 CUE 的子曲目进入展开路径时，整张 CUE 的曲目都会加入
-    metadb_handle_list fastHandles;
-    pfc::list_t<pfc::string8> slowStrings;
-    pfc::list_t<const char*> slowList;
-    for (const auto& parsed : parsedPaths) {
-        if (!parsed.hasSuffix && PlaylistFormatUtils::LooksLikePlaylistWrapper(parsed.path)) {
-            slowStrings.add_item(pfc::string8(parsed.path.c_str()));
-        } else {
-            metadb_handle_ptr handle = SubsongUtils::CreateCanonicalHandle(parsed.path, parsed.subsong);
-            if (handle.is_valid()) fastHandles.add_item(handle);
-        }
-    }
-    for (size_t i = 0; i < slowStrings.get_count(); i++) {
-        slowList.add_item(slowStrings[i].get_ptr());
-    }
-
-    // playlist_insert_items 整批插入或整批拒绝（锁的 query_items_add 对整批只答一次），
-    // 拒绝时返回 SIZE_MAX；只把真插进去的计入 addedCount。
-    auto plm = playlist_manager::get();
-    AsyncAddOutcome fast;
-    fast.totalCount = totalCount;
-    if (fastHandles.get_count() > 0 && playlist < plm->get_playlist_count()) {
-        plm->playlist_undo_backup(playlist);
-        size_t insertPos = plm->playlist_get_item_count(playlist);
-        if (plm->playlist_insert_items(playlist, insertPos, fastHandles, bit_array_false()) != SIZE_MAX) {
-            fast.addedCount = fastHandles.get_count();
-        } else {
-            fast.dropReason = "locked";
-        }
-    }
-
-    if (slowList.get_count() == 0) {
-        // 全是 fast path,立即触发回调,不走 process_locations_async (永不弹窗)。
-        if (onComplete) onComplete(fast);
-        return { totalCount, invalidCount };
-    }
-
-    // 还有 wrapper 路径,异步展开 (op_flag_delay_ui+background 短操作不弹)。
     const api::PinnedPlaylist target(*this, playlist);
-    auto filter = playlist_incoming_item_filter_v2::get();
-    auto completed = [target, fast, onComplete](metadb_handle_list_cref items) {
-        // 展开期间列表可能被拖动、删掉或上锁：按 GUID 找回目标，删掉了就不插；
-        // 按插入的返回值计数，而不是按展开出的条数。
-        AsyncAddOutcome outcome = fast;
-        auto plm = playlist_manager::get();
-        if (items.get_count() > 0) {
-            const auto located = target.Locate(Fb2kPlaylistService{});
-            if (!located.has_value()) {
-                outcome.dropReason = "targetRemoved";
-            } else {
-                plm->playlist_undo_backup(*located);
-                size_t insertPos = plm->playlist_get_item_count(*located);
-                if (plm->playlist_insert_items(*located, insertPos, items, bit_array_false()) != SIZE_MAX) {
-                    outcome.addedCount += items.get_count();
-                } else {
-                    outcome.dropReason = "locked";
-                }
-            }
+    AsyncAddPathsInfo info;
+    metadb_handle_list direct;
+    pfc::string_list_impl files, playlistFiles;
+    for (const auto& path : paths) {
+        if (!path.is_string()) {
+            ++info.invalidCount;
+            continue;
         }
-        if (onComplete) onComplete(outcome);
-    };
-    // 用户在进度框里取消时 SDK 只调 on_aborted；不接住它，这次调用就永远等不到完成事件。
-    auto aborted = [fast, onComplete]() {
-        AsyncAddOutcome outcome = fast;
-        outcome.cancelled = true;
-        if (onComplete) onComplete(outcome);
-    };
-    process_locations_notify::ptr notify =
-        new service_impl_t<AddPathsNotify>(std::move(completed), std::move(aborted));
-    filter->process_locations_async(slowList,
-        playlist_incoming_item_filter_v2::op_flag_delay_ui | playlist_incoming_item_filter_v2::op_flag_background,
-        nullptr, nullptr, nullptr, notify);
+        const auto parsed = SubsongUtils::SplitSubsongPath(path.get_ref<const std::string&>());
+        if (parsed.path.empty() || parsed.path.length() > ApiLimits::MAX_STREAM_URL_LENGTH) {
+            ++info.invalidCount;
+            continue;
+        }
 
-    return { totalCount, invalidCount };
+        ++info.validPathCount;
+        // 显式子曲目只加入指定的一首，即使路径指向外挂 CUE
+        if (!parsed.hasSuffix && PlaylistFormatUtils::LooksLikePlaylistWrapper(parsed.path)) {
+            playlistFiles.add_item(parsed.path.c_str());
+        } else if (parsed.hasSuffix || IsDirectLocation(parsed.path)) {
+            metadb_handle_ptr handle = SubsongUtils::CreateCanonicalHandle(parsed.path, parsed.subsong);
+            if (handle.is_valid()) direct.add_item(handle);
+        } else {
+            files.add_item(parsed.path.c_str());
+        }
+    }
+    if (info.validPathCount == 0) return info;
+
+    AsyncAddOutcome outcome;
+    outcome.totalCount = info.validPathCount;
+    AppendResolved(target, direct, outcome);
+
+    // 回执发出时普通文件已加入，播放列表文件才开始展开
+    auto filesAdded = [target, info, onAdded, onComplete, playlistFiles = std::move(playlistFiles)](
+                          AsyncAddOutcome added) {
+        if (onAdded) onAdded(info);
+        if (playlistFiles.get_count() == 0) {
+            if (onComplete) onComplete(added);
+            return;
+        }
+        ResolveLocationsAsync(playlistFiles, 0,
+            [target, added, onComplete](metadb_handle_list_cref items) mutable {
+                AppendResolved(target, items, added);
+                if (onComplete) onComplete(added);
+            },
+            [added, onComplete]() mutable {
+                added.cancelled = true;
+                if (onComplete) onComplete(added);
+            });
+    };
+
+    if (files.get_count() == 0) {
+        filesAdded(outcome);
+        return info;
+    }
+
+    // 由 foobar2000 读取标签并按偏好设置展开章节和子曲目。关闭预排序和去重，保留输入顺序与重复项
+    ResolveLocationsAsync(files, playlist_incoming_item_filter_v2::op_flag_no_filter,
+        [target, outcome, filesAdded = std::move(filesAdded)](metadb_handle_list_cref items) mutable {
+            AppendResolved(target, items, outcome);
+            filesAdded(outcome);
+        },
+        [info, outcome, onAdded, onComplete]() mutable {
+            outcome.cancelled = true;
+            if (onAdded) onAdded(info);
+            if (onComplete) onComplete(outcome);
+        });
+    return info;
 }
 
 IPlaylistService::ReplaceAllResult Fb2kPlaylistService::replace_all(
@@ -1084,7 +1097,8 @@ api::Result<pl::GetPlayingResult> PlaylistGetPlaying(const pl::GetPlayingParams&
 api::Result<pl::CreateResult> PlaylistCreate(const pl::CreateParams& p) {
     // 省略 position 时传 infinite：SDK 约定放到末尾
     const size_t position = p.position ? static_cast<size_t>(*p.position) : SIZE_MAX;
-    const size_t newIndex = s_playlistService->create_playlist(p.name, position);
+    const auto name = s_playlistService->resolve_new_playlist_name(p.name, "New Playlist");
+    const size_t newIndex = s_playlistService->create_playlist(name, position);
     // SDK：返回 infinite 表示创建失败（在不允许的上下文里调用）
     if (newIndex == SIZE_MAX) return api::Fail("Failed to create playlist", ApiErrorCode::OPERATION_FAILED);
 
@@ -1774,7 +1788,8 @@ api::Result<pl::IsAutoplaylistResult> PlaylistIsAutoplaylist(const pl::IsAutopla
 // Create a simple autoplaylist (smart playlist)
 api::Result<pl::CreateAutoplaylistResult> PlaylistCreateAutoplaylist(const pl::CreateAutoplaylistParams& p) {
     auto* svc = s_playlistService;
-    const size_t newIndex = svc->create_playlist(p.name, SIZE_MAX);
+    const auto name = svc->resolve_new_playlist_name(p.name, "New Autoplaylist");
+    const size_t newIndex = svc->create_playlist(name, SIZE_MAX);
     if (newIndex == SIZE_MAX) return api::Fail("Failed to create playlist", ApiErrorCode::OPERATION_FAILED);
 
     // SDK：add_client_simple 失败时抛 exception_autoplaylist；建好的空列表随之删掉
@@ -1790,7 +1805,7 @@ api::Result<pl::CreateAutoplaylistResult> PlaylistCreateAutoplaylist(const pl::C
     result.index = static_cast<std::int64_t>(newIndex);
     result.playlist = result.index;
     result.guid = api::PlaylistGuidOf(*svc, newIndex);
-    result.name = p.name;
+    result.name = name;
     result.query = p.query;
     return result;
 }
@@ -2345,25 +2360,39 @@ api::Result<pl::AddPathsSequentialResult> PlaylistAddPathsSequential(const pl::A
 
 
 // ========== playlist.addPathsAsync - async path add ==========
-api::Result<pl::AddPathsAsyncResult> PlaylistAddPathsAsync(const pl::AddPathsAsyncParams& p) {
+void PlaylistAddPathsAsync(const pl::AddPathsAsyncParams& p, const DeferredResponder& responder) {
+    using Answer = api::Result<pl::AddPathsAsyncResult>;
     auto* svc = s_playlistService;
     size_t index = 0;
-    if (auto failure = ResolvePlaylist(svc, p, index)) return std::move(*failure);
-    if (OperationBlocked(index, playlist_lock::filter_add)) return PlaylistLocked(index);
+    if (auto failure = ResolvePlaylist(svc, p, index)) {
+        api::Send(responder, Answer(std::move(*failure)));
+        return;
+    }
+    if (OperationBlocked(index, playlist_lock::filter_add)) {
+        api::Send(responder, Answer(PlaylistLocked(index)));
+        return;
+    }
 
     std::string operationId = GenerateOperationId();
-    // 在解析出目标的这一刻取 GUID：完成事件可能在列表挪动或删掉之后才发，那时序号已不可信。
     std::string playlistGuid = api::PlaylistGuidOf(*svc, index);
-
-    auto info = svc->start_add_paths_async(index, json(p.paths), operationId,
+    const auto info = svc->start_add_paths_async(index, json(p.paths), operationId,
+        [responder, operationId, playlistGuid](const IPlaylistService::AsyncAddPathsInfo& accepted) {
+            pl::AddPathsAsyncResult receipt;
+            receipt.operationId = operationId;
+            receipt.playlistGuid = playlistGuid;
+            receipt.status = "pending";
+            receipt.totalCount = static_cast<std::int64_t>(accepted.validPathCount);
+            receipt.invalidCount = static_cast<std::int64_t>(accepted.invalidCount);
+            api::Send(responder, Answer(std::move(receipt)));
+        },
         [operationId, playlistGuid](const IPlaylistService::AsyncAddOutcome& outcome) {
-            fb2k::inMainThread([opId = operationId, guid = playlistGuid, outcome]() {
+            fb2k::inMainThread([operationId, playlistGuid, outcome]() {
                 pl::AddCompletePayload payload;
-                payload.operationId = opId;
-                payload.playlistGuid = guid;
+                payload.operationId = operationId;
+                payload.playlistGuid = playlistGuid;
                 payload.success = true;
                 payload.status = outcome.Status();
-                if (outcome.dropReason) payload.reason = outcome.dropReason;
+                if (!outcome.cancelled && outcome.dropReason) payload.reason = outcome.dropReason;
                 payload.addedCount = static_cast<std::int64_t>(outcome.addedCount);
                 payload.totalCount = static_cast<std::int64_t>(outcome.totalCount);
                 api::emit::Broadcast<pl::events::AddComplete>(payload);
@@ -2371,19 +2400,12 @@ api::Result<pl::AddPathsAsyncResult> PlaylistAddPathsAsync(const pl::AddPathsAsy
         }
     );
 
-    // 一条可用的都没有时服务层直接返回，不调 onComplete，也就没有完成事件
     if (info.validPathCount == 0) {
-        return api::Fail("No valid paths specified", ApiErrorCode::INVALID_PARAMS,
-                         {{"invalidCount", info.invalidCount}});
+        api::Send(responder, Answer(api::Fail("No valid paths specified", ApiErrorCode::INVALID_PARAMS,
+                                              {{"invalidCount", info.invalidCount}})));
+        return;
     }
-
-    pl::AddPathsAsyncResult result;
-    result.operationId = std::move(operationId);
-    result.playlistGuid = std::move(playlistGuid);
-    result.status = "pending";
-    result.totalCount = static_cast<std::int64_t>(info.validPathCount);
-    result.invalidCount = static_cast<std::int64_t>(info.invalidCount);
-    return result;
+    responder.KeepPageWaiting();
 }
 
 
@@ -2543,7 +2565,7 @@ void RegisterPlaylistApi() {
     api::RegisterApi("playlist.reverse", PlaylistReverse);
     api::RegisterApi("playlist.reorder", PlaylistReorder);
     api::RegisterApi("playlist.addPathsSequential", PlaylistAddPathsSequential);
-    api::RegisterApi("playlist.addPathsAsync", PlaylistAddPathsAsync);
+    api::RegisterApiDeferred("playlist.addPathsAsync", PlaylistAddPathsAsync);
     api::RegisterApi("playlist.replaceAllAndPlay", PlaylistReplaceAllAndPlay);
     api::RegisterApi("playlist.reorderPlaylists", PlaylistReorderPlaylists);
     api::RegisterApi("playlist.getAvailableColumns", PlaylistGetAvailableColumns);

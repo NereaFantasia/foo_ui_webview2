@@ -28,6 +28,10 @@ public:
         return playlist_manager::get()->get_playing_playlist();
     }
 
+    size_t find_playlist(const std::string& name) const override {
+        return playlist_manager::get()->find_playlist(name.c_str(), name.size());
+    }
+
     size_t create_playlist(const std::string& name, size_t position) override {
         return playlist_manager::get()->create_playlist(name.c_str(), pfc::infinite_size, position);
     }
@@ -431,6 +435,7 @@ public:
     AsyncAddPathsInfo start_add_paths_async(
         size_t playlist, const nlohmann::json& paths,
         const std::string& operationId,
+        std::function<void(const AsyncAddPathsInfo&)> onAdded,
         std::function<void(const AsyncAddOutcome&)> onComplete) override;
     ReplaceAllResult replace_all(size_t playlist, const nlohmann::json& paths) override;
 

@@ -177,7 +177,7 @@
       "description": "Manage the playlists themselves: create, remove, rename, duplicate and reorder them, and turn a playlist into an autoplaylist that a library query fills, or back into a normal one.",
       "zh": "管理播放列表本身：新建、删除、改名、复制与重排，以及把播放列表转成由媒体库查询填充的自动播放列表，或转回普通播放列表。",
       "params": {
-        "name": "Creation actions: name of the new playlist. `playlist.rename`: the new name. `playlist.duplicate`: name of the copy; omitted, the original name followed by ` (Copy)`.",
+        "name": "Creation actions: name of the new playlist; omitted for an autoplaylist, the first unused name in `New Autoplaylist`, `New Autoplaylist (2)` and so on. `playlist.rename`: the new name. `playlist.duplicate`: name of the copy; omitted, the original name followed by ` (Copy)`.",
         "playlist": "Index of the playlist to act on; omitted, the active playlist, except that rename and setAutoplaylistConfig require this or playlistGuid. An index past the last playlist fails with INVALID_INDEX.",
         "query": "foobar2000 library query. Managed configuration requires nonblank text of at most 65536 UTF-8 bytes without NUL. For setAutoplaylistConfig, omission keeps the current query.",
         "sort": "Independent Title Formatting sort. Managed configuration rejects explicit query SORT BY combined with nonempty sort; at most 65536 UTF-8 bytes without NUL. For setAutoplaylistConfig, omission keeps the current value and an empty string clears it.",

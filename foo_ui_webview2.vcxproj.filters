@@ -773,6 +773,9 @@
     <ClInclude Include="src\webview\dnd\DndRegistrar.h">
       <Filter>src\webview\dnd</Filter>
     </ClInclude>
+    <ClInclude Include="src\api\ArtworkReadPath.h">
+      <Filter>src\api</Filter>
+    </ClInclude>
     <ClInclude Include="src\api\ArtworkRequestParser.h">
       <Filter>src\api</Filter>
     </ClInclude>

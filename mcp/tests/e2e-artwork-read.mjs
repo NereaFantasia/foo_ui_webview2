@@ -30,10 +30,12 @@
  *
  * Usage: node mcp/tests/e2e-artwork-read.mjs
  * Environment: FB2K_CDP_PORT, FB2K_E2E_TIMEOUT_MS, FB2K_LIBRARY_FIXTURE_DIR,
- * FB2K_FIXTURE_SOURCE.
+ * FB2K_FIXTURE_SOURCE. With the library disabled, supply both fixture
+ * variables to exercise the readers directly against local files.
  */
 
 import {
+    blockedError,
     closeClient,
     connectBridgePage,
     createBridge,
@@ -44,7 +46,12 @@ import {
     resolvePort,
 } from "./lib/e2e-harness.mjs";
 import { dirname, win32 } from "node:path";
-import { resolveFixtureArea, waitForLibraryEntry } from "./lib/fixture-area.mjs";
+import {
+    createFixtureArea,
+    pickSourceTrack,
+    resolveFixtureArea,
+    waitForLibraryEntry,
+} from "./lib/fixture-area.mjs";
 import {
     makeSolidPng,
     PICTURE_TYPE_BACK_COVER,
@@ -505,20 +512,23 @@ async function runMetadbCases(bridge, recorder, fixtures) {
         { title: "plain lyrics", lyrics: "line one\nline two" },
     );
 
-    // Now let the library catch up, which is what the tag assertions need.
-    const indexed = {};
-    for (const key of ["plainLyrics", "syncedLyrics", "bothLyrics", "unsyncedLyrics", "emptyLyrics", "front"]) {
-        const got = await waitForLibraryEntry(bridge, fixtures[key], { timeoutMs: 45000 });
-        indexed[key] = got !== null;
-    }
-    if (!Object.values(indexed).every(Boolean)) {
-        recorder.addCase(
-            "AW-19 a plain LYRICS tag wins over a synced one, because the handler probes it first",
-            true,
-            { skipped: "the library did not index every fixture in time", indexed },
-            { skipped: "needs the fixtures to be library members" },
-        );
-        return;
+    // Exercise the same tag assertions on uncached files when the library is disabled.
+    const library = await invoke("library.isEnabled", {});
+    if (library?.enabled !== false) {
+        const indexed = {};
+        for (const key of ["plainLyrics", "syncedLyrics", "bothLyrics", "unsyncedLyrics", "emptyLyrics", "front"]) {
+            const got = await waitForLibraryEntry(bridge, fixtures[key], { timeoutMs: 45000 });
+            indexed[key] = got !== null;
+        }
+        if (!Object.values(indexed).every(Boolean)) {
+            recorder.addCase(
+                "AW-19 a plain LYRICS tag wins over a synced one, because the handler probes it first",
+                true,
+                { skipped: "the library did not index every fixture in time", indexed },
+                { skipped: "needs the fixtures to be library members" },
+            );
+            return;
+        }
     }
 
     const bothTags = await invoke("artwork.getLyrics", { path: fixtures.bothLyrics });
@@ -664,7 +674,7 @@ async function runNowPlayingCases(bridge, recorder) {
     );
 }
 
-async function runPlaylistItemCases(bridge, recorder, fixtures, scratch, scratchGuid) {
+async function runPlaylistItemCases(bridge, recorder, scratch, scratchGuid) {
     const { invoke } = bridge;
 
     const front = await invoke("artwork.getByPlaylistItem", { playlist: scratch, index: 0 });
@@ -737,23 +747,48 @@ async function runPlaylistItemCases(bridge, recorder, fixtures, scratch, scratch
             error: "Invalid playlist index",
         },
     );
+}
 
-    // Path security denies a portable spelling foobar2000 cannot resolve, so the
-    // handler's own refusal is only reached with one it does resolve.
+async function runPortablePathCases({ invoke }, recorder, fixtures) {
     const version = await invoke("config.getVersionInfo", {});
-    const instance = version?.profilePath ? dirname(version.profilePath) : "";
-    const relative = instance ? win32.relative(instance, fixtures.front) : "";
-    const fileRelative = await invoke("artwork.getForTrack", {
-        path: `file-relative://${relative}`,
-    });
+    if (!version?.isPortable || !version.profilePath) throw blockedError("Portable foobar2000 required");
+    const relative = win32.relative(dirname(version.profilePath), fixtures.front);
+    if (win32.isAbsolute(relative)) throw blockedError("Place the FLAC fixture on the foobar2000 volume");
+    const paths = [fixtures.front, `file://${fixtures.front}`, `file-relative://${relative}`];
+    const expected = dataUrlFor(FRONT.png);
+    const matches = (row, i) =>
+        row?.success === true &&
+        row.available === true &&
+        row.path === paths[i] &&
+        row.dataUrl === expected &&
+        row.size === FRONT.png.length;
+
+    const tracks = await Promise.all(paths.map((path) => invoke("artwork.getForTrack", { path })));
     recorder.assertCase(
-        "AW-28 getForTrack refuses a playlist-relative path outright with INVALID_PATH and points at the endpoint that can resolve one",
-        fileRelative?.success === false &&
-            fileRelative.code === "INVALID_PATH" &&
-            /file-relative:\/\/ paths require playlist context/i.test(fileRelative.error ?? "") &&
-            /getByPlaylistItem/.test(fileRelative.error ?? ""),
-        { instance, relative, fileRelative },
-        { success: false, code: "INVALID_PATH", error: "names artwork.getByPlaylistItem as the alternative" },
+        "AW-28 getForTrack returns the embedded cover and echoes each native, file and portable path",
+        tracks.every(matches) && tracks.every((row) => row.width === FRONT.width && row.height === FRONT.height),
+        tracks,
+        { paths, dataUrl: expected, width: FRONT.width, height: FRONT.height },
+    );
+
+    const files = await Promise.all(paths.map((path) => invoke("artwork.getByPath", { path })));
+    recorder.assertCase(
+        "AW-32 getByPath returns the same embedded bytes and echoes all three paths without dimensions",
+        files.every(matches) && files.every((row) => !("width" in row) && !("height" in row)),
+        files,
+        { paths, dataUrl: expected, dimensions: false },
+    );
+
+    const path = "file-relative://something.flac";
+    const denied = await Promise.all([
+        invoke("artwork.getForTrack", { path }),
+        invoke("artwork.getByPath", { path }),
+    ]);
+    recorder.assertCase(
+        "AW-33 both readers reject a portable path foobar2000 cannot resolve",
+        denied.every((row) => row?.success === false && row.code === "PERMISSION_DENIED"),
+        denied,
+        { success: false, code: "PERMISSION_DENIED" },
     );
 }
 
@@ -775,8 +810,13 @@ try {
     bridge = createBridge(client.Runtime, { invokeTimeoutMs });
     await requireResponsiveBridge(bridge, { probeId: runId });
 
-    const resolved = await resolveFixtureArea(bridge, { runId });
-    area = resolved.area;
+    let source;
+    if (process.env.FB2K_LIBRARY_FIXTURE_DIR && process.env.FB2K_FIXTURE_SOURCE) {
+        source = pickSourceTrack([]);
+        area = createFixtureArea({ runId, source });
+    } else {
+        ({ area, source } = await resolveFixtureArea(bridge, { runId }));
+    }
 
     const frontPicture = {
         type: PICTURE_TYPE_FRONT_COVER,
@@ -838,7 +878,7 @@ try {
 
     entry = {
         fixtureDir: area.dir,
-        source: resolved.source.absolutePath,
+        source: source.absolutePath,
         frontBytes: FRONT.png.length,
         backBytes: BACK.png.length,
     };
@@ -846,6 +886,7 @@ try {
     await runLyricsTagCases(bridge, recorder, fixtures);
     await runMetadbCases(bridge, recorder, fixtures);
     await runExtractorCases(bridge, recorder, fixtures);
+    await runPortablePathCases(bridge, recorder, fixtures);
     await runUrlCases(bridge, recorder, fixtures);
     await runNowPlayingCases(bridge, recorder);
 
@@ -856,7 +897,7 @@ try {
             playlist: scratch,
             paths: [fixtures.both],
         });
-        await runPlaylistItemCases(bridge, recorder, fixtures, scratch, created?.guid);
+        await runPlaylistItemCases(bridge, recorder, scratch, created?.guid);
     } else {
         recorder.addCase(
             "AW-25 getByPlaylistItem resolves the row to its track and echoes the coordinates it used",

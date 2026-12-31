@@ -81,7 +81,8 @@ json PlaylistAddPathsSequential(IPlaylistService* svc, const json& params) {
         {"addedCount", result.addedCount}, {"order", result.order} };
 }
 
-json PlaylistAddPathsAsync(IPlaylistService* svc, const json& params) {
+json PlaylistAddPathsAsync(IPlaylistService* svc, const json& params,
+    std::function<void(const json&, const IPlaylistService::AsyncAddOutcome&)> onComplete = {}) {
     size_t playlistIndex = params.value("playlist", SIZE_MAX);
     auto paths = params.value("paths", json::array());
     if (playlistIndex == SIZE_MAX) playlistIndex = svc->get_active_playlist();
@@ -93,13 +94,20 @@ json PlaylistAddPathsAsync(IPlaylistService* svc, const json& params) {
         return {{"success", false}, {"error", "No paths specified"}};
 
     std::string operationId = "test-op-id";
-    auto info = svc->start_add_paths_async(playlistIndex, paths, operationId, nullptr);
+    json receipt;
+    auto info = svc->start_add_paths_async(playlistIndex, paths, operationId,
+        [&](const IPlaylistService::AsyncAddPathsInfo& accepted) {
+            receipt = { {"success", true}, {"operationId", operationId},
+                {"status", "pending"}, {"totalCount", accepted.validPathCount},
+                {"invalidCount", accepted.invalidCount} };
+        },
+        [&](const IPlaylistService::AsyncAddOutcome& outcome) {
+            if (onComplete) onComplete(receipt, outcome);
+        });
     if (info.validPathCount == 0)
         return { {"success", false}, {"error", "No valid paths specified"},
             {"invalidCount", info.invalidCount} };
-    return { {"success", true}, {"operationId", operationId},
-        {"status", "pending"}, {"totalCount", info.validPathCount},
-        {"invalidCount", info.invalidCount} };
+    return receipt;
 }
 
 json PlaylistReplaceAllAndPlay(IPlaylistService* svc, IPlaybackService* pbSvc, const json& params) {
@@ -357,10 +365,32 @@ TEST_F(PlaylistHandlerP5bTest, AddPathsAsync_Empty) {
 TEST_F(PlaylistHandlerP5bTest, AddPathsAsync_NoValid) {
     SetUpBasic();
     mock.asyncAddPathsInfo = { 0, 2 };
-    auto r = reimpl_p5b::PlaylistAddPathsAsync(&mock, {{"playlist", 0}, {"paths", {"bad1", "bad2"}}});
+    auto r = reimpl_p5b::PlaylistAddPathsAsync(&mock, {{"playlist", 0}, {"paths", {"bad1", "bad2"}}},
+        [](const json&, const IPlaylistService::AsyncAddOutcome&) {
+            ADD_FAILURE() << "Rejected calls must not emit playlist:addComplete";
+        });
     EXPECT_FALSE(r["success"].get<bool>());
     EXPECT_EQ(r["error"], "No valid paths specified");
     EXPECT_EQ(r["invalidCount"], 2u);
+}
+
+TEST_F(PlaylistHandlerP5bTest, AddPathsAsync_ReceiptPrecedesCompletion) {
+    SetUpBasic();
+    mock.asyncAddPathsInfo = { 2, 1 };
+    int completions = 0;
+    const auto result = reimpl_p5b::PlaylistAddPathsAsync(&mock, {{"paths", {"a.wav", "b.wav", "bad"}}},
+        [&](const json& receipt, const IPlaylistService::AsyncAddOutcome& outcome) {
+            ++completions;
+            ASSERT_TRUE(receipt.is_object());
+            EXPECT_EQ(receipt.at("operationId"), mock.lastAsyncOperationId);
+            EXPECT_EQ(receipt.at("status"), "pending");
+            EXPECT_EQ(receipt.at("totalCount"), outcome.totalCount);
+            EXPECT_EQ(receipt.at("invalidCount"), 1u);
+            EXPECT_EQ(outcome.addedCount, 2u);
+            EXPECT_STREQ(outcome.Status(), "completed");
+        });
+    EXPECT_EQ(result.at("success"), true);
+    EXPECT_EQ(completions, 1);
 }
 
 TEST_F(PlaylistHandlerP5bTest, AddPathsAsync_WithInvalid) {

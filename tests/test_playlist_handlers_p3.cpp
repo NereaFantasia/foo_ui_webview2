@@ -96,8 +96,11 @@ json PlaylistGetPlaying(IPlaylistService* svc, const json& /*params*/) {
 }
 
 json PlaylistCreate(IPlaylistService* svc, const json& params) {
-    std::string name = params.value("name", "New Playlist");
-    size_t insertAt = params.value("position", SIZE_MAX);
+    api::playlist::CreateParams p;
+    std::string error;
+    if (!api::playlist::FromJson(params, p, error)) return {{"success", false}, {"error", error}};
+    const auto name = svc->resolve_new_playlist_name(p.name, "New Playlist");
+    const size_t insertAt = p.position ? static_cast<size_t>(*p.position) : SIZE_MAX;
     size_t newIndex = svc->create_playlist(name, insertAt);
     return {
         {"success", true},
@@ -304,6 +307,28 @@ TEST_F(PlaylistHandlerTest, Create_Default) {
     EXPECT_TRUE(r["success"].get<bool>());
     EXPECT_EQ(r["index"], 0);
     EXPECT_EQ(mock.lastCreateName, "New Playlist");
+    EXPECT_EQ(mock.lastCreatePosition, SIZE_MAX);
+    EXPECT_FALSE(r.contains("name"));
+
+    reimpl_p3::PlaylistCreate(&mock, json::object());
+    EXPECT_EQ(mock.lastCreateName, "New Playlist (2)");
+    reimpl_p3::PlaylistCreate(&mock, json::object());
+    EXPECT_EQ(mock.lastCreateName, "New Playlist (3)");
+}
+
+TEST_F(PlaylistHandlerTest, Create_ReusesFirstGapIgnoringCase) {
+    AddPlaylists({{"new playlist", 0}, {"New Playlist (3)", 0}});
+    reimpl_p3::PlaylistCreate(&mock, {{"position", 0}});
+    EXPECT_EQ(mock.lastCreateName, "New Playlist (2)");
+    EXPECT_EQ(mock.lastCreatePosition, 0u);
+}
+
+TEST_F(PlaylistHandlerTest, Create_PreservesExplicitNames) {
+    AddPlaylists({{"New Playlist", 0}, {"", 0}});
+    for (const auto* name : {"New Playlist", ""}) {
+        reimpl_p3::PlaylistCreate(&mock, {{"name", name}});
+        EXPECT_EQ(mock.lastCreateName, name);
+    }
 }
 
 TEST_F(PlaylistHandlerTest, Create_CustomNameAndPosition) {

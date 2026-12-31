@@ -159,7 +159,7 @@ Create an empty playlist. Fails with `OPERATION_FAILED` when foobar2000 refuses 
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | `string` | No | Name of the new playlist. Default: `"New Playlist"`. |
+| `name` | `string` | No | If omitted, the host tries `New Playlist`, `New Playlist (2)`, `New Playlist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. |
 | `position` | `integer` | No | Where to insert it in the playlist list; omitted, at the end. At least `0`. |
 
 **Returns**
@@ -689,7 +689,7 @@ await fb2k.invoke('playlist.addHandles', { handles: ['C:\\Music\\song.flac'] });
 ### playlist.addPathsAsync
 
 <!-- api-schema:begin playlist.addPathsAsync -->
-Start appending paths to a playlist without waiting: the call returns a receipt, and `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are expanded in the background. Entries that are empty or longer than 2048 characters are counted in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports. The expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed meanwhile, or its lock refuses them, they are dropped.
+Append stream URLs and `|subsong:N` tracks first, then files and folder contents in input order, including duplicates. foobar2000 reads chapters and subsongs as in Add Files and honors “Present chapters/subsongs as separate playlist items” (foobar2000 2.26+). The call returns a receipt after insertion. Playlist files (`.pls`, `.m3u`, `.cue`, etc.) expand in the background. Match `playlist:addComplete` by `operationId`. Fails with `LOCKED` if the playlist blocks additions or `INVALID_PARAMS` if no path qualifies.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -705,7 +705,7 @@ Start appending paths to a playlist without waiting: the call returns a receipt,
 | `playlistGuid` | `string` | GUID of the playlist the paths go to; `playlist:addComplete` carries the same one. |
 | `status` | `"pending"` | Always `pending`. |
 | `totalCount` | `integer` | Entries that were accepted for processing. |
-| `invalidCount` | `integer` | Entries refused before processing: empty or longer than 2048 characters. |
+| `invalidCount` | `integer` | Paths over 2048 UTF-8 bytes, excluding the subsong suffix. An empty string fails the path check with `PERMISSION_DENIED`. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
@@ -777,7 +777,7 @@ Create a playlist that foobar2000 fills from a library query and keeps up to dat
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | `string` | No | Name of the new playlist. Default: `"New Autoplaylist"`. |
+| `name` | `string` | No | If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. |
 | `query` | `string` | Yes | Library query that selects the tracks, in foobar2000's query syntax. Must not be empty. |
 | `sort` | `string` | No | Title Formatting pattern to sort the results by. When set, it overrides a `SORT BY` clause in `query`. When empty, the results follow that clause, or library order if there is none. For descending order, write `SORT DESCENDING BY <pattern>` in `query` and leave this empty. Default: `""`. |
 | `keepSorted` | `boolean` | No | Keep the playlist sorted by `sort`: when set, the user cannot reorder its tracks. Default: `false`. |
@@ -1590,7 +1590,7 @@ The following playlist lifecycle events are broadcast. Item-level events for the
 | `playlist:renamed` | A playlist was renamed. | `{ index, name }` |
 | `playlist:lockChanged` | A playlist's lock state changed. | `{ playlist, locked }` |
 | `playlist:defaultFormatChanged` | The default playlist format changed. | `{}` |
-| `playlist:addComplete` | An asynchronous path-add operation finished. | `{ operationId, success, addedCount, totalCount }` |
+| [`playlist:addComplete`](./events.md#playlist-addcomplete) | After the `playlist.addPathsAsync` receipt and any playlist file expansion. | `{ operationId, playlistGuid, success, status, reason?, addedCount, totalCount }` |
 
 `from`, `to`, `oldIndex`, and `newIndex` are `-1` when the corresponding index is unavailable.
 ## playlist.createManagedAutoplaylist
@@ -1600,7 +1600,7 @@ Create an autoplaylist whose query and sorting are managed by this component. Re
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | `string` | No | Name of the new playlist; at most 65536 UTF-8 bytes, without NUL. Default: `"New Autoplaylist"`. |
+| `name` | `string` | No | If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. Names are limited to 65536 UTF-8 bytes and cannot contain NUL. |
 | `query` | `string` | Yes | foobar2000 library query, at most 65536 UTF-8 bytes. Blank text and NUL are rejected. |
 | `sort` | `string` | No | Independent Title Formatting sort. Empty uses the query's sorting or the host default. A nonempty value conflicts with explicit SORT BY in the query. At most 65536 UTF-8 bytes, without NUL. Default: `""`. |
 | `keepSorted` | `boolean` | No | Keep tracks sorted and prevent manual reordering. Default: `false`. |

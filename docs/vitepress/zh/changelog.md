@@ -30,6 +30,9 @@
 
 ### 变更
 
+#### 播放列表
+- **新建播放列表时默认避开已有名称。** 省略 `name` 时，[`playlist.create`](./api/playlist.md#playlist-create) 从 `New Playlist`、`New Playlist (2)`、`New Playlist (3)` 等名称中依次选取第一个未使用的名称。两种自动播放列表都从 `New Autoplaylist` 开始。显式指定的名称仍可重复或为空。
+
 #### 音频
 - **在线点播曲目无需先入队或播放即可分析。** [`audio.decodePcm`](./api/audio.md#audio-decodepcm) 会在后台读取尚未缓存的曲目技术信息。直接调用桥接接口的页面应监听 [`audio:pcmFailed`](./api/events.md#audio-pcmfailed)，以便处理返回 `pending` 后发生的错误。
 
@@ -41,6 +44,9 @@
 #### 媒体库
 - [`library.query`](./api/library.md#library-query) 指定 `limit: 0` 时，即使启用排序且恰好匹配一首曲目，`tracks` 也会返回空数组，`total` 仍为 1。
 
+#### 播放列表
+- [`playlist.addPathsAsync`](./api/playlist.md#playlist-addpathsasync) 现在加入文件夹中的曲目，并按 foobar2000 的设置展开章节和子曲目。此前文件夹会成为无法播放的条目，含章节或内嵌 CUE 的文件可能显示为时长为零的整轨，跳转时从头播放。
+
 #### 首选项
 - 用 [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) 选中高级首选项里的单选项时，同组原来的选项仍保持选中。现在将一项设为 `true` 会取消选中同组其他项。用 [`config.resetAdvancedConfig`](./api/config.md#config-resetadvancedconfig) 重置任一单选项，整组都恢复默认值。
 
@@ -51,6 +57,7 @@
 - 在主题中移动或重命名文件或文件夹后，各播放列表中的相关曲目会在原位置指向新路径，无需重新添加即可播放。
 
 #### 媒体
+- [`artwork.getByPath`](./api/artwork.md#artwork-getbypath) 和 [`artwork.getForTrack`](./api/artwork.md#artwork-getfortrack) 现可通过 foobar2000 能解析的 `file-relative://` 路径读取封面。两个方法均原样返回 `path`。
 - 从 NAS 等响应较慢的位置播放高码率视频更流畅。[`media.getStreamUrl`](./api/media.md#media-getstreamurl) 的地址此前每次响应最多 2 MiB，如果来源每次响应耗时 0.6 秒，无论带宽多高，读取速度最多约 3.5 MB/s。现在连续读取较慢时，每次响应会逐步加大到 8 MiB。32 位 foobar2000 仍为 2 MiB。
 
 #### SDK 与组件

@@ -593,7 +593,7 @@ Signature: `fb.library.getArtistAlbums(artist: string, limit?: number, options?:
 | `options.sort` | `string` | No | `name` (default), `artist`, `year` or `trackCount`; an unrecognised value falls back to `name` |
 | `options.match` | `'exact' \| 'substring'` | No | `exact` (default) requires the whole atomic value to be byte-identical; `substring` matches on containment and is looser about case; an unrecognised value is refused rather than falling back |
 
-Returns albums featuring the specified artist. Rows carry the same keys as `getAlbums` except `coverDataUrl` and canonical `albumId`, and `tracks` lists the tracks credited to this artist in the group. For cover art, pass `firstTrackAbsolutePath` to `artwork.getForTrack` (`firstTrackPath` may contain an unsupported `file-relative://` URI).
+Returns albums featuring the specified artist. Rows carry the same keys as `getAlbums` except `coverDataUrl` and canonical `albumId`, and `tracks` lists the tracks credited to this artist in the group. For cover art, pass `firstTrackAbsolutePath` or `firstTrackPath` to `artwork.getForTrack`.
 
 `trackCount`, `duration`, and `discCount` aggregate only the tracks featuring this artist rather than the complete album; these values differ from `getAlbums` when the artist participates on only part of the album. The `tracks` array identifies each participating track member by its `path` and `subsong`. Rows omit `albumId` because the grouping scope differs from `getAlbums`; see [`library.getArtistAlbums`](../api/library.md#library-getartistalbums) for detailed grouping rules.
 

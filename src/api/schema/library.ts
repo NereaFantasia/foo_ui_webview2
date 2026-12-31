@@ -527,9 +527,9 @@ interface AlbumInfo {
    */
   firstTrackPath: string;
   /**
-   * `firstTrackPath` as a native file path, the form to pass to `artwork.getForTrack`; absent
-   * when there is no first track path.
-   * @zh `firstTrackPath` 对应的规范化本地物理文件路径，可直接传给 `artwork.getForTrack`；首曲无物理路径时缺省
+   * Native form of `firstTrackPath`, omitted when `firstTrackPath` is empty.
+   * `artwork.getForTrack` accepts either field.
+   * @zh `firstTrackPath` 对应的原生路径。`firstTrackPath` 为空时省略此字段。两个字段均可传给 `artwork.getForTrack`
    */
   firstTrackAbsolutePath?: string;
   /**

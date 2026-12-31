@@ -220,6 +220,42 @@ describe('playlist namespace — envelopes pass through', () => {
         vi.unstubAllGlobals();
     });
 
+    it('leaves omitted playlist names to the host and keeps the other arguments', async () => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true, index: 3 });
+        vi.stubGlobal('window', { fb2k: native });
+        const { playlist } = await import('./playlist.js');
+
+        await playlist.create();
+        await playlist.create(undefined, { position: 0 });
+        await playlist.createAutoplaylist(undefined, 'ALL', '%title%', true);
+        await playlist.createManagedAutoplaylist(undefined, 'ALL');
+
+        expect(native.invoke.mock.calls).toStrictEqual([
+            ['playlist.create', {}],
+            ['playlist.create', { position: 0 }],
+            ['playlist.createAutoplaylist', { query: 'ALL', sort: '%title%', keepSorted: true }],
+            ['playlist.createManagedAutoplaylist', { query: 'ALL' }],
+        ]);
+    });
+
+    it.each(['', 'New Playlist'])('passes the explicit name "%s" unchanged', async (name) => {
+        const native = makeNative();
+        native.invoke.mockResolvedValue({ success: true });
+        vi.stubGlobal('window', { fb2k: native });
+        const { playlist } = await import('./playlist.js');
+
+        await playlist.create(name);
+        await playlist.createAutoplaylist(name, 'ALL');
+        await playlist.createManagedAutoplaylist(name, 'ALL');
+
+        expect(native.invoke.mock.calls).toStrictEqual([
+            ['playlist.create', { name }],
+            ['playlist.createAutoplaylist', { name, query: 'ALL', keepSorted: false }],
+            ['playlist.createManagedAutoplaylist', { name, query: 'ALL' }],
+        ]);
+    });
+
     // ── getTracks ─────────────────────────────────────────────────
 
     it('getTracks sends `{ playlist, start, count }` to the host', async () => {

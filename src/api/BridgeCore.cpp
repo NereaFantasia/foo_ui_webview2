@@ -11,6 +11,7 @@
 #include "webview/WebViewHost.h"
 #include "window/WindowBehaviorTrace.h"
 #include <chrono>
+#include <utility>
 
 // ============================================
 // 性能追踪 - 慢调用与阻塞主线程的 API 调用
@@ -364,14 +365,8 @@ void BridgeCore::DispatchApiCall(const std::string& id, const std::string& metho
         ApiPerformanceTracker tracker(method, pathArgument, true);
         const window_behavior_trace::InvokeScope traceScope(method, params);
         // 只有 handler 派发消息时计时器才会触发；不派发消息的卡死调用仍按页面的 30 秒超时
-        const UINT_PTR pendingTimer =
-            id.empty() ? 0 : SetTimer(nullptr, 0, kPendingNoticeMs, &BridgeCore::OnPendingTimer);
-        if (pendingTimer) pendingCalls_[pendingTimer] = PendingCall{id, responseTarget};
-        const auto stopPending = wil::scope_exit([this, pendingTimer] {
-            if (!pendingTimer) return;
-            KillTimer(nullptr, pendingTimer);
-            pendingCalls_.erase(pendingTimer);
-        });
+        const UINT_PTR pendingTimer = id.empty() ? 0 : StartPendingNotices({id, responseTarget, {}});
+        const auto stopPending = wil::scope_exit([pendingTimer] { StopPendingNotices(pendingTimer); });
         json result = handler(params);
         if (!id.empty()) {
             // move：大结果集响应体（数万曲 tracks 数组）不再多一次深拷贝
@@ -461,11 +456,25 @@ void BridgeCore::SendResponse(const std::string& id, json result, WebViewHost* t
     }
 }
 
+UINT_PTR BridgeCore::StartPendingNotices(PendingCall call) {
+    const UINT_PTR timer = SetTimer(nullptr, 0, kPendingNoticeMs, &BridgeCore::OnPendingTimer);
+    if (timer) GetInstance().pendingCalls_.emplace(timer, std::move(call));
+    return timer;
+}
+
+void BridgeCore::StopPendingNotices(UINT_PTR timer) {
+    if (!timer) return;
+    KillTimer(nullptr, timer);
+    GetInstance().pendingCalls_.erase(timer);
+}
+
 void CALLBACK BridgeCore::OnPendingTimer(HWND, UINT, UINT_PTR timerId, DWORD) {
     BridgeCore& bridge = GetInstance();
     const auto it = bridge.pendingCalls_.find(timerId);
     if (it == bridge.pendingCalls_.end()) return;
     const PendingCall call = it->second;
+    // 页面重载后，新文档可能已将同一 id 分配给另一次调用
+    if (call.isCurrentDocument && !call.isCurrentDocument()) return;
     bridge.SendPending(call.id, call.target);
 }
 
@@ -625,6 +634,7 @@ void DeferredResponder::PostGated(std::function<void(const State&)> dispatch) co
     // 上，入队分支由主线程回调派发）⇒ 判定始终主线程串行，多个 worker 同时回包仍只有
     // 一个能穿过；判定通过后紧接着送达，中间没有可被抢跑的窗口。
     fb2k::inMainThread2([state = state_, dispatch = std::move(dispatch)]() {
+        if (state->pendingTimer) BridgeCore::StopPendingNotices(std::exchange(state->pendingTimer, 0));
         if (!PassGate(*state)) {
             return;
         }
@@ -641,6 +651,12 @@ void DeferredResponder::PostGated(std::function<void(const State&)> dispatch) co
                             state->id.c_str());
         }
     });
+}
+
+void DeferredResponder::KeepPageWaiting() const {
+    State& state = *state_;
+    if (state.id.empty() || state.responded || state.pendingTimer) return;
+    state.pendingTimer = BridgeCore::StartPendingNotices({state.id, state.target, state.isCurrentDocument});
 }
 
 void DeferredResponder::SendRaw(std::string resultJsonUtf8) const {

@@ -1137,7 +1137,7 @@ export interface AlbumInfo {
     label: string;
     /** Path of the first track counted, as foobar2000 stores it; it can be a `file-relative://` URI. */
     firstTrackPath: string;
-    /** `firstTrackPath` as a native file path, the form to pass to `artwork.getForTrack`; absent when there is no first track path. */
+    /** Native form of `firstTrackPath`, omitted when `firstTrackPath` is empty. `artwork.getForTrack` accepts either field. */
     firstTrackAbsolutePath?: string;
     /** Front cover as a `data:image/...` URL; only `library.getAlbums` with `includeCover` fills it, and only when a cover exists. */
     coverDataUrl?: string;

@@ -317,7 +317,7 @@ Read track files: tags and technical info from the library cache or straight fro
 | `metadata.readRaw` | `path`, `cueIndex?` | Read the tags and technical info of one track straight from the file, bypassing the host's cache; the result is that of `metadata.read` plus `source`. |
 | `metadata.readBatch` | `paths` | Read the flat fields of several tracks, one row per path. |
 | `rating.get` | `path`, `cueIndex?` | Read a track's rating from 0 to 5: a foo_playcount `%rating%` between 1 and 5 wins, otherwise the file's `RATING` tag clamped to 0..5. |
-| `artwork.getForTrack` | `path`, `type?` | Read a picture through the album art manager, which also finds folder covers, and measure it. |
+| `artwork.getForTrack` | `path`, `type?` | Read embedded or folder artwork through the album art manager. |
 | `artwork.getCurrent` | `type?` | Read the picture of the playing track. |
 
 ### `fb2k_track_write`

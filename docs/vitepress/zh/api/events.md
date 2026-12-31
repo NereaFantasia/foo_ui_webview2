@@ -1462,7 +1462,7 @@ foobar2000 报告它的默认播放列表格式变了。
 ### playlist:addComplete
 
 <!-- api-schema:begin event:playlist:addComplete -->
-一次 `playlist.addPathsAsync` 调用加完了它的路径。需要展开的路径（如 `.cue`、`.m3u`）先展开；所有路径都能直接加入时，紧跟调用发出。以错误应答的调用不发。
+`playlist.addPathsAsync` 返回回执后报告添加结果。如有播放列表文件，等展开结束后再发送。调用返回错误时不发送。
 
 发给所有窗口。
 
@@ -1471,11 +1471,11 @@ foobar2000 报告它的默认播放列表格式变了。
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `operationId` | `string` | 调用应答里的 id。 |
-| `playlistGuid` | `string` | 调用加入的那张播放列表的 GUID，取调用解析出的那张；期间被挪动仍指向它，期间被删掉就不再属于任何列表。 |
+| `playlistGuid` | `string` | 回执中的目标播放列表 GUID。列表移动后，曲目仍加入原列表。 |
 | `success` | `boolean` | 恒为 `true`；调用如何结束看 `status`。 |
-| `status` | `"completed" \| "partial" \| "failed" \| "cancelled"` | `completed` 表示路径解析出的曲目全部加入。`partial`、`failed` 表示其中部分或全部被丢弃，原因见 `reason`；被丢弃的通常是从播放列表文件与 cue 展开的曲目，因为普通文件在调用返回前已加入。`cancelled` 表示用户取消了展开，此前加入的曲目留在列表里。 |
+| `status` | `"completed" \| "partial" \| "failed" \| "cancelled"` | `completed` 表示已加入全部解析出的曲目。`partial` 和 `failed` 分别表示部分或全部曲目被丢弃。在进度框中取消读取时报告 `cancelled`，保留已加入的曲目。 |
 | `reason` | `"targetRemoved" \| "locked"` | 曲目被丢弃的原因：加入之前列表被删掉（`targetRemoved`），或列表的锁拒绝加入（`locked`）。`status` 为 `partial`、`failed` 时才有。 |
-| `addedCount` | `integer` | 展开播放列表与 cue 之后加入的曲目数。因列表被删掉或锁拒绝加入而丢弃的曲目不计入。 |
+| `addedCount` | `integer` | 实际加入的行数。一条路径可对应多行。 |
 | `totalCount` | `integer` | 调用受理的路径数。 |
 <!-- api-schema:end -->
 

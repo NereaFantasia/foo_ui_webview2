@@ -219,7 +219,7 @@ if (result.found) {
 | `albums[].genre` | `string` | 专辑内曲目中首个读取到的 `genre` 标签值；均无时为空字符串 |
 | `albums[].label` | `string` | 专辑内曲目中首个读取到的 `publisher` 标签值，缺失时读取首个 `label` 标签值，均无时为空字符串 |
 | `albums[].firstTrackPath` | `string` | 归入该专辑的首首曲目路径（foobar2000 内部存储格式，可能包含 `file-relative://` 等协议） |
-| `albums[].firstTrackAbsolutePath` | `string` | `firstTrackPath` 对应的规范化本地物理文件路径，可直接传给 `artwork.getForTrack`；首曲无物理路径时缺省 |
+| `albums[].firstTrackAbsolutePath` | `string` | `firstTrackPath` 对应的原生路径。`firstTrackPath` 为空时省略此字段。两个字段均可传给 `artwork.getForTrack` |
 | `albums[].coverDataUrl` | `string` | 专辑正面封面 Data URL（`data:image/...`）；仅在 `library.getAlbums` 传入 `includeCover: true` 且存在有效封面时返回 |
 | `albums[].tracks` | `AlbumTrackRef[]` | 按曲号排序的曲目列表；`library.getAlbums` 传入 `includeTracks: true` 时填充，`library.getArtistAlbums` 填充该艺术家参与的曲目 |
 | `albums[].tracks[].subsong` | `integer` | 子曲目索引；与 `path` 配合唯一定位多子曲目文件中的单曲 |
@@ -334,7 +334,7 @@ async function appendFolder(rootId, pathId = '') {
 | `row.genre` | `string` | 专辑内曲目中首个读取到的 `genre` 标签值；均无时为空字符串 |
 | `row.label` | `string` | 专辑内曲目中首个读取到的 `publisher` 标签值，缺失时读取首个 `label` 标签值，均无时为空字符串 |
 | `row.firstTrackPath` | `string` | 归入该专辑的首首曲目路径（foobar2000 内部存储格式，可能包含 `file-relative://` 等协议） |
-| `row.firstTrackAbsolutePath` | `string` | `firstTrackPath` 对应的规范化本地物理文件路径，可直接传给 `artwork.getForTrack`；首曲无物理路径时缺省 |
+| `row.firstTrackAbsolutePath` | `string` | `firstTrackPath` 对应的原生路径。`firstTrackPath` 为空时省略此字段。两个字段均可传给 `artwork.getForTrack` |
 | `row.coverDataUrl` | `string` | 专辑正面封面 Data URL（`data:image/...`）；仅在 `library.getAlbums` 传入 `includeCover: true` 且存在有效封面时返回 |
 | `row.tracks` | `AlbumTrackRef[]` | 按曲号排序的曲目列表；`library.getAlbums` 传入 `includeTracks: true` 时填充，`library.getArtistAlbums` 填充该艺术家参与的曲目 |
 | `row.tracks[].subsong` | `integer` | 子曲目索引；与 `path` 配合唯一定位多子曲目文件中的单曲 |
@@ -484,7 +484,7 @@ const { items } = res;
 | `albums[].genre` | `string` | 专辑内曲目中首个读取到的 `genre` 标签值；均无时为空字符串 |
 | `albums[].label` | `string` | 专辑内曲目中首个读取到的 `publisher` 标签值，缺失时读取首个 `label` 标签值，均无时为空字符串 |
 | `albums[].firstTrackPath` | `string` | 归入该专辑的首首曲目路径（foobar2000 内部存储格式，可能包含 `file-relative://` 等协议） |
-| `albums[].firstTrackAbsolutePath` | `string` | `firstTrackPath` 对应的规范化本地物理文件路径，可直接传给 `artwork.getForTrack`；首曲无物理路径时缺省 |
+| `albums[].firstTrackAbsolutePath` | `string` | `firstTrackPath` 对应的原生路径。`firstTrackPath` 为空时省略此字段。两个字段均可传给 `artwork.getForTrack` |
 | `albums[].coverDataUrl` | `string` | 专辑正面封面 Data URL（`data:image/...`）；仅在 `library.getAlbums` 传入 `includeCover: true` 且存在有效封面时返回 |
 | `albums[].tracks` | `AlbumTrackRef[]` | 按曲号排序的曲目列表；`library.getAlbums` 传入 `includeTracks: true` 时填充，`library.getArtistAlbums` 填充该艺术家参与的曲目 |
 | `albums[].tracks[].subsong` | `integer` | 子曲目索引；与 `path` 配合唯一定位多子曲目文件中的单曲 |
@@ -497,7 +497,7 @@ const { items } = res;
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
 
-> 每行包含 `name`、`artist`、`albumArtist`、`trackCount`、`discCount`、`duration`、`year`、`genre`、`label`、`firstTrackPath`、`firstTrackAbsolutePath` 与 `tracks`，即 `library.getAlbums` 行中除 `coverDataUrl` 与 canonical 专辑 `albumId` 以外的键。`tracks` 列出该艺术家在本组中参与的曲目。如需封面，应将 `firstTrackAbsolutePath` 传给 `artwork.getForTrack`：`firstTrackPath` 可能是 `file-relative://` URI，该方法不受理这种路径。方法自身报告的失败（媒体库未启用、查询出错）仍带有空的 `albums`；参数错误的应答里没有 `albums`。
+> 每行包含 `name`、`artist`、`albumArtist`、`trackCount`、`discCount`、`duration`、`year`、`genre`、`label`、`firstTrackPath`、`firstTrackAbsolutePath` 与 `tracks`，即 `library.getAlbums` 行中除 `coverDataUrl` 与 canonical 专辑 `albumId` 以外的键。`tracks` 列出该艺术家在本组中参与的曲目。读取封面时，将 `firstTrackAbsolutePath` 或 `firstTrackPath` 传给 `artwork.getForTrack`。方法自身报告的失败（媒体库未启用、查询出错）仍带有空的 `albums`；参数错误的应答里没有 `albums`。
 
 > `trackCount`、`duration` 与 `discCount` 仅统计当前艺术家参与的曲目，而非整张专辑的总量。若该艺术家仅参与专辑部分曲目，本端点返回的统计值将小于 `library.getAlbums` 报告的整专数据。若需渲染完整的专辑信息卡片，建议直接查询 `library.getAlbums`。
 

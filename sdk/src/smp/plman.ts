@@ -142,7 +142,7 @@ export function buildPlman(
 
     plman.CreateAutoPlaylist = async (
         _playlistIdx: number,
-        name: string,
+        name: string | undefined,
         query: string,
         sort?: string,
         flags?: number,
@@ -153,7 +153,7 @@ export function buildPlman(
         // compatibility but silently ignored.
         const keepSorted = !!((flags ?? 0) & 1);
         const res = successOf(await _invoke('playlist.createAutoplaylist', {
-            name: String(name ?? 'New Autoplaylist'),
+            ...(name != null ? { name: String(name) } : {}),
             query: String(query ?? ''),
             sort: String(sort ?? ''),
             keepSorted,
@@ -177,14 +177,13 @@ export function buildPlman(
 
     plman.CreatePlaylist = async (
         position: number,
-        name: string,
+        name?: string,
     ): Promise<number> => {
         const pos = position | 0;
-        const params: JsonObject = {
-            name: String(name ?? 'New Playlist'),
-        };
-        if (pos >= 0) params.position = pos;
-        const res = successOf(await _invoke('playlist.create', params));
+        const res = successOf(await _invoke('playlist.create', {
+            ...(name != null ? { name: String(name) } : {}),
+            ...(pos >= 0 ? { position: pos } : {}),
+        }));
         schedulePlaylistRefresh();
         return typeof res?.index === 'number' ? res.index | 0 : -1;
     };

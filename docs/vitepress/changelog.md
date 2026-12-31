@@ -30,6 +30,9 @@
 
 ### Changes
 
+#### Playlists
+- **New playlists get distinct names by default.** If you omit `name`, [`playlist.create`](./api/playlist.md#playlist-create) picks the first unused name starting with `New Playlist`, `New Playlist (2)`, `New Playlist (3)` and so on. Both autoplaylist creation methods start with `New Autoplaylist`. You can still specify a duplicate or empty name.
+
 #### Audio
 - **Analyze on-demand tracks without queueing or playing them first.** [`audio.decodePcm`](./api/audio.md#audio-decodepcm) reads missing track information in the background. Pages that call the bridge directly should listen for [`audio:pcmFailed`](./api/events.md#audio-pcmfailed) to catch errors after the request returns `pending`.
 
@@ -41,6 +44,9 @@
 #### Media library
 - [`library.query`](./api/library.md#library-query) with `limit: 0` now returns an empty `tracks` array even when sorting is enabled and exactly one track matches. `total` remains 1.
 
+#### Playlists
+- [`playlist.addPathsAsync`](./api/playlist.md#playlist-addpathsasync) now adds the tracks inside folders and follows foobar2000's settings for chapters and subsongs. Previously, folders appeared as unplayable entries. Files with chapters or embedded cue sheets could appear as a single track with zero duration, and seeking could restart playback from the beginning.
+
 #### Preferences
 - Selecting a radio entry in Advanced preferences with [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) left the previous option in its group selected. Setting an entry to `true` now clears the others in the group. [`config.resetAdvancedConfig`](./api/config.md#config-resetadvancedconfig) on any radio entry restores the whole group to its defaults.
 
@@ -51,6 +57,7 @@
 - When a theme moves or renames a file or folder, every playlist entry for the affected tracks now points to the new location. The tracks stay in place and play without being added again.
 
 #### Media
+- [`artwork.getByPath`](./api/artwork.md#artwork-getbypath) and [`artwork.getForTrack`](./api/artwork.md#artwork-getfortrack) now read covers from `file-relative://` paths that foobar2000 can resolve. Both return the original `path`.
 - High-bitrate videos play more smoothly from sources that respond slowly, such as a NAS. Each response of a [`media.getStreamUrl`](./api/media.md#media-getstreamurl) address was limited to 2 MiB, so a source that took 0.6 seconds per response delivered about 3.5 MB/s at most, whatever its bandwidth. Consecutive responses now grow to 8 MiB while the source is slow. 32-bit foobar2000 keeps the 2 MiB limit.
 
 #### SDK and components

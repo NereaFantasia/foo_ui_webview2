@@ -7,10 +7,9 @@
  *
  * Everything happens on scratch playlists created for the run and removed
  * afterwards, and the entry active playlist is restored, so no playlist of the
- * user's is read or touched. The tracks come from the library; the only file
- * written is a two-line .m3u8 in a per-run folder under the first monitored root
- * (see fixture-area.mjs), removed at the end, which PO-62 and PO-63 need to make
- * addPathsAsync expand in the background.
+ * user's is read or touched. The library supplies the sorting subjects. Temporary
+ * WAVs, a chaptered recording, cue sheets and playlists exercise path resolution.
+ * The stream URL points to a loopback listener that counts connection attempts.
  *
  * Ordering is asserted without depending on the host's collation: sorting
  * ascending and descending must be exact reverses, reverse must flip the current
@@ -33,6 +32,12 @@
  * Environment: FB2K_CDP_PORT, FB2K_E2E_TIMEOUT_MS, FB2K_EVENT_TIMEOUT_MS.
  */
 
+import { once } from "node:events";
+import { mkdirSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
     closeClient,
     connectBridgePage,
@@ -45,12 +50,13 @@ import {
     resolvePort,
 } from "./lib/e2e-harness.mjs";
 import { createFixtureArea } from "./lib/fixture-area.mjs";
+import { writeWav } from "./lib/wav-fixture.mjs";
 
 const invokeTimeoutMs = envInt("FB2K_E2E_TIMEOUT_MS", 15000);
 const eventTimeoutMs = envInt("FB2K_EVENT_TIMEOUT_MS", 4000);
 const runId = new Date().toISOString().replace(/[-:.TZ]/g, "");
 
-/** Every playlist this run creates carries the prefix, so cleanup is by name. */
+/** The naming cases track their own GUIDs. Other scratch playlists carry this prefix. */
 const PREFIX = `e2e ops ${runId}`;
 const SUBJECT_COUNT = 6;
 
@@ -952,6 +958,79 @@ async function runContentCases(bridge, recorder, collector, scratch, subjects) {
     );
 }
 
+async function runPlaylistNameCases({ invoke }, recorder) {
+    const existing = (await invoke("playlist.getAll", {})).playlists;
+    const taken = new Set(existing.map((entry) => entry.name.toLowerCase()));
+    async function probe(method, base, params = {}) {
+        // Leave any matching playlists already on the host in place.
+        const free = [];
+        for (let n = 1; free.length < 4; ++n) {
+            const candidate = n === 1 ? base : `${base} (${n})`;
+            if (!taken.has(candidate.toLowerCase())) free.push(candidate);
+        }
+
+        const mine = new Set();
+        const samples = [];
+        const create = async (expected, name) => {
+            const result = await invoke(method, name === undefined ? params : { ...params, name });
+            const guid = result?.guid ?? result?.playlistGuid;
+            if (!result?.success || !GUID_SHAPE.test(guid ?? "") ||
+                existing.some((p) => p.guid === guid) || mine.has(guid)) {
+                throw new Error(`${method} did not return a new playlist GUID: ${JSON.stringify(result)}`);
+            }
+            mine.add(guid);
+            const row = (await invoke("playlist.getAll", {})).playlists.find((p) => p.guid === guid);
+            if (!row || (result.guid && result.index !== row.index)) {
+                throw new Error(`${method} returned a playlist that does not match getAll: ${JSON.stringify(result)}`);
+            }
+            samples.push({ expected, stored: row.name, reported: result.name });
+            return guid;
+        };
+        const remove = async (guid) => {
+            const result = await invoke("playlist.remove", { playlistGuid: guid });
+            if (!result?.success) throw new Error(`Could not remove ${guid}: ${JSON.stringify(result)}`);
+            mine.delete(guid);
+        };
+
+        try {
+            const first = await create(free[0]);
+            const second = await create(free[1]);
+            await create(free[2]);
+            await remove(second);
+            await create(free[1]);
+            await remove(first);
+            const lower = free[0].toLowerCase();
+            await create(lower, lower);
+            await create(free[3]);
+            await create(base, base);
+            await create(base, base);
+            await create("", "");
+            return samples;
+        } finally {
+            await Promise.all([...mine].map(remove));
+        }
+    }
+
+    const matches = (samples, reportsName) => samples.every(({ expected, stored, reported }) =>
+        stored === expected && reported === (reportsName ? expected : undefined));
+    const plain = await probe("playlist.create", "New Playlist");
+    recorder.assertCase(
+        "PO-35 create reuses the first free name ignoring case and preserves explicit duplicates and empty names",
+        matches(plain, false), plain, { reportsName: false },
+    );
+    const params = { query: `%title% IS "${PREFIX}"` };
+    const auto = await probe("playlist.createAutoplaylist", "New Autoplaylist", params);
+    recorder.assertCase(
+        "PO-35b createAutoplaylist follows the same naming rules and reports the actual name",
+        matches(auto, true), auto, { reportsName: true },
+    );
+    const managed = await probe("playlist.createManagedAutoplaylist", "New Autoplaylist", params);
+    recorder.assertCase(
+        "PO-35c createManagedAutoplaylist follows the same naming rules without adding a name field",
+        matches(managed, false), managed, { reportsName: false },
+    );
+}
+
 async function runPlaylistLevelCases(bridge, recorder, collector, scratch, subjects, names) {
     const { invoke } = bridge;
 
@@ -973,20 +1052,7 @@ async function runPlaylistLevelCases(bridge, recorder, collector, scratch, subje
         { trackCount: sourcePaths.length, copyMatchesSource: true },
     );
 
-    const unnamed = await invoke("playlist.create", {});
-    await invoke("playlist.rename", { playlist: unnamed?.index, name: names.unnamed });
-    const renamed = await invoke("playlist.getAll", {});
-    recorder.assertCase(
-        "PO-35 create without a name still creates a playlist, under a default name",
-        unnamed?.success === true &&
-            typeof unnamed?.index === "number" &&
-            renamed?.playlists?.[unnamed.index]?.name === names.unnamed,
-        {
-            response: unnamed,
-            characterization: "the default name is New Playlist; renamed here so cleanup can find it",
-        },
-        { success: true, index: "a number" },
-    );
+    await runPlaylistNameCases(bridge, recorder);
 
     // Converting to an autoplaylist and back is the pair a consumer can drive.
     // A list created through the built-in query/sort client reads back what it was
@@ -1017,29 +1083,32 @@ async function runPlaylistLevelCases(bridge, recorder, collector, scratch, subje
         { isAutoplaylist: true, query: "%genre% IS Game", sort: "", note: "absent" },
     );
 
-    const converted = await invoke("playlist.convertToAutoplaylist", {
-        playlist: unnamed?.index,
-        query: "ALL",
-    });
-    const convertedInfo = await invoke("playlist.isAutoplaylist", { playlist: unnamed?.index });
-    const reverted = await invoke("playlist.removeAutoplaylist", { playlist: unnamed?.index });
-    const revertedInfo = await invoke("playlist.isAutoplaylist", { playlist: unnamed?.index });
-    const stillThere = await indexOfName(bridge, names.unnamed);
+    const source = await invoke("playlist.create", { name: names.conversion });
+    if (!GUID_SHAPE.test(source?.guid ?? "")) throw new Error("Missing GUID for the conversion test");
+    const target = { playlistGuid: source.guid };
+    const converted = await invoke("playlist.convertToAutoplaylist", { ...target, query: "ALL" });
+    const convertedInfo = await invoke("playlist.isAutoplaylist", target);
+    const convertedName = (await invoke("playlist.getAll", {})).playlists.find((p) => p.guid === source.guid)?.name;
+    const reverted = await invoke("playlist.removeAutoplaylist", target);
+    const revertedInfo = await invoke("playlist.isAutoplaylist", target);
+    const stillThere = await indexOfName(bridge, names.conversion);
     recorder.assertCase(
-        "PO-37 convertToAutoplaylist and removeAutoplaylist toggle the flag, and removing keeps the playlist",
+        "PO-37 conversion preserves the playlist name and removing the autoplaylist client keeps the playlist",
         converted?.success === true &&
             convertedInfo?.isAutoplaylist === true &&
+            convertedName === names.conversion &&
             reverted?.success === true &&
             revertedInfo?.isAutoplaylist === false &&
             stillThere !== undefined,
         {
             converted,
+            convertedName,
             afterConvert: convertedInfo?.isAutoplaylist,
             reverted,
             afterRevert: revertedInfo?.isAutoplaylist,
             playlistStillPresent: stillThere !== undefined,
         },
-        { afterConvert: true, afterRevert: false, playlistStillPresent: true },
+        { afterConvert: true, convertedName: names.conversion, afterRevert: false, playlistStillPresent: true },
     );
 
     // replaceAllAndPlay is the atomic clear+add. Playback is kept out of it:
@@ -1108,7 +1177,7 @@ async function runPlaylistLevelCases(bridge, recorder, collector, scratch, subje
     const before = await invoke("playlist.getAll", {});
     const beforeNames = (before?.playlists ?? []).map((entry) => entry?.name);
     const left = beforeNames.indexOf(names.copy);
-    const right = beforeNames.indexOf(names.unnamed);
+    const right = beforeNames.indexOf(names.conversion);
     const swap = [...Array(beforeNames.length).keys()];
     swap[left] = right;
     swap[right] = left;
@@ -1557,14 +1626,19 @@ async function runInsertedRowCases(bridge, recorder, subjects, names) {
     );
 }
 
-/**
- * addPathsAsync expands a playlist file after the call has answered, so the target can move or
- * go away before the tracks are inserted. The call and the change are posted from one page
- * script, back to back, so the change reaches the host before the expansion finishes. Where
- * the tracks went, and the playlist:itemsAdded index, show whether it did; a run where the
- * expansion won fails under a "not exercised" name instead of passing.
- */
-async function runMovedTargetCases(bridge, recorder, collector, names, playlistFile) {
+async function completionOf(collector, receipt) {
+    if (!receipt?.operationId) return undefined;
+    const matches = (payload) => payload?.operationId === receipt?.operationId;
+    await collector.waitFor(
+        (events) => events.some((event) => event.name === "playlist:addComplete" && matches(event.payload)),
+        { timeoutMs: eventTimeoutMs, pollMs: 50 },
+    );
+    return matching(collector, "playlist:addComplete", matches)[0]?.payload;
+}
+
+// Post both calls from the same page turn. The insertion index distinguishes a successful
+// move during the read from a move that came too late to exercise the race.
+async function runMovedTargetCases(bridge, recorder, collector, names, path, source) {
     const { invoke } = bridge;
     const countOf = async (guid) => (await invoke("playlist.getTrackCount", { playlistGuid: guid }))?.count;
     const expected = 2;
@@ -1573,20 +1647,6 @@ async function runMovedTargetCases(bridge, recorder, collector, names, playlistF
             `Promise.all([window.fb2k.invoke(${JSON.stringify(first[0])}, ${JSON.stringify(first[1])}),
                           window.fb2k.invoke(${JSON.stringify(second[0])}, ${JSON.stringify(second[1])})])`,
         );
-    const completionOf = async (receipt) => {
-        await collector.waitFor(
-            (events) =>
-                events.some(
-                    (event) =>
-                        event.name === "playlist:addComplete" &&
-                        event.payload?.operationId === receipt?.operationId,
-                ),
-            { timeoutMs: eventTimeoutMs, pollMs: 50 },
-        );
-        return matching(collector, "playlist:addComplete", (p) => p?.operationId === receipt?.operationId)[0]
-            ?.payload;
-    };
-
     const target = await invoke("playlist.create", { name: names.movedTarget });
     const other = await invoke("playlist.create", { name: names.movedOther });
     const rows = (await invoke("playlist.getAll", {}))?.playlists ?? [];
@@ -1596,23 +1656,28 @@ async function runMovedTargetCases(bridge, recorder, collector, names, playlistF
     // Drain first: events of the earlier cases still waiting in the page would count as ours.
     let from = (await collector.drain()).length;
     const [receipt, swapped] = await both(
-        ["playlist.addPathsAsync", { playlist: target.index, paths: [playlistFile] }],
+        ["playlist.addPathsAsync", { playlist: target.index, paths: [path] }],
         ["playlist.reorderPlaylists", { newOrder: order }],
     );
-    let completion = await completionOf(receipt);
+    let completion = await completionOf(collector, receipt);
     let added = collector.received.slice(from).filter((event) => event.name === "playlist:itemsAdded");
     const targetNow = (await invoke("playlist.getAll", {}))?.playlists?.findIndex((row) => row?.guid === target.guid);
     const counts = { target: await countOf(target.guid), other: await countOf(other.guid) };
     // Tracks in the target, inserted at its old index: the expansion beat the move.
     const moveLost =
         counts.target === expected && added.length === 1 && added[0].payload?.playlist === target.index;
+    const moveResult = moveLost
+        ? " finished before the move could be exercised"
+        : " adds tracks to the original playlist after it moves";
     recorder.assertCase(
-        moveLost
-            ? "PO-62 addPathsAsync with the target moving during the expansion: not exercised, the expansion finished first"
-            : "PO-62 tracks expanded by addPathsAsync go into its target after the target moved during the expansion",
+        source === "playlist" ? "PO-62 Playlist expansion" + moveResult : "PO-81 Folder read" + moveResult,
         receipt?.success === true &&
             swapped?.success === true &&
+            receipt?.playlistGuid === target.guid &&
+            completion?.playlistGuid === target.guid &&
+            completion?.totalCount === 1 &&
             completion?.status === "completed" &&
+            completion?.reason === undefined &&
             completion?.addedCount === expected &&
             counts.target === expected &&
             counts.other === 0 &&
@@ -1627,22 +1692,26 @@ async function runMovedTargetCases(bridge, recorder, collector, names, playlistF
     const next = await invoke("playlist.create", { name: names.removedNext });
     from = (await collector.drain()).length;
     const [lateReceipt, removed] = await both(
-        ["playlist.addPathsAsync", { playlist: doomed.index, paths: [playlistFile] }],
+        ["playlist.addPathsAsync", { playlist: doomed.index, paths: [path] }],
         ["playlist.remove", { playlistGuid: doomed.guid }],
     );
-    completion = await completionOf(lateReceipt);
+    completion = await completionOf(collector, lateReceipt);
     added = collector.received.slice(from).filter((event) => event.name === "playlist:itemsAdded");
     const nextCount = await countOf(next.guid);
     // Tracks counted as added while the next playlist got none: they went into the target
     // before it was removed, so the expansion beat the removal.
     const removalLost = completion?.addedCount === expected && nextCount === 0;
+    const removalResult = removalLost
+        ? " finished before the removal could be exercised"
+        : " reports targetRemoved and leaves the successor untouched";
     recorder.assertCase(
-        removalLost
-            ? "PO-63 addPathsAsync with the target removed during the expansion: not exercised, the expansion finished first"
-            : "PO-63 tracks expanded by addPathsAsync after its target was removed are dropped, not written into the playlist that took its index, and the completion says why",
+        source === "playlist" ? "PO-63 Playlist expansion" + removalResult : "PO-82 Folder read" + removalResult,
         lateReceipt?.success === true &&
             removed?.success === true &&
             completion?.success === true &&
+            lateReceipt?.playlistGuid === doomed.guid &&
+            completion?.playlistGuid === doomed.guid &&
+            completion?.totalCount === 1 &&
             completion?.status === "failed" &&
             completion?.reason === "targetRemoved" &&
             completion?.addedCount === 0 &&
@@ -1650,6 +1719,173 @@ async function runMovedTargetCases(bridge, recorder, collector, names, playlistF
             added.length === 0,
         { receipt: lateReceipt, removed, completion, itemsAdded: added.map((event) => event.payload), nextCount },
         { status: "failed", reason: "targetRemoved", addedCount: 0, nextCount: 0, itemsAdded: "none" },
+    );
+}
+
+async function runAsyncReadCases(bridge, recorder, collector, names, fixture) {
+    const { invoke } = bridge;
+    const makeList = (name) => invoke("playlist.create", { name: `${PREFIX} ${name}` });
+    const rowsOf = async (target) => (await invoke("playlist.getTracks", { playlistGuid: target.guid })).tracks;
+    const wav = (name, title, seconds) => {
+        const file = join(fixture.dir, name);
+        writeWav(file, { info: [["INAM", title]], frames: 44100 * seconds });
+        return file;
+    };
+    const folder = join(fixture.dir, "folder");
+    const first = wav("folder/first.wav", "First", 1);
+    const next = wav("folder/disc/next.wav", "Next", 1.5);
+    const single = wav("single.wav", "Single", 2);
+    const last = wav("last.wav", "Last", 0.5);
+    const playlistFile = fixture.textFile("last.m3u8", `${last}\r\n`);
+    const cue = fixture.textFile("x.cue", [
+        'FILE "single.wav" WAVE', "  TRACK 01 AUDIO", "    INDEX 01 00:00:00",
+        "  TRACK 02 AUDIO", "    INDEX 01 00:01:00", "",
+    ].join("\r\n"));
+
+    // Inspect the page buffer in the promise continuation. A second bridge call could
+    // return after the background expansion and hide an early receipt or completion.
+    async function add(target, paths, lock) {
+        const params = { playlistGuid: target.guid, paths };
+        await collector.drain();
+        const observed = await bridge.evaluateValue(`(async () => {
+            const pending = window.fb2k.invoke("playlist.addPathsAsync", ${JSON.stringify(params)});
+            const lock = ${JSON.stringify(lock ?? null)};
+            const change = lock && window.fb2k.invoke("playlist.lock", lock);
+            const receipt = await pending;
+            const seen = window[${JSON.stringify(collector.key)}].events.filter(
+                event => event.payload?.playlistGuid === ${JSON.stringify(target.guid)});
+            const inserted = seen.filter(event => event.name === "playlist:itemsAdded")
+                .reduce((n, event) => n + event.payload.count, 0);
+            const early = seen.some(event => event.name === "playlist:addComplete");
+            return { receipt, inserted, early, change: await change };
+        })()`);
+        const completion = observed.receipt?.success ? await completionOf(collector, observed.receipt) : undefined;
+        return { ...observed, completion };
+    }
+    function matches(result, target, total, added, status = "completed", reason) {
+        const { receipt, completion } = result;
+        return receipt?.success === true && receipt.status === "pending" && !result.early &&
+            receipt.playlistGuid === target.guid && receipt.totalCount === total &&
+            !!receipt.operationId && completion?.operationId === receipt.operationId &&
+            completion.playlistGuid === target.guid && completion.totalCount === total &&
+            completion.success === true && completion.addedCount === added &&
+            completion.status === status && completion.reason === reason;
+    }
+
+    const mixed = await makeList("mixed paths");
+    let connections = 0;
+    const listener = createServer((socket) => {
+        connections++;
+        socket.destroy();
+    });
+    listener.listen(0, "127.0.0.1");
+    try {
+        await once(listener, "listening");
+        const url = `http://127.0.0.1:${listener.address().port}/stream.mp3`;
+        const result = await add(mixed, [single, single, folder, `${cue}|subsong:2`, url, playlistFile]);
+        const rows = await rowsOf(mixed);
+        const paths = pathsOf(rows).map(foldAscii);
+        const inside = rows.slice(4, 6);
+        recorder.assertCase(
+            "PO-78 A folder contributes its audio tracks, including nested files, with titles and durations",
+            sameSet(paths.slice(4, 6), [first, next].map(foldAscii)) &&
+                inside.some((row) => row.title === "First" && row.duration === 1) &&
+                inside.some((row) => row.title === "Next" && row.duration === 1.5),
+            { paths, metadata: inside.map(({ title, duration }) => ({ title, duration })) },
+            { tracks: ["First", "Next"], seconds: [1, 1.5] },
+        );
+        recorder.assertCase(
+            "PO-79 Selected subsongs and URLs precede files, duplicates survive, and playlist files follow the receipt",
+            matches(result, mixed, 6, 7) && result.receipt.invalidCount === 0 && result.inserted === 6 &&
+                rows.length === 7 && paths[0] === foldAscii(cue) && rows[0].subsong === 2 &&
+                paths[1] === url && connections === 0 && paths[2] === foldAscii(single) && paths[3] === paths[2] &&
+                rows.slice(2, 4).every((row) => row.title === "Single" && row.duration === 2) &&
+                paths[6] === foldAscii(last),
+            { result, paths, subsong: rows[0]?.subsong, connections },
+            { insertedAtReceipt: 6, addedCount: 7, subsong: 2, connections: 0 },
+        );
+    } finally {
+        listener.close();
+    }
+
+    // Use a second copy for the native reference so the first read cannot prime its metadata.
+    const source = fileURLToPath(new URL("../../tests/fixtures/media/chapters.mka", import.meta.url));
+    const chaptered = await makeList("chapters");
+    const chapterResult = await add(chaptered, [fixture.copyFile(source, "chapters.mka")]);
+    const chapters = await rowsOf(chaptered);
+    const reference = await makeList("native chapters");
+    await invoke("playlist.addPathsSequential", {
+        playlistGuid: reference.guid, paths: [fixture.copyFile(source, "reference.mka")],
+    });
+    const native = await rowsOf(reference);
+    const timing = (tracks) => tracks.map(({ subsong, duration }) => [subsong, duration]);
+    recorder.assertCase(
+        "PO-80 Chapter rows and durations follow foobar2000's file reader",
+        matches(chapterResult, chaptered, 1, native.length) && chapterResult.inserted === native.length &&
+            [1, 3].includes(native.length) && JSON.stringify(timing(chapters)) === JSON.stringify(timing(native)) &&
+            chapters.every((row) => Math.abs(row.duration - 1.5 / native.length) < 0.05) &&
+            (native.length === 1 || chapters.every((row, i) => row.title === native[i].title && row.title)),
+        { chapterResult, chapters: timing(chapters), native: timing(native) },
+        { rows: "three chapters or one whole track, as configured", totalSeconds: 1.5 },
+    );
+
+    await runMovedTargetCases(bridge, recorder, collector, names, folder, "folder");
+    const locked = await makeList("locked during read");
+    const lock = { playlistGuid: locked.guid, operations: ["add"] };
+    const dropped = await add(locked, [folder], lock);
+    const refused = await invoke("playlist.addPathsAsync", { playlistGuid: locked.guid, paths: [single] });
+    const empty = await rowsOf(locked);
+    await invoke("playlist.lock", { playlistGuid: locked.guid, operations: ["rename"] });
+    const partial = await add(locked, [`${cue}|subsong:2`, folder], lock);
+    const kept = await rowsOf(locked);
+    recorder.assertCase(
+        "PO-83 A new add lock drops pending rows, preserves earlier additions and blocks subsequent calls",
+        dropped.change?.success && matches(dropped, locked, 1, 0, "failed", "locked") && empty.length === 0 &&
+            refused?.code === "LOCKED" && partial.change?.success && matches(partial, locked, 2, 1, "partial", "locked") &&
+            kept.length === 1 && kept[0].subsong === 2,
+        { dropped, refused, partial, kept: pathsOf(kept) },
+        { statuses: ["failed", "partial"], reason: "locked", kept: 1 },
+    );
+    await invoke("playlist.unlock", { playlistGuid: locked.guid });
+
+    const limits = await makeList("path limits");
+    const tooLong = join(fixture.dir, "x".repeat(2049) + ".wav");
+    const noPaths = await invoke("playlist.addPathsAsync", { playlistGuid: limits.guid, paths: [] });
+    const emptyPath = await invoke("playlist.addPathsAsync", { playlistGuid: limits.guid, paths: [""] });
+    const rejected = await add(limits, [tooLong, tooLong]);
+    const accepted = await add(limits, [tooLong, single]);
+    const completed = matching(collector, "playlist:addComplete", (event) => event?.playlistGuid === limits.guid);
+    recorder.assertCase(
+        "PO-84 Overlong paths count as invalid and a rejected batch emits no completion",
+        noPaths?.code === "INVALID_PARAMS" && emptyPath?.code === "PERMISSION_DENIED" &&
+            rejected.receipt?.code === "INVALID_PARAMS" && rejected.receipt.invalidCount === 2 &&
+            matches(accepted, limits, 1, 1) && accepted.receipt.invalidCount === 1 && completed.length === 1,
+        { noPaths, emptyPath, rejected, accepted, completions: completed.length },
+        { code: "INVALID_PARAMS", invalidCount: 2, completions: 1 },
+    );
+
+    const unavailable = await makeList("missing files");
+    const absent = [join(fixture.dir, "missing.wav"), join(fixture.dir, "missing.flac")];
+    const missing = await add(unavailable, absent);
+    const missingRows = await rowsOf(unavailable);
+    const nativeMissing = await invoke("playlist.addPathsSequential", { playlistGuid: reference.guid, paths: absent });
+    recorder.assertCase(
+        "PO-85 Missing files pass path validation and contribute as many rows as the native reader returns",
+        nativeMissing?.success && matches(missing, unavailable, 2, nativeMissing.addedCount) &&
+            missing.receipt.invalidCount === 0 && missing.inserted === missingRows.length &&
+            missingRows.length === nativeMissing.addedCount,
+        { missing, paths: pathsOf(missingRows), nativeMissing },
+        { acceptedPaths: 2, invalidCount: 0, rows: "same as the native reader" },
+    );
+    const emptyDir = join(fixture.dir, "empty");
+    mkdirSync(emptyDir);
+    const noTracks = await add(unavailable, [emptyDir]);
+    recorder.assertCase(
+        "PO-86 An empty folder completes without adding a folder entry",
+        matches(noTracks, unavailable, 1, 0) && noTracks.inserted === 0 &&
+            (await rowsOf(unavailable)).length === missingRows.length,
+        { noTracks },
+        { totalCount: 1, addedCount: 0, status: "completed" },
     );
 }
 
@@ -2389,7 +2625,7 @@ let entryActiveIndex;
 const names = {
     scratch: `${PREFIX} subject`,
     copy: `${PREFIX} copy`,
-    unnamed: `${PREFIX} unnamed`,
+    conversion: `${PREFIX} conversion`,
     auto: `${PREFIX} auto`,
     windowing: `${PREFIX} windowing`,
     unresolvable: `${PREFIX} unresolvable`,
@@ -2408,6 +2644,7 @@ const names = {
     managed: `${PREFIX} managed`,
 };
 let fixture;
+let readFixture;
 
 try {
     const connection = await connectBridgePage();
@@ -2478,7 +2715,7 @@ try {
                 "moved-target.m3u8",
                 `${subjects[0].absolutePath}\r\n${subjects[1].absolutePath}\r\n`,
             );
-            await runMovedTargetCases(bridge, recorder, collector, names, playlistFile);
+            await runMovedTargetCases(bridge, recorder, collector, names, playlistFile, "playlist");
         } else {
             recorder.assertCase(
                 "PO-62 the library reports a monitored root to hold the playlist file",
@@ -2488,6 +2725,10 @@ try {
             );
         }
     }
+    // Use unindexed files so a previous library scan cannot supply missing metadata.
+    readFixture = createFixtureArea({ libraryRoot: tmpdir(), runId: `${runId}-read` });
+    collector ??= await createEventCollector(bridge, EVENT_NAMES, { collectorId: runId });
+    await runAsyncReadCases(bridge, recorder, collector, names, readFixture);
 } catch (error) {
     fatalError = error;
     blocked = Boolean(error?.blocked);
@@ -2501,24 +2742,22 @@ try {
         if (Number.isInteger(entryActiveIndex)) {
             await quiet("playlist.setActive", { playlist: entryActiveIndex });
         }
-        // Removal is by name and from the highest index down, because every
-        // removal shifts the indices above it - and because this run may have
-        // reordered the list.
+        // The prefix identifies this run's scratch playlists. GUIDs survive index changes.
         const all = await bridge.invoke("playlist.getAll", {}).catch(() => undefined);
-        const mine = (all?.playlists ?? [])
-            .map((entry, index) => ({ index, name: String(entry?.name ?? "") }))
-            .filter((entry) => entry.name.startsWith(PREFIX))
-            .sort((left, right) => right.index - left.index);
+        const mine = (all?.playlists ?? []).filter(
+            (entry) => entry.name.startsWith(PREFIX) && GUID_SHAPE.test(entry.guid),
+        );
         for (const entry of mine) {
             // A page lock outlives the run, so it goes before the playlist does.
-            await quiet("playlist.unlock", { playlist: entry.index });
-            await quiet("playlist.remove", { playlist: entry.index });
+            await quiet("playlist.unlock", { playlistGuid: entry.guid });
+            await quiet("playlist.remove", { playlistGuid: entry.guid });
         }
         if (context) context.removed = mine.map((entry) => entry.name);
         if (Number.isInteger(entryActiveIndex)) {
             await quiet("playlist.setActive", { playlist: entryActiveIndex });
         }
     }
+    if (readFixture) readFixture.remove();
     if (fixture) {
         const removal = fixture.remove();
         if (context) context.fixtureRemoved = removal;

@@ -5886,7 +5886,7 @@ export interface PlaylistAddPathsAsyncSuccess {
     status: "pending";
     /** Entries that were accepted for processing. */
     totalCount: number;
-    /** Entries refused before processing: empty or longer than 2048 characters. */
+    /** Paths over 2048 UTF-8 bytes, excluding the subsong suffix. An empty string fails the path check with `PERMISSION_DENIED`. */
     invalidCount: number;
 }
 

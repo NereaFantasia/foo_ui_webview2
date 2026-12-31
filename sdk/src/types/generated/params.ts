@@ -46,10 +46,10 @@ export interface ArtworkGetBatchParams {
 
 /**
  * Parameters for `artwork.getByPath`.
- * Read a picture straight from the file at `path` with the album art extractor. The `|subsong:N` suffix is dropped, since pictures belong to the file; a `file-relative://` path is refused with `INVALID_PATH`, because only a playlist row can resolve it. A file that is only in the cloud and not yet downloaded is not opened and has no picture. For a URL whose track has an `artworkUrl` from `metadata.setBrowseInfo`, the front cover comes from there; the stream is opened only when that download fails.
+ * Read an embedded picture from the file at `path`. The extractor ignores `|subsong:N`. If foobar2000 cannot resolve a `file-relative://` path, the call fails with `PERMISSION_DENIED`. A cloud-only file is treated as having no picture and is never opened. For a stream with an `artworkUrl` set by `metadata.setBrowseInfo`, the front cover comes from that URL. The extractor opens the stream only if the download fails.
  */
 export interface ArtworkGetByPathParams {
-    /** Track path: native, `file://`, or with a `|subsong:N` suffix. */
+    /** Track path, including native paths, `file://` and `file-relative://`. May include `|subsong:N`. */
     path: string;
     /**
      * Picture type.
@@ -153,10 +153,10 @@ export interface ArtworkGetFolderImagesParams {
 
 /**
  * Parameters for `artwork.getForTrack`.
- * Read a picture through the album art manager, which also finds folder covers, and measure it. `width` and `height` are read from the PNG header and are `0` for other formats. A `file-relative://` path is refused with `INVALID_PATH`. A file that is only in the cloud and not yet downloaded is not opened and has no picture.
+ * Read embedded or folder artwork through the album art manager. The `|subsong:N` suffix selects the subsong. If foobar2000 cannot resolve a `file-relative://` path, the call fails with `PERMISSION_DENIED`. A cloud-only file is treated as having no picture and is never opened. `width` and `height` come from the PNG header and are `0` for other formats.
  */
 export interface ArtworkGetForTrackParams {
-    /** Track path: native, `file://`, or with a `|subsong:N` suffix. */
+    /** Track path, including native paths, `file://` and `file-relative://`. May include `|subsong:N`. */
     path: string;
     /**
      * Picture type.
@@ -3856,7 +3856,7 @@ export interface PlaylistAddPathsParams {
 
 /**
  * Parameters for `playlist.addPathsAsync`.
- * Start appending paths to a playlist without waiting: the call returns a receipt, and `playlist:addComplete` with the same `operationId` reports the outcome. Plain files and URLs are added before the call returns; playlist files (`.pls`, `.m3u`, `.cue` and the like) are expanded in the background. Entries that are empty or longer than 2048 characters are counted in `invalidCount`; when no entry is left the call fails with `INVALID_PARAMS`. Fails with `LOCKED` when the playlist blocks adding tracks, as `playlist.getLockInfo` reports. The expanded tracks go into the same playlist even if it was moved meanwhile; if it was removed meanwhile, or its lock refuses them, they are dropped.
+ * Append stream URLs and `|subsong:N` tracks first, then files and folder contents in input order, including duplicates. foobar2000 reads chapters and subsongs as in Add Files and honors “Present chapters/subsongs as separate playlist items” (foobar2000 2.26+). The call returns a receipt after insertion. Playlist files (`.pls`, `.m3u`, `.cue`, etc.) expand in the background. Match `playlist:addComplete` by `operationId`. Fails with `LOCKED` if the playlist blocks additions or `INVALID_PARAMS` if no path qualifies.
  */
 export interface PlaylistAddPathsAsyncParams {
     /** Index of the playlist; omitted, the active playlist. An index past the last playlist fails with `INVALID_INDEX`; with this omitted and no active playlist the call fails with `NO_ACTIVE_ITEM`. */
@@ -3919,10 +3919,7 @@ export interface PlaylistConvertToAutoplaylistParams {
  * Create an empty playlist. Fails with `OPERATION_FAILED` when foobar2000 refuses to create one.
  */
 export interface PlaylistCreateParams {
-    /**
-     * Name of the new playlist.
-     * @default "New Playlist"
-     */
+    /** If omitted, the host tries `New Playlist`, `New Playlist (2)`, `New Playlist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. */
     name?: string;
     /** Where to insert it in the playlist list; omitted, at the end. */
     position?: number;
@@ -3933,10 +3930,7 @@ export interface PlaylistCreateParams {
  * Create a playlist that foobar2000 fills from a library query and keeps up to date. An autoplaylist foobar2000 refuses to set up fails with `OPERATION_FAILED`, and the new playlist is removed again. A query that foobar2000 cannot parse gives an empty playlist, and the call still succeeds.
  */
 export interface PlaylistCreateAutoplaylistParams {
-    /**
-     * Name of the new playlist.
-     * @default "New Autoplaylist"
-     */
+    /** If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. */
     name?: string;
     /** Library query that selects the tracks, in foobar2000's query syntax. */
     query: string;
@@ -3957,10 +3951,7 @@ export interface PlaylistCreateAutoplaylistParams {
  * Create an autoplaylist whose query and sorting are managed by this component. Requires foo_ui_webview2 to remain installed. Invalid configuration is rejected before creating the playlist. Success reports the configuration snapshot, not completed track rebuilding or disk persistence.
  */
 export interface PlaylistCreateManagedAutoplaylistParams {
-    /**
-     * Name of the new playlist; at most 65536 UTF-8 bytes, without NUL.
-     * @default "New Autoplaylist"
-     */
+    /** If omitted, the host tries `New Autoplaylist`, `New Autoplaylist (2)`, `New Autoplaylist (3)` and so on until it finds an unused name, ignoring case. You can pass an empty string or reuse a name. Names are limited to 65536 UTF-8 bytes and cannot contain NUL. */
     name?: string;
     /** foobar2000 library query, at most 65536 UTF-8 bytes. Blank text and NUL are rejected. */
     query: string;

@@ -1202,20 +1202,20 @@ export interface PlaylistActivatedPayload {
 
 /**
  * Payload of the `playlist:addComplete` event.
- * A `playlist.addPathsAsync` call finished adding its paths. Paths that need expanding (such as `.cue` or `.m3u`) are expanded first; when every path can be added directly, this follows the call at once. A call that was answered with an error sends nothing.
+ * Reports the outcome of `playlist.addPathsAsync` after the receipt and any playlist file expansion. Calls that return an error emit no event.
  */
 export interface PlaylistAddCompletePayload {
     /** Id from the call's answer. */
     operationId: string;
-    /** GUID of the playlist the call added to, as the call resolved it; still that playlist when it was moved meanwhile, and no longer anyone's when it was removed. */
+    /** Target GUID from the receipt. Tracks still go to the same playlist if it moves. */
     playlistGuid: string;
     /** Always `true`; `status` tells how the call ended. */
     success: boolean;
-    /** `completed` when every track the paths resolved to was added. `partial` or `failed` when some or all of them were dropped, for the cause in `reason`; the dropped ones are normally the tracks expanded from playlist files and cue sheets, since plain files are added before the call returns. `cancelled` when the user cancelled the expansion; tracks added before that stay in the playlist. */
+    /** `completed` if all resolved tracks were added, `partial` or `failed` if some or all were dropped. Cancelling a read in the progress dialog reports `cancelled` and keeps earlier additions. */
     status: "completed" | "partial" | "failed" | "cancelled";
     /** Why tracks were dropped: the playlist was removed before they could be added (`targetRemoved`), or its lock refused them (`locked`). Present with `partial` and `failed`. */
     reason?: "targetRemoved" | "locked";
-    /** Tracks added, after expanding playlists and cue sheets. Tracks dropped because the playlist was removed, or its lock refused them, are not counted. */
+    /** Rows actually added. A single path can add several rows. */
     addedCount: number;
     /** Paths the call accepted. */
     totalCount: number;
