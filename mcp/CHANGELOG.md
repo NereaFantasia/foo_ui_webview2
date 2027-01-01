@@ -5,6 +5,30 @@ All notable changes to foo-ui-webview2-mcp will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - Unreleased
+
+Released together with foo_ui_webview2 2.5.0. `playlist.setAutoplaylistQuery`
+needs that version of the host; earlier versions reject it.
+
+### Added
+
+- `playlist.setAutoplaylistQuery` in `fb2k_playlist_manage` edits the query,
+  sort and keep-sorted setting of a built-in autoplaylist. `expectedQuery` and
+  `expectedSort` must match the current text; otherwise nothing changes and the
+  call fails with `STALE_TARGET`, with the current rules in `details.current`.
+
+### Changed
+
+- `playlist.createAutoplaylist` and `playlist.createManagedAutoplaylist` no
+  longer declare `New Autoplaylist` as the default `name`. From
+  foo_ui_webview2 2.5.0 on, the host picks the first unused name:
+  `New Autoplaylist`, `New Autoplaylist (2)` and so on.
+
+### Fixed
+
+- A full-page screenshot that fails no longer leaves the page with a changed
+  viewport.
+
 ## [0.4.0] - 2026-12-25
 
 Released together with foo_ui_webview2 2.4.0. The new parameters need that
