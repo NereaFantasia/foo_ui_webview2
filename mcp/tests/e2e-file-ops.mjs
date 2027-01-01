@@ -1259,6 +1259,24 @@ async function runPlaylistCases(bridge, recorder, events, root, crossRoot) {
             { afterDelete, afterAsyncDelete, deleteEvents },
             { rows: expectedRows(), deleteEvents: [] },
         );
+
+        const intermediate = join(root, "intermediate.wav");
+        const final = join(root, "final.wav");
+        const source = files[4];
+        const chain = await readOnMoveEvents(bridge, primary, () => runOp(bridge, events, "file.moveAsync", {
+            items: [{ source, destination: intermediate }, { source: intermediate, destination: final }],
+        }));
+        files[4] = final;
+        const progressRows = chain.reads.filter(event => event.name === "file:opProgress").at(-1)?.rows;
+        const completedRows = chain.reads.find(event => event.name === "file:opComplete")?.rows;
+        recorder.assertCase(
+            "FO-38 连续移动同一文件时，进度和完成事件都能读到最终路径和原始标题 " + volume,
+            chain.complete?.successCount === 2 && chain.results[0]?.destination === intermediate &&
+                chain.results[1]?.destination === final && !existsSync(source) && !existsSync(intermediate) &&
+                existsSync(final) && rowsMatch(progressRows, expectedRows()) && rowsMatch(completedRows, expectedRows()),
+            { progressRows, completedRows, results: chain.results },
+            { rows: expectedRows(), successCount: 2 },
+        );
     } finally {
         let failures = 0;
         for (const playlistGuid of lists.reverse()) {

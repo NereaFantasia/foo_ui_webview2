@@ -1015,6 +1015,10 @@ namespace {
         }
     }
 
+    struct MovedPathLess {
+        bool operator()(const char* a, const char* b) const { return metadb::path_compare(a, b) < 0; }
+    };
+
     // SDK 替换行时只沿用子曲目号，新 handle 没有旧路径缓存的标题等信息
     // 只接收本次移动引起的替换，同一曲目在多张列表中出现也只传递一次
     class MovedTrackInfo final : public playlist_callback_impl_base {
@@ -1056,10 +1060,7 @@ namespace {
         }
 
     private:
-        struct PathLess {
-            bool operator()(const char* a, const char* b) const { return metadb::path_compare(a, b) < 0; }
-        };
-        std::map<const char*, const char*, PathLess> destinations_;
+        std::map<const char*, const char*, MovedPathLess> destinations_;
         std::set<metadb_handle_ptr> seen_;
         metadb_hint_list_v3::ptr hints_;
     };
@@ -1069,6 +1070,16 @@ namespace {
         if (moves.empty() || FileOpShuttingDown()) return;
         try {
             pfc::string_list_impl from, to;
+            std::set<pfc::string8, MovedPathLess> paths;
+            const auto flush = [&] {
+                if (!from.get_count()) return;
+                MovedTrackInfo tracks(from, to);
+                file_operation_callback::g_on_files_moved(from, to);
+                tracks.Apply();
+                from.remove_all();
+                to.remove_all();
+                paths.clear();
+            };
             for (const auto& [source, destination] : moves) {
                 pfc::string8 oldPath, newPath;
                 try {
@@ -1078,13 +1089,14 @@ namespace {
                     continue;
                 }
                 if (oldPath.is_empty() || newPath.is_empty() || oldPath == newPath) continue;
+                // SDK 同批只替换一次，随后还会移除源路径。路径再次出现时先落实前一段及其标签
+                if (paths.contains(oldPath) || paths.contains(newPath)) flush();
                 from.add_item(oldPath.c_str());
                 to.add_item(newPath.c_str());
+                paths.insert(std::move(oldPath));
+                paths.insert(std::move(newPath));
             }
-            if (!from.get_count()) return;
-            MovedTrackInfo tracks(from, to);
-            file_operation_callback::g_on_files_moved(from, to);
-            tracks.Apply();
+            flush();
         } catch (...) {
             // 文件已经移动，通知失败不能改变操作结果或阻断进度事件
         }
