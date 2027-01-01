@@ -124,7 +124,12 @@
       }
     }
 
+    // 紧凑根窗的子层只用来测量。子菜单在独立窗口的第 0 层接收键盘输入
+    function navigationDepth(){
+      return cur&&cur.windowModel==="contentSized" ? 0 : layers.length-1;
+    }
     function setActive(depth, idx, opts){
+      if(depth>navigationDepth()) return;
       opts=opts||{};
       var L=layers[depth]; if(!L) return;
       if(L.active>=0 && L.rows[L.active]) L.rows[L.active].el.classList.remove("active");
@@ -406,6 +411,8 @@
         if(!editorCtx || editorCtx.row!==row) updateNavLabel();
       }
       var lastSent=0, pendingValue=null;
+      // 拖动时延后重绘，但设备接管音量后，宿主立即停止接受滑块的改值
+      function canAdjust(){ return en && !constant && sliderDrag?.rows.get(it._token)?.enabled!==false; }
       function sendValue(v){
         var request=valueChange(it._token,v);
         if(!request || !request.then) return;
@@ -415,7 +422,7 @@
         request.then(done,done);
       }
       function emit(v, force){
-        if(constant) return;
+        if(!canAdjust()) return;
         if(!shouldEmitSliderValue({min:mn,max:mx,value:v,previous:NaN}) && !force) return;
         // Always gate constant; for force on same value still emit end value once.
         if(!Number.isFinite(v) || v<mn || v>mx) return;
@@ -428,7 +435,7 @@
         }
       }
       function setFromEvent(e, force){
-        if(!en || constant) return;
+        if(!canAdjust()) return;
         var r=sliderDrag.rect;
         var nv=sliderValueFromPointer({orientation:orient, min:mn, max:mx, clientX:e.clientX, clientY:e.clientY, rect:r});
         if(nv!==ctl.v){ ctl.v=nv; applyPaintStyles(nv); emit(nv, force); }
@@ -480,6 +487,7 @@
             applyDisabledAria(focusEl,en);
             syncRovingTabindex(depth);
           }
+          if(!en) pendingValue=null;
           if(pendingValue){ it.value=ctl.v; return; }
           var next=clampInt(it.value,mn,mx);
           if(next===ctl.v) return;
@@ -488,7 +496,7 @@
           applyPaintStyles(ctl.v);
         },
         adjust:function(delta){
-          if(!en||constant) return;
+          if(!canAdjust()) return;
           var nv=clampInt(ctl.v+delta*step,mn,mx);
           if(nv!==ctl.v){ ctl.v=nv; applyPaintStyles(nv); sendValue(nv); }
         },
@@ -496,7 +504,7 @@
         exitEditor:function(){ focusEl.setAttribute("tabindex","-1"); applyNavAria(); },
         editorKey:function(e){
           if(e.key==="Escape"||e.key==="Enter"){ exitEditor(true); return true; }
-          if(!en||constant) return (e.key==="ArrowUp"||e.key==="ArrowDown"||e.key==="ArrowLeft"||e.key==="ArrowRight"||e.key==="Home"||e.key==="End");
+          if(!canAdjust()) return (e.key==="ArrowUp"||e.key==="ArrowDown"||e.key==="ArrowLeft"||e.key==="ArrowRight"||e.key==="Home"||e.key==="End");
           var next=applySliderKey({key:e.key, orientation:orient, min:mn, max:mx, value:ctl.v, step:step});
           if(next===ctl.v && e.key!=="Home" && e.key!=="End" && e.key!=="ArrowUp" && e.key!=="ArrowDown" && e.key!=="ArrowLeft" && e.key!=="ArrowRight") return false;
           if(sliderKeyAction(e.key, orient)){
@@ -506,7 +514,7 @@
           return false;
         }};
       L.rows.push(row);
-      attachWheelAdjust(d, row, function(){ return en && !constant; });
+      attachWheelAdjust(d, row, canAdjust);
       d.addEventListener("mouseenter", function(){ if(interactionMode==="editor") return; setActiveFromPointer(depth, ridx); applyHoverIntent(depth, ridx, false); });
       d.addEventListener("mouseleave", function(){ cancelHoverIntentFor(depth, ridx); });
     }
@@ -741,6 +749,7 @@
       var content = !!(cur && cur.windowModel==="contentSized");
       if(content && parentDepth>=1) return;   // 内容窗仅 1 层子菜单；2+ 层不展开（深层）
       if(cur && cur.windowModel==="submenu") return;  // independent submenu remains a leaf surface
+      if(layers[parentDepth+1]) closeLayersFrom(parentDepth+1);
       var parentEl=L.rows[rowIdx].el; var items=L.rows[rowIdx].item.submenu;
       var parentZone=L.rows[rowIdx].zone||itemZone(L.rows[rowIdx].item, "");
       var parentId=(L.rows[rowIdx].item&&L.rows[rowIdx].item.id)||"";
@@ -768,6 +777,7 @@
         // The submenu is rendered by a distinct tight HWND. This temporary DOM
         // node is used only to measure the panel before its native host is
         // positioned; no DWM-backed reservation exists in the root HWND.
+        sub.inert=true;
         var geom=placedGeometry||{rootSlotW:pr.right,subSlotW:Math.max(0,window.innerWidth-pr.right),viewportH:window.innerHeight,virtualViewportH:window.innerHeight,virtualRootTop:0};
         var subStyle=visibleSubmenuStyle({rootSlotW:geom.rootSlotW,subSlotW:geom.subSlotW,viewportH:geom.viewportH,parentTop:pr.top,submenuHeight:sh});
         applyContentSizedGeometry(sub,subStyle);
@@ -1047,7 +1057,7 @@
         }
         return;
       }
-      var depth=layers.length-1, L=layers[depth]; if(!L) return;
+      var depth=navigationDepth(), L=layers[depth]; if(!L) return;
       var r=L.rows[L.active];
       switch(e.key){
         case "ArrowDown": moveActive(depth,1); e.preventDefault(); break;

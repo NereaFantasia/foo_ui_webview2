@@ -128,6 +128,7 @@ function menuRuntime() {
       },
       contains(node) { return node === this || this.children.some(child => child.contains(node)); },
       appendChild(child) { this.children.push(child); child.parentNode = this; },
+      removeChild(child) { child.remove(); },
       prepend(child) { this.children.unshift(child); child.parentNode = this; },
       remove() { this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1); },
       querySelector(selector) { return this.children.find(c => '.' + c.className === selector); },
@@ -136,32 +137,38 @@ function menuRuntime() {
       focus() { page.document.activeElement = this; },
       setPointerCapture(id) { this.captured = id; },
       releasePointerCapture() { this.captured = null; },
-      getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 }; },
+      offsetWidth: 100, offsetHeight: 80,
+      getBoundingClientRect() { return { left: 0, top: 0, right: 100, width: 100, height: 100 }; },
     };
   }
   const page = {
-    window: { fb2k, addEventListener(name, listener) { this[name] = listener; } }, fb2k,
+    window: { fb2k, innerWidth: 400, innerHeight: 300, addEventListener(name, listener) { this[name] = listener; } }, fb2k,
     document: { createElement: element, getElementById: element },
     buildItemStableAttrs, isExplicitCheckable, resolveNavRowRole, normalizePlacedGeometry,
     buildSeparatorStableAttrs, indexMenuItems, nowPlayingCoverUrl, matchesMenuSurface, normalizeSliderRange,
     sliderPaintStyles, sliderStep, sliderValueFromPointer, shouldEmitSliderValue, shouldThrottleEmit,
-    applySliderKey, sliderKeyAction, buildRichNavAriaLabel, shouldFocusOnActivate,
-    evaluateHoverIntent, resolveMenuShowDelayMs,
+    applySliderKey, sliderKeyAction, wheelAdjustStep, buildRichNavAriaLabel, shouldFocusOnActivate,
+    evaluateHoverIntent, resolveMenuShowDelayMs, resolveMenuArrowLeftAction,
+    hideMenuProtocol, showMenuProtocol, visibleSubmenuStyle, submenuWindowPlacement, fullscreenSubmenuPlacement,
     mountSanitizedSvgIcon(el, viewBox, content) { el.textContent = content; },
-    requestAnimationFrame(fn) { fn(); }, setTimeout() { return ++timerId; }, clearTimeout() {},
+    requestAnimationFrame(fn) { fn(); },
+    setTimeout(fn, ms) { timers.set(++timerId, { fn, ms }); return timerId; },
+    clearTimeout(id) { timers.delete(id); },
     setInterval(fn, ms) { timers.set(++timerId, { fn, ms }); return timerId; },
     clearInterval(id) { timers.delete(id); },
   };
   runInNewContext(fs.readFileSync(path.join(OVERLAY, 'menu-overlay.js'), 'utf8'), page);
   page.cur = { menuId: 'm1', visible: true, surface: 'root', windowModel: 'contentSized' };
-  return { page, calls, events, timers };
+  const key = button => page.window.keydown({ key: button, target: page.document.activeElement, preventDefault() {} });
+  return { page, calls, events, timers, key };
 }
 
 describe('tray keepOpen', () => {
   test('click, repeated Enter and Space preserve the active layer and return only the token', () => {
-    for (const [surface, depth] of [['root', 0], ['submenu', 0], ['submenu', 1]]) {
+    for (const [model, depth] of [['contentSized', 0], ['submenu', 0], ['fullscreen', 1]]) {
       const { page, calls } = menuRuntime();
-      page.cur.surface = surface;
+      page.cur.windowModel = model;
+      page.cur.surface = model === 'submenu' ? 'submenu' : 'root';
       const layer = page.buildLayer(page.document.createElement(), [
         { id: 'next', _token: 't1', _keepOpen: true }, { id: 'once', _token: 't2' },
       ], depth);
@@ -185,6 +192,101 @@ describe('tray keepOpen', () => {
       assert.equal(page.hoverIntentGeneration, 1);
       assert.deepEqual(calls.at(-1), ['menu.__select', { menuId: 'm1', token: 't2' }]);
     }
+  });
+
+  for (const openWith of ['click', 'hover']) {
+    test(`root keyboard input skips the measurement layer after ${openWith} and a keepOpen click`, () => {
+      const { page, calls, events, timers, key } = menuRuntime();
+      page.cur.items = [
+        { _token: 'more', submenu: [{ _token: 'exit' }] },
+        { _token: 'pause', _keepOpen: true },
+        { _token: 'next', _keepOpen: true },
+      ];
+      const root = page.buildLayer(page.document.createElement(), page.cur.items, 0);
+      const [parent, pause] = root.rows;
+      page.setActive(0, 0);
+      parent.el.mouseenter();
+      if (openWith === 'click') parent.el.click();
+      else timers.get(page.hoverIntentTimer).fn();
+      events.get('menu:__submenuOpened')({ menuId: 'm1' });
+      pause.el.mouseenter();
+      pause.el.focus();
+      pause.el.click();
+      assert.equal(page.layers.length, 2);
+      assert.equal(page.hoverIntentTimer, 0);
+      assert.equal(root.active, 1);
+      assert.equal(page.document.activeElement, pause.el);
+      key('Enter');
+      key(' ');
+      assert.deepEqual(calls.filter(([name]) => name === 'menu.__select').map(([, p]) => p.token),
+        ['pause', 'pause', 'pause']);
+      for (const [button, index] of [['ArrowDown', 2], ['Home', 0], ['End', 2], ['ArrowUp', 1]]) {
+        key(button);
+        assert.equal(root.active, index);
+        assert.equal(page.document.activeElement, root.rows[index].el);
+      }
+      key('Escape');
+      assert.deepEqual(calls.at(-1), ['menu.__dismiss', { menuId: 'm1', reason: 'escape' }]);
+    });
+  }
+
+  test('keyboard focus moves through the child window and returns to its parent on Left', () => {
+    const root = menuRuntime(), child = menuRuntime();
+    const items = [{ _token: 'more', submenu: [{ _token: 'one' }, { _token: 'two', _keepOpen: true }] }];
+    const parent = root.page.buildLayer(root.page.document.createElement(), items, 0).rows[0];
+    root.page.setActive(0, 0);
+    root.key('ArrowRight');
+    assert.equal(root.calls.at(-1)[1].parentToken, 'more');
+    assert.equal(root.page.document.activeElement, parent.el);
+    assert.equal(root.page.layers[1].active, -1);
+    Object.assign(child.page.cur, { windowModel: 'submenu', surface: 'submenu' });
+    const panel = child.page.buildLayer(child.page.document.createElement(), items[0].submenu, 0);
+    child.events.get('menu:__submenuVisible')({ menuId: 'm1' });
+    root.events.get('menu:__submenuOpened')({ menuId: 'm1' });
+    assert.equal(child.page.document.activeElement, panel.rows[0].el);
+    child.key('ArrowDown');
+    child.key('Enter');
+    assert.deepEqual(child.calls.at(-1), ['menu.__select', { menuId: 'm1', token: 'two' }]);
+    child.key('ArrowLeft');
+    assert.deepEqual(child.calls.at(-1), ['menu.__dismiss', { menuId: 'm1', reason: 'submenu-left' }]);
+    root.events.get('menu:__submenuClosed')({ menuId: 'm1' });
+    assert.equal(root.page.layers.length, 1);
+    assert.equal(root.page.document.activeElement, parent.el);
+    assert.equal(parent.el.getAttribute('aria-expanded'), 'false');
+  });
+
+  test('fullscreen keyboard navigation stays in the visible child until Left', () => {
+    const { page, calls, key } = menuRuntime();
+    page.cur.windowModel = 'fullscreen';
+    const root = page.buildLayer(page.document.createElement(), [
+      { _token: 'more', submenu: [{ _token: 'child', _keepOpen: true }] },
+    ], 0);
+    page.setActive(0, 0);
+    key('Enter');
+    assert.equal(page.document.activeElement, page.layers[1].rows[0].el);
+    key(' ');
+    assert.deepEqual(calls.at(-1), ['menu.__select', { menuId: 'm1', token: 'child' }]);
+    key('ArrowLeft');
+    assert.equal(page.layers.length, 1);
+    assert.equal(page.document.activeElement, root.rows[0].el);
+  });
+
+  test('opening a different child from the root replaces the previous measurement layer', () => {
+    const { page, calls, key } = menuRuntime();
+    const root = page.buildLayer(page.document.createElement(), [
+      { _token: 'a', submenu: [{ _token: 'first' }] },
+      { _token: 'b', submenu: [{ _token: 'second' }] },
+    ], 0);
+    page.setActive(0, 0);
+    key('ArrowRight');
+    const previous = page.layers[1].el;
+    const viewport = previous.parentNode;
+    key('ArrowDown');
+    key('Enter');
+    assert.equal(calls.at(-1)[1].parentToken, 'b');
+    assert.equal(viewport.contains(previous), false);
+    assert.equal(root.rows[0].el.getAttribute('aria-expanded'), 'false');
+    assert.equal(root.rows[1].el.getAttribute('aria-expanded'), 'true');
   });
 
   test('only the placed root sends heartbeats and the old timer cannot affect another menu', () => {
@@ -445,6 +547,35 @@ describe('tray host updates', () => {
     assert.equal(slider.el.children.at(-1).textContent, '31');
     assert.deepEqual(values, [25, 72]);
   });
+
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    test(`device takeover during a drag overrides pending volume on ${end}`, async () => {
+      const { page, events, calls } = menuRuntime();
+      page.cur.items = [{ _token: 'v', type: 'slider', value: 20 }];
+      const [row] = page.buildLayer(page.document.createElement(), page.cur.items, 0).rows;
+      const track = row.controlRoot;
+      const pointer = { pointerId: 1, clientX: 45, stopPropagation() {} };
+      const update = (value, enabled) => events.get('menu:__placed')({
+        first: false, menuId: 'm1', rows: [{ token: 'v', value, enabled }],
+      });
+      track.pointerdown(pointer);
+      update(20, false);
+      track.pointermove({ ...pointer, clientX: 65 });
+      row.el.wheel({ deltaY: -1, preventDefault() { assert.fail('disabled slider intercepted scrolling'); } });
+      row.editorKey({ key: 'ArrowRight' });
+      track[end]({ ...pointer, type: end, clientX: 80 });
+      assert.equal(track.captured, null);
+      assert.equal(row.navigable, false);
+      assert.equal(row.el.children.at(-1).textContent, '20');
+      assert.equal(track.children.at(-1).getAttribute('aria-valuenow'), '20');
+      assert.equal(row.item.value, 20);
+      assert.deepEqual(calls.map(([, params]) => params.value), [45]);
+      update(30, true);
+      await Promise.resolve();
+      assert.equal(row.el.children.at(-1).textContent, '30');
+      assert.equal(row.navigable, true);
+    });
+  }
 
   test('external volume and device changes preserve keyboard editing without sending values', () => {
     const { page, calls, events } = menuRuntime();
@@ -1047,7 +1178,8 @@ describe('menu overlay Phase 3 orientation / ARIA / focus helpers', () => {
     assert.match(helper[1], /row\.adjust\(step\)/);
     // rating / slider / segmented only — nowplaying and plain rows keep native scrolling.
     assert.equal((js.match(/attachWheelAdjust\(d, row,/g) || []).length, 3);
-    assert.match(js, /attachWheelAdjust\(d, row, function\(\)\{ return en && !constant; \}\)/);
+    assert.match(js, /attachWheelAdjust\(d, row, canAdjust\)/);
+    assert.match(js, /function canAdjust\(\)\{ return en && !constant &&/);
   });
 
   test('default CSS includes prefers-reduced-motion reduce for enter/exit', () => {

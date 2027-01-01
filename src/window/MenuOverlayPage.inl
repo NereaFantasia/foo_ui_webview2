@@ -1709,7 +1709,12 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       }
     }
 
+    // 紧凑根窗的子层只用来测量。子菜单在独立窗口的第 0 层接收键盘输入
+    function navigationDepth(){
+      return cur&&cur.windowModel==="contentSized" ? 0 : layers.length-1;
+    }
     function setActive(depth, idx, opts){
+      if(depth>navigationDepth()) return;
       opts=opts||{};
       var L=layers[depth]; if(!L) return;
       if(L.active>=0 && L.rows[L.active]) L.rows[L.active].el.classList.remove("active");
@@ -1726,13 +1731,13 @@ function analyzeContentSizedRootClassWiring(jsSource) {
     }
     // 副标题增删后，静止的指针也会触发 mouseenter。等真正移动后再切换高亮和子菜单
     function setActiveFromPointer(depth, idx){
-      if(!hoverAfterPaint) setActive(depth, idx, {focus:false});
+      if(!hov)MENUHTML"
+        LR"MENUHTML(erAfterPaint) setActive(depth, idx, {focus:false});
     }
     window.addEventListener("mousemove", function(e){
       var hover=hoverAfterPaint;
       if(!hover) return;
-      hoverAfterPaint=nul)MENUHTML"
-        LR"MENUHTML(l;
+      hoverAfterPaint=null;
       var row=layers[hover.depth]?.rows[hover.idx];
       if(row && interactionMode!=="editor" && row.el.contains(e.target)){
         setActiveFromPointer(hover.depth,hover.idx);
@@ -1842,15 +1847,15 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         if(interactionMode==="editor" && editorCtx && editorCtx.row!==row) return;
         if(!isInteractive()) return;
         var step=wheelAdjustStep({deltaY:e.deltaY, deltaX:e.deltaX});
-        if(step===0) return;
+        )MENUHTML"
+        LR"MENUHTML(if(step===0) return;
         e.preventDefault();
         row.adjust(step);
       }, {passive:false});
     }
 
     function buildNowPlaying(menuEl, L, it, en, depth, zone){
-      var d=document.cre)MENUHTML"
-        LR"MENUHTML(ateElement("div");
+      var d=document.createElement("div");
       d.className="fb-item fb-np"+(!en?" disabled":"");
       d.setAttribute("part","item");
       stampItem(d, it, depth, zone);
@@ -1947,13 +1952,13 @@ function analyzeContentSizedRootClassWiring(jsSource) {
           if(e.key==="ArrowLeft"||e.key==="ArrowDown"){ row.adjust(-1); return true; }
           if(e.key==="Home"){ if(ctl.v!==0){ ctl.v=0; paint(0); valueChange(it._token,0); } return true; }
           if(e.key==="End"){ if(ctl.v!==starCount){ ctl.v=starCount; paint(starCount); valueChange(it._token,starCount); } return true; }
-          if(e.key==="Escape"||e.key==="Enter"){ exitEditor(true); return true; }
+          if(e.key==="Escape"||e.key==="Enter"){ exitEditor(true); re)MENUHTML"
+        LR"MENUHTML(turn true; }
           return false;
         }};
       L.rows.push(row);
       attachWheelAdjust(d, row, function(){ return en; });
-      d.addEventListener("mouseenter", function(){ if(interacti)MENUHTML"
-        LR"MENUHTML(onMode==="editor") return; setActiveFromPointer(depth, ridx); applyHoverIntent(depth, ridx, false); });
+      d.addEventListener("mouseenter", function(){ if(interactionMode==="editor") return; setActiveFromPointer(depth, ridx); applyHoverIntent(depth, ridx, false); });
       d.addEventListener("mouseleave", function(){ cancelHoverIntentFor(depth, ridx); });
     }
 
@@ -1994,6 +1999,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         if(!editorCtx || editorCtx.row!==row) updateNavLabel();
       }
       var lastSent=0, pendingValue=null;
+      // 拖动时延后重绘，但设备接管音量后，宿主立即停止接受滑块的改值
+      function canAdjust(){ return en && !constant && sliderDrag?.rows.get(it._token)?.enabled!==false; }
       function sendValue(v){
         var request=valueChange(it._token,v);
         if(!request || !request.then) return;
@@ -2003,7 +2010,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         request.then(done,done);
       }
       function emit(v, force){
-        if(constant) return;
+        if(!canAdjust()) return;
         if(!shouldEmitSliderValue({min:mn,max:mx,value:v,previous:NaN}) && !force) return;
         // Always gate constant; for force on same value still emit end value once.
         if(!Number.isFinite(v) || v<mn || v>mx) return;
@@ -2016,7 +2023,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         }
       }
       function setFromEvent(e, force){
-        if(!en || constant) return;
+        if(!canAdjust()) return;
         var r=sliderDrag.rect;
         var nv=sliderValueFromPointer({orientation:orient, min:mn, max:mx, clientX:e.clientX, clientY:e.clientY, rect:r});
         if(nv!==ctl.v){ ctl.v=nv; applyPaintStyles(nv); emit(nv, force); }
@@ -2063,21 +2070,22 @@ function analyzeContentSizedRootClassWiring(jsSource) {
           var enabled=it.enabled!==false;
           if(en!==enabled){
             en=row.navigable=enabled;
-            d.classList.toggle("disabled",!en);
+            d.classList.toggle("disab)MENUHTML"
+        LR"MENUHTML(led",!en);
             applyDisabledAria(d,en);
             applyDisabledAria(focusEl,en);
             syncRovingTabindex(depth);
           }
+          if(!en) pendingValue=null;
           if(pendingValue){ it.value=ctl.v; return; }
           var next=clampInt(it.value,mn,mx);
           if(next===ctl.v) return;
           ctl.v=next;
           ctl._lastEmitted=undefined;
-      )MENUHTML"
-        LR"MENUHTML(    applyPaintStyles(ctl.v);
+          applyPaintStyles(ctl.v);
         },
         adjust:function(delta){
-          if(!en||constant) return;
+          if(!canAdjust()) return;
           var nv=clampInt(ctl.v+delta*step,mn,mx);
           if(nv!==ctl.v){ ctl.v=nv; applyPaintStyles(nv); sendValue(nv); }
         },
@@ -2085,7 +2093,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         exitEditor:function(){ focusEl.setAttribute("tabindex","-1"); applyNavAria(); },
         editorKey:function(e){
           if(e.key==="Escape"||e.key==="Enter"){ exitEditor(true); return true; }
-          if(!en||constant) return (e.key==="ArrowUp"||e.key==="ArrowDown"||e.key==="ArrowLeft"||e.key==="ArrowRight"||e.key==="Home"||e.key==="End");
+          if(!canAdjust()) return (e.key==="ArrowUp"||e.key==="ArrowDown"||e.key==="ArrowLeft"||e.key==="ArrowRight"||e.key==="Home"||e.key==="End");
           var next=applySliderKey({key:e.key, orientation:orient, min:mn, max:mx, value:ctl.v, step:step});
           if(next===ctl.v && e.key!=="Home" && e.key!=="End" && e.key!=="ArrowUp" && e.key!=="ArrowDown" && e.key!=="ArrowLeft" && e.key!=="ArrowRight") return false;
           if(sliderKeyAction(e.key, orient)){
@@ -2095,7 +2103,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
           return false;
         }};
       L.rows.push(row);
-      attachWheelAdjust(d, row, function(){ return en && !constant; });
+      attachWheelAdjust(d, row, canAdjust);
       d.addEventListener("mouseenter", function(){ if(interactionMode==="editor") return; setActiveFromPointer(depth, ridx); applyHoverIntent(depth, ridx, false); });
       d.addEventListener("mouseleave", function(){ cancelHoverIntentFor(depth, ridx); });
     }
@@ -2169,14 +2177,14 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         setSubtreeInert(grp, true);
       }
       applyNavAria();
-      var row={el:d, item:it, navigable:en, hasSub:false, kind:"segmented", zone:zone, controlRoot:grp, applyNavAria:applyNavAria,
+      var)MENUHTML"
+        LR"MENUHTML( row={el:d, item:it, navigable:en, hasSub:false, kind:"segmented", zone:zone, controlRoot:grp, applyNavAria:applyNavAria,
         adjust:function(delta){
           if(!en) return;
           var plan=planSegmentedEditorAdjust({segments:segs, current:ctl.v, delta:delta});
           if(!plan) return;
           ctl.v=plan.nextIndex;
-          if(inter)MENUHTML"
-        LR"MENUHTML(actionMode==="editor") applySegmentPlan(plan, true);
+          if(interactionMode==="editor") applySegmentPlan(plan, true);
           else paint(plan.nextIndex);
           valueChange(it._token, plan.nextIndex);
         },
@@ -2277,7 +2285,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
     }
 
     function itemsHaveIcon(items){
-      for(var hi=0;hi<(items||[]).length;hi++){ var hit=items[hi]; if(isNormalKind(hit)&&hit.iconSvg&&hit.iconSvg.content) return true; }
+      for(var hi=0;hi<(items||[]).length;hi++){ var hit=items[hi]; if(isNormal)MENUHTML"
+        LR"MENUHTML(Kind(hit)&&hit.iconSvg&&hit.iconSvg.content) return true; }
       return false;
     }
 
@@ -2285,8 +2294,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       var L={el:menuEl, rows:[], active:-1};
       layers[depth]=L; if(layers.length>depth+1) layers.length=depth+1;
       var layerHasIcon=itemsHaveIcon(items);
-      if(layerHasIcon) menuEl.classList.add("ha)MENUHTML"
-        LR"MENUHTML(s-icons");
+      if(layerHasIcon) menuEl.classList.add("has-icons");
       appendItems(menuEl, L, items||[], depth, zone, layerHasIcon);
       return L;
     }
@@ -2332,6 +2340,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       var content = !!(cur && cur.windowModel==="contentSized");
       if(content && parentDepth>=1) return;   // 内容窗仅 1 层子菜单；2+ 层不展开（深层）
       if(cur && cur.windowModel==="submenu") return;  // independent submenu remains a leaf surface
+      if(layers[parentDepth+1]) closeLayersFrom(parentDepth+1);
       var parentEl=L.rows[rowIdx].el; var items=L.rows[rowIdx].item.submenu;
       var parentZone=L.rows[rowIdx].zone||itemZone(L.rows[rowIdx].item, "");
       var parentId=(L.rows[rowIdx].item&&L.rows[rowIdx].item.id)||"";
@@ -2359,6 +2368,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         // The submenu is rendered by a distinct tight HWND. This temporary DOM
         // node is used only to measure the panel before its native host is
         // positioned; no DWM-backed reservation exists in the root HWND.
+        sub.inert=true;
         var geom=placedGeometry||{rootSlotW:pr.right,subSlotW:Math.max(0,window.innerWidth-pr.right),viewportH:window.innerHeight,virtualViewportH:window.innerHeight,virtualRootTop:0};
         var subStyle=visibleSubmenuStyle({rootSlotW:geom.rootSlotW,subSlotW:geom.subSlotW,viewportH:geom.viewportH,parentTop:pr.top,submenuHeight:sh});
         applyContentSizedGeometry(sub,subStyle);
@@ -2398,7 +2408,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       stopKeepAlive();
       itemsByToken=null;
       cur=st;
-      cleanupMenuInteraction();
+      cleanupMenuIntera)MENUHTML"
+        LR"MENUHTML(ction();
       closeLayersFrom(0); layers.length=0;
       var root=document.getElementById("menu"); root.innerHTML=""; root.classList.remove("in","out","has-icons");
       root.classList.toggle("fb-submenu", !!(st && st.windowModel==="submenu"));
@@ -2406,8 +2417,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       placedGeometry=null;
       root.setAttribute("role","menu");
       root.setAttribute("data-depth","0");
-      var content = !!(st && st.windowMod)MENUHTML"
-        LR"MENUHTML(el==="contentSized");
+      var content = !!(st && st.windowModel==="contentSized");
       var submenuSurface = !!(st && st.windowModel==="submenu");
       // 宿主下发的 UI 语言（源自 C++ utils/I18n.h 的 fb2k UI 语言判定）。
       // 必须在 buildZonesRoot / buildLayer 之前赋值：aria-label 在建行时就生成。
@@ -2521,14 +2531,14 @@ function analyzeContentSizedRootClassWiring(jsSource) {
       if(_measureRaf){ try{ cancelAnimationFrame(_measureRaf); }catch(e){} }
       var generation=++_measureGeneration;
       var begin=function(){
-        var previous=null, equalFrames=0;
+        var previous=null, equalFrames=0)MENUHTML"
+        LR"MENUHTML(;
         function sample(){
           _measureRaf=0;
           if(generation!==_measureGeneration||!cur||cur.windowModel!=="contentSized") return;
           var root=document.getElementById("menu"); if(!root) return;
           var payload=buildMeasurePayload({menuId:(cur&&cur.menuId)||"",root:measureElement(root),submenus:measureFirstLevelSubmenus(),dpr:window.devicePixelRatio||1});
-          if(payload.root.w<=0||payload.root.h<=0))MENUHTML"
-        LR"MENUHTML( return;
+          if(payload.root.w<=0||payload.root.h<=0) return;
           if(sameMeasurePayload(previous,payload)) equalFrames++; else equalFrames=0;
           previous=payload;
           if(equalFrames>=1){
@@ -2640,7 +2650,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
         }
         return;
       }
-      var depth=layers.length-1, L=layers[depth]; if(!L) return;
+      var depth=navigationDepth(), L=layers[depth]; if(!L) return;
       var r=L.rows[L.active];
       switch(e.key){
         case "ArrowDown": moveActive(depth,1); e.preventDefault(); break;
@@ -2656,7 +2666,8 @@ function analyzeContentSizedRootClassWiring(jsSource) {
           var leftAction=resolveMenuArrowLeftAction({windowModel:cur&&cur.windowModel,depth:depth});
           if(leftAction.kind==="dismissSubmenu"){
             // The independent submenu HWND has depth zero. Ask its host to
-            // close only this child surface and restore the root parent row.
+            // close only thi)MENUHTML"
+        LR"MENUHTML(s child surface and restore the root parent row.
             dismiss(leftAction.reason);
           } else if(leftAction.kind==="closeLayer"){
             var parentIdx=(layers[depth]&&layers[depth].parentRowIdx!=null)?layers[depth].parentRowIdx:-1;
@@ -2665,8 +2676,7 @@ function analyzeContentSizedRootClassWiring(jsSource) {
           }
           e.preventDefault(); break;
         }
-        case "Enter":)MENUHTML"
-        LR"MENUHTML( case " ": {
+        case "Enter": case " ": {
           if(r&&r.navigable){
             if(r.hasSub){ openSub(depth,L.active); setActive(depth+1, firstNav(depth+1)); }
             else if(isRichKind(r.kind)){ enterEditor(depth, L.active); }
