@@ -76,6 +76,7 @@
 
 #### Menus
 - A self-drawn menu now closes if you switch to another window right after opening it. Before, switching within 250 ms of opening left the menu on screen.
+- After you open a submenu of a self-drawn menu with the mouse, Enter and Space activate only the highlighted item. Before, they could run a submenu item that was not highlighted.
 - With [`closeAnimationMs`](./sdk/menu.md#presentation-options) set, `reason` in `menu:dismiss` now gives the actual close reason instead of an empty string.
 - In the native tray menu, disabled submenus are grayed out and cannot be opened. An `&` in an automatically supplied title or artist is shown as written.
 
@@ -85,6 +86,7 @@
 
 #### SDK and components
 - While an online track is loading or buffering, [`PlaybackClock`](./sdk/player.md#playbackclock) holds the reported position so progress bars and word-timed lyrics no longer jump back repeatedly. [`MediaElementFollower`](./sdk/media.md#following-playback) holds the current video frame and resumes when playback advances.
+- After the system time is set back, `PlaybackClock` keeps correcting itself to the position foobar2000 reports. Before, it ignored position updates until the system time caught up, so progress bars and word-timed lyrics could drift out of sync.
 - [`<fb-library-tree>`](./components/library.md#fb-library-tree) now matches the full genre name when you expand a genre or add it to a playlist. Previously, a name containing `"` showed no tracks. Names containing `*` or `?`, or differing only in case, could include tracks from other genres.
 - `addToPlaylist()` on `<fb-library-tree>` now adds tracks to the playlist that was active when the call started, even if you switch playlists during the lookup. If the original playlist was deleted, nothing is added.
 - Dragging or resizing a tab in [`<fb-playlist-tabs>`](./components/playlist.md#fb-playlist-tabs) no longer moves or resizes the wrong tab when another window adds, removes, or reorders playlists. Deleting the original playlist cancels the gesture.

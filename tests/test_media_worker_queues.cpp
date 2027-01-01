@@ -37,6 +37,9 @@ struct abort_callback {
 };
 using abort_callback_impl = abort_callback;
 struct exception_aborted {};
+struct album_art_data { using ptr = std::shared_ptr<album_art_data>; };
+struct metadb_handle;
+using metadb_handle_ptr = std::shared_ptr<metadb_handle>;
 
 namespace fb2k {
 abort_callback noAbort;
@@ -68,6 +71,12 @@ struct string_wide_from_utf8 {
 static void LOG(const char*, const char* = nullptr) noexcept {}
 
 #include "webview/ArtworkWorkerQueue.h"
+
+namespace media::browse_artwork {
+std::string UrlFor(const std::string& path) {
+    return path == "online-cover" ? "https://example.invalid/cover.png" : "";
+}
+}  // namespace media::browse_artwork
 
 namespace artwork_internal {
 bool GetArtworkBinaryForPath(const std::string&, const std::string&, BinaryArtwork& out, abort_callback&) {
@@ -144,6 +153,41 @@ TEST(MediaWorkerQueues, ArtworkDispatchFailuresNeverStrandTheNextRequest) {
     RunWorkers();
     RunReplies();
     EXPECT_EQ(codes, std::vector<int>({500, 200, 500, 200}));
+}
+
+TEST(MediaWorkerQueues, ALocalTrackWithAnOnlineCoverDoesNotHoldUpLocalCovers) {
+    std::vector<int> order;
+    ArtworkWorkerQueue queue;
+    const auto record = [&](int id) { return [&order, id](const ArtworkResult&) { order.push_back(id); }; };
+    EXPECT_TRUE(queue.Submit(Request(1, 1, "online-cover"), record(1)));
+    EXPECT_TRUE(queue.Submit(Request(2, 1, "cover"), record(2)));
+    RunWorkers();
+    RunReplies();
+    EXPECT_EQ(order, std::vector<int>({2, 1}));
+}
+
+TEST(MediaWorkerQueues, WithoutASourceFingerprintTheEtagFollowsThePicture) {
+    std::vector<ArtworkResult> results;
+    ArtworkWorkerQueue queue;
+    const auto collect = [&](const ArtworkResult& result) { results.push_back(result); };
+    EXPECT_TRUE(queue.Submit(Request(1, 1, "cover"), collect));
+    RunWorkers();
+    RunReplies();
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_FALSE(results[0].etag.empty());
+    EXPECT_FALSE(results[0].is304);
+
+    auto revalidate = Request(2, 1, "cover");
+    revalidate.ifNoneMatchEtag = results[0].etag;
+    EXPECT_TRUE(queue.Submit(std::move(revalidate), collect));
+    auto changed = Request(3, 1, "other");
+    changed.ifNoneMatchEtag = "\"older picture\"";
+    EXPECT_TRUE(queue.Submit(std::move(changed), collect));
+    RunWorkers();
+    RunReplies();
+    ASSERT_EQ(results.size(), 3u);
+    EXPECT_TRUE(results[1].is304);
+    EXPECT_FALSE(results[2].is304);
 }
 
 TEST(MediaWorkerQueues, FailedDispatchNeitherReplaysRejectedWorkNorDropsSlowReads) {

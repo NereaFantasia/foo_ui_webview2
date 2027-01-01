@@ -447,9 +447,9 @@ const result = await fb2k.invoke('artwork.getFb2kUrlByPathBatch', { paths, type:
 - 有效的 artwork `type` 为 `front`（也可用 `cover_front`）、`back`（也可用 `cover_back`）、`disc`、`icon` 和 `artist`。省略 `type` 时使用 `front`；未知值会返回 `INVALID_PARAMS`。
 - `artwork.getByPath` 和 `artwork.getForTrack` 在未找到图片时也会原样返回 `path`。若 foobar2000 无法解析 `file-relative://` 路径，或无权访问目标文件，两个方法均以 `PERMISSION_DENIED` 失败。
 - 直接读取封面会返回 `data:image/...` URL。`artwork.getFb2kUrl` 及其路径变体则在 `dataUrl` 字段返回 `fb2k://artwork/` URL。仅当 `maxSize` 大于 `0` 时才应用缩放。
-- WebView 可能把已加载的封面保留最多一天，同一地址再次使用时不经宿主直接显示，所以这期间被替换的封面可能仍显示旧图。要重新加载，给地址加一个自己的查询参数，如 `&v=2`，并在封面改变时更换参数值，例如收到 [`metadata:writeComplete`](./events.md#metadata-writecomplete) 之后。宿主只读取 `path`、`type` 与 `maxSize`，忽略其他参数。
+- WebView 可能把已加载的封面保留最多一天（从 [`artworkUrl`](./metadata.md#metadata-setbrowseinfo) 下载的封面为 5 分钟），同一地址再次使用时不经宿主直接显示，所以这期间被替换的封面可能仍显示旧图。要重新加载，给地址加一个自己的查询参数，如 `&v=2`，并在封面改变时更换参数值，例如收到 [`metadata:writeComplete`](./events.md#metadata-writecomplete) 之后。宿主只读取 `path`、`type` 与 `maxSize`，忽略其他参数。
 - 无权读取曲目时，封面请求返回 `403 Forbidden`。找不到封面时，返回 `404 Not Found`。无法连接网络共享时，宿主返回 `503 Service Unavailable`，不会把这次失败记入缺图缓存。主题可稍后重试。
-- 成功加载封面后，响应带有 `ETag`。封面源文件的大小或修改时间变化时，`ETag` 随之改变。其他源的脚本也能读取它。自行存储封面的页面可以把它放进 `If-None-Match` 发回。若与当前 `ETag` 相同，宿主返回 `304 Not Modified`。
+- 成功加载封面后，响应带有 `ETag`。封面源文件的大小或修改时间变化时，`ETag` 随之改变。从 `artworkUrl` 下载的封面没有源文件，`ETag` 随图片内容改变。其他源的脚本也能读取它。自行存储封面的页面可以把它放进 `If-None-Match` 发回。若与当前 `ETag` 相同，宿主返回 `304 Not Modified`。
 - `artwork.getFb2kUrlByPathBatch` 必须提供一个名为 `paths` 或 `items` 的数组。数组条目可以是字符串，或含有 `path` 成员的对象；它没有顶层 `path` 参数。返回 `{ success, artworks }`，每个输入条目对应一个 `available` 或 `error` 结果。
 - `artwork.getAvailableArtwork` 会报告嵌入项和 `folder:cover.jpg` 等外部来源标签。它通过 `album_art_extractor` 打开文件；未找到封面以 `available: false` 表示，不一定是错误。
 - `artwork.getFolderImages` 读取目录中的 `.jpg`、`.jpeg`、`.png`、`.gif`、`.bmp` 和 `.webp` 文件；`directory` 参数按 `MediaRead` 级别检查，媒体库监视目录下的文件夹即使 `Read` 不放行也能读取。

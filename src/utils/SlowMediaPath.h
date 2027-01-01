@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "core/HttpFetchRules.h"
 #include "utils/MediaContainerPath.h"
 #include "utils/SubsongPath.h"
 
@@ -54,7 +55,7 @@ inline bool PathNeedsRecall(const std::string& localPath) {
 // reading it can take seconds. The attribute probe can itself stall on a dead volume, so call this
 // on a worker thread, never on the main thread.
 inline bool IsSlow(std::string_view apiPath) {
-    if (apiPath.starts_with("http://") || apiPath.starts_with("https://")) return true;
+    if (http_fetch::IsHttpUrl(apiPath)) return true;
     const std::string path = LocalFilePath(apiPath);
     if (path.empty()) return false;
     return IsNetworkPath(path) || PathNeedsRecall(path);

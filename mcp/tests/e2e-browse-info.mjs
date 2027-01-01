@@ -8,6 +8,8 @@
  * - Once the file is opened, its own tags win and browse info fills the fields they lack.
  * - `artworkUrl` answers every way to read the front cover without the stream being opened. With
  *   local network access off in Advanced Settings the local server must not be asked for it.
+ * - A new picture behind the same `artworkUrl` is not answered with 304, and a slow picture server
+ *   does not hold up local covers.
  * - Setting a track again replaces all of its fields; an invalid field name changes nothing.
  *
  * Usage: node mcp/tests/e2e-browse-info.mjs
@@ -22,6 +24,8 @@ const runId = `browse-info-${Date.now()}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let client, bridge, server, list, fatalError;
 let port = 0;
+let slowReleased = false;
+const slowWaiting = [];
 
 /** One second of 16-bit mono silence, with a RIFF INFO title when `title` is given. */
 function wav(title) {
@@ -64,6 +68,10 @@ try {
     server = http.createServer((req, res) => {
         const name = `/${req.url.split("?")[0].split("/").pop()}`;
         hits.set(name, (hits.get(name) ?? 0) + 1);
+        if (name === "/slow.png" && !slowReleased) {
+            slowWaiting.push(() => { res.writeHead(200, { "Content-Type": "image/png" }); res.end(PNG); });
+            return;
+        }
         const body = files.get(name) ?? files.get(name.startsWith("/tagged") ? "/tagged.wav" : "/plain.wav");
         const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "");
         const start = range ? Number(range[1]) : 0;
@@ -179,6 +187,52 @@ try {
             : pictureRequests("cover") === 0),
         { answers, back: back.available, size: forTrack.size, picture: pictureRequests("cover"), stream: requests("plain-d") },
         reachable ? { answers: "all true", size: PNG.length, stream: 0 } : { answers: "all false", picture: 0 });
+
+    if (reachable) {
+        // The page fetches the cover itself, so the browser cache stays out of the way.
+        const fetchCover = async (headers = {}) => (await client.Runtime.evaluate({
+            expression: `(async () => {
+                const response = await fetch(${JSON.stringify((await bridge.invoke("artwork.getFb2kUrlByPath", { path: url("plain-g") })).dataUrl)},
+                    { cache: "no-store", headers: ${JSON.stringify(headers)} });
+                return { status: response.status, etag: response.headers.get("ETag"), size: (await response.arrayBuffer()).byteLength };
+            })()`,
+            awaitPromise: true, returnByValue: true,
+        })).result.value;
+        files.set("/station.png", PNG);
+        await bridge.invoke("metadata.setBrowseInfo", {
+            tracks: [{ path: url("plain-g"), fields: { title: "Station" }, artworkUrl: picture("station") }],
+        });
+        const first = await fetchCover();
+        const same = await fetchCover({ "If-None-Match": first.etag });
+        files.set("/station.png", Buffer.concat([PNG, Buffer.from("changed")]));
+        const changed = await fetchCover({ "If-None-Match": first.etag });
+        recorder.assertCase("BI-10 a new picture behind the same artworkUrl is served instead of 304",
+            first.status === 200 && first.size === PNG.length && same.status === 304 &&
+            changed.status === 200 && changed.size === PNG.length + 7 && changed.etag !== first.etag,
+            { first, same, changed }, { status: [200, 304, 200] });
+
+        const local = await bridge.invoke("library.query", { query: "ALL", limit: 1 });
+        const localPath = local.tracks?.[0]?.absolutePath;
+        await bridge.invoke("metadata.setBrowseInfo", {
+            tracks: [{ path: url("plain-h"), fields: { title: "Slow" }, artworkUrl: picture("slow") }],
+        });
+        const upper = url("plain-h").replace("http://", "HTTP://");
+        const pending = [
+            bridge.invoke("artwork.getByPath", { path: url("plain-h") }),
+            bridge.invoke("artwork.getByPath", { path: upper }),
+        ];
+        for (let i = 0; i < 100 && !slowWaiting.length; ++i) await sleep(20);
+        const started = Date.now();
+        const localCover = localPath ? await bridge.invoke("artwork.getByPath", { path: localPath }) : null;
+        const waited = Date.now() - started;
+        const held = slowWaiting.length;
+        slowReleased = true;
+        for (const release of slowWaiting) release();
+        await Promise.all(pending);
+        recorder.assertCase("BI-11 a slow picture server does not hold up the cover of a local file",
+            held > 0 && localCover?.success === true && waited < 2000,
+            { held, waited, localPath, success: localCover?.success }, { held: ">0", waited: "<2000" });
+    }
 
     const page = await bridge.invoke("artwork.getForTrack", { path: url("plain-e") });
     recorder.assertCase("BI-08 a response that is not a picture is no cover",

@@ -434,6 +434,24 @@ api::Result<art::GetCurrentResult> CurrentArtworkFromFile(art::GetCurrentResult 
     }
 }
 
+// 在后台读取图片并应答。本地曲目也可能设有 artworkUrl，只有工作线程能查，有地址的改走慢通道，
+// 下载期间不耽误其他本地文件
+template <class F>
+void AnswerFromArtworkRead(const DeferredResponder& responder, F work, const std::string& path) {
+    api::RunOnMediaRead(responder, [responder, work = std::move(work), path = path]() mutable {
+        std::string url = media::browse_artwork::UrlFor(path);
+        if (url.empty() || slow_media_path::IsSlow(path)) {
+            api::Send(responder, work());
+        } else {
+            api::AnswerFromMediaRead(responder, std::move(work), {std::move(url)});
+        }
+    }, {path});
+}
+
+std::string TrackPathOf(const metadb_handle_ptr& track) {
+    return fb2k_paths::JoinSubsongPath(track->get_path(), track->get_subsong_index());
+}
+
 // Asking for the playing track and its cached cover is main-thread only; anything
 // that opens the file goes to the media read queue.
 void ArtworkGetCurrent(const art::GetCurrentParams& p, const DeferredResponder& responder) {
@@ -474,9 +492,9 @@ void ArtworkGetCurrent(const art::GetCurrentParams& p, const DeferredResponder& 
         return;
     }
 
-    api::AnswerFromMediaRead(responder, [result, track, artType] {
+    AnswerFromArtworkRead(responder, [result, track, artType] {
         return CurrentArtworkFromFile(result, track, artType);
-    }, {track->get_path()});
+    }, TrackPathOf(track));
 }
 
 // 便携路径只能在主线程解析。队列分流和云端占位检查都需要原生路径，回显仍用 p.path
@@ -488,7 +506,7 @@ void OnArtworkRead(const P& p, const DeferredResponder& responder) {
             api::Fail("Cannot resolve portable media path", ApiErrorCode::PERMISSION_DENIED)));
         return;
     }
-    api::AnswerFromMediaRead(responder, [params = p, readPath = *path] { return Read(params, readPath); }, {*path});
+    AnswerFromArtworkRead(responder, [params = p, readPath = *path] { return Read(params, readPath); }, *path);
 }
 
 api::Result<art::GetByPathResult> ArtworkGetByPath(const art::GetByPathParams& p, const std::string& readPath) {
@@ -626,9 +644,9 @@ void ArtworkGetByPlaylistItem(const art::GetByPlaylistItemParams& p, const Defer
     result.index = static_cast<std::int64_t>(itemIndex);
     const GUID artType = StringToArtType(p.type);
 
-    api::AnswerFromMediaRead(responder, [result, track, artType] {
+    AnswerFromArtworkRead(responder, [result, track, artType] {
         return PlaylistItemArtwork(result, track, artType);
-    }, {track->get_path()});
+    }, TrackPathOf(track));
 }
 
 api::Result<art::GetAvailableTypesResult> AvailableTypesOf(const std::string& path) {

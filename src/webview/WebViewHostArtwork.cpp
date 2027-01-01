@@ -10,6 +10,7 @@
 #include "webview/ScaledArtworkCache.h"
 #include "api/ArtworkApi.h"
 #include "api/ArtworkRequestParser.h"
+#include "core/HttpFetchRules.h"
 #include "utils/ArtworkCacheKey.h"
 #include "utils/ImageUtils.h"
 #include "utils/MediaContainerPath.h"
@@ -47,11 +48,13 @@ namespace {
 }
 
 // Compute a source-content fingerprint from filesystem metadata.
-// Returns an empty string when there are no source paths.
+// Returns an empty string when there are no source paths, or when one is a web address:
+// the picture behind it can change without the address changing.
 static std::string ComputeSourceFingerprint(const std::vector<std::string>& sourcePaths) {
     std::string data;
     data.reserve(sourcePaths.size() * 64);
     for (const auto& p : sourcePaths) {
+        if (http_fetch::IsHttpUrl(p)) return {};
         // Source paths are canonical (file://, archive://); the stat needs the file on disk.
         const std::string onDisk = media_container_path::Unwrap(p);
         const std::wstring wp = pfc::stringcvt::string_wide_from_utf8(onDisk.c_str()).get_ptr();
@@ -84,7 +87,7 @@ static std::string ComputeSourceFingerprint(const std::vector<std::string>& sour
 struct ArtworkLookup {
     std::vector<std::string> sourcePaths;
     std::string fingerprint;
-    std::string etag;
+    std::string etag;  // empty without a fingerprint
     std::string negCacheKey;
     std::string cacheKey;  // empty when maxSize == 0
 };
@@ -94,12 +97,13 @@ static ArtworkLookup ResolveArtworkLookup(const std::string& path, const std::st
     ArtworkLookup lookup;
     artwork_internal::TryGetArtworkSourcePathsForPath(path, type, lookup.sourcePaths, abort);
     lookup.fingerprint = ComputeSourceFingerprint(lookup.sourcePaths);
-    const std::string& fingerprintBase = lookup.fingerprint.empty() ? path : lookup.fingerprint;
-    const size_t contentHash = std::hash<std::string>{}(
-        fingerprintBase + type + std::to_string(maxSize));
-    char etagBuffer[32];
-    snprintf(etagBuffer, sizeof(etagBuffer), "\"%zx\"", contentHash);
-    lookup.etag = etagBuffer;
+    if (!lookup.fingerprint.empty()) {
+        const size_t contentHash = std::hash<std::string>{}(
+            lookup.fingerprint + type + std::to_string(maxSize));
+        char etagBuffer[32];
+        snprintf(etagBuffer, sizeof(etagBuffer), "\"%zx\"", contentHash);
+        lookup.etag = etagBuffer;
+    }
     lookup.negCacheKey =
         type + ":" + (lookup.sourcePaths.empty() ? path : lookup.sourcePaths[0]);
     if (maxSize > 0) {
@@ -109,10 +113,12 @@ static ArtworkLookup ResolveArtworkLookup(const std::string& path, const std::st
 }
 
 // ETag is exposed so that cross-origin page scripts can read it, for example to
-// revalidate a cover they keep in their own storage.
-static std::wstring ArtworkOkHeaders(const std::string& mimeType, const std::string& etag) {
+// revalidate a cover they keep in their own storage. Without a fingerprint the browser
+// keeps the picture as long as the scaled cache does.
+static std::wstring ArtworkOkHeaders(const std::string& mimeType, const std::string& etag, bool hasFingerprint) {
     return L"Content-Type: " + std::wstring(mimeType.begin(), mimeType.end()) +
-           L"\r\nCache-Control: public, max-age=86400\r\nETag: " +
+           L"\r\nCache-Control: public, max-age=" + std::to_wstring(hasFingerprint ? 86400 : SCALED_CACHE_TTL_SEC) +
+           L"\r\nETag: " +
            std::wstring(etag.begin(), etag.end()) +
            L"\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: ETag\r\n";
 }
@@ -170,6 +176,7 @@ static std::optional<artwork_worker::ArtworkResult> PrepareArtworkOnWorker(
 
     artwork_worker::ArtworkResult answered;
     answered.etag = lookup.etag;
+    answered.fingerprint = lookup.fingerprint;
     if (IsNegativeCacheHit(lookup.negCacheKey)) {
         answered.statusCode = 404;
         return answered;
@@ -185,6 +192,10 @@ static std::optional<artwork_worker::ArtworkResult> PrepareArtworkOnWorker(
             answered.statusCode = 200;
             answered.bytes = hit->bytes;
             answered.mime = hit->mimeType;
+            if (answered.etag.empty()) {
+                answered.etag = artwork_cache::ContentEtag(*hit->bytes);
+                answered.is304 = answered.etag == item.ifNoneMatchEtag;
+            }
             return answered;
         }
     }
@@ -210,7 +221,8 @@ static bool TryRespondFromScaledCache(
     wil::com_ptr<IStream> cacheStream;
     cacheStream.attach(SHCreateMemStream(hitBytes.data(), static_cast<UINT>(hitBytes.size())));
     if (!cacheStream) return false;
-    const std::wstring headers = ArtworkOkHeaders(hit->mimeType, etag);
+    const std::wstring headers = ArtworkOkHeaders(
+        hit->mimeType, etag.empty() ? artwork_cache::ContentEtag(hitBytes) : etag, !sourceFingerprint.empty());
     wil::com_ptr<ICoreWebView2WebResourceResponse> response;
     if (SUCCEEDED(environment->CreateWebResourceResponse(
             cacheStream.get(), 200, L"OK", headers.c_str(), &response))) {
@@ -410,24 +422,26 @@ void WebViewHost::SetupCustomProtocol() {
                         if (lifecycle->Complete(capture) != artwork_request::CompletionResult::Accepted) return;
 
                         wil::com_ptr<ICoreWebView2WebResourceResponse> response;
-                        if (result.statusCode == 200 && result.bytes && !result.bytes->empty()) {
-                            const auto& sharedBytes = result.bytes;
-                            if (!result.cacheKey.empty()) {
-                                s_scaledArtworkCache.Put(
-                                    result.cacheKey, sharedBytes, result.mime, result.fingerprint,
-                                    std::chrono::steady_clock::now());
-                            }
-                            wil::com_ptr<IStream> stream;
-                            stream.attach(SHCreateMemStream(sharedBytes->data(), static_cast<UINT>(sharedBytes->size())));
-                            if (stream) {
-                                const std::wstring h = ArtworkOkHeaders(result.mime, result.etag);
-                                envCapture->CreateWebResourceResponse(
-                                    stream.get(), 200, L"OK", h.c_str(), &response);
-                            }
-                        } else if (result.statusCode == 304 || result.is304) {
+                        const auto& sharedBytes = result.bytes;
+                        const bool hasPicture = result.statusCode == 200 && sharedBytes && !sharedBytes->empty();
+                        if (hasPicture && !result.cacheKey.empty()) {
+                            s_scaledArtworkCache.Put(
+                                result.cacheKey, sharedBytes, result.mime, result.fingerprint,
+                                std::chrono::steady_clock::now());
+                        }
+                        if (result.is304) {
                             const std::wstring h304 = ArtworkNotModifiedHeaders(result.etag);
                             envCapture->CreateWebResourceResponse(
                                 nullptr, 304, L"Not Modified", h304.c_str(), &response);
+                        } else if (hasPicture) {
+                            wil::com_ptr<IStream> stream;
+                            stream.attach(SHCreateMemStream(sharedBytes->data(), static_cast<UINT>(sharedBytes->size())));
+                            if (stream) {
+                                const std::wstring h = ArtworkOkHeaders(
+                                    result.mime, result.etag, !result.fingerprint.empty());
+                                envCapture->CreateWebResourceResponse(
+                                    stream.get(), 200, L"OK", h.c_str(), &response);
+                            }
                         } else if (result.statusCode == 403) {
                             response = ArtworkForbiddenResponse(envCapture.get());
                         } else if (result.statusCode == 404) {
@@ -525,7 +539,7 @@ void WebViewHost::SetupCustomProtocol() {
                         ifNoneMatch) {
                         const std::string ifNoneMatchStr(
                             pfc::stringcvt::string_utf8_from_wide(ifNoneMatch.get()).get_ptr());
-                        if (ifNoneMatchStr == etag) {
+                        if (!etag.empty() && ifNoneMatchStr == etag) {
                             const std::wstring headers304 = ArtworkNotModifiedHeaders(etag);
                             wil::com_ptr<ICoreWebView2WebResourceResponse> response;
                             if (SUCCEEDED(environment_->CreateWebResourceResponse(
@@ -608,7 +622,9 @@ void WebViewHost::SetupCustomProtocol() {
                 wil::com_ptr<IStream> stream;
                 stream.attach(SHCreateMemStream(finalData, static_cast<UINT>(finalSize)));
                 if (stream) {
-                    const std::wstring headers = ArtworkOkHeaders(finalMimeType, etag);
+                    const std::wstring headers = ArtworkOkHeaders(
+                        finalMimeType, etag.empty() ? artwork_cache::ContentEtag({finalData, finalSize}) : etag,
+                        !sourceFingerprint.empty());
 
                     wil::com_ptr<ICoreWebView2WebResourceResponse> response;
                     if (SUCCEEDED(environment_->CreateWebResourceResponse(

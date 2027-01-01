@@ -3,8 +3,9 @@
 //
 // Bounded queue + single-flight + cancel-aware abort.
 // Two lanes, one request in flight on each: a cover whose media file is slow to
-// open (a share, a mapped network drive, a cloud placeholder) moves to the slow
-// lane, so it holds up only other slow covers. Same split as api::MediaReadQueue.
+// open (a share, a mapped network drive, a cloud placeholder) or that has an
+// artworkUrl moves to the slow lane, so it holds up only other slow covers. Same
+// split as api::MediaReadQueue.
 // Extraction runs on fb2k::inCpuWorkerThread (NOT raw std::thread).
 // foobar2000 album-art SDK asserts when called from non-fb2k worker threads
 // (crash failure_00000252: uBugCheck inside GetArtworkBinaryForMetadbHandle).
@@ -24,8 +25,10 @@
 
 #include "webview/ArtworkPending.h"
 #include "api/ArtworkApi.h"
+#include "media/BrowseArtwork.h"
 #include "utils/ImageUtils.h"
 #include "utils/SlowMediaPath.h"
+#include "webview/ScaledArtworkCache.h"
 
 namespace artwork_worker {
 
@@ -47,7 +50,7 @@ struct WorkItem {
     std::string cacheKey;  // empty if maxSize==0
     std::string negCacheKey;
     std::string fingerprint;  // empty when no source file was resolved
-    std::string etag;
+    std::string etag;  // empty without a fingerprint; the picture itself decides then
 
     uint64_t navGen = 0;
     uint64_t hostGen = 0;
@@ -171,8 +174,9 @@ private:
             lock.unlock();
             const auto id = item.requestId;
             try {
-                if (index == kNormal && slow_media_path::IsSlow(
-                        item.nativePath.empty() ? item.pathUtf8 : item.nativePath)) {
+                if (index == kNormal &&
+                    (slow_media_path::IsSlow(item.nativePath.empty() ? item.pathUtf8 : item.nativePath) ||
+                     !media::browse_artwork::UrlFor(item.pathUtf8).empty())) {
                     std::lock_guard guard(mutex_);
                     if (running_ && (!item.abort || !item.abort->is_aborting())) {
                         PushLocked(kSlow, std::move(item));
@@ -292,6 +296,10 @@ private:
                 result.mime = artwork.mimeType;
             }
             result.statusCode = 200;
+            if (result.etag.empty()) {
+                result.etag = artwork_cache::ContentEtag(*result.bytes);
+                result.is304 = result.etag == item.ifNoneMatchEtag;
+            }
         } catch (const exception_aborted&) {
             result.statusCode = 503;
         } catch (const std::exception& ex) {

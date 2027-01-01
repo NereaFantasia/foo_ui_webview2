@@ -12,6 +12,14 @@
 using artwork_cache::ScaledArtworkCache;
 using artwork_cache::ScaledArtworkLimits;
 
+TEST(ContentEtag, IsQuotedAndChangesWithTheBytes) {
+    const std::vector<uint8_t> a{1, 2, 3}, b{1, 2, 4};
+    const auto etag = artwork_cache::ContentEtag(a);
+    EXPECT_TRUE(etag.size() > 2 && etag.front() == '"' && etag.back() == '"');
+    EXPECT_EQ(etag, artwork_cache::ContentEtag(std::vector<uint8_t>(a)));
+    EXPECT_NE(etag, artwork_cache::ContentEtag(b));
+}
+
 namespace {
 
 using Clock = ScaledArtworkCache::Clock;

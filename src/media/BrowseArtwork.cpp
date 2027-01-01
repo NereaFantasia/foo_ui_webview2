@@ -4,6 +4,7 @@
 #include "api/ArtworkApi.h"
 #include "core/HttpFetch.h"
 #include "settings/SecurityConfig.h"
+#include "utils/SubsongUtils.h"
 
 #include <foobar2000/SDK/album_art_helpers.h>
 
@@ -123,6 +124,11 @@ public:
 FB2K_SERVICE_FACTORY(Fallback);
 
 }  // namespace
+
+std::string UrlFor(const std::string& path) {
+    const metadb_handle_ptr track = SubsongUtils::CreateTrackHandle(path);
+    return track.is_valid() ? UrlOf(track) : std::string();
+}
 
 album_art_data::ptr Fetch(const metadb_handle_ptr& track, abort_callback& abort) {
     if (!track.is_valid()) return nullptr;

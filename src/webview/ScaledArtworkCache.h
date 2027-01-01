@@ -25,7 +25,9 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -42,6 +44,13 @@ struct ScaledArtworkHit {
     std::shared_ptr<const std::vector<uint8_t>> bytes;
     std::string mimeType;
 };
+
+// ETag of a picture whose source has no fingerprint, such as one downloaded from a web
+// address: only its bytes tell whether it changed.
+inline std::string ContentEtag(std::span<const uint8_t> bytes) {
+    const std::string_view view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    return '"' + std::to_string(std::hash<std::string_view>{}(view)) + '"';
+}
 
 class ScaledArtworkCache {
 public:
