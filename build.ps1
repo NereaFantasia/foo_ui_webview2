@@ -77,10 +77,14 @@ Write-Host "✓ Precompiled headers OK" -ForegroundColor Green
 # 3.5 依赖预检 (columns_ui-sdk + NuGet 包)
 # ============================================================================
 # lib/columns_ui-sdk 是第三方 SDK，不入库；干净检出时按 CI 同款方式获取。
-$cuiSdkHeader = Join-Path $PSScriptRoot "lib\columns_ui-sdk\ui_extension.h"
+# 升级时与 .github/workflows 的 COLUMNS_UI_SDK_COMMIT、BUILD_GUIDE.md 一起改
+$cuiSdkCommit = 'f849be0fb3d05ee38a876578e8e3b95ffde4cd0f'
+$cuiSdkDir = Join-Path $PSScriptRoot "lib\columns_ui-sdk"
+$cuiSdkHeader = Join-Path $cuiSdkDir "ui_extension.h"
 if (-not (Test-Path $cuiSdkHeader)) {
     Write-Host "`n📥 lib\columns_ui-sdk missing - cloning (same as CI)..." -ForegroundColor Yellow
-    git clone --depth=1 https://github.com/reupen/columns_ui-sdk.git (Join-Path $PSScriptRoot "lib\columns_ui-sdk")
+    git clone --no-checkout https://github.com/reupen/columns_ui-sdk.git $cuiSdkDir
+    if ($LASTEXITCODE -eq 0) { git -C $cuiSdkDir checkout -q $cuiSdkCommit }
     if ($LASTEXITCODE -eq 0 -and (Test-Path $cuiSdkHeader)) {
         # 该 SDK 的 include 以兄弟目录布局引用 pfc/foobar2000，本仓库位于 lib/foobar2000_sdk 下，需改写
         (Get-Content $cuiSdkHeader) `
@@ -90,7 +94,8 @@ if (-not (Test-Path $cuiSdkHeader)) {
         Write-Host "✓ columns_ui-sdk ready (include paths patched)" -ForegroundColor Green
     } else {
         Write-Host "❌ Failed to clone columns_ui-sdk. Fetch it manually:" -ForegroundColor Red
-        Write-Host '     git clone --depth=1 https://github.com/reupen/columns_ui-sdk.git lib/columns_ui-sdk' -ForegroundColor White
+        Write-Host '     git clone --no-checkout https://github.com/reupen/columns_ui-sdk.git lib/columns_ui-sdk' -ForegroundColor White
+        Write-Host "     git -C lib/columns_ui-sdk checkout -q $cuiSdkCommit" -ForegroundColor White
         Write-Host '     (Get-Content lib/columns_ui-sdk/ui_extension.h) `' -ForegroundColor White
         Write-Host "         -replace '\.\./pfc/', '../foobar2000_sdk/pfc/' ``" -ForegroundColor White
         Write-Host "         -replace '\.\./foobar2000/', '../foobar2000_sdk/foobar2000/' |" -ForegroundColor White

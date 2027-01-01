@@ -17,6 +17,8 @@ env:
   SOLUTION: foo_ui_webview2.sln
   CONFIG: Release
   PLATFORM: x64
+  # Keep in sync with $cuiSdkCommit in build.ps1.
+  COLUMNS_UI_SDK_COMMIT: f849be0fb3d05ee38a876578e8e3b95ffde4cd0f
 
 jobs:
   # PR / push gate: compile the component and run the GoogleTest suite. With the
@@ -32,7 +34,8 @@ jobs:
 
       - name: Clone columns_ui-sdk
         run: |
-          git clone --depth=1 https://github.com/reupen/columns_ui-sdk.git lib/columns_ui-sdk
+          git clone --no-checkout https://github.com/reupen/columns_ui-sdk.git lib/columns_ui-sdk
+          git -C lib/columns_ui-sdk checkout -q $env:COLUMNS_UI_SDK_COMMIT
           (Get-Content lib/columns_ui-sdk/ui_extension.h) `
             -replace '\.\./pfc/', '../foobar2000_sdk/pfc/' `
             -replace '\.\./foobar2000/', '../foobar2000_sdk/foobar2000/' |
@@ -222,7 +225,8 @@ jobs:
 
       - name: Clone columns_ui-sdk
         run: |
-          git clone --depth=1 https://github.com/reupen/columns_ui-sdk.git lib/columns_ui-sdk
+          git clone --no-checkout https://github.com/reupen/columns_ui-sdk.git lib/columns_ui-sdk
+          git -C lib/columns_ui-sdk checkout -q $env:COLUMNS_UI_SDK_COMMIT
           (Get-Content lib/columns_ui-sdk/ui_extension.h) `
             -replace '\.\./pfc/', '../foobar2000_sdk/pfc/' `
             -replace '\.\./foobar2000/', '../foobar2000_sdk/foobar2000/' |
@@ -255,7 +259,8 @@ jobs:
 
       - name: Clone columns_ui-sdk
         run: |
-          git clone --depth=1 https://github.com/reupen/columns_ui-sdk.git lib/columns_ui-sdk
+          git clone --no-checkout https://github.com/reupen/columns_ui-sdk.git lib/columns_ui-sdk
+          git -C lib/columns_ui-sdk checkout -q $env:COLUMNS_UI_SDK_COMMIT
           (Get-Content lib/columns_ui-sdk/ui_extension.h) `
             -replace '\.\./pfc/', '../foobar2000_sdk/pfc/' `
             -replace '\.\./foobar2000/', '../foobar2000_sdk/foobar2000/' |

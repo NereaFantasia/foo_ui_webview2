@@ -35,10 +35,11 @@
 - Microsoft.Windows.ImplementationLibrary (1.0.240803.1)
 - Microsoft.googletest.v140.windesktop.msvcstl.static.rt-dyn (1.8.1.7，单元测试用)
 
-另需第三方 **Columns UI SDK**（`lib/columns_ui-sdk`，不入库）。`build.ps1` 检测到缺失时会自动克隆并修正 include 路径；若网络受限需手动获取：
+另需第三方 **Columns UI SDK**（`lib/columns_ui-sdk`，不入库）。`build.ps1` 检测到缺失时会自动克隆固定的提交并修正 include 路径；若网络受限需手动获取：
 
 ```powershell
-git clone --depth=1 https://github.com/reupen/columns_ui-sdk.git lib/columns_ui-sdk
+git clone --no-checkout https://github.com/reupen/columns_ui-sdk.git lib/columns_ui-sdk
+git -C lib/columns_ui-sdk checkout -q f849be0fb3d05ee38a876578e8e3b95ffde4cd0f
 (Get-Content lib/columns_ui-sdk/ui_extension.h) `
     -replace '\.\./pfc/', '../foobar2000_sdk/pfc/' `
     -replace '\.\./foobar2000/', '../foobar2000_sdk/foobar2000/' |
