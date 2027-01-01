@@ -3,11 +3,14 @@
  * 确定。单独在空白弹窗读取 DSP 后的环形缓冲，提交页面重载时不影响取样。
  */
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 import CDP from "chrome-remote-interface";
+import { openPcmServer } from "./lib/pcm-server.mjs";
 import {
     blockedError, closeClient, connectBridgePage, createBridge, createRecorder,
     report, requireResponsiveBridge, resolvePort,
@@ -114,6 +117,15 @@ function installUploadStore(key, sample) {
     const receive = event => {
         if (event.additionalData?.purpose === "audio.beginSplice") {
             store.buffers.set(event.additionalData.id, event.getBuffer());
+        } else if (store.pcm && event.additionalData?.purpose === "audio.decodePcm") {
+            const buffer = event.getBuffer();
+            try {
+                const h = new Uint32Array(buffer, 0, 16);
+                const channel = c => new Float32Array(buffer, 64 + 4 * c * h[6], h[8]).slice();
+                store.pcm.set(event.additionalData.taskId, { hz: h[4], frames: h[8], left: channel(0), right: channel(1) });
+            } finally {
+                chrome.webview.releaseBuffer(buffer);
+            }
         }
     };
     const observe = state => store.events.push(state);
@@ -137,7 +149,17 @@ function installUploadStore(key, sample) {
             if (data.length !== frames * 2 || !Number.isNaN(data[0]) || !Number.isNaN(data.at(-1))) {
                 throw new Error("上传缓冲长度或初值不正确");
             }
-            if (label === 0) data.fill(0);
+            if (label === "decoded") {
+                // 片段两端直接取自同一次本地解码，换用 HTTP 地址后仍提交完全相同的样本
+                const { a, b } = store;
+                const half = frames / 2;
+                for (let i = 0; i < frames; ++i) {
+                    const track = i < half ? a : b;
+                    const index = i < half ? i : b.frames - frames + i;
+                    data[2 * i] = track.left[index];
+                    data[2 * i + 1] = track.right[index];
+                }
+            } else if (label === 0) data.fill(0);
             else if (label > 0) {
                 for (let i = 0; i < frames; ++i) {
                     data[2 * i] = sample(label, i, 0);
@@ -163,6 +185,11 @@ function installCapture(key, sample, hz) {
     chrome.webview.addEventListener("sharedbufferreceived", event => {
         const meta = event.additionalData;
         if (meta?.purpose !== "audio.subscribeStream" || meta.subscriptionId !== store.id) return;
+        if (store.buffer) {
+            // 核心可能用另一种格式输出无法打开的曲目，须在换缓冲前保存上一段的末尾
+            if (store.beforeChange) store.beforeChange();
+            chrome.webview.releaseBuffer(store.buffer);
+        }
         store.buffer = event.getBuffer();
         store.header = new Uint32Array(store.buffer, 0, 16);
     });
@@ -212,7 +239,50 @@ function installCapture(key, sample, hz) {
         if (Atomics.load(h, 7) !== before) return null;
         return { checked: Math.min(need, frames - begin), captured: frames, expected: need, first, firstSample: data[2 * begin] };
     };
+    store.checkReturn = (rate, leave, frames, start) => {
+        if (!store.header) return null;
+        const h = store.header, before = Atomics.load(h, 7);
+        const checked = frames + rate / 10;
+        if (before & 1 || h[8] < leave + checked) return null;
+        if (h[4] !== rate || h[5] !== 2 || h[8] > h[6]) throw new Error("接回格式不符或已覆盖");
+        const data = new Float32Array(store.buffer, 64);
+        const seam = start[0].length;
+        let first, starts = 0;
+        for (let frame = 0; frame < checked; ++frame) {
+            const offset = 2 * (leave + frame);
+            if (data[offset] === sample(2, seam, 0) && data[offset + 1] === sample(2, seam, 1)) ++starts;
+            for (let ch = 0; ch < 2; ++ch) {
+                let expected = sample(2, frame, ch);
+                if (frame < seam) {
+                    const gain = frame / (seam - 1);
+                    expected = Math.fround(expected * gain + start[ch][frame] * (1 - gain));
+                }
+                const actual = data[offset + ch];
+                if (actual !== expected && !first) first = { frame, ch, actual, expected };
+            }
+        }
+        if (before !== Atomics.load(h, 7)) return null;
+        return { checked, starts, first, resumeFrame: leave + frames };
+    };
+    store.compareTake = (frames, local) => {
+        if (!store.header) return null;
+        const h = store.header, before = Atomics.load(h, 7);
+        if (before & 1 || h[8] < frames) return null;
+        if (h[4] !== hz || h[5] !== 2 || h[8] > h[6]) throw new Error("采集格式不符或已覆盖");
+        const data = new Uint32Array(store.buffer, 64, frames * 2).slice();
+        if (before !== Atomics.load(h, 7)) return null;
+        if (local) {
+            store.local = data;
+        } else {
+            if (data.length !== store.local.length) throw new Error("两次采集长度不符");
+            const i = data.findIndex((bits, i) => bits !== store.local[i]);
+            if (i !== -1) return { frame: Math.floor(i / 2), channel: i % 2, local: store.local[i], online: data[i] };
+            store.local = null;
+        }
+        return { checked: frames };
+    };
     store.release = () => {
+        store.beforeChange = null;
         if (store.buffer) chrome.webview.releaseBuffer(store.buffer);
         store.buffer = store.header = store.id = null;
     };
@@ -299,6 +369,7 @@ async function setup() {
         output: await invoke("config.getOutputConfig"),
         volume: await invoke("playback.getVolume"),
         order: await invoke("playback.getPlaybackOrder"),
+        follow: await invoke("config.getPlaybackFollowCursor"),
         after: await invoke("playback.getStopAfterCurrent"),
         active: await invoke("playlist.getActive"),
         lists: (await invoke("playlist.getAll")).playlists.map(p => p.guid),
@@ -319,6 +390,7 @@ async function setup() {
     await invoke("playback.setVolume", { volume: 0 });
     await invoke("config.setOutputBuffer", { milliseconds: 500 });
     await invoke("playback.setPlaybackOrder", { order: 0 });
+    await invoke("config.setPlaybackFollowCursor", { enabled: false });
     await invoke("playback.setStopAfterCurrent", { enabled: false });
     await invoke("replaygain.setMode", { sourceMode: "none", processingMode: "none" });
     mkdirSync(root, { recursive: true });
@@ -362,7 +434,7 @@ async function play(index = 0) {
 async function upload({ frames = rate * 2, sampleRate = rate, label = 9, hold = false } = {}) {
     const { id } = await invoke("audio.beginSplice", { frames, channels: 2, sampleRate });
     activeId = id;
-    await until(() => page("return s.fill(" + JSON.stringify(id) + "," + frames + "," + label + "," + hold + ")"), "可写缓冲");
+    await until(() => page("return s.fill(" + JSON.stringify(id) + "," + frames + "," + JSON.stringify(label) + "," + hold + ")"), "可写缓冲");
     return id;
 }
 
@@ -624,19 +696,6 @@ async function rejections() {
             await stop();
             await invoke("dsp.removeDsp", { index: 0 });
         }
-    });
-
-    await test("unsupported-source 拒绝队列中的网络句柄", async () => {
-        await play();
-        // 带子曲目序号时直接排入句柄，全程不访问网络
-        const path = "http://127.0.0.1:1/unplayed.wav|subsong:0";
-        await invoke("queue.insertNext", { paths: [path] });
-        const options = timing();
-        options.to.path = path;
-        const result = refused(await raw("audio.commitSplice", { id: await upload(), ...options }), "unsupported-source", "NOT_SUPPORTED");
-        await verifyStopped();
-        await invoke("queue.clear");
-        return result;
     });
 
     await test("prepare-failed 打开已移走的夹具失败时 A 继续播放", async () => {
@@ -1124,6 +1183,500 @@ async function boundaries() {
     });
 }
 
+const encode = promisify(execFile);
+const shortFrames = rate * .4;
+const shortClip = { frames: shortFrames };
+const actionClip = { frames: rate * .8 };
+const cut = 1.15, resume = .3;
+const shortTiming = (from = 0, to = 1, leaveAt = cut, enterAt = resume) => ({
+    from: { path: rows[from].handle, leaveAt }, to: { path: rows[to].handle, enterAt },
+});
+const clipPart = (a = 1, b = 2, leave = cut, enter = resume, label = 9, frames = shortFrames) => ({
+    label, frames, mix: { a, b, leave: Math.round(leave * rate), enter: Math.round(enter * rate), total: frames },
+});
+const online = (server, file, mode) => server.track(join(dir, file), mode);
+const remoteRows = server => ["a.wav", "b.wav", "c.wav"].map(file => online(server, file).path);
+
+async function encodeTracks() {
+    const ffmpeg = process.env.FB2K_E2E_FFMPEG;
+    if (!ffmpeg || !existsSync(ffmpeg)) throw blockedError("请将 FB2K_E2E_FFMPEG 设为 ffmpeg 的可执行文件路径");
+    for (const base of ["a", "b"]) {
+        const output = ext => join(dir, base + "." + ext);
+        const mp3 = ["-c:a", "libmp3lame", "-b:a", "192k"];
+        await encode(ffmpeg, [
+            "-loglevel", "error", "-nostdin", "-i", output("wav"),
+            "-c:a", "flac", output("flac"),
+            "-c:a", "alac", "-movflags", "+faststart", output("alac.m4a"),
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output("aac.m4a"),
+            ...mp3, output("mp3"),
+            ...(base === "a" ? [...mp3, "-write_xing", "0", "-id3v2_version", "0", output("live.mp3")] : []),
+        ], { windowsHide: true });
+    }
+}
+
+async function decodePart(path, start, end, slot, hz = rate) {
+    await page("s.pcm ??= new Map()");
+    const { taskId } = await invoke("audio.decodePcm", { path, start, end, replayGain: true });
+    const info = await until(() => page(`
+        const part = s.pcm.get(${JSON.stringify(taskId)});
+        if (!part) return null;
+        s.pcm.delete(${JSON.stringify(taskId)});
+        s[${JSON.stringify(slot)}] = part;
+        return { hz: part.hz, frames: part.frames };
+    `), "收到解码样本 " + taskId);
+    assert.deepEqual(info, { hz, frames: Math.round((end - start) * hz) });
+    return info;
+}
+
+async function compareSources(server) {
+    for (const ext of ["wav", "flac", "alac.m4a", "aac.m4a", "mp3"]) {
+        const leave = ext === "wav" ? cut : .65;
+        await test(`${ext} 的本地与 HTTP 过渡逐帧相同，两端均无警告`, async () => {
+            const files = ["a." + ext, "b." + ext];
+            await decodePart(join(dir, files[0]), leave, leave + .2, "a");
+            await decodePart(join(dir, files[1]), resume - .2, resume, "b");
+            const checked = Math.round((leave + .4 + .15) * rate);
+            const takes = [];
+            for (const local of [true, false]) {
+                await select(local ? files : files.map(file => online(server, file).path));
+                await startCapture();
+                await play();
+                const id = await submit(shortTiming(0, 1, leave), { ...shortClip, label: "decoded" });
+                const done = await waitState(id, "finished");
+                assert.deepEqual(done.warnings, []);
+                const result = await until(() => page(`return s.compareTake(${checked}, ${local})`, capture), "采集接回后的样本");
+                assert.deepEqual(result, { checked });
+                await endCapture();
+                await verifyStopped();
+                takes.push({ local, checked, warnings: done.warnings });
+            }
+            return takes;
+        });
+    }
+}
+
+async function remotePlayback(server) {
+    for (const remote of [0, 1]) {
+        await test(remote ? "本地接在线" : "在线接本地，首次插入 DSP 时定位", async () => {
+            const files = ["a.wav", "b.wav"];
+            files[remote] = online(server, files[remote]).path;
+            await select(files);
+            if (!remote) {
+                await play();
+                await stop();
+            }
+            await startCapture();
+            await play();
+            if (!remote) assert.equal((await resources()).inChain, false);
+            const id = await submit(shortTiming(), shortClip);
+            await waitState(id, "finished");
+            const checked = await compare([original(1, 0, cut), clipPart(), original(2, resume, .1)]);
+            await verifyStopped();
+            return checked;
+        });
+    }
+    await test("连续三首在线曲目，接回 B 后再提交 B 到 C", async () => {
+        await select(remoteRows(server));
+        await startCapture();
+        await play();
+        await waitState(await submit(shortTiming(), shortClip), "finished");
+        const nextCut = 2;
+        await waitState(await submit(shortTiming(1, 2, nextCut), { ...shortClip, label: 10 }), "finished");
+        const result = await compare([
+            original(1, 0, cut), clipPart(), original(2, resume, nextCut - resume),
+            clipPart(2, 3, nextCut, resume, 10), original(3, resume, .1),
+        ]);
+        await verifyStopped();
+        return result;
+    });
+    await select(remoteRows(server));
+    for (const action of ["暂停再恢复", "插队", "往回跳转", "切歌", "停止"]) {
+        await test("在线过渡切入后" + action, async () => {
+            const interrupt = action === "切歌" || action === "停止";
+            if (!interrupt && action !== "往回跳转") await startCapture();
+            await play();
+            const id = await submit(timing(0, cut, .5), actionClip);
+            await waitState(id, "playing");
+            let result;
+            if (interrupt) {
+                if (action === "切歌") await play(2);
+                else await invoke("playback.stop");
+                result = await waitState(id, "aborted", action === "切歌" ? "playback-changed" : "stopped");
+            } else if (action === "往回跳转") {
+                result = await checkBackwardSeek(id, cut, .5, actionClip.frames);
+            } else {
+                if (action === "插队") {
+                    await invoke("queue.add", { playlistGuid: list.guid, track: 2 });
+                    const pinned = await until(async () => {
+                        const q = await queue();
+                        return q.length === 2 && q.map(t => t.playlistItem);
+                    }, "保护 B");
+                    assert.deepEqual(pinned, [1, 2]);
+                } else {
+                    await invoke("playback.pause");
+                    await until(async () => (await invoke("playback.getState")).state === "paused", "暂停");
+                    assert.equal((await state(id)).state, "playing");
+                    await invoke("playback.play");
+                }
+                await waitState(id, "finished");
+                result = await compare([original(1, 0, cut), clipPart(1, 2, cut, .5, 9, actionClip.frames), original(2, .5, .1)]);
+                if (action === "插队") assert.deepEqual((await queue()).map(t => t.playlistItem), [2]);
+            }
+            await verifyStopped();
+            await invoke("queue.clear");
+            return result;
+        });
+    }
+}
+
+async function waitForIdleDecode() {
+    return until(async () => {
+        const { decode } = await invoke("audio.getPcmDebugState");
+        return !decode.active && !decode.queued && !decode.openBufferBytes && decode;
+    }, "解码队列与缓冲归零");
+}
+
+async function deadlines(server) {
+    const roundTrips = [];
+    for (const block of ["A", "B", "排队"]) {
+        const label = block === "排队" ? "排队等待时" : block + " 停顿时";
+        await test(`${label}超过期限，取消准备并归还解码名额`, async () => {
+            const a = online(server, "a.wav"), b = online(server, "b.wav");
+            const queued = block === "排队";
+            const held = queued ? online(server, "b.wav") : block === "A" ? a : b;
+            await select([a.path, b.path]);
+            await startCapture();
+            await play();
+            const id = await upload(shortClip);
+            const leaveAt = 1.35;
+            let blocker;
+            held.stall(true);
+            try {
+                if (queued) blocker = await invoke("audio.decodePcm", { path: held.path });
+                const params = { id, ...shortTiming(0, 1, leaveAt) };
+                await page(`s.reply = null; void fb2k.invoke("audio.commitSplice", ${JSON.stringify(params)}).then(r => s.reply = r)`);
+                await until(() => held.pending.size, "服务器已收到请求");
+                const busy = (await invoke("audio.getPcmDebugState")).decode;
+                assert.equal(busy.active, 1);
+                assert.equal(busy.queued, queued ? 1 : 0);
+                const probes = await page(`
+                    const readings = [];
+                    for (let i = 0; i < 5; ++i) {
+                        const start = performance.now();
+                        const state = await fb2k.invoke("audio.getSpliceState", { id: ${JSON.stringify(id)} });
+                        readings.push({ ms: performance.now() - start, state: state.splice?.state });
+                    }
+                    return readings;
+                `);
+                assert.ok(probes.every(p => p.state === "pending"), JSON.stringify(probes));
+                roundTrips.push(...probes.map(p => p.ms));
+                // 等应答期间不查询过渡状态，以免由查询触发期限检查
+                const result = refused(await until(() => page("return s.reply"), "准备超时", 3000), "too-late", "STALE_TARGET");
+                const position = await invoke("playback.getPosition");
+                assert.equal(position.path, a.path);
+                assert.ok(position.position <= leaveAt + .15, JSON.stringify(position));
+                await until(() => page(`return s.events.some(e => e.id === ${JSON.stringify(id)} &&
+                    e.state === "aborted" && e.reason === "too-late")`), "超时事件");
+                if (queued) {
+                    const { decode } = await invoke("audio.getPcmDebugState");
+                    assert.equal(decode.active, 1);
+                    assert.equal(decode.queued, 0);
+                    assert.ok(held.pending.size);
+                    assert.equal((await invoke("audio.cancelDecodePcm", { taskId: blocker.taskId })).cancelled, true);
+                    blocker = null;
+                }
+                await until(() => !held.pending.size, "客户端关闭停顿的连接");
+                const decoded = await decodePart(join(dir, "c.wav"), 0, .1, "probe");
+                const idle = await waitForIdleDecode();
+                const samples = await compare([original(1, 0, leaveAt + .1)]);
+                assert.equal((await invoke("playback.getPosition")).path, a.path);
+                return { result, busy, position: position.position, decoded, idle, samples };
+            } finally {
+                if (blocker) await raw("audio.cancelDecodePcm", { taskId: blocker.taskId });
+                held.stall(false);
+                await verifyStopped();
+            }
+        });
+    }
+    await test("HTTP 停顿和排队期间，页面查询过渡状态每次往返不超过 5 毫秒", () => {
+        assert.equal(roundTrips.length, 15);
+        const maxMs = Math.max(...roundTrips);
+        assert.ok(maxMs <= 5, JSON.stringify(roundTrips));
+        return { maxMs, roundTrips };
+    });
+}
+
+async function remoteFailures(server) {
+    for (const mode of [404, "refused", "disconnect", "live", "no-range"]) {
+        await test(`队首 B 的 HTTP 来源 ${mode}`, async () => {
+            // 直接排句柄，避免加入歌单时的文件探测先于提交访问失效地址
+            const closed = mode === "refused" ? await openPcmServer() : null;
+            const route = closed ? online(closed, "b.wav") : online(server, mode === "live" ? "a.live.mp3" : "b.wav", mode);
+            closed?.close();
+            await select(closed ? ["long.wav", "b.wav"] : ["a.wav", "b.wav"]);
+            if (mode === "no-range") await startCapture();
+            await play();
+            const path = route.path + "|subsong:0";
+            await invoke("queue.insertNext", { paths: [path] });
+            // 系统重试连接可能超过十秒。留足播放时间，单独核对打开失败
+            const id = await upload(shortClip);
+            const enterAt = 4.25;
+            const params = { id, from: shortTiming(0, 1, closed ? 60 : cut).from, to: { path, enterAt } };
+            const answer = await bridge.invokeRaw("audio.commitSplice", params, closed ? 30000 : 10000);
+            assert.equal(answer.kind, "result", JSON.stringify(answer));
+            let outcome;
+            if (mode === "no-range" && answer.value.success) {
+                // 核心可能已将整首读入缓存。用接缝与接回后的帧号确认跳转确实有效
+                const done = await waitState(id, "finished");
+                const samples = await compare([original(1, 0, cut), clipPart(1, 2, cut, enterAt), original(2, enterAt, .1)]);
+                outcome = { state: done.state, samples };
+            } else {
+                const unsupported = mode === "live" || mode === "no-range";
+                outcome = refused(answer.value, unsupported ? "unsupported-source" : "prepare-failed",
+                    unsupported ? "NOT_SUPPORTED" : "OPERATION_FAILED");
+                if (mode === "live") assert.match(outcome.message, /duration/i);
+                const before = await invoke("playback.getPosition");
+                assert.equal(before.path, rows[0].path);
+                await until(async () => {
+                    const now = await invoke("playback.getPosition");
+                    return now.path === before.path && now.position > before.position;
+                }, "拒绝后 A 继续播放");
+                await until(() => !route.sockets.size, "释放服务器连接");
+                await endCapture();
+            }
+            if (!closed) assert.ok(route.gets > 0);
+            if (mode === "disconnect") assert.ok(route.opens >= 2);
+            await verifyStopped();
+            await invoke("queue.clear");
+            await waitForIdleDecode();
+            return { outcome, gets: route.gets, opens: route.opens };
+        });
+    }
+    for (const supported of [true, false]) {
+        await test(`未声明 Accept-Ranges，服务器${supported ? "支持" : "忽略"}范围请求`, async () => {
+            const b = online(server, "b.flac", supported ? "range" : "no-range");
+            b.advertiseRanges = false;
+            await select();
+            await play();
+            const path = b.path + "|subsong:0";
+            await invoke("queue.insertNext", { paths: [path] });
+            const id = await upload(shortClip);
+            const result = await raw("audio.commitSplice", { id, from: shortTiming().from, to: { path, enterAt: 4.25 } });
+            if (supported) {
+                assert.equal(ok(result, "未声明范围能力").splice.state, "pending");
+                assert.equal((await cancel(id)).cancelled, true);
+            } else {
+                refused(result, "unsupported-source", "NOT_SUPPORTED");
+            }
+            await verifyStopped();
+            await invoke("queue.clear");
+            await until(() => !b.sockets.size, "关闭范围请求");
+            return { supported, gets: b.gets, result };
+        });
+    }
+    await test("提交成功后 B 失效，换曲点淡出，核心跳过错误项后从头播放 C", async () => {
+        const b = online(server, "b.wav");
+        await select(["a.wav", b.path, "c.wav"]);
+        await startCapture();
+        const prefix = [original(1, 0, cut), { ...clipPart(), frames: shortFrames / 2 },
+            { ...original(9, .2, .02), fade: true }];
+        await page(`
+            s.prefix = null;
+            s.beforeChange = () => {
+                if (s.header[14] === 1) s.prefix = s.compare(${JSON.stringify(prefix)}, 1024);
+            };
+        `, capture);
+        await play();
+        const id = await submit(shortTiming(), shortClip);
+        b.failAfter = b.opens;
+        const terminal = await waitState(id, "aborted", "next-changed");
+        await until(async () => (await invoke("playback.getPosition")).path === rows[2].path, "核心改播 C");
+        assert.ok(b.opens > b.failAfter);
+        const fade = await page("return s.prefix", capture);
+        assert.ok(fade && !fade.first && fade.checked > (cut + .2) * rate, JSON.stringify(fade));
+        await until(() => page("return s.header?.[14] === 3", capture), "采集由错误提示切换到 C");
+        const next = await compare([original(3, 0, .1)]);
+        await noLeaks();
+        assert.equal(await state(), null);
+        await verifyStopped();
+        return { terminal, fade, next, opens: b.opens, failedAfter: b.failAfter };
+    });
+}
+
+async function estimatedLengths(server) {
+    const hz = 44100, leave = .75, frames = hz / 2;
+    const seam = Math.round(.006 * hz);
+    writeFileSync(join(dir, "return.wav"), wav([2], hz));
+    const noise = "anoisesrc=color=white:amplitude=0.15:sample_rate=44100:seed=482:d=2.4,aformat=channel_layouts=stereo";
+    const silence = "anullsrc=r=44100:cl=stereo:d=2.4";
+    for (const longer of [false, true]) {
+        const file = longer ? "quiet.mp3" : "loud.mp3";
+        const first = longer ? silence : noise, last = longer ? noise : silence;
+        await encode(process.env.FB2K_E2E_FFMPEG, [
+            "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", first, "-f", "lavfi", "-i", last,
+            "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1,aformat=sample_fmts=s16[a]", "-map", "[a]",
+            "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-q:a", "4",
+            "-write_xing", "0", "-id3v2_version", "0", join(dir, file),
+        ], { windowsHide: true });
+        await decodePart(join(dir, file), leave, leave + seam / hz, "from", hz);
+        const start = await page("return [Array.from(s.from.left), Array.from(s.from.right)]");
+        for (const remote of [false, true]) {
+            await test(`${remote ? "在线" : "本地"}无头 VBR 时长偏${longer ? "长" : "短"}，片段完整且 B 开头只出现一次`, async () => {
+                await select([remote ? online(server, file).path : file, "return.wav"]);
+                await startCapture();
+                await play();
+                const { duration } = await invoke("playback.getPosition");
+                assert.ok(longer ? duration > 5 : duration < 4, JSON.stringify({ file, duration }));
+                const id = await submit(shortTiming(0, 1, leave, .5), { sampleRate: hz, frames, label: 2 });
+                const done = await waitState(id, "finished");
+                // 片段从 B 的第 0 帧开始，接回点前后应连续。第一个接缝按 A 的实际样本计算
+                const result = await until(() => page(`return s.checkReturn(${hz}, ${leave * hz}, ${frames}, ${JSON.stringify(start)})`, capture),
+                    "无头 MP3 接回后的样本");
+                assert.equal(result.first, undefined, JSON.stringify(result));
+                assert.equal(result.starts, 1);
+                await endCapture();
+                await verifyStopped();
+                return { duration, state: done.state, ...result };
+            });
+        }
+    }
+}
+
+async function predictableSuccessors() {
+    const order = async name => {
+        const result = await invoke("playback.setPlaybackOrder", { name });
+        assert.equal(result.orderName, name);
+    };
+    const follow = enabled => invoke("config.setPlaybackFollowCursor", { enabled });
+    const enqueue = track => invoke("queue.add", { playlistGuid: list.guid, track });
+    const focusC = async () => {
+        await invoke("playlist.setFocusedTrack", { playlistGuid: list.guid, index: 2 });
+        assert.equal((await invoke("playlist.getFocusedTrack", { playlistGuid: list.guid })).index, 2);
+    };
+    const rejectNext = async options =>
+        refused(await raw("audio.commitSplice", { id: await upload(shortClip), ...options }), "next-mismatch", "STALE_TARGET");
+    const finish = async (id, a = 1, b = 2) => {
+        const done = await waitState(id, "finished");
+        const samples = await compare([original(a, 0, cut), clipPart(a, b), original(b, resume, .1)]);
+        await verifyStopped();
+        return { state: done.state, samples };
+    };
+
+    try {
+        await order("repeat-playlist");
+        await test("列表循环从最后一行接到第一行", async () => {
+            await select(["b.wav", "a.wav"]);
+            await startCapture();
+            await play(1);
+            return finish(await submit(shortTiming(1, 0), shortClip));
+        });
+        await test("单行列表循环没有确定的下一首", async () => {
+            await select(["a.wav"]);
+            await play();
+            const result = await rejectNext(shortTiming(0, 0));
+            await verifyStopped();
+            return result;
+        });
+
+        await order("random");
+        await test("随机播放时即使 A 已移出歌单，仍能接到队首 C", async () => {
+            await select();
+            await startCapture();
+            await play();
+            await enqueue(2);
+            await invoke("playlist.removeTracks", { playlistGuid: list.guid, items: [0] });
+            assert.equal((await invoke("playback.getCurrentTrackIndex")).found, false);
+            assert.equal((await queue())[0].path, rows[2].path);
+            return finish(await submit(shortTiming(0, 2), shortClip), 1, 3);
+        });
+        await test("随机播放且队列为空时拒绝提交", async () => {
+            await select();
+            await play();
+            const result = await rejectNext(shortTiming());
+            await verifyStopped();
+            return result;
+        });
+        await test("随机播放时在切入前清空队列，中止并报告 next-changed", async () => {
+            await play();
+            await enqueue(2);
+            const id = await submit(shortTiming(0, 2), shortClip);
+            await invoke("queue.clear");
+            const result = await waitState(id, "aborted", "next-changed");
+            await verifyStopped();
+            return result;
+        });
+        await order("default");
+        await test("播放跟随光标且队列为空时，拒绝原因说明如何指定 B", async () => {
+            await play();
+            await follow(true);
+            await focusC();
+            const result = await rejectNext(shortTiming());
+            assert.match(result.message, /turn off playback follows cursor/i);
+            assert.match(result.message, /queue the track in to\.path/i);
+            await verifyStopped();
+            return result;
+        });
+        await test("播放跟随光标时，队首 B 优先于光标所在的 C", async () => {
+            await startCapture();
+            await play();
+            await focusC();
+            await enqueue(1);
+            return finish(await submit(shortTiming(), shortClip));
+        });
+        await follow(false);
+        await test("等待切入时启用播放跟随光标，以 next-changed 中止", async () => {
+            await play();
+            await focusC();
+            const id = await submit(shortTiming(), shortClip);
+            await follow(true);
+            const result = await waitState(id, "aborted", "next-changed");
+            await verifyStopped();
+            return result;
+        });
+        await follow(false);
+        for (const cursor of [true, false]) {
+            await test("切入后" + (cursor ? "启用播放跟随光标" : "切换为随机播放") + "，宿主将 B 排到队首", async () => {
+                await select();
+                await startCapture();
+                await play();
+                await focusC();
+                const id = await submit(timing(0, cut, .5), actionClip);
+                await waitState(id, "playing");
+                if (cursor) await follow(true);
+                else await order("random");
+                await until(async () => (await queue())[0]?.playlistItem === 1, "B 排到队首");
+                await waitState(id, "finished");
+                const result = await compare([original(1, 0, cut), clipPart(1, 2, cut, .5, 9, actionClip.frames), original(2, .5, .1)]);
+                await verifyStopped();
+                await follow(false);
+                return result;
+            });
+        }
+    } finally {
+        await stop();
+        await follow(false);
+        await order("default");
+    }
+}
+
+async function onlineCases() {
+    const server = await openPcmServer();
+    try {
+        await invoke("config.setOutputBuffer", { milliseconds: 120 });
+        await encodeTracks();
+        await compareSources(server);
+        await estimatedLengths(server);
+        await remotePlayback(server);
+        await deadlines(server);
+        await remoteFailures(server);
+        await predictableSuccessors();
+    } finally {
+        await stop();
+        server.close();
+        await invoke("config.setOutputBuffer", { milliseconds: 500 });
+    }
+}
+
 async function cleanup() {
     const errors = [];
     const restore = async fn => {
@@ -1142,6 +1695,7 @@ async function cleanup() {
         if (list) await restore(() => invoke("playlist.remove", { playlistGuid: list.guid }));
         if (entry.active.found) await restore(() => invoke("playlist.setActive", { playlistGuid: entry.active.guid }));
         await restore(() => invoke("playback.setPlaybackOrder", { order: entry.order.order }));
+        await restore(() => invoke("config.setPlaybackFollowCursor", { enabled: entry.follow.enabled }));
         await restore(() => invoke("playback.setStopAfterCurrent", { enabled: entry.after.enabled }));
         await restore(() => invoke("replaygain.setMode", {
             sourceMode: entry.gain.sourceMode, processingMode: entry.gain.processingMode,
@@ -1161,6 +1715,7 @@ async function cleanup() {
             assert.deepEqual(await invoke("config.getOutputConfig"), entry.output);
             assert.deepEqual(await invoke("playback.getVolume"), entry.volume);
             assert.deepEqual(await invoke("playback.getPlaybackOrder"), entry.order);
+            assert.deepEqual(await invoke("config.getPlaybackFollowCursor"), entry.follow);
             assert.deepEqual(await invoke("playback.getStopAfterCurrent"), entry.after);
             assert.deepEqual(await invoke("replaygain.getSettings"), entry.gain);
             assert.deepEqual(await queue(), entry.queue);
@@ -1177,7 +1732,7 @@ async function cleanup() {
         assert.match(basename(dir), /^splice-[a-zA-Z0-9]{6}$/);
         rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
     });
-    if (entry) recorder.addCase("还原输出设备、音量、播放顺序、增益、队列、歌单与 DSP 链", !errors.length, errors, []);
+    if (entry) recorder.addCase("还原输出设备、音量、播放顺序、播放跟随光标、增益、队列、歌单与 DSP 链", !errors.length, errors, []);
 }
 
 let fatalError;
@@ -1188,6 +1743,7 @@ try {
     await runtimeCases();
     await preparationCases();
     await boundaries();
+    await onlineCases();
 } catch (error) {
     fatalError = error;
     console.error(error);

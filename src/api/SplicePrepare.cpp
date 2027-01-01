@@ -27,12 +27,17 @@ public:
     TrackReader(const metadb_handle_ptr& track, const char* field, unsigned rate,
                 const t_replaygain_config& gain, abort_callback& abort)
         : field_(field), rate_(rate), abort_(abort) {
-        if (filesystem::g_is_remote_or_unrecognized(track->get_path())) {
-            throw Failure{End::UnsupportedSource, std::format("{}.path must identify a local track.", field_)};
+        if (!filesystem::g_is_recognized_path(track->get_path())) {
+            throw Failure{End::UnsupportedSource, std::format("{}.path uses an unsupported protocol.", field_)};
         }
         // DSD 解码器的 get_info 会报告转换后的 PCM 采样率。用曲目句柄读取源采样率
         reportedRate_ = track->get_full_info_ref(abort_)->info().info_get_int("samplerate");
-        input_entry::g_open_for_decoding(decoder_, nullptr, track->get_path(), abort_);
+        file::ptr source;
+        if (filesystem::g_is_recognized_and_remote(track->get_path())) {
+            filesystem::g_open_read(source, track->get_path(), abort_);
+        }
+        const bool seekable = !source.is_valid() || SupportsRanges(*source);
+        input_entry::g_open_for_decoding(decoder_, source, track->get_path(), abort_);
         if (!decoder_.is_valid()) throw Failure{End::PrepareFailed, std::format("Cannot open {}.path.", field_)};
         const auto index = track->get_subsong_index();
         file_info_impl info;
@@ -41,11 +46,15 @@ public:
         if (!length) throw Failure{End::UnsupportedSource, std::format("{}.path has no known duration.", field_)};
         scale_ = gain.query_scale(info);
         decoder_->initialize(index, input_flag_no_looping, abort_);
-        if (!decoder_->can_seek()) throw Failure{End::UnsupportedSource, std::format("{}.path cannot seek.", field_)};
+        if (!seekable || !decoder_->can_seek()) CannotSeek();
     }
 
     std::vector<audio_sample> Read(Frame start, Frame frames) {
-        decoder_->seek(static_cast<double>(start) / rate_, abort_);
+        try {
+            decoder_->seek(static_cast<double>(start) / rate_, abort_);
+        } catch (const exception_io_object_not_seekable&) {
+            CannotSeek();
+        }
         audio_chunk_impl_temporary chunk;
         std::vector<audio_sample> samples;
         samples.reserve(static_cast<size_t>(frames) * 2);
@@ -64,6 +73,39 @@ public:
     Frame length = 0;
 
 private:
+    file_metadata_http::ptr HttpMetadata(file& source) const {
+        file_metadata_http::ptr http;
+        http &= source.get_metadata_(abort_);
+        return http;
+    }
+
+    bool SupportsRanges(file& source) const {
+        // 服务器忽略 Range 时，解码器仍可能报告可跳转并把文件头当成接缝样本
+        if (source.is_in_memory()) return true;
+        const auto http = HttpMetadata(source);
+        if (!http) return true;
+        pfc::string8 ranges;
+        if (http->get_http_header("Accept-Ranges", ranges)) return pfc::stricmp_ascii(ranges.c_str(), "bytes") == 0;
+        // 未声明范围能力时，用同一文件请求末字节。读取长度可能由客户端截断，须核对实际响应
+        const auto size = source.get_size(abort_);
+        if (!source.can_seek() || size == filesize_invalid || size < 2) return false;
+        try {
+            source.seek(size - 1, abort_);
+            char last;
+            source.read_object(&last, 1, abort_);
+            const auto response = HttpMetadata(source);
+            if (!response || !response->get_http_header("Content-Range", ranges)) CannotSeek();
+            source.reopen(abort_);
+            return true;
+        } catch (const exception_io_object_not_seekable&) {
+            return false;
+        }
+    }
+
+    [[noreturn]] void CannotSeek() const {
+        throw Failure{End::UnsupportedSource, std::format("{}.path cannot seek.", field_)};
+    }
+
     void CheckFormat(unsigned rate, unsigned channels) const {
         const auto result = SourceFormat(reportedRate_, rate, channels, rate_);
         if (result == End::UnsupportedSource) {

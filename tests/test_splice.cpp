@@ -42,6 +42,25 @@ TEST(Splice, CancellationAndFirstReplacementAreMutuallyExclusive) {
     }
 }
 
+TEST(Splice, EmptyQueueOnlyAdvancesInDefaultOrRepeatingPlaylists) {
+    using enum playback_order::Index;
+    for (auto order : {ORDER_DEFAULT, ORDER_REPEAT_PLAYLIST}) {
+        EXPECT_FALSE(NextPlaylistRow(order, 0, 0));
+        EXPECT_FALSE(NextPlaylistRow(order, 0, 1));
+        EXPECT_FALSE(NextPlaylistRow(order, 3, 3));
+        EXPECT_FALSE(NextPlaylistRow(order, SIZE_MAX, 3));
+        EXPECT_EQ(NextPlaylistRow(order, 0, 3), 1u);
+        EXPECT_EQ(NextPlaylistRow(order, 1, 3), 2u);
+    }
+    EXPECT_FALSE(NextPlaylistRow(ORDER_DEFAULT, 2, 3));
+    EXPECT_EQ(NextPlaylistRow(ORDER_REPEAT_PLAYLIST, 2, 3), 0u);
+    for (auto order : {ORDER_REPEAT_TRACK, ORDER_RANDOM, ORDER_SHUFFLE_TRACKS, ORDER_SHUFFLE_ALBUMS, ORDER_SHUFFLE_FOLDERS}) {
+        EXPECT_FALSE(NextPlaylistRow(order, 0, 3));
+        EXPECT_FALSE(NextPlaylistRow(order, 2, 3));
+    }
+    EXPECT_FALSE(NextPlaylistRow(SIZE_MAX, 0, 3));
+}
+
 TEST(Splice, ChangesOnlyProtectAnUnclaimedSuccessorOnce) {
     EXPECT_EQ(NextStep(Phase::Waiting, Successor::Open, false, false, false), NextAction::Abort);
     EXPECT_EQ(NextStep(Phase::From, Successor::Open, false, true, false), NextAction::Keep);
@@ -207,6 +226,23 @@ TEST(Splice, NeitherSideNeedsMoreFramesThanTheInputChunkHolds) {
     }
 }
 
+TEST(Splice, EstimatedLengthCanLeaveSamplesAtTheBoundaryOrExcessSourceFrames) {
+    constexpr Frame mark = 11025;
+    for (const Frame length : {47855, 212591, 385391}) {
+        Frame segment = 0;
+        for (Frame start = 33075; start < 212591; start += 1152) {
+            const auto count = std::min<Frame>(1152, 212591 - start);
+            const auto emit = Pace(mark - segment, length - start, count);
+            EXPECT_LE(emit, count);
+            EXPECT_LE(emit, mark - segment);
+            if (start >= length) EXPECT_EQ(emit, 0);
+            segment += emit;
+        }
+        if (length > 212591) EXPECT_GT(mark - segment, 4096);
+        else EXPECT_EQ(segment, mark);
+    }
+}
+
 TEST(Splice, SeekOnlyRearmsBeforeTheCut) {
     EXPECT_EQ(OnSeek(Phase::Waiting, true, 20, 30), SeekAction::Relocate);
     EXPECT_EQ(OnSeek(Phase::Waiting, true, 30, 30), SeekAction::Past);
@@ -352,6 +388,20 @@ TEST(Splice, InternalOutcomesShareThePublicReason) {
     EXPECT_STREQ(Reason(End::Finished), "");
 }
 
+TEST(Splice, PreparationSkipsInvalidCutsAndUsesTheSameFrameBoundaryAsPublication) {
+    EXPECT_FALSE(PendingCut(std::numeric_limits<double>::quiet_NaN(), 44100, 6));
+    EXPECT_FALSE(PendingCut(-.1, 44100, 6));
+    EXPECT_FALSE(PendingCut(1e300, 44100, 6));
+    EXPECT_FALSE(PendingCut(6, 44100, 6));
+    EXPECT_FALSE(PendingCut(6.1, 44100, 6));
+    EXPECT_EQ(PendingCut(.5, 44100, 0), 22050);
+    EXPECT_EQ(PendingCut(.5, 44100, 6), 22050);
+    EXPECT_FALSE((PlaybackProgress{22049, 22050}.PastCut(22050)));
+    EXPECT_TRUE((PlaybackProgress{22049, 22051}.PastCut(22050)));
+    EXPECT_TRUE((PlaybackProgress{22050, 22050}.PastCut(22050)));
+    EXPECT_TRUE((PlaybackProgress{0, 0}.PastCut(0)));
+}
+
 TEST(Splice, PublicationRechecksPendingWorkAndHonorsTheFirstInterruption) {
     EXPECT_EQ(PreparationState{}.Check(), End::Active);
     EXPECT_EQ(PreparationState{.sameDocument = false}.Check(), End::Cancelled);
@@ -364,6 +414,24 @@ TEST(Splice, PublicationRechecksPendingWorkAndHonorsTheFirstInterruption) {
     EXPECT_EQ(status.Check(), End::Cancelled);
     status.interrupted = End::Replaced;
     EXPECT_EQ(status.Check(), End::Replaced);
+
+    PreparationState late{.interrupted = End::Seek, .sameDocument = false, .playing = false, .sameTrack = false,
+                          .late = true, .sameNext = false, .sameChain = false, .jitActive = true};
+    EXPECT_EQ(late.Check(), End::Seek);
+    late.interrupted = End::Active;
+    EXPECT_EQ(late.Check(), End::Cancelled);
+    late.sameDocument = true;
+    EXPECT_EQ(late.Check(), End::Stopped);
+    late.playing = true;
+    EXPECT_EQ(late.Check(), End::Replaced);
+    late.sameTrack = true;
+    EXPECT_EQ(late.Check(), End::Late);
+    late.jitActive = false;
+    EXPECT_EQ(late.Check(), End::Late);
+    late.sameNext = true;
+    EXPECT_EQ(late.Check(), End::Late);
+    late.late = false;
+    EXPECT_EQ(late.Check(), End::Chain);
 }
 
 TEST(Splice, EarlyInsertionNeverAssumesThatStartupResumeStartsAtZero) {

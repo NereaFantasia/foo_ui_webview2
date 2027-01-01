@@ -90,7 +90,7 @@ Cancel an upload or pending transition. Once the DSP starts replacing samples, p
 <!-- api-schema:begin audio.commitSplice -->
 Experimental API; it may change in future releases.
 
-Prepare a transition from the playing track to its known successor. Both tracks must be local, seekable and match the uploaded format. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
+Prepare a transition from the playing track to its known successor. Local and online tracks can be combined in any order. Both must have a known duration, support seeking and match the uploaded format. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

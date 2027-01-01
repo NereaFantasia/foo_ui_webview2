@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "api/PlaybackApi.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -104,11 +105,27 @@ constexpr const char* Reason(End why) {
     }
 }
 
+// 缓存时长只能排除已知越界的切入点，最终范围由工作线程按解码器报告的时长校验
+inline std::optional<Frame> PendingCut(double leaveAt, unsigned rate, double duration) {
+    const auto leave = At(leaveAt, rate);
+    const auto length = At(duration, rate);
+    if (leave && length && *length > 0 && *leave >= *length) return std::nullopt;
+    return leave;
+}
+
+struct PlaybackProgress {
+    Frame position, through;
+
+    // through 是下一帧的编号，恰好解到切入点时仍可替换该帧
+    bool PastCut(Frame leave) const { return position >= leave || through > leave; }
+};
+
 struct PreparationState {
     End interrupted = End::Active;
     bool sameDocument = true;
     bool playing = true;
     bool sameTrack = true;
+    bool late = false;
     bool sameNext = true;
     bool sameChain = true;
     bool jitActive = false;
@@ -118,6 +135,7 @@ struct PreparationState {
         if (!sameDocument) return End::Cancelled;
         if (!playing) return End::Stopped;
         if (!sameTrack) return End::Replaced;
+        if (late) return End::Late;
         if (jitActive) return End::Jit;
         if (!sameNext) return End::NextChanged;
         if (!sameChain) return End::Chain;
@@ -195,6 +213,14 @@ struct Reservation {
         return true;
     }
 };
+
+constexpr std::optional<size_t> NextPlaylistRow(size_t order, size_t row, size_t count) {
+    using enum playback_order::Index;
+    if (count < 2 || row >= count || (order != ORDER_DEFAULT && order != ORDER_REPEAT_PLAYLIST)) return std::nullopt;
+    if (row + 1 < count) return row + 1;
+    if (order == ORDER_REPEAT_PLAYLIST) return 0;
+    return std::nullopt;
+}
 
 enum class Successor { Open, Taken, Original };
 enum class NextAction { Keep, Abort, Place, Fade };

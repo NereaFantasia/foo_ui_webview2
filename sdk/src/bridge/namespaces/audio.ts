@@ -515,9 +515,10 @@ export const audio = {
         call('audio.cancelDecodePcm', { taskId }),
 
     /**
-     * Schedule a rendered stereo transition to the next track. Both tracks
-     * must be local and match the buffer's sample rate. Submit early and
-     * wait for `splice.finished` before scheduling another transition.
+     * Schedule a rendered stereo transition to the next track.
+     * Either track can be local or online. Both must have a known duration,
+     * support seeking and match the buffer's sample rate and channel count.
+     * Submit early and wait for `splice.finished` before scheduling another transition.
      * @experimental
      */
     createSplice: (buffer: AudioBuffer, options: SpliceOptions): Promise<Splice> => createSplice(buffer, options),

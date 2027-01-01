@@ -259,7 +259,7 @@ async function observe(commit?: AudioCommitSpliceParams, signal?: AbortSignal): 
 }
 
 /**
- * Upload a stereo mix and schedule it between local tracks at the same sample rate.
+ * Upload a stereo mix for two seekable tracks at the buffer's sample rate.
  * @experimental
  */
 export async function createSplice(buffer: AudioBuffer, options: SpliceOptions): Promise<Splice> {

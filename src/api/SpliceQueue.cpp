@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "api/SplicePlan.h"
+#include "api/SplicePrepare.h"
 #include "api/ApiConstants.h"
 #include "callbacks/QueueCallback.h"
 
@@ -54,13 +55,8 @@ void Withdraw(Plan& p) {
 
 metadb_handle_ptr NextItem(Plan& p, bool bind) {
     auto pl = playlist_manager_v5::get();
-    size_t list = 0, row = 0;
-    const bool queued = pl->queue_get_count() != 0;
-    if (!queued || p.phase == Phase::Waiting) {
-        if (pl->playback_order_get_active() != 0 || !pl->get_playing_item_location(&list, &row) ||
-            pl->playlist_get_item_handle(list, row) != p.from) return {};
-    }
-    if (queued) {
+    // 核心优先取队首，即使 A 已经移出歌单或光标停在其他曲目上
+    if (pl->queue_get_count()) {
         const auto queue = ReadQueue();
         p.reservation.Observe(queue);
         if (queue.empty()) return {};
@@ -71,12 +67,23 @@ metadb_handle_ptr NextItem(Plan& p, bool bind) {
         }
         return first.track;
     }
-    if (p.reservation.ticket || row + 1 >= pl->playlist_get_item_count(list)) return {};
+    if (p.reservation.ticket) return {};
+    if (config_object::g_get_data_bool_simple(standard_config_objects::bool_playback_follows_cursor, false)) {
+        if (bind) {
+            throw Failure{End::NextMismatch, "Playback Follows Cursor is enabled and the queue is empty. "
+                "Turn off Playback Follows Cursor or queue the track in to.path first."};
+        }
+        return {};
+    }
+    size_t list = 0, row = 0;
+    if (!pl->get_playing_item_location(&list, &row) || pl->playlist_get_item_handle(list, row) != p.from) return {};
+    const auto next = NextPlaylistRow(pl->playback_order_get_active(), row, pl->playlist_get_item_count(list));
+    if (!next) return {};
     if (bind) {
         p.nextPlaylist = pl->playlist_get_guid(list);
-        p.nextRow = row + 1;
-    } else if (p.nextPlaylist != pl->playlist_get_guid(list) || p.nextRow != row + 1) return {};
-    return pl->playlist_get_item_handle(list, row + 1);
+        p.nextRow = *next;
+    } else if (p.nextPlaylist != pl->playlist_get_guid(list) || p.nextRow != *next) return {};
+    return pl->playlist_get_item_handle(list, *next);
 }
 
 static bool PlaceFirst(Plan& p) {

@@ -50,6 +50,8 @@ struct Upload {
     uint64_t attempt{}, expires{};
     unsigned rate{};
     Frame frames{}, seam{};
+    // 提交后立即核对期限。准备完成前，工作线程可能仍在写 Plan::leave
+    std::optional<Frame> leave;
     // 析构顺序保证闲置上传先关闭 COM 缓冲，再归还工作线程映射的视图
     std::shared_ptr<UploadView> view = std::make_shared<UploadView>();
     std::unique_ptr<SharedPcmBuffer> buffer;
@@ -128,7 +130,7 @@ Failure Describe(End why) {
     case End::SeekPast: return {why, "The seek target is at or past from.leaveAt."};
     case End::NextChanged: return {why, "The next track changed or Stop after current was enabled."};
     case End::Format: return {why, "The decoded sample rate or channel count changed during playback."};
-    case End::Late: return {why, "The decoder passed from.leaveAt. Submit earlier or choose a later cut."};
+    case End::Late: return {why, "Playback or decoding reached from.leaveAt. Submit earlier or choose a later cut."};
     case End::Position: return {why, "The source position could not be matched uniquely."};
     case End::Chain: return {why, "The playback DSP chain changed during the transition."};
     case End::EarlyEnd: return {why, "The source ended before the expected cut or return."};
@@ -312,6 +314,15 @@ Snapshot Interrupt(const std::shared_ptr<Upload>& u, const Failure& failure) {
     return host.last;
 }
 
+PlaybackProgress ReadProgress(const Plan& p, double position) {
+    // 已定位的实例直接报告解码位置。首次插入前须为核心的输出缓冲留出时间
+    const auto instance = positionedDsp.load();
+    const bool known = instance && instance == dspInstances.load() && decodedTrack == p.from.get_ptr() && decodedRate == p.rate;
+    const auto through = known ? decodedThrough.load() :
+        At(position + output_manager::get()->getCoreConfig().m_buffer_length + .05, p.rate).value_or(0);
+    return {At(position, p.rate).value_or(0), through};
+}
+
 End Recheck(const Upload& u) {
     PreparationState state;
     state.interrupted = u.interrupted;
@@ -323,20 +334,18 @@ End Recheck(const Upload& u) {
     state.playing = pc->is_playing();
     if (state.playing) p.position = pc->playback_get_position();
     state.sameTrack = u.attempt == host.attempt && pc->get_now_playing(current) && current == p.from;
+    state.late = state.playing && state.sameTrack && u.leave && ReadProgress(p, p.position.load()).PastCut(*u.leave);
     state.sameNext = !pc->get_stop_after_current() && NextItem(p, false) == p.to;
     state.sameChain = u.chainVersion == chainVersion.load();
     state.jitActive = JitActive();
     return state.Check();
 }
 
-void CheckDeadline(const Plan& p, double position, double bufferSeconds) {
-    // 已在播放的实例可以直接报告解码位置。首次插入时还没有读过输入，留出核心的输出缓冲
-    const auto instance = positionedDsp.load();
-    const bool known = instance && instance == dspInstances.load() && decodedTrack == p.from.get_ptr() && decodedRate == p.rate;
-    const auto through = known ? decodedThrough.load() : At(position + bufferSeconds + .05, p.rate).value_or(0);
-    if (through > p.leave || At(position, p.rate).value_or(0) >= p.leave) {
+void CheckDeadline(const Plan& p, double position) {
+    const auto progress = ReadProgress(p, position);
+    if (progress.PastCut(p.leave)) {
         throw Failure{End::Late, std::format("from.leaveAt is {:.6f} s. Submit before the decoder reaches it (currently {:.6f} s).",
-            static_cast<double>(p.leave) / p.rate, static_cast<double>(through) / p.rate)};
+            static_cast<double>(p.leave) / p.rate, static_cast<double>(progress.through) / p.rate)};
     }
 }
 
@@ -468,7 +477,7 @@ void Begin(const audio::BeginSpliceParams& params, const CallerContext& caller, 
 Snapshot Publish(const std::shared_ptr<Upload>& u) {
     auto& p = *u->plan;
     const auto pc = playback_control::get();
-    CheckDeadline(p, pc->playback_get_position(), output_manager::get()->getCoreConfig().m_buffer_length);
+    CheckDeadline(p, pc->playback_get_position());
     dsp_chain_config_impl current;
     dsp_config_manager::get()->get_core_settings(current);
     if (current != u->chain) throw Describe(End::Chain);
@@ -550,6 +559,7 @@ void Commit(const audio::CommitSpliceParams& params, const CallerContext& caller
         Preparation request{params, GetPlaybackGainSettings().config,
                             output_manager::get()->getCoreConfig().m_buffer_length, locate};
 
+        u->leave = PendingCut(params.from.leaveAt, p.rate, p.from->get_length());
         u->plan = plan;
         u->expires = 0;
         reply.KeepPageWaiting();

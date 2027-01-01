@@ -145,10 +145,11 @@ export interface Api {
   beginSplice(params: BeginSpliceParams): BeginSpliceResult;
 
   /**
-   * Prepare a transition from the playing track to its known successor. Both tracks must be
-   * local, seekable and match the uploaded format. If either decoded sample rate differs from
-   * the track information, as with DSD, `details.reason` is `unsupported-source`.
-   * @zh 异步准备当前曲目与确定的下一首之间的过渡。两首曲目须在本地、可跳转且格式与上传片段一致。任一曲目的解码采样率与曲目信息不符时（如 DSD），`details.reason` 为 `unsupported-source`
+   * Prepare a transition from the playing track to its known successor. Local and online tracks
+   * can be combined in any order. Both must have a known duration, support seeking and match the
+   * uploaded format. If either decoded sample rate differs from the track information, as with DSD,
+   * `details.reason` is `unsupported-source`.
+   * @zh 异步准备当前曲目与确定的下一首之间的过渡。本地与在线曲目可以混排。两首曲目都须时长已知、可跳转且格式与上传片段一致。任一曲目的解码采样率与曲目信息不符时（如 DSD），`details.reason` 为 `unsupported-source`
    * @experimental
    */
   commitSplice(params: CommitSpliceParams): CommitSpliceResult;

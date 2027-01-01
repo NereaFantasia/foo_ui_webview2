@@ -12,7 +12,7 @@
 - **更改设置前可查看是否需要重启。** [高级首选项树](./api/config.md#config-getadvancedconfig)和单项读取均可返回 `needsRestart` 和 `needsPlaybackRestart`，分别提示是否需要重启 foobar2000 和重新开始播放。
 
 #### 播放
-- **歌单里的歌曲可以逐首混合过渡（实验性）。** 主题可以[把上一首的结尾与下一首的开头混在一起](./how-to/blend-tracks.md)，过渡后直接接回下一首，已经听过的开头不会重播。
+- **歌单里的歌曲可以逐首混合过渡（实验性）。** 主题可以[把上一首的结尾与下一首的开头混在一起](./how-to/blend-tracks.md)，过渡后直接接回下一首，已经听过的开头不会重播。本地与在线曲目都可以参与过渡，也可以混排。
 - **收听历史可记录实际计数时间。** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) 新增 `hostTime`，即 foobar2000 计入这次播放时的 Unix 整数毫秒。即使事件延迟送达，主题也能记录原来的时间。
 
 #### 播放列表

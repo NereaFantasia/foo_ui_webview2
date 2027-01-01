@@ -105,13 +105,13 @@ If you don't see `pending`, enter `typeof window.fb?.audio?.createSplice` in the
 
 ## When to skip a mix {#when-to-skip}
 
-Skip the submission to let foobar2000 play the tracks normally. The example skips these pairs.
+Skip the submission to let foobar2000 play the tracks normally.
 
 - **An album playing in order.** The recording may already flow from one track to the next. To preserve that join, the example skips pairs with the same nonempty album title and the same album artist.
 - **Either song is shorter than three times the transition.** A long transition would cover too much of the song. If you set `seconds` to 6, use tracks at least 18 seconds long.
 - **Different decoded sample rates or a track that isn't stereo.** Keep the original sample rate. Resampling just the mix leaves the two original tracks in different formats.
-- **An uncertain next track.** With random or shuffle playback, the next row may not play next. The example handles only Default order and also skips a mix if the playback queue has entries or Stop after current is on.
-- **Online tracks.** Both tracks must be local and seekable with a known duration.
+- **An uncertain next track.** The first queued track plays next in any playback order. With an empty queue, turn off Playback Follows Cursor and use Default or Repeat (playlist). Default uses the next row. Repeat (playlist) also wraps from the last row to the first if the playlist has at least two tracks. Skip the transition when Stop after current is on. The example handles only Default order with an empty queue.
+- **Online tracks whose audio is not ready.** You can combine local and online tracks. Both must have a known duration and support seeking. During the mix, the player must quickly read the rest of A, then open B and read its start. Before submitting, make sure the streaming service has cached A from `leaveAt` to the end and B from the start to just past `enterAt`. Check that it can answer range requests immediately. Otherwise, playback may pause. In a test with a 1-second output buffer, an 800 ms delay in B’s first response stalled playback by about 250 ms. If you cannot check the cache, wait until both downloads finish before submitting. The example handles only local files.
 - **DSD sources.** Transitions do not support DSF, DFF or SACD ISO, even when the decoder converts DSD to PCM. Let the tracks play normally. DVD-Audio ISO remains untested.
 
 The mix must fit in 64 MiB. Only one transition can be scheduled at a time. During playback, `WebView2 UI transitions` appears under Active DSPs. It disappears when playback stops. See [SpliceError](../sdk/audio.md#spliceerror) for other messages.

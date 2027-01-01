@@ -397,7 +397,7 @@ async function playMix(buffer: AudioBuffer, aHandle: string, bHandle: string) {
 ```
 
 - `buffer` must be stereo, match the decoded sample rate of both tracks (3000–768000 Hz) and fit in 64 MiB. Allow about 6 ms at each end for a short fade. Place `switchAt` between the two fades.
-- Pass the playing track as `from.path` and its known successor as `to.path`. Both must be local and seekable with a known duration. Use `track.handle` to preserve the subsong index for cue sheets.
+- Pass the playing track as `from.path` and its known successor as `to.path`. Either track can be local or online. Both must have a known duration and support seeking. Use `track.handle` to preserve the subsong index for cue sheets.
 - Keep `leaveAt + switchAt` within A's duration and set `enterAt` to at least the duration of the mix after `switchAt`, but before the end of B.
 - You can change the tempo in the mix, but the displayed track position advances at normal speed.
 - Pass an `AbortSignal` as `signal` to cancel the upload, preparation or wait for the cut. Once the player enters the mix, it keeps playing.
@@ -438,10 +438,10 @@ Experimental API. Import `SpliceError` from `foo-webview-sdk` or use `fb.SpliceE
 | --- | --- | --- |
 | `invalid-params` | A parameter is missing, a time or sample is invalid, or the mix is too short or too large | Check the field and range in the message, including times in seconds, stereo settings and sample values |
 | `format-mismatch` | A track decodes to a different sample rate or channel count than the mix | Render at the original sample rate. Skip pairs with different formats |
-| `unsupported-source` | A track is online, has no known duration, cannot seek or decodes at a different sample rate from the one reported in its track information (including DSD) | Skip the transition and let the tracks play normally |
+| `unsupported-source` | The protocol is unrecognized, the duration is unknown, seeking is unavailable or the decoded sample rate differs from the reported rate (as with DSD) | Skip the transition and let the tracks play normally |
 | `source-mismatch` | A changed or the subsong is wrong | Read the playing track again and use its `handle` |
-| `next-mismatch` | B is no longer next or the next track is uncertain | Check the queue, playback order and Stop after current |
-| `too-late` | The decoder passed the cut | Submit when A starts or choose a later cut |
+| `next-mismatch` | B is not next or the player cannot determine the next track, for example when Playback Follows Cursor is on and the queue is empty | Check the playback order and Stop after current. Turn off Playback Follows Cursor or put B first in the queue |
+| `too-late` | Playback reached the cut or decoding passed it at submission, while queued or during preparation | Submit when A starts or choose a later cut |
 | `busy` | An upload or transition is already in progress | Find this window's transition with `getSplice()` and wait for it to end |
 | `jit-active` | A JIT session is active at submission or during preparation | Wait for the session to end |
 | `incompatible-chain` | Another DSP such as Crossfader also needs track boundaries | Skip the mix or ask the listener to disable that DSP first |
@@ -454,7 +454,7 @@ Experimental API. Import `SpliceError` from `foo-webview-sdk` or use `fb.SpliceE
 | `seek` | Seeking invalidated the transition | Check the new position and skip any cut already passed |
 | `chain-changed` | The listener added, removed or reordered DSPs | Wait until the settings settle before preparing the next mix |
 | `position-unknown` | The player could not determine the exact playback position | Skip this pair and prepare from the start of the next track |
-| `source-ended` | A track ended early or its decoded format changed | Check the file for missing audio or format changes and skip this pair |
+| `source-ended` | A ended before the cut, B ended before the return point or the decoded format changed | Check for missing audio or format changes and skip this pair |
 
 ## subscribeStream(options?)
 

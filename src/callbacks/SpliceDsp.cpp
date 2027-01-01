@@ -157,7 +157,10 @@ private:
         ReadPlan read(chainSize_);
         if (!read.plan) return;
         auto& p = *read.plan;
-        if (p.phase == Phase::From && end == p.length && segment_ == p.mark) {
+        if (p.phase == Phase::From) {
+            // 报告时长可能是估算值。切入后须在 A 的实际结尾播完换曲点之前的片段
+            Insert(p, p.samples.data() + 2 * segment_, p.mark - segment_);
+            segment_ = p.mark;
             p.phase = Phase::To;
             if (last || p.next == Successor::Original) {
                 Fade(p);
@@ -197,9 +200,7 @@ private:
         chunk.set_sample_count(static_cast<size_t>(head + count + rest));
     }
 
-    void Fade(Plan& p) {
-        const auto* samples = p.fade.data();
-        auto count = static_cast<Frame>(p.fade.size() / 2);
+    void Insert(const Plan& p, const float* samples, Frame count) {
         while (count > 0) {
             const auto frames = static_cast<size_t>(std::min<Frame>(4096, count));
             auto* out = insert_chunk(frames * 2);
@@ -207,6 +208,10 @@ private:
             samples += 2 * frames;
             count -= static_cast<Frame>(frames);
         }
+    }
+
+    void Fade(Plan& p) {
+        Insert(p, p.fade.data(), static_cast<Frame>(p.fade.size() / 2));
         p.Finish(End::NextChanged);
     }
 

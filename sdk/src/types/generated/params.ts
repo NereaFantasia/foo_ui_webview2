@@ -237,7 +237,7 @@ export interface AudioCancelSpliceParams {
 
 /**
  * Parameters for `audio.commitSplice`.
- * Prepare a transition from the playing track to its known successor. Both tracks must be local, seekable and match the uploaded format. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
+ * Prepare a transition from the playing track to its known successor. Local and online tracks can be combined in any order. Both must have a known duration, support seeking and match the uploaded format. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
  * @experimental
  */
 export interface AudioCommitSpliceParams {

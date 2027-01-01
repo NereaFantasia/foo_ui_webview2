@@ -12,7 +12,7 @@
 - **Show restart requirements before changing a setting.** The [Advanced preferences tree](./api/config.md#config-getadvancedconfig) and individual entries report `needsRestart` for foobar2000 and `needsPlaybackRestart` for playback when available.
 
 #### Playback
-- **Blend one track into the next (experimental).** Themes can [mix the end of one song with the start of the next](./how-to/blend-tracks.md) throughout a playlist without replaying the opening of each song.
+- **Blend one track into the next (experimental).** Themes can [mix the end of one song with the start of the next](./how-to/blend-tracks.md) throughout a playlist without replaying the opening of each song. Either track can be local or online.
 - **Record when foobar2000 counts a play.** [`playback:itemPlayed`](./api/events.md#playback-itemplayed) includes `hostTime` in whole Unix milliseconds, so a late event keeps its original time in listening history.
 
 #### Playlists

@@ -639,7 +639,7 @@ window.chrome.webview.addEventListener('sharedbufferreceived', (e) => {
 <!-- api-schema:begin audio.commitSplice -->
 实验性 API，后续版本可能发生变化。
 
-异步准备当前曲目与确定的下一首之间的过渡。两首曲目须在本地、可跳转且格式与上传片段一致。任一曲目的解码采样率与曲目信息不符时（如 DSD），`details.reason` 为 `unsupported-source`
+异步准备当前曲目与确定的下一首之间的过渡。本地与在线曲目可以混排。两首曲目都须时长已知、可跳转且格式与上传片段一致。任一曲目的解码采样率与曲目信息不符时（如 DSD），`details.reason` 为 `unsupported-source`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
