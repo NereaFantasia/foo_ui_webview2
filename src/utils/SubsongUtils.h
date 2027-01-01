@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SubsongUtils.h - Shared subsong path parsing utility
  *
  * Extracted from PlaybackApi/AudioApi/LyricsApi to eliminate code duplication.
@@ -62,17 +62,18 @@ namespace SubsongUtils {
     // 缓存，而且 SDK 注明它总是返回非空，fb2k 没载入过的文件（不在任何播放列表或媒体库里）
     // 拿到的是空的占位信息，带标签也读不出来。
     // 本函数只在需要读文件时读：在调用线程上同步读盘并返回读到的信息，读不了抛出 SDK 异常。
-    // 缓存齐全时返回空指针，表示照用缓存；远程或未识别的路径也返回空指针，免得在主线程上等网络。
+    // 首次批量查库后缓存可能刚好补全，须把这次命中的快照还给调用方
+    // 远程或未识别的路径不补读，不能把无参 get_info_ref 返回的占位信息算作命中
     inline metadb_info_container::ptr ReadInfoFromFileIfUncached(const metadb_handle_ptr& handle) {
         metadb_info_container::ptr cached;
-        if (handle->get_info_ref(cached) && !cached->isInfoPartial()) return nullptr;
+        if (handle->get_info_ref(cached) && !cached->isInfoPartial()) return cached;
         if (filesystem::g_is_remote_or_unrecognized(handle->get_path())) return nullptr;
         return handle->get_full_info_ref(fb2k::noAbort);
     }
 
     // 读文件的时机同上；不读时给缓存，远程路径的缓存可能不全甚至是占位信息。
     inline metadb_info_container::ptr GetInfoOrReadFile(const metadb_handle_ptr& handle) {
-        if (auto fromFile = ReadInfoFromFileIfUncached(handle); fromFile.is_valid()) return fromFile;
+        if (auto info = ReadInfoFromFileIfUncached(handle); info.is_valid()) return info;
         return handle->get_info_ref();
     }
 

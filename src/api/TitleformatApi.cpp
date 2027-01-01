@@ -69,6 +69,7 @@ static bool FormatTrack(const metadb_v2::ptr& mdb, const api::ResolvedTrack& ite
         try {
             // 直接命中媒体库的句柄没有经过后台规范化，读取前仍须核对共享是否可达
             if (!item.inLibrary || !PathSecurity::Instance().IsShareUnreachable(item.track->get_path())) {
+                // 批量快照可能已经过期，补读时命中的完整缓存也要替换本行记录
                 if (auto info = SubsongUtils::ReadInfoFromFileIfUncached(item.track); info.is_valid()) {
                     record.info = std::move(info);
                 }
