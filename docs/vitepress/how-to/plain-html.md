@@ -32,11 +32,11 @@ Save the following markup as `index.html` within a template directory ([Install 
 </html>
 ```
 
-Press `Apply` on the preferences page, or reload the window, to see it.
+Apply the template change or reload the window. The heading updates on the next track change.
 
 ## Call the host from the page
 
-`fb2k.invoke(method, params)` calls a host method and resolves with its result; `fb2k.on(event, handler)` subscribes to an event and returns a function that unsubscribes.
+`fb2k.invoke(method, params)` resolves with the host result or rejects on a bridge error such as a timeout. `fb2k.on(event, handler)` subscribes to an event and returns a function that unsubscribes.
 
 ```javascript
 // Every call is asynchronous

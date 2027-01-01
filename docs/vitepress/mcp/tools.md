@@ -1,12 +1,12 @@
 # Tools
 
-The server groups the Bridge API into a few tools. Each tool covers one namespace, or one kind of change within it, and takes the host method to call as `action`, with that method's parameters beside it:
+The server groups the Bridge API into a few tools. A Bridge tool can group related methods from several namespaces. Pass the host method as `action` and put its arguments alongside it:
 
 ```json
-{ "action": "playlist.getTracks", "playlistGuid": "{…}", "count": 50 }
+{ "action": "playlist.getTracks", "playlist": 0, "count": 50 }
 ```
 
-Grouping by what the methods do keeps each tool's [annotations](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) true for every action in it: a read-only tool never changes anything, and a client can let it run without asking. Before a call reaches foobar2000, the server checks the parameters against the chosen method's own declaration and reports anything the method would refuse, together with the parameters that method takes. The result is what `fb2k.invoke()` returns for that method. `artwork.getCurrent` and `artwork.getForTrack` are the exception: the cover comes back as an image, with the other fields as JSON.
+Grouping by what the methods do keeps each tool's [annotations](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) true for every action in it: a read-only tool never changes anything, and a client can let it run without asking. The server checks the selected action’s schema. The host checks combinations such as `playlist` and `playlistGuid`, which cannot be passed together. A successful call returns the `fb2k.invoke()` result. A handler failure becomes a tool error with its message and any `code` and `details`. `artwork.getCurrent` and `artwork.getForTrack` are the exception: the cover comes back as an image, with the other fields as JSON.
 
 Set `FB2K_READ_ONLY` to `1` or `true` to register only the read-only tools.
 
@@ -209,8 +209,8 @@ read-only
 | Action | Params | Result |
 | --- | --- | --- |
 | `screenshot` | `fullPage?` | A PNG image of the page. With `fullPage` `true` the viewport is sized to the whole content first; omitted, the visible viewport. |
-| `domSnapshot` | — | One line per element, `tag#id.class "text"`, indented by depth. Text appears only for an element whose one child is a text node, cut to 80 characters. |
-| `consoleMessages` | `limit?` | The page's most recent console messages and uncaught exceptions, `[level] text` per line, oldest first. The server collects them from its first connection to the page, together with the earlier ones the page still holds, and keeps the last 200; `limit` (default 100) caps how many come back. |
+| `domSnapshot` | — | One line per element in the document tree, excluding shadow trees, `tag#id.class "text"`, indented by depth. Text appears only for an element whose one child is a text node, cut to 80 characters. |
+| `consoleMessages` | `limit?` | The page's most recent console messages and uncaught exceptions, `[level] text` per line, oldest first. The server collects them from its first connection to the page, together with the earlier ones the page still holds, and keeps the last 200; `limit` (an integer from 1 to 200, default 100) caps how many come back. |
 
 ### `fb2k_page_evaluate`
 
@@ -218,7 +218,7 @@ destructive · registered only when `FB2K_ENABLE_EVAL` is `1` or `true`, and not
 
 | Param | Description |
 | --- | --- |
-| `expression` | JavaScript to evaluate in the page. The result comes back as JSON. |
+| `expression` | Nonempty JavaScript expression. The server awaits Promises and returns the value as JSON, mapping `undefined` to `null`. |
 
 ::: danger Security boundary
 `fb2k_page_evaluate` runs arbitrary JavaScript in the page, with every Bridge method the page can call. Enable it only for a trusted development or debugging session.
@@ -228,4 +228,4 @@ destructive · registered only when `FB2K_ENABLE_EVAL` is `1` or `true`, and not
 
 - **Rate**: the server takes at most 40 tool calls in a burst and 20 a second after that; a call over the limit fails with a message saying how long to wait.
 - **Response size**: a text result longer than `FB2K_MAX_RESPONSE_CHARS` characters (default 100000) is cut, and the cut is marked with a note suggesting paging or fewer `fields`.
-- **Pictures**: a cover is sent as an image only when it is PNG, JPEG, GIF or WebP and at most `FB2K_MAX_IMAGE_BYTES` bytes (default 3932160, 3.75 MiB, which base64-encodes to the 5 MiB the Claude API accepts for one image). Otherwise the result carries the other fields and a note saying why the picture was left out.
+- **Pictures**: a cover is sent as an image only when it is PNG, JPEG, GIF or WebP and at most `FB2K_MAX_IMAGE_BYTES` bytes (default 3932160, 3.75 MiB, which base64-encodes to 5 MiB). Otherwise the result carries the other fields and a note saying why the picture was left out.

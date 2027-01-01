@@ -2,7 +2,7 @@
 
 `fb.console` reads and writes messages in the foobar2000 console. It is separate from the browser's global `console` object.
 
-Each call to `log`, `warn` or `error` writes one line. With only `message`, the line is the message as it is. Any values after `message` are appended to the same line, separated by spaces: strings as they are, any other JSON value (number, boolean, `null`, array, object) as its JSON text, like the browser console. The SDK then sends everything as the host's `args`, because the host reads `args` only when `message` is absent.
+`log`, `warn` and `error` prefix the message as shown below. An empty formatted message fails with `INVALID_PARAMS`. Any values after `message` are appended to the same line, separated by spaces: strings as they are, any other JSON value (number, boolean, `null`, array, object) as its JSON text, like the browser console. The SDK then sends everything as the host's `args`, because the host reads `args` only when `message` is absent.
 
 ## read(options?)
 
@@ -10,7 +10,7 @@ Signature: `fb.console.read(options?: ConsoleReadParams): Promise<ConsoleReadRes
 
 Read the last 1000 lines, oldest first. Messages from foobar2000 and other components may contain local paths or URLs. If a single write exceeds 300 lines, foobar2000 supplies only the last 300.
 
-Pass `{ after: lastSeq }` to read newer lines. Clearing the console empties the history and preserves the sequence number until foobar2000 restarts. See [`console.read`](../api/console.md#console-read) for the fields and how to detect gaps.
+Pass `{ after: lastSeq }` to read newer lines. If `after` exceeds the current `lastSeq`, the host returns all retained lines. Clearing the console empties the history and preserves the sequence number until foobar2000 restarts. See [`console.read`](../api/console.md#console-read) for the fields and how to detect gaps.
 
 ## onLines(handler)
 

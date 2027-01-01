@@ -9,15 +9,15 @@ During theme development, foobar2000 can load web pages directly from a developm
 3. Check `Use development server (HMR hot reload)` and input the address into `URL`. The URL must start with `http://` or `https://` and include a host.
 4. Press `Apply`.
 
-The main window and any panels configured to follow the global template reload immediately; no application restart is required. Embedded panels configured with custom templates or URL overrides will similarly load from the dev server on their next reload. Popup windows open `<server>/<page>.html` hosted on the same dev server.
+The main window and any panels configured to follow the global template reload immediately; no application restart is required. Embedded panels configured with custom templates or URL overrides will similarly load from the dev server on their next reload. Popups load relative `.html` paths from the server and pass other nonempty relative values as `route` on the server URL. Absolute URLs load directly.
 
 The host grants API trust to pages loaded from this exact address, enabling `fb2k.invoke()` and the SDK to operate normally. Trust is bound to the exact scheme, host, and port: pages on alternative ports, or accessing `127.0.0.1` when configured for `localhost`, cannot call host APIs. See [Which pages can call the API](/reference/security#which-pages-can-call-the-api).
 
-Pages or build scripts can update these preferences programmatically via `fb.ui.setDevServerConfig({ useDevServer, devServerUrl })` (corresponding to host endpoint `window.setDevServerConfig`). These values persist across sessions, taking effect upon the next page reload. A page can only set an address on `localhost`, `127.x.x.x` or `[::1]`; any other address fails with `PERMISSION_DENIED`, so enter it on the preference page instead.
+A trusted page can update these preferences programmatically via `fb.ui.setDevServerConfig({ useDevServer, devServerUrl })` (corresponding to host endpoint `window.setDevServerConfig`). These values persist across sessions, taking effect upon the next page reload. A page can clear the URL with `""` or set an HTTP or HTTPS address on `localhost`, `127.x.x.x` or `[::1]`; any other address fails with `PERMISSION_DENIED`, so enter it on the preference page instead.
 
 ## Troubleshooting fallback to local templates {#if-the-old-theme-appears-instead}
 
-When foobar2000 fails to connect to the specified development server, it falls back to the active local template. Verify that the development server process is actively running and listening on the designated address (with `strictPort: true`, Vite fails to start instead of moving to another port when the port is in use). Once confirmed, press `Apply` again or restart foobar2000.
+When foobar2000 fails to connect to the specified development server, it falls back to the configured panel URL or local template. Verify that the development server process is actively running and listening on the designated address (with `strictPort: true`, Vite fails to start instead of moving to another port when the port is in use). Once confirmed, turn the development server option off and back on, pressing `Apply` after each change, or restart foobar2000.
 
 ## Open the developer tools
 

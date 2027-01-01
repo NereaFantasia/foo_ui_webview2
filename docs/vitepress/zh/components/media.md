@@ -4,7 +4,7 @@
 
 ## `<fb-lyrics-panel>` {#fb-lyrics-panel}
 
-歌词面板组件，支持同步滚动歌词（LRC）与纯文本歌词。同步歌词高亮当前行，点击对应时间戳行可直接跳转定位。
+歌词面板组件，支持同步滚动歌词（LRC）与纯文本歌词。同步歌词高亮当前行，点击对应时间戳行可直接跳转定位。纯文本歌词按从 0 开始的行号确定高亮和跳转时间，单位为秒。
 
 ```html
 <fb-lyrics-panel></fb-lyrics-panel>
@@ -12,7 +12,7 @@
 
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `source` | string | `'any'` | 歌词检索的来源类型 |
+| `source` | string | `'any'` | `embedded`、`file` 或 `any`，其他值按 `any` 处理 |
 | `scroll` | string | `'smooth'` | 滚动模式：仅取值 `smooth` 时启用平滑滚动，其余情况为自动即时滚动 |
 | `has-lyrics` | boolean | — | 只读反映当前曲目是否成功渲染出歌词 |
 | `current-line` | string | — | 只读反映当前高亮行索引（从 0 起始，无高亮时为 -1） |
@@ -52,7 +52,7 @@ el.addEventListener('fb-lyrics-line-change', e => {
 | `bands` | string | `'64'` | 目标频带数 |
 | `fps` | string | `'30'` | 宿主频谱数据流刷新帧率 |
 | `mode` | `'raw' \| 'bars' \| 'wave'` | `'bars'` | 呈现渲染模式 |
-| `fft-size` | string | 自动 | FFT 计算窗口大小；低于 256 向上补齐，向上取整为 2 的幂，超过 65536 自动截断 |
+| `fft-size` | string | 自动 | FFT 计算窗口大小。省略或小于 256 时取 `max(256, bands × 2)`，再向上取整为 2 的幂，上限 65536 |
 | `dpr` | string | `devicePixelRatio` | 像素比覆盖（降低数值如 `dpr="1"` 可大幅降低 Canvas 渲染开销） |
 | `fall-speed` | string | `'0.28'` | 柱状图回落插值系数（0 到 1 之间，数值越大回落越快，observed） |
 | `rise-speed` | string | `'0.65'` | 柱状图上升插值系数（0 到 1 之间，数值越大上升越快，observed） |
@@ -96,7 +96,7 @@ document.body.append(el);
 
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `src` | string | 当前曲目 | 显式指定的音频文件路径；指定时不再自动监听曲目切换与播放进度更新 |
+| `src` | string | 当前曲目 | 接入页面时指定非空路径，组件不跟随换曲、不更新游标，也不支持点击跳转 |
 | `resolution` | string | `'200'` | 目标波形采样点数量 |
 | `mode` | `'peak' \| 'rms'` | `'rms'` | 宿主端波形采样算法 |
 | `cue-index` | string | — | 可选的 CUE 单轨子曲目索引 |
@@ -104,7 +104,7 @@ document.body.append(el);
 | `gamma` | string | `'1.5'` | 响度伽马曲线指数，取值范围 (0, 2]（observed，仅在 `normalize="gamma"` 时生效） |
 | `status` | `'pending' \| 'ready' \| 'failed'` | — | 只读反映当前波形生成状态 |
 | `progress` | string | — | 只读反映游标进度比例（0 到 1） |
-| `error` | string | — | 状态为 `failed` 时的只读失败错误码 |
+| `error` | string | — | 请求被拒绝时显示 `error` 文本或 `Unknown error`。收到失败响应时只设置 `status`。 |
 
 **CSS Parts:** `canvas`, `cursor`
 

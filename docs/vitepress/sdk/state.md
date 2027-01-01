@@ -6,8 +6,8 @@
 
 | Property | Type | Description |
 | --- | --- | --- |
-| volume | number | Current output volume on a linear 0-100 scale |
-| isPlaying | boolean | `true` only when playback state is `'playing'`; paused and stopped states are `false` |
+| volume | number | Last reported volume (0–100), initially `0`. Call `fb.player.getVolume()` for the current value |
+| isPlaying | boolean | `trackChanged` sets it to `true` even when starting paused. The following `stateChanged` sets it to `true` only for `playing` |
 | currentTrack | `TrackInfo \| null` | Most recently announced now-playing track. Initially `null`; stopping playback does not clear it |
 | position | number | Playback position in seconds. The host skips time updates while all windows are hidden. |
 

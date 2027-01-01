@@ -38,17 +38,17 @@ fb.off('playback:time', handler);
 
 | 事件名 | 触发时机 | 数据 |
 | --- | --- | --- |
-| playback:trackChanged | 曲目切换 | {title, artist, album, duration, path, id, absolutePath} |
-| playback:stateChanged | 播放状态变化 | {state, position, duration} (state: "playing" / "paused" / "stopped") |
+| playback:trackChanged | 曲目开始播放，包括首次起播 | PlaybackTrackChangedPayload |
+| playback:stateChanged | 起播时及 `trackChanged` 后各报告一次，以后者的 `canSeek` 为准。暂停、恢复、用户停止或自然结束时也会报告 | {state, position, duration, canSeek, hostTime} (state: "playing" / "paused" / "stopped") |
 | playback:paused | 播放/暂停切换 | {paused} |
-| playback:stopped | 播放停止 | {reason} ("user" / "eof" / "starting_another" / "shutting_down") |
-| playback:starting | 播放即将开始 | {command, paused} (command: "play" / "next" / "previous" / "random") |
-| playback:seeked | 播放位置跳转 | {position} |
+| playback:stopped | 播放停止，包括切换曲目时的 `starting_another` | {reason} ("user" / "eof" / "starting_another" / "shutting_down" / "unknown") |
+| playback:starting | 即将开始播放 | {command, paused} (command: "play" / "next" / "previous" / "random" / "unknown") |
+| playback:seeked | 播放位置跳转 | {position, hostTime} |
 | playback:volumeChanged | 音量变化 | {volume, volumeDb, muted, isMuted} |
-| playback:time | 播放时间更新（~1秒/次，整数秒） | {position} |
-| playback:timeHighRes | 高精度时间更新（~100ms，小数秒，C++ 定时器轮询真实位置） | {position} |
+| playback:time | 有页面可见时约每秒更新一次播放位置 | {position} |
+| playback:timeHighRes | 播放中且有页面可见时约每 100 ms 更新一次位置 | {position, hostTime} |
 | playback:orderChanged | 播放顺序变化 | {orderIndex, order} |
-| playback:queueChanged | 播放队列变化 | {origin} ("user_added" / "user_removed" / "playback_advance") |
+| playback:queueChanged | 播放队列变化。一次 `queue.*` 调用多次改动队列时只在最后发一次 | {origin, count, contentVersion} (origin: "user_added" / "user_removed" / "playback_advance" / "unknown") |
 | playback:edited | 当前曲目元数据被编辑 | {title, artist, album, duration, path, ...} |
 | playback:dynamicInfo | 动态信息变化（网络流） | {bitrate, streamTitle?} |
 | playback:dynamicInfoTrack | 动态曲目信息变化 | {artist?, title?} |
@@ -71,20 +71,23 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 
 | 事件名 | 触发时机 | 数据 |
 | --- | --- | --- |
-| playlist:activated | 活动播放列表切换 | {oldIndex, newIndex} |
-| playlist:created | 播放列表创建 | {index, name} |
-| playlist:removed | 播放列表删除 | {oldCount, newCount} |
-| playlist:renamed | 播放列表重命名 | {index, name} |
-| playlist:reordered | 播放列表顺序变化 | {count} |
-| playlist:lockChanged | 锁定状态变化 | {playlist, locked} |
-| playlist:itemsAdded | 曲目添加 | {playlist, start, count} |
-| playlist:itemsRemoved | 曲目移除 | {playlist, oldCount, newCount} |
-| playlist:itemsReordered | 曲目重新排序 | {playlist, count} |
-| playlist:itemsReplaced | 曲目替换 | {playlist, count} |
-| playlist:selectionChanged | 选中项变化 | {playlist} |
-| playlist:focusChanged | 焦点曲目变化 | {playlist, from, to} |
+| playlist:activated | 活动播放列表切换 | {oldIndex, newIndex, newGuid} |
+| playlist:created | 播放列表创建 | {index, guid, name} |
+| playlist:removed | 播放列表删除 | {oldCount, newCount, indices, guids} |
+| playlist:renamed | 播放列表重命名 | {index, guid, name} |
+| playlist:reordered | 播放列表顺序变化 | {count, guids} |
+| playlist:lockChanged | 锁定状态变化 | {playlist, playlistGuid, locked} |
+| playlist:itemsAdded | 曲目添加 | {playlist, playlistGuid, start, count, contentVersion} |
+| playlist:itemsRemoved | 曲目移除 | {playlist, playlistGuid, oldCount, newCount, contentVersion} |
+| playlist:itemsReordered | 曲目重新排序 | {playlist, playlistGuid, count, contentVersion} |
+| playlist:itemsReplaced | 曲目替换 | {playlist, playlistGuid, count, contentVersion} |
+| playlist:selectionChanged | 选中项变化 | {playlist, playlistGuid} |
+| playlist:focusChanged | 焦点曲目变化 | {playlist, playlistGuid, from, to} |
 | playlist:defaultFormatChanged | 默认格式变化 | - |
-| playlist:addComplete | 异步添加完成（广播） | {operationId, success, addedCount, totalCount} |
+| playlist:addComplete | `addPathsAsync` 返回回执并展开播放列表文件后广播。`success` 恒为 `true`，结果看 `status` | {operationId, playlistGuid, success, status, reason?, addedCount, totalCount} |
+| playlist:undoStateChanged | 曲目变动后撤销或重做的可用性变化 | `{ playlist, playlistGuid, canUndo, canRedo }` |
+| playlist:autoplaylistConfigChanged | 本组件管理的自动播放列表配置变化 | `{ playlistGuid, revision }` |
+| playlist:autoplaylistUIResult | 原生编辑器调用返回或失败，仅发给原调用文档 | `PlaylistAutoplaylistUIResultPayload` |
 
 ## 媒体库 / 元数据事件
 
@@ -99,7 +102,7 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 | metadata:probeProgress | 异步批量探测的一批结果就绪 | MetadataProbeProgressPayload |
 | metadata:probeComplete | 异步批量探测收尾（完成 / 取消 / 失败） | MetadataProbeCompletePayload |
 | metadb:changed | 元数据变化 | {tracks, count, handles, truncated, fromHook, timestamp} |
-| selection:changed | 全局选择变化（50ms 节流） | {count, type, handles, truncated, track?, nowPlaying?} |
+| selection:changed | 全局选区变化。距上次事件不足 50 ms 时跳过 | {count, type, handles, truncated, track?, nowPlaying?} |
 
 ## 音频事件
 
@@ -107,9 +110,9 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 | --- | --- | --- |
 | audio:spectrum | 频谱数据更新（需订阅）：频带，或 `output: 'bins'` 时的线性频点 | {spectrum?, left?, right?, output?, firstBin?, fftSize?, bands?} |
 | audio:stream | `audio.subscribeStream` 的缓冲因音频格式变化被换掉；样本本身不经事件传递 | `{ subscriptionId, type: 'ended', epoch, reason: 'format-change' }` |
-| audio:dspPresetChanged | DSP 预设变化 | - |
-| audio:outputDeviceChanged | 输出设备变化 | - |
-| audio:replaygainModeChanged | ReplayGain 模式变化 | {mode} |
+| audio:dspPresetChanged | DSP 链或其中某一项的设置变化 | - |
+| audio:outputDeviceChanged | 输出配置变化 | - |
+| audio:replaygainModeChanged | 播放用的任一 ReplayGain 设置变化 | {mode} |
 | audio:fullWaveformReady | 完整波形生成完成 | {taskId, path, waveform, duration, ...} |
 | audio:fullWaveformFailed | 完整波形生成失败或被取消（`code` 为 `"CANCELLED"`） | {taskId, path, error, code} |
 | audio:pcmReady | `audio.decodePcm` 任务完成，样本随同一 `taskId` 的共享缓冲到达 | {taskId, path, sampleRate, channels, frames, ...} |
@@ -119,16 +122,18 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 
 | 事件名 | 触发时机 | 数据 |
 | --- | --- | --- |
-| window:alwaysOnTopChanged | 置顶状态变化 | {enabled} |
-| window:stateChanged | 主窗口或 popup 状态变化，发给所有窗口 | 状态变了的窗口的 windowId，规范字段 {isMaximized, isMinimized, isActive, isFullscreen}，另带兼容别名 maximized / minimized / active / fullscreen |
+| window:alwaysOnTopChanged | foobar2000 自身的置顶选项变化 | {enabled} |
+| window:stateChanged | 主窗口状态变化或弹出窗口进入、退出全屏时广播 | 状态变了的窗口的 windowId，规范字段 {isMaximized, isMinimized, isActive, isFullscreen}，另带兼容别名 maximized / minimized / active / fullscreen |
+| window:activated | 主窗口激活或失去激活，仅发给主窗口页面 | `WindowActivatedPayload` |
+| window:dpiChanged | 主窗口 DPI 变化，仅发给主窗口页面 | `WindowDpiChangedPayload` |
 | window:popupOpened | 弹出窗口打开 | {windowId, title, url} |
 | window:popupClosed | 弹出窗口关闭 | {windowId} |
-| window:beforeClose | 窗口关闭前确认 | {windowId} |
+| window:beforeClose | 启用 `beforeClose` 的弹出窗口请求关闭确认。3 秒内未答复则关闭 | {windowId} |
 | window:message | 跨窗口消息接收 | {sourceWindowId, message} |
 | window:behaviorChanged | 弹窗行为策略变更 | {windowId, profile, behavior, resolvedBehavior} |
 | window:minimizeSuppressed | 抑制最小化（Win+D 策略） | {windowId, reason} |
 | window:backdropStateChanged | 主窗口 / popup 的 DWM 激活/失焦策略生效 | {windowId, active, mode, effect} |
-| window:hoverStateChanged | 窗口悬停状态变化 | {windowId, hovering} |
+| window:hoverStateChanged | 光标进入、离开可点击穿透的弹出窗口，或点击穿透关闭 | {windowId, hovering} |
 | panel:initialized | 面板初始化完成 | {mode, panelMode, windowId} |
 | panel:focus | 面板获得焦点 | - |
 | panel:blur | 面板失去焦点 | - |
@@ -165,8 +170,8 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 | app:beforeQuit | foobar2000 即将退出；不论界面是哪个，都给包括面板在内的每个页面发一次；尽力而为，宿主不等处理函数 | - |
 | [`prefs:changed`](./prefs.md#onchanged-listener) | 组件首选项的保存值改变，所有窗口和面板各收到一次通知 | `{ changes, restartRequired }` |
 | keyboard:hotkey | 已注册快捷键触发 | {id, key, action} |
-| menu:show | 自定义菜单打开 | {menuId} |
-| menu:select | 选中自定义菜单项 | {menuId, itemId} |
+| menu:show | 仅内部菜单页收到此事件。主题页从 `menu.show` 应答读取 `menuId` | {menuId} |
+| menu:select | 自绘菜单项被选中，仅发给打开菜单的页面 | {menuId, itemId} |
 | menu:valueChanged | 自定义菜单里 rating / slider / segmented 值变更，菜单保持打开 | {menuId, itemId, value} |
 | menu:dismiss | 自定义菜单关闭 | {menuId, reason} |
 
@@ -197,7 +202,7 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 | plugin:unregistered | 外部插件注销 | PluginUnregisteredPayload |
 | api:registered | 外部 API 注册 | ApiRegisteredPayload |
 | api:unregistered | 外部 API 注销 | ApiUnregisteredPayload |
-| http:response | 异步 HTTP 请求完成 | {requestId, success, status, body, headers} |
+| http:response | 异步 HTTP 请求完成 | HttpResponsePayload |
 | http:downloadComplete | 下载完成 | HttpDownloadCompletePayload |
 | jitQueue:needNext | 后端请求下一首 | {currentTrackId, reason} (reason 恒为 "trackChange") |
 | jitQueue:trackChanged | 播放曲目变化 | {trackId, title} |

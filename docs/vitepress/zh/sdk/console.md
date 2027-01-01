@@ -2,7 +2,7 @@
 
 `fb.console` 读写 foobar2000 控制台的消息，与浏览器的全局 `console` 无关。
 
-`log`、`warn` 和 `error` 每次调用写一行。只传 `message` 时，这一行就是消息原文。`message` 之后的值依次接在同一行，用空格隔开：字符串照原样，其他 JSON 值（数字、布尔、`null`、数组、对象）写成 JSON 文本，与浏览器控制台一样。这时 SDK 把全部内容作为宿主的 `args` 发出，因为宿主只在没有 `message` 时才读 `args`。
+`log`、`warn` 和 `error` 会给消息加上各自的前缀。拼接后的消息为空时，以 `INVALID_PARAMS` 失败。`message` 之后的值依次接在同一行，用空格隔开：字符串照原样，其他 JSON 值（数字、布尔、`null`、数组、对象）写成 JSON 文本，与浏览器控制台一样。这时 SDK 把全部内容作为宿主的 `args` 发出，因为宿主只在没有 `message` 时才读 `args`。
 
 ## read(options?)
 
@@ -10,7 +10,7 @@
 
 从旧到新读取最近 1000 行。foobar2000 和其他组件写入的消息可能包含本机路径或网址。一次写入超过 300 行时，foobar2000 只提供最后 300 行。
 
-传入 `{ after: lastSeq }` 可以补读新行。清空控制台后，历史记录为空，序号继续递增，直到重启 foobar2000。各字段的含义和判断缺行的方法见 [`console.read`](../api/console.md#console-read)。
+传入 `{ after: lastSeq }` 可以补读新行。`after` 大于当前 `lastSeq` 时返回全部保留的行。清空控制台后，历史记录为空，序号继续递增，直到重启 foobar2000。各字段的含义和判断缺行的方法见 [`console.read`](../api/console.md#console-read)。
 
 ## onLines(handler)
 

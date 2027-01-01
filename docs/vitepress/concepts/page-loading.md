@@ -32,7 +32,7 @@ The main window, background window, and UI panels evaluate candidates in sequenc
 6. **Default template**: Loads `<profile>\webview-ui\default\` when it contains `index.html`.
 7. **Built-in fallback page**: When no candidate matches, the main and background windows load the built-in onboarding page, which links to the template folder, the default theme download and the preferences, while panels display "Frontend not found. Please install a template."
 
-Popups opened via `window.createPopup` follow independent resolution rules: they load the specified page file (such as `<page>.html`) directly from the active template (or development server), appending `windowId` to query parameters. If the development server is unreachable, popups fall back to the local template file; when no template folder has an `index.html`, they show the "Frontend not found" page.
+`window.createPopup` loads absolute URLs directly. Relative paths containing `.html` load from the development server or local template. Other values load the server URL or local `index.html`, with `route` added for a nonempty value. All URLs except `data:` receive a `windowId` query parameter. If the server is unreachable, the popup falls back to local files. If no local directory qualifies, it shows "Frontend not found".
 
 <a id="when-pages-reload"></a>
 
@@ -40,8 +40,8 @@ Popups opened via `window.createPopup` follow independent resolution rules: they
 
 Page reloading is governed by explicit configuration changes and application events across window scopes:
 
-- **Preferences application**: Modifying the active template or development server settings and clicking `Apply` immediately reloads the main window and all panels inheriting the global template; panels with explicit template or URL overrides remain unaffected.
-- **Development server precedence**: While the development server remains active, switching the global template does not trigger reloads because pages continue serving from the development server.
+- **Preferences application**: Changing development server settings and clicking `Apply` immediately reloads the main window and all panels inheriting the global template; panels with explicit template or URL overrides remain unaffected.
+- **Development server precedence**: Switching the global template reloads the main window and panels following that template, including those that fell back to it. Pages currently served by the development server stay loaded.
 - **Panel-level configuration**: Modifying a panel's dedicated template or URL override within its configuration dialog reloads that specific panel only.
 - **Popup window lifecycle**: Applying preferences never reloads active popup windows; updated settings apply only to popups opened after the change.
 

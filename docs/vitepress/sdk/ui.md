@@ -112,7 +112,7 @@ document.getElementById('resize-grip')?.addEventListener('pointerdown', (e) => {
 
 Signature: `fb.ui.getState(): Promise<WindowGetStateResponse>`
 
-Gets the full window state.
+Gets the top-level window state. In a panel this is the foobar2000 frame. Operations such as `minimize`, `close` and `startDrag` fail with `PANEL_MODE_UNSUPPORTED` when called from a panel.
 
 ```javascript
 const state = await fb.ui.getState();
@@ -207,7 +207,7 @@ await fb.ui.setSize(1280, 720);
 
 ### getBounds(windowId?)
 
-Gets the window bounds, `{x, y, width, height}`. `windowId` is `main` or a popup id; omitted, the calling window.
+Gets the window bounds, `{x, y, width, height}`. `windowId` can be `main`, a popup ID or a child window ID. Omitting it returns the calling page’s top-level window bounds, including the foobar2000 frame for panels.
 
 Signature: `fb.ui.getBounds(windowId?: string): Promise<WindowGetBoundsResponse>`
 
@@ -264,7 +264,7 @@ Signature: `fb.ui.setMinSize(width: number, height: number, windowId?: string): 
 
 Signature: `fb.ui.getMinSize(windowId?: string): Promise<WindowGetMinSizeResponse>`
 
-Sets or gets the minimum window size.
+Sets or gets the requested minimum size in physical pixels at the target window’s DPI.
 
 ```javascript
 await fb.ui.setMinSize(400, 300);
@@ -886,7 +886,7 @@ await fb.ui.closeAllPopups();
 
 ### getAllWindows()
 
-Lists all active windows. The response carries `items` with the main window first followed by popup windows. Each entry includes `windowId`, `title`, `bounds`, and `capabilities`, alongside user-configured `backdropPolicy` overrides and the active `resolvedBackdropPolicy`. Entries are discriminated by `isMain` (`MainWindowInfo | PopupWindowInfo`), with `url`, `profile`, `behavior`, and `resolvedBehavior` specific to `PopupWindowInfo`.
+Lists popup and child windows in `items`. The standalone main window, if present, comes first. Panels are excluded. Each entry includes `windowId`, `title`, `bounds`, and `capabilities`, alongside user-configured `backdropPolicy` overrides and the active `resolvedBackdropPolicy`. Entries are discriminated by `isMain` (`MainWindowInfo | PopupWindowInfo`), with `url`, `profile`, `behavior`, and `resolvedBehavior` specific to `PopupWindowInfo`.
 
 Signature: `fb.ui.getAllWindows(): Promise<WindowListResponse>`
 

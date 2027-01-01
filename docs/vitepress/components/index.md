@@ -2,16 +2,16 @@
 
 foo_ui_webview2 ships **36 unstyled Web Components** (Custom Elements). They are functional building blocks that encapsulate playback control logic and Bridge data flow, designed to be customized through CSS Parts, slots, read-only host attributes, and custom events.
 
-Load them with the SDK: call `registerComponents()` when using a bundler, or import `components.global.js` directly in plain script environments (see [Load the SDK in a theme](/how-to/load-sdk)). [Style the components](/how-to/style-components) guides you through theming, and [How the components work](/concepts/components) details the runtime lifecycle and underlying communication mechanics.
+Load them with the SDK: call `registerComponents()` when using a bundler, or load `bridge.global.js` before `components.global.js` in plain script environments (see [Load the SDK in a theme](/how-to/load-sdk)). [Style the components](/how-to/style-components) guides you through theming, and [How the components work](/concepts/components) details the runtime lifecycle and underlying communication mechanics.
 
 ## Design Conventions
 
 The components follow unified architectural conventions that keep behavior decoupled from presentation:
 
-- **Zero-style functional blocks**: Components contain only layout structure and flow rules, with no visual styling opinions (no `color`, `background`, `font`, `padding`, `margin`, `border-radius`, `box-shadow`, or `transition`). All visual aesthetics are defined by the host theme through CSS.
+- **Zero-style functional blocks**: Components contain only layout structure and flow rules, with no visual styling opinions (no `color`, `background`, `font`, `margin`, `border-radius`, `box-shadow`, or `transition`). All visual aesthetics are defined by the host theme through CSS.
 - **CSS Part and Slot specifications**: Internal elements are exposed through kebab-case `part` attributes for styling via the `::part()` pseudo-element. Replaceable visual content (such as play/pause icons) is provided through `slot` elements.
 - **Read-only host attributes**: Internal runtime state is reflected outwards through read-only host attributes (e.g. `[playing]`, `[active]`, `[muted]`), enabling state-driven attribute selectors in theme CSS.
-- **Context menus**. Right-click events such as `fb-track-context` bubble across shadow boundaries. `detail.x` and `detail.y` are viewport coordinates in CSS pixels. A theme can open a menu with `ui.showCustomMenu`. With `native-context`, `<fb-playlist-tabs>` also opens a native menu after dispatching the event. `<fb-titlebar>` opens the system menu.
+- **Context menus**. Right-click events such as `fb-track-context` bubble across shadow boundaries. `detail.x` and `detail.y` are viewport coordinates in CSS pixels. A theme can open a menu with `fb.notification.showCustomMenu`. With `native-context`, `<fb-playlist-tabs>` also opens a native menu after dispatching the event. `<fb-titlebar>` opens the system menu.
 
 ## Component Reference
 
@@ -42,7 +42,7 @@ Each entry below summarizes a component, linking to its reference page with attr
 | Tag | Description |
 | --- | --- |
 | [`<fb-track-text>`](./track-info#fb-track-text) | Track text from a metadata field or Title Formatting expression |
-| [`<fb-cover-art>`](./track-info#fb-cover-art) | Cover art with an optional SDK URL-helper lookup and standard artwork fallback |
+| [`<fb-cover-art>`](./track-info#fb-cover-art) | Cover art with a placeholder slot when no image is available |
 | [`<fb-time-current>`](./track-info#fb-time-current) | Current playback time display |
 | [`<fb-time-total>`](./track-info#fb-time-total) | Track total duration display |
 | [`<fb-time-remaining>`](./track-info#fb-time-remaining) | Track remaining time display |

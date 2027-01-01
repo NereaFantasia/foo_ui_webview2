@@ -14,13 +14,13 @@ General-purpose track text display. It replaces the legacy `fb-title`, `fb-artis
 | --- | --- | --- | --- |
 | `field` | string | `'title'` | Field to display (observed) |
 | `tf` | string | — | Title Formatting expression; takes precedence over `field` (observed) |
-| `placeholder` | string | — | Text shown when no value is available (observed) |
+| `placeholder` | string | — | Text shown when a read returns no value or fails (observed). Stopping alone does not refresh the text. |
 
 **CSS Parts:** `text`
 
 ## `<fb-cover-art>` {#fb-cover-art}
 
-Cover-art display. Add `use-fb2k` to try the SDK's `getFb2kUrl()` helper first; the component falls back to `artwork.getCurrent()` when that path does not return usable artwork.
+Cover-art display. With `use-fb2k`, the component calls `getFb2kUrl()` first but accepts only `data:` URLs. For a `fb2k://` URL it still calls `artwork.getCurrent()`. Missing artwork or a rejected request shows the placeholder. Only an image load error fires `fb-cover-error`.
 
 ```html
 <fb-cover-art use-fb2k>
@@ -79,7 +79,7 @@ Total track duration.
 
 ## `<fb-time-remaining>` {#fb-time-remaining}
 
-Remaining playback time, shown with a `-` prefix.
+Remaining playback time, shown with a `-` prefix. The three time components retain their last values on stop.
 
 ```html
 <fb-time-remaining></fb-time-remaining>

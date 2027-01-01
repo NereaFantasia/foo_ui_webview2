@@ -7,8 +7,8 @@ A theme is organized as a directory containing an `index.html` entry point, refe
 When no template can be loaded, the main window shows a built-in page. Drag a theme's `.zip` file or folder onto the window, or pick one with `Choose .zip file…` or `Choose folder…`. The theme is copied into `<profile>\webview-ui\`, becomes the global active template and loads at once, without restarting foobar2000.
 
 - `index.html` must be a non-empty file at the root of the `.zip` file or folder. When that root holds nothing but one folder, `index.html` may sit in that folder instead.
-- The template takes the name of the file or folder, with characters other than letters, digits, `-` and `_` replaced by `-`, up to 48 characters. For example, `foo-webview-default-theme-0.4.0.zip` installs as `foo-webview-default-theme-0-4-0`. When that name is taken, `-2`, `-3` and so on are appended, so an existing template is never overwritten.
-- One item is installed at a time. A folder that contains `node_modules` is refused, since it is usually an unbuilt project; choose its build output folder instead. Themes that contain symbolic links or junctions, and `.zip` files with entries that point outside the extraction folder, are refused as well.
+- The base name comes from the file or folder. Characters other than ASCII letters, digits, `-` and `_` become `-`. Repeated hyphens collapse into one, leading hyphens are removed, and the name is truncated to 48 characters and stripped of trailing hyphens. An empty result becomes `theme`. For example, `foo-webview-default-theme-0.4.0.zip` installs as `foo-webview-default-theme-0-4-0`. If the name is taken, the installer tries suffixes `-2` through `-99` and fails if all are taken.
+- One item is installed at a time. A folder with `node_modules` at its root is refused, since it is usually an unbuilt project; choose its build output folder instead. Themes that contain symbolic links or junctions, and `.zip` files with entries that point outside the extraction folder, are refused as well.
 - `.zip` files are extracted with the `tar.exe` that ships with Windows 10 version 1803 and later. Where it is missing, extract the file yourself and install the folder.
 
 `Download and install` under "Get the default theme" downloads from CNB the latest default theme that is compatible with this component version. The publisher's signature and the file's SHA-256 are verified before the theme is installed by the rules above. If any step fails, the message links to the download page, so you can download the `.zip` file manually and drop it onto the window.
@@ -30,7 +30,7 @@ When foobar2000 runs as administrator, Windows blocks files dragged from File Ex
 
 1. Open `File → Preferences → Display → WebView2 UI`.
 2. Click `Manage...` and choose `Create...`. Enter an identifier using letters, numbers, `-`, and `_`, then confirm. foobar2000 generates `<profile>\webview-ui\<name>\` with a starter `index.html` and selects this new entry in the `Template` dropdown.
-3. Click `Open...` to reveal the template folder in File Explorer.
+3. Click `Open` to reveal the template folder in File Explorer.
 4. Copy your theme files into the folder, replacing the placeholder `index.html`. For projects built with a bundler, copy the contents of the distribution folder (such as `dist` in Vite), not the wrapper folder itself.
 5. Click `Apply`. The main window and all panels following the global template will reload with the new theme.
 

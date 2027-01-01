@@ -28,7 +28,7 @@ console.log(layout.value);   // { columns: 3 } when the key is not stored
 
 Signature: `fb.config.set(key: string, value: JsonValue): Promise<ConfigSetResponse>`
 
-Persists a portable configuration value.
+Persists a configuration value in the store shared by all pages. Prefix keys with your theme name. A top-level `null` fails with `INVALID_PARAMS`. Use `remove()` to delete a key.
 
 ```javascript
 await fb.config.set('theme', 'dark');
@@ -39,7 +39,7 @@ await fb.config.set('volume', 0.8);
 
 Signature: `fb.config.remove(key: string): Promise<ConfigRemoveResponse>`
 
-Removes a portable configuration item. The response may include `existed`.
+Removes a portable configuration item. On success, `existed` tells whether the key was present.
 
 ```javascript
 await fb.config.remove('theme');
@@ -125,7 +125,7 @@ Selects an output driver/device pair.
 
 Signature: `fb.config.setOutputBuffer(ms: number | ConfigSetOutputBufferParams): Promise<ConfigSetOutputBufferResponse>`
 
-Sets the output buffer. A numeric argument is interpreted as milliseconds. The object form accepts `milliseconds` or native `bufferLength` seconds; if both are present, the host prefers `milliseconds`. The resolved value must be in the range `0.05..2.0` seconds.
+Sets the output buffer. A numeric argument is interpreted as milliseconds. The object form accepts `milliseconds` or native `bufferLength` seconds; if both are present, the host prefers `milliseconds`. Both fields are range-checked when present, even if `milliseconds` takes precedence. The ranges are 50–2000 ms and 0.05–2.0 seconds.
 
 ```javascript
 const res = await fb.config.getOutputDevices();
@@ -170,7 +170,7 @@ async function readRestartHints(guid: string) {
 
 Signature: `fb.config.setAdvancedConfigValue(guid: string, value: JsonValue): Promise<ConfigSetAdvancedConfigValueResponse>`
 
-Sets an Advanced preference. For a radio entry (`radio`), pass `true` to select it and clear the other radio entries with the same parent. Passing `false` clears only that entry and can leave the group with no selection.
+Sets an Advanced preference. Protected security settings return `PERMISSION_DENIED` and must be changed in Preferences. For a radio entry (`radio`), pass `true` to select it and clear the other radio entries with the same parent. Passing `false` clears only that entry and can leave the group with no selection.
 
 ### resetAdvancedConfig(guid)
 

@@ -51,7 +51,7 @@ await fb.file.copy('C:\\Music\\track.flac', 'C:\\Backup\\track.flac', {
 
 在宿主 worker 线程上批量复制文件和目录，不阻塞 UI。调用立即返回回执：`operationId`（以 `fileop_` 开头）和 `totalCount`（受理的条目数）。结果经 `file:opProgress` 分批送达，最后是一条 `file:opComplete`，见[事件](#事件)。
 
-进度结果按任务条目而非单个物理文件上报：目录条目在遍历并处理完整棵子树后上报一次。当目录复制到已存在的同名目录时将执行合并，目录内已存在的冲突文件直接跳过且不单独上报，该目录条目仍记录为 `status: 'ok'`。文件条目的目标已存在时标记为 `skipped` 且 `reason` 为 `'already-exists'`（显式开启 `overwrite` 除外）。
+进度结果按任务条目而非单个物理文件上报：目录条目在遍历并处理完整棵子树后上报一次。复制到已有目录时会合并内容。同名文件默认跳过，设为 `overwrite: true` 时覆盖。目录内跳过的文件不单独上报，也不会因此改变该目录的 `ok` 状态。文件条目的目标已存在时标记为 `skipped` 且 `reason` 为 `'already-exists'`（显式开启 `overwrite` 除外）。
 
 操作开始前对所有路径执行预检：`source` 校验读取权限，`destination` 校验写入权限。若任意路径校验未通过，整个调用直接失败并返回 `PERMISSION_DENIED`，不分配 `operationId`。当前进程并发批量操作上限为 8 个，超出上限时返回 `OPERATION_FAILED`。
 
@@ -68,7 +68,7 @@ const { operationId } = res;
 
 签名：`fb.file.delete(path: string, opts?: Omit<FileDeleteParams, 'path'>): Promise<FileDeleteResponse>`
 
-删除文件或目录。`opts.moveToTrash` 默认为 `true`（移至回收站）；若设置为 `false` 则执行永久删除。同步永久删除非空目录会失败，清除非空目录请使用 [`deleteAsync()`](#deleteasync-paths-options)。
+删除文件或目录。`delete()` 和 `deleteAsync()` 都会保留播放列表中引用已删除文件的行。`opts.moveToTrash` 默认为 `true`（移至回收站）；若设置为 `false` 则执行永久删除。同步永久删除非空目录会失败，清除非空目录请使用 [`deleteAsync()`](#deleteasync-paths-options)。
 
 ```javascript
 // 移到回收站（默认）
@@ -118,7 +118,7 @@ if (res.exists && res.isFile) {
 
 签名：`fb.file.getInfo(path: string): Promise<FileGetInfoResponse>`
 
-返回 `exists`，条目存在时另带 `isDirectory`、`isFile`、`size`、`modified`、`name`、`extension` 与 `parent`。`modified` 是毫秒级 JavaScript 时间戳。
+返回 `exists`，条目存在时另带 `isDirectory`、`isFile`、`size`、`modified`、`name`、`extension` 与 `parent`。`modified` 是以毫秒表示的 Unix 时间戳，精度为秒。
 
 ```javascript
 const info = await fb.file.getInfo('C:\\Music\\track.flac');
@@ -155,7 +155,7 @@ await fb.file.mkdir('C:\\Config\\my-panel\\logs');
 
 签名：`fb.file.move(source: string, destination: string): Promise<FileMoveResponse>`
 
-将文件或目录移动到新路径；若 `destination` 处已存在同名文件将被覆盖。
+移动文件或目录，播放列表中的相关行随之指向新路径。目标文件已存在时会被覆盖。跨卷移动目录时以 `NOT_SUPPORTED` 失败，`details.reason` 为 `"cross-volume"`，请改用 `moveAsync()`。
 
 ```javascript
 await fb.file.move('C:\\Inbox\\notes.txt', 'C:\\Archive\\notes.txt');
@@ -168,9 +168,9 @@ await fb.file.move('C:\\Inbox\\notes.txt', 'C:\\Archive\\notes.txt');
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `items` | `FileOpEntry[]` | 是 | `{ source, destination }` 数组，至少一条 |
-| `options.overwrite` | `boolean` | 否 | 仅对目标为**文件**时生效：目标文件已存在时是否覆盖，默认 `false`（同步的 `move()` 始终覆盖）。已存在的目标**目录**不可被覆盖，同卷冲突时条目以 `skipped` 或 `failed` 结束 |
+| `options.overwrite` | `boolean` | 否 | 是否覆盖已存在的目标文件，默认 `false`。将文件移至已有目录时，保留原文件名并放入该目录 |
 
-批量异步移动文件与目录，不阻塞用户界面；回执与事件结构与 `copyAsync()` 一致。同一卷内的移动执行重命名；跨卷移动时宿主先执行复制再删除源文件，成功条目标记为 `status: 'ok'` 且 `reason` 为 `'cross-volume'`。与 `copyAsync()` 的合并行为不同，若目标目录已存在，条目直接标记为 `skipped` 且 `reason` 为 `'already-exists'`，不执行合并。
+批量异步移动文件与目录，不阻塞用户界面；回执与事件结构与 `copyAsync()` 一致。同一卷内的移动执行重命名；跨卷移动时宿主先执行复制再删除源文件，成功条目标记为 `status: 'ok'` 且 `reason` 为 `'cross-volume'`。移动目录时，目标目录已存在则默认跳过。设为 `overwrite: true` 后，跨卷复制时可能合并目录。`file:opProgress` 报告移动成功时，播放列表中的相关行已指向新路径。
 
 开始之前逐条按写入检查全部路径，`source` 也不例外，因为移动会删掉它。任何一条被拒，整次调用都以 `PERMISSION_DENIED` 失败，不产生 `operationId`。
 
@@ -199,7 +199,7 @@ const { content } = res;
 
 签名：`fb.file.rename(path: string, newName: string): Promise<FileRenameResponse>`
 
-在原父目录内改名。`newName` 是名称，不是目标路径。
+在原父目录内改名并更新播放列表中的路径。`newName` 只传名称。新路径须通过 `FileWrite` 检查，名称已被占用时以 `OPERATION_FAILED` 失败。
 
 ```javascript
 await fb.file.rename('C:\\Music\\old.flac', 'new.flac');
@@ -209,7 +209,7 @@ await fb.file.rename('C:\\Music\\old.flac', 'new.flac');
 
 签名：`fb.file.write(path: string, content: string, options?: Omit<FileWriteParams, 'path' | 'content'>): Promise<FileWriteResponse>`
 
-将文本写入文件。`options.encoding` 默认为 `utf-8`；设置 `options.append` 为 `true` 时追加到文件末尾（默认 `false` 为覆盖写入）。返回的 `bytesWritten` 为写入后文件的总字节数；追加模式下该值为整个文件的当前大小。
+将文本写入文件，自动创建缺失的父目录。`options.encoding` 默认为 `utf-8`；设置 `options.append` 为 `true` 时追加到文件末尾（默认 `false` 为覆盖写入）。返回的 `bytesWritten` 为写入后文件的总字节数；追加模式下该值为整个文件的当前大小。
 
 对于配置或版本指针等需要保证写入完整性的关键文件，可启用 `options.atomic`（原子写入）：宿主在同目录下创建临时文件写入完整内容后，再通过一次改名替换目标文件。该选项不能与 `append` 同时使用。目标所在目录需具备足够的路径长度余量，详见[路径长度](/zh/api/file#路径长度)。
 

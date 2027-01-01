@@ -1,6 +1,6 @@
 # fb.clipboard Clipboard
 
-`fb.clipboard` reads and writes text, HTML, and file-list clipboard data through the host process.
+`fb.clipboard` reads and writes text and file lists through the host process. It can also write HTML.
 
 ## read()
 

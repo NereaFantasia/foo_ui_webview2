@@ -9,9 +9,9 @@ foo_ui_webview2 is a foobar2000 component that hosts web pages via Microsoft Web
 
 ## A page and the host
 
-The component injects a global `window.fb2k` object into every loaded page. Calling `fb2k.invoke('playback.play')` sends a message through WebView2 to the native C++ backend, which executes the action against foobar2000 and returns a structured result envelope. In reverse, player state events (such as track progression) reach the page as named notifications received via `fb2k.on('playback:trackChanged', handler)`. Endpoint invocations use dot notation (`playback.play`), while event notifications use colon notation (`playback:trackChanged`). The complete wire format is documented in [Bridge protocol](/reference/bridge).
+The component injects a global `window.fb2k` object into every loaded page. On a trusted top-level page, calling `fb2k.invoke('playback.play')` sends a message through WebView2 to the native C++ backend, which executes the action against foobar2000 and returns a structured result envelope. In reverse, player state events (such as track progression) reach the page as named notifications received via `fb2k.on('playback:trackChanged', handler)`. Endpoint invocations use dot notation (`playback.play`), while event notifications use colon notation (`playback:trackChanged`). The complete wire format is documented in [Bridge protocol](/reference/bridge).
 
-All interactions between the web page and the player traverse this Bridge channel. Outside foobar2000 (such as in an ordinary browser tab), `window.fb2k` is absent, and SDK calls resolve with a `NOT_SUPPORTED` failure envelope. Target page selection and directory resolution follow the priority rules detailed in [How a page is found](./page-loading.md).
+Calls and events use this Bridge. Data such as decoded PCM samples travels through WebView2 shared buffers. Outside foobar2000 (such as in an ordinary browser tab), `window.fb2k` is absent, and `fb.invoke()` resolves with a `NOT_SUPPORTED` failure envelope. Target page selection and directory resolution follow the priority rules detailed in [How a page is found](./page-loading.md).
 
 <a id="the-bridge-and-the-sdk"></a>
 
@@ -23,13 +23,13 @@ Developers can build full-featured themes directly using the underlying Bridge; 
 - **Functional Web Components (`fb-*`)**: Out-of-the-box custom elements such as playback controls and playlist views, encapsulating host communication and state synchronization with zero built-in visual styling (exposing CSS parts and slots for custom design).
 - **SMP compatibility layer**: A migration adapter for existing Spider Monkey Panel (SMP) scripts, emulating its objects, properties, and events.
 
-The component exposes more than 400 methods and 100 events, grouped into namespaces such as `playback`, `playlist`, `library` and `window`. The [API overview](/api/overview) lists every namespace with its method count and the page that documents it; [SDK namespaces](/sdk/namespaces) lists the `fb.*` wrappers over them.
+The component exposes more than 500 methods and 100 events, grouped into namespaces such as `playback`, `playlist`, `library` and `window`. The [API overview](/api/overview) lists every namespace with its method count and the page that documents it; [SDK namespaces](/sdk/namespaces) lists the `fb.*` wrappers over them.
 
 ::: tip Migrating from Spider Monkey Panel (SMP)
 The SDK includes an SMP compatibility layer providing:
 - **35 SMP event mappings**: Direct alignment for core event hooks like `on_playback_new_track`
 - **8 wrapper classes**: `FbMetadbHandle`, `FbTitleFormat`, `ContextMenuManager`, and related utilities
-- **Full `fb` / `plman` objects**: Synchronous properties, playback controls, and playlist manipulation
+- **`fb` extensions and `plman`**: Synchronous properties, playback controls, and playlist manipulation
 
 The compatibility layer employs a "local cache + event stream" architecture to bridge asynchronous host endpoints into SMP's synchronous property model. While this eventually-consistent cache suits UI rendering, operations that need precise transactional control should invoke `fb2k.invoke()` directly. Note: Legacy GDI/GDI+ immediate-mode drawing logic (such as `on_paint(gr)` callbacks and graphics context calls) cannot be ported directly; visual rendering must be rebuilt using modern Web standards (HTML, CSS, SVG, or Canvas 2D/WebGL). See [SMP compatibility](/reference/smp-compat).
 :::

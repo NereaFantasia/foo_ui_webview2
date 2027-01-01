@@ -4,7 +4,7 @@
 
 ## `<fb-seek-bar>` {#fb-seek-bar}
 
-Playback seek bar with mouse, drag, and keyboard controls.
+Playback seek bar with pointer and keyboard controls. Dragging previews the position. Release to request the seek.
 
 ```html
 <fb-seek-bar></fb-seek-bar>
@@ -28,7 +28,7 @@ const el = document.querySelector('fb-seek-bar');
 if (!el) throw new Error('Missing <fb-seek-bar>.');
 
 el.addEventListener('fb-seek', e => {
-  console.log(e.detail.position); // committed position in seconds
+  console.log(e.detail.position); // requested position in seconds
 });
 el.addEventListener('fb-seeking', e => {
   console.log(e.detail.position); // tentative position during a drag
@@ -45,7 +45,7 @@ fb-seek-bar::part(thumb) { width: 12px; height: 12px; background: white; border-
 
 ## `<fb-volume-control>` {#fb-volume-control}
 
-Volume slider with a mute button.
+Volume slider with a mute button. Dragging updates the display. The host receives the volume on release.
 
 ```html
 <fb-volume-control></fb-volume-control>

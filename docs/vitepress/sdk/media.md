@@ -25,7 +25,7 @@ unsubscribe();
 follower.dispose();
 ```
 
-`media.getStreamUrl(path)`, `media.getContainerInfo(path)`, `media.readSubtitleTrack(path, trackId)` and `media.getKeyframes(path, trackId?)` return the host's success/failure envelope; use `unwrap` or check `success`. Paths, permissions, supported containers, URL lifetime, HTTP responses and [embedded subtitles](../api/media.md#media-readsubtitletrack) are described in [Media API](../api/media.md). Stream URLs require a trusted HTTP(S) page and a WebView2 runtime exposing `ICoreWebView2_22`.
+`media.getStreamUrl(path)`, `media.getContainerInfo(path)`, `media.readSubtitleTrack(path, trackId)` and `media.getKeyframes(path, trackId?)` return the host's success/failure envelope; use `unwrap` or check `success`. Paths, permissions, supported containers, URL lifetime, HTTP responses and [embedded subtitles](../api/media.md#media-readsubtitletrack) are described in [Media API](../api/media.md). Stream URLs require a trusted HTTP(S) page and a WebView2 runtime exposing `ICoreWebView2_22`. A range with an explicit end returns at most 2 MiB. For slow consecutive `bytes=N-` reads, responses can grow from 2 to 8 MiB on 64-bit hosts. The 32-bit limit stays at 2 MiB.
 
 ## Capability hints
 
@@ -46,7 +46,7 @@ Audio queries use the track's average bitrate, channel count, sample rate and co
 
 Create `new MediaElementFollower(element, { clock?, offsetSeconds? })`. A supplied `PlaybackClock` remains owned by the caller; otherwise the follower creates and disposes its own. A positive offset places the element ahead of the foobar2000 clock by that many seconds.
 
-When [`PlaybackClock.stalled`](./player.md#playbackclock) is `true`, the follower pauses the element on the current frame without seeking or changing speed. When the clock advances again, the follower realigns if needed and resumes unless you called `suspend()`. Custom clocks can omit `stalled` to keep following the playback state and position alone.
+When [`PlaybackClock.stalled`](./player.md#playbackclock) is `true`, the follower pauses the element on the current frame without seeking or changing speed. When the clock advances again, the first drift check uses a 50 ms threshold. The follower realigns if needed and resumes unless you called `suspend()`. Custom clocks can omit `stalled` to keep following the playback state and position alone.
 
 Pass an element with no `srcObject` or `<source>` children; the constructor rejects these competing sources. While the follower owns the element, do not change its source from outside. The helper sets `preload="metadata"`, `muted` and anonymous CORS before assigning the source.
 
@@ -94,7 +94,7 @@ async function followOnlineTrack(trackId: string) {
 
 ### Chapter subsongs
 
-foobar2000 plays each chapter of an MP4 or Matroska file as its own subsong, timed from the chapter start. Find the chapter in [`media.getContainerInfo`](../api/media.md#chapters) and pass its start, so consecutive chapters keep using one loaded file:
+When foobar2000 plays an MP4 or Matroska chapter as a separate subsong, its position is relative to the chapter start. Find the chapter in [`media.getContainerInfo`](../api/media.md#chapters) and pass its start, so consecutive chapters keep using one loaded file:
 
 ```ts
 import { media, unwrap, MediaElementFollower } from 'foo-webview-sdk/bridge';
@@ -137,7 +137,7 @@ if (track) {
 
 ### Seek bar previews
 
-`KeyframePreview` turns a video file's keyframes into thumbnails for a seek bar. It lists keyframes with `media.getKeyframes`, reads them through a `media.getStreamUrl` URL and decodes them with WebCodecs, one frame at a time. `frameAt(seconds)` resolves with the keyframe at or before that time and a JPEG object URL; a newer call aborts the pending one, so call it on every pointer move. `prefetch()` fills thumbnails in the background with software decoding where available, and pauses while the page is hidden or while the `video` option plays a picture taller than 1080 pixels. Thumbnail URLs are revoked when the cache drops them and on `dispose()`; assign them right away. Limits are in [`media.getKeyframes`](../api/media.md#media-getkeyframes).
+`KeyframePreview` turns a video file's keyframes into thumbnails for a seek bar. It lists keyframes with `media.getKeyframes`, reads them through a `media.getStreamUrl` URL and decodes them with WebCodecs, one frame at a time. `frameAt(seconds)` returns a keyframe time and JPEG object URL, or `null` if there are no keyframes. It chooses the last keyframe at or before the requested time, or the first if the time precedes it. A newer call aborts the pending one, so call it on every pointer move. `prefetch()` fills thumbnails in the background with software decoding where available, and pauses while the page is hidden or while the `video` option plays a picture taller than 1080 pixels. Thumbnail URLs are revoked when the cache drops them and on `dispose()`; assign them right away. Limits are in [`media.getKeyframes`](../api/media.md#media-getkeyframes).
 
 ```ts
 import * as fb from 'foo-webview-sdk/bridge';

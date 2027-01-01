@@ -16,9 +16,9 @@ const state = await fb.jitQueue.getState();
 
 Signature: `fb.jitQueue.enqueueNext(opts: JitQueueEnqueueNextParams): Promise<JitQueueEnqueueNextResponse>`
 
-Queues the next adaptive-playback item, usually in answer to `jitQueue:needNext`. `opts` accepts `trackId`, `title`, and `url`. URLs longer than 2048 characters resolve with `success: false` and the code `INVALID_PARAMS`. The call is refused with `NO_ACTIVE_ITEM` unless a session is playing or waiting for its next track.
+Queues the next adaptive-playback item, usually in answer to `jitQueue:needNext`. `opts` accepts `trackId`, `title`, and `url`. URLs longer than 2048 UTF-8 bytes resolve with `success: false` and the code `INVALID_PARAMS`. The call is refused with `NO_ACTIVE_ITEM` unless a session is playing or waiting for its next track.
 
-The response carries the `trackId` given and `bufferSize`, the number of tracks buffered afterwards. The track is added after the call has returned, so a track that cannot be added is reported only through `jitQueue:error`.
+The response carries the `trackId` given and `bufferSize`, the number of rows in the shadow playlist at the time of the reply. The track is added after the call has returned, so a track that cannot be added is reported only through `jitQueue:error`.
 
 ```javascript
 await fb.jitQueue.enqueueNext({
@@ -32,9 +32,9 @@ await fb.jitQueue.enqueueNext({
 
 Signature: `fb.jitQueue.playNow(opts: JitQueuePlayNowParams): Promise<JitQueuePlayNowResponse>`
 
-Starts the supplied item immediately. It accepts the same `trackId`, `title`, and `url` fields as `enqueueNext()`, including the 2048-character URL limit.
+Starts a new session and schedules the item for playback. It accepts the same `trackId`, `title`, and `url` fields as `enqueueNext()`, including the 2048-byte UTF-8 URL limit.
 
-Each call starts a new session: the buffer is cleared and playback begins. The host detects the kind of `url` itself: `http(s)://` addresses are streams, Windows and UNC paths are local files. The response carries the `trackId` given and `shadowPlaylist`, the shadow playlist's index. As with `enqueueNext()`, a track that cannot be added is reported through `jitQueue:error`.
+`playNow()` and `preloadBatch()` switch the playback order to Default. `stop()` and `clear()` restore the saved order. A `jitQueue` write can take over an active `jitSession`. The host detects the kind of `url` itself: `http(s)://` addresses are streams, Windows and UNC paths are local files. The response carries the `trackId` given and `shadowPlaylist`, the shadow playlist's index. As with `enqueueNext()`, a track that cannot be added is reported through `jitQueue:error`.
 
 ```javascript
 await fb.jitQueue.playNow({
@@ -71,10 +71,10 @@ Signature: `fb.jitQueue.preloadBatch(opts: JitQueuePreloadBatchParams): Promise<
 | Field | Type | Description |
 | --- | --- | --- |
 | `urls` | `string[]` | Track URLs or `path\|subsong:N` values to insert |
-| `startIndex` | `number` | Optional entry to start playback from when the session is not already playing; defaults to `0` |
+| `startIndex` | `number` | Start index in the filtered batch, default `0`. Playback starts here unless appending in the `Active` state |
 | `replace` | `boolean` | Whether to replace the existing preload list; `false` appends. Defaults to `true` |
 
-Inserts a batch of tracks into the shadow playlist. Each URL is limited to 2048 characters; longer entries are skipped and included in `invalidCount`, and at most 10000 entries may remain.
+Inserts a batch of tracks into the shadow playlist. Entries over 2048 UTF-8 bytes are skipped and counted in `invalidCount`. The remaining batch must contain 1–10000 entries. `startIndex` must be in range even when appending.
 
 The response carries `tracksAdded` and `invalidCount`. `jitQueue:preloadComplete` is sent before the call returns; a failed call sends nothing.
 
@@ -102,7 +102,7 @@ const result = await fb.jitQueue.skip();
 
 Signature: `fb.jitQueue.stop(opts?: JitQueueStopParams): Promise<JitQueueStopResponse>`
 
-Stops just-in-time playback. `opts.clearBuffer` also empties the buffer and defaults to `true`; pass `{ clearBuffer: false }` to keep the buffered tracks.
+Stops foobar2000 playback, even if the JIT queue is idle. `opts.clearBuffer` also empties the buffer and defaults to `true`; pass `{ clearBuffer: false }` to keep the buffered tracks.
 
 ```javascript
 await fb.jitQueue.stop();
@@ -114,7 +114,7 @@ await fb.jitQueue.stop({ clearBuffer: false });
 Subscribe through `fb.on()` using colon-separated event names:
 
 - `jitQueue:needNext` — `{ currentTrackId, reason }`
-- `jitQueue:trackChanged` — `{ trackId, title }`
+- `jitQueue:trackChanged` — `{ trackId, title }`. Batch rows have no ID of their own. They keep the previous values, or empty strings when a batch starts playback.
 - `jitQueue:listExhausted` — `{ lastTrackId }`
 - `jitQueue:preloadComplete` — `{ count, startIndex, replace }`
 - `jitQueue:error` — `{ trackId, error, url? }` or `{ trackId, error, path? }`

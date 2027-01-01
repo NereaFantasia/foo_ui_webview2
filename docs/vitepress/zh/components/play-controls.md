@@ -68,7 +68,7 @@ el.addEventListener('fb-stop', e => { /* 停止 */ });
 
 ## `<fb-prev-button>` {#fb-prev-button}
 
-切换上一首按钮，点击后跳至播放列表中上一首曲目。
+请求播放上一首。命令成功后派发 `fb-prev`。
 
 ```html
 <fb-prev-button>⏮</fb-prev-button>
@@ -89,7 +89,7 @@ el.addEventListener('fb-prev', e => { /* 上一首 */ });
 
 ## `<fb-next-button>` {#fb-next-button}
 
-切换下一首按钮，点击后跳至播放列表中下一首曲目。
+请求播放下一首。命令成功后派发 `fb-next`。
 
 ```html
 <fb-next-button>⏭</fb-next-button>

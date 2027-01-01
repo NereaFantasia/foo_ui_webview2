@@ -2,9 +2,9 @@
 
 需要 2.4.0 或更高版本的组件和 [SDK](../how-to/load-sdk.md)。
 
-`fb.credential` 为页面保存 API 密钥、访问令牌、用户名与密码。每个模板、开发服务器与 URL 页面各有一份凭据，按当前 Windows 用户加密存放。宿主防护什么、不防护什么，见 [Credential API](../api/credential.md)。
+`fb.credential` 为页面保存 API 密钥、访问令牌、用户名与密码。凭据按当前 Windows 用户加密存放。模板按名称隔离，开发服务器和 URL 页面按来源（协议、主机和端口）共享。每个作用域最多保存 64 条凭据。宿主防护什么、不防护什么，见 [Credential API](../api/credential.md)。
 
-页面可以把自己的凭据发往任何地方。不要把凭据写进日志，也不要拼进交给大模型的提示词。Mock 模式会在控制台打印每次调用的参数，其中包括凭据的值。
+页面可以把自己的凭据发往任何地方。不要把凭据写进日志，也不要拼进交给大模型的提示词。没有宿主时，这些 SDK 调用返回 `NOT_SUPPORTED`。
 
 ## create(options)
 

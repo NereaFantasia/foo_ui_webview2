@@ -29,7 +29,7 @@ console.log(layout.value);   // 键不存在时为 { columns: 3 }
 
 签名：`fb.config.set(key: string, value: JsonValue): Promise<ConfigSetResponse>`
 
-设置配置值（持久化存储）。
+配置值持久化在所有页面共用的存储中，建议给键名加上主题前缀。顶层 `null` 会以 `INVALID_PARAMS` 失败，删除键请用 `remove()`。
 
 ```javascript
 await fb.config.set('theme', 'dark');
@@ -40,7 +40,7 @@ await fb.config.set('volume', 0.8);
 
 签名：`fb.config.remove(key: string): Promise<ConfigRemoveResponse>`
 
-删除配置项。
+删除配置项。成功时 `existed` 表示该键此前是否存在。
 
 ```javascript
 await fb.config.remove('theme');
@@ -88,7 +88,7 @@ console.log(ver.versionFull, ver.is64bit ? 'x64' : 'x86');
 
 签名：`fb.config.getComponents(): Promise<ConfigGetComponentsResponse>`
 
-获取已加载的组件列表。返回 `{ components, count }`，`components` 为 `[{name, version, fileName}, ...]`；失败时返回失败信封。
+获取已加载的组件列表。返回 `{ components, count }`，`components` 中每项包含 `name` 和 `version`，组件提供文件名时还包含同值的 `filename` 和 `fileName`；失败时返回失败信封。
 
 ```javascript
 const res = await fb.config.getComponents();
@@ -126,7 +126,7 @@ console.log(out.deviceName ?? out.deviceId, `${out.bufferLength * 1000} ms`);
 
 签名：`fb.config.setOutputBuffer(ms: number | ConfigSetOutputBufferParams): Promise<ConfigSetOutputBufferResponse>`
 
-设置输出缓冲区大小。传入数字时解析为毫秒。对象参数形式接受 `milliseconds` 或原生的 `bufferLength`（秒）；若两者同时传入，宿主优先采用 `milliseconds`。解析后的有效取值范围为 `0.05` 至 `2.0` 秒。返回 `{success}`。
+设置输出缓冲区大小。传入数字时解析为毫秒。对象参数形式接受 `milliseconds` 或原生的 `bufferLength`（秒）；若两者同时传入，宿主优先采用 `milliseconds`。两个字段都要通过范围检查，取值分别为 50–2000 毫秒和 0.05–2.0 秒。返回 `{success}`。
 
 ```javascript
 const res = await fb.config.getOutputDevices();
@@ -164,7 +164,7 @@ async function readRestartHints(guid: string) {
 
 签名：`fb.config.setAdvancedConfigValue(guid: string, value: JsonValue): Promise<ConfigSetAdvancedConfigValueResponse>`
 
-设置高级首选项的值。将单选项（`radio`）设为 `true` 时，同一父节点下的其他单选项会自动取消选中。传入 `false` 只取消选中该项，组内可能没有选中项。返回 `{success}`。
+设置高级首选项的值。受保护的安全设置只能在首选项中修改，调用会返回 `PERMISSION_DENIED`。将单选项（`radio`）设为 `true` 时，同一父节点下的其他单选项会自动取消选中。传入 `false` 只取消选中该项，组内可能没有选中项。返回 `{success}`。
 
 ### resetAdvancedConfig(guid)
 

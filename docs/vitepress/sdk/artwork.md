@@ -3,9 +3,9 @@
 Choose an API according to the representation you need:
 
 1. **Direct display:** `getFb2kUrl()` or `getFb2kUrlByPath()` returns a response whose `dataUrl` field contains an `fb2k://` URL suitable for `<img src>`.
-2. **Embedded image content:** `getCurrent()`, `getByPath()`, or `getForTrack()` returns an `ArtworkResponse` with renderable URL/data fields when `available` is true.
+2. **Image content:** `getCurrent()`, `getByPath()` and `getForTrack()` return the picture as a Data URL in `dataUrl` when `available` is true.
 
-Read `available` before consuming `dataUrl` or `url`.
+Check `available` before reading `dataUrl`. For `getFb2kUrl()` and `getFb2kUrlByPath()`, it means the URL was built. The image request can still fail, for example with `503` for an unreachable network share.
 
 These URI formats serve distinct purposes: an `fb2k://` URL is resolved only inside this component's WebView2 and is not persistable image content. Direct reads return standard Data URLs; saving one requires extracting the Base64 payload and adapting it to the destination API's wire contract.
 
@@ -42,9 +42,9 @@ const res = await fb.artwork.getFb2kUrlByPath(
 
 ## `fb2k://artwork` URL notes
 
-- The URL structure is `fb2k://artwork/<encoded-path>/<type>?maxSize=200`.
+- The URL structure is `fb2k://artwork/?path=<encoded-path>&type=front&maxSize=200`.
 - The SDK asks the host to construct the URL; consume the returned `dataUrl` rather than assembling protocol URLs manually.
-- `maxSize` is optional and requests host-side downsampling.
+- `maxSize` limits the longest side to 1–2048 pixels. Omit it or pass `0` to keep the original size.
 - The URL is for immediate rendering in the component WebView only. Do not pass it to `fb.file.write()` or `fb.metadata.embedArtwork()`.
 
 ## Saving returned artwork
@@ -69,14 +69,10 @@ if (cover.available && cover.dataUrl) {
 
 Signature: `fb.artwork.getForTrack(path: string, type?: AlbumArtType, options?: ArtworkOptions): Promise<ArtworkGetForTrackResponse>`
 
-Returns embedded artwork information for a track path. `options.maxSize` requests downsampling.
+Reads embedded or folder artwork at its original size. `options.maxSize` is ignored. Use `getFb2kUrlByPath()` for a thumbnail. Both methods accept `file-relative://` paths.
 
 ```javascript
-const res = await fb.artwork.getForTrack(
-    'E:\\Music\\song.flac',
-    'front',
-    { maxSize: 300 },
-);
+const res = await fb.artwork.getForTrack('E:\\Music\\song.flac', 'front');
 ```
 
 ## getCurrent(type?)
@@ -99,7 +95,7 @@ if (res.available) img.src = res.dataUrl;
 
 Signature: `fb.artwork.getByPath(path: string, type?: AlbumArtType): Promise<ArtworkGetByPathResponse>`
 
-Returns an `ArtworkResponse` for a file path.
+Reads an embedded image from a file. For a stream, a front cover set with `metadata.setBrowseInfo` is tried first. Both `getByPath()` and `getForTrack()` fail with `PERMISSION_DENIED` if foobar2000 cannot resolve a `file-relative://` path.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -114,11 +110,13 @@ const cover = await fb.artwork.getByPath('E:\\Music\\song.flac', 'front');
 
 Signature: `fb.artwork.withMaxSize(url: string, maxSize?: number): string`
 
-Pure helper that appends a `maxSize` query parameter to an artwork URL. It returns the input unchanged when the URL is empty or `maxSize` is missing/non-positive.
+Appends `maxSize` to an artwork URL. Use a URL without `maxSize` because the host rejects duplicate parameters. An empty URL or a missing or non-positive size leaves the input unchanged.
 
 ```javascript
-const url = fb.artwork.withMaxSize('fb2k://artwork/...', 300);
-// 'fb2k://artwork/...?maxSize=300'
+const cover = await fb.artwork.getFb2kUrl();
+if (cover.success && cover.dataUrl) {
+    const url = fb.artwork.withMaxSize(cover.dataUrl, 300);
+}
 ```
 
 ## getBatch(paths)

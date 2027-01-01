@@ -34,7 +34,7 @@ el.addEventListener('fb-library-select', e => {
   console.log('Selection set:', e.detail.selected);
 });
 
-// Row double-clicked
+// Double-click requests playback. The theme starts it.
 el.addEventListener('fb-library-play', e => {
   console.log('Play request:', e.detail.key, e.detail.type, e.detail.view);
 });
@@ -42,7 +42,7 @@ el.addEventListener('fb-library-play', e => {
 // Context menu request; the component dispatches an event without opening a menu
 el.addEventListener('fb-library-context', e => {
   const { key, type, view, x, y, selected } = e.detail;
-  // Call fb.ui.showCustomMenu(...) from theme code to open a menu
+  // Call fb.notification.showCustomMenu(...) from theme code to open a menu
 });
 
 // Emitted after addToPlaylist() completes
@@ -55,9 +55,9 @@ el.addEventListener('fb-library-added', e => {
 
 - **artist**: artist groups expand to albums (`album` child nodes)
 - **album**: album groups expand to tracks (`track` child nodes)
-- **genre**: genre groups expand to matching tracks
+- **genre**: groups match complete genre names. Expanding one shows up to 500 tracks. Adding the group queries up to 5,000 matches.
 
-Event payloads include `artist` from `data-artist`. On an `album` child in the artist view, this reflects the parent artist representing tracks by that artist on the album. On an album-view group, it reflects the album artist. Events and `selected` entries can also include `albumId` or exact member `tracks`. Pass the event detail as the fourth parameter to `el.addToPlaylist(key, type, artist, detail)` to preserve track identity (including subsongs). A provided empty `tracks` array signifies zero member tracks rather than triggering a fallback name-based query. Display names alone may not distinguish albums whose underlying tags contain invalid UTF-8.
+Event payloads include `artist` from `data-artist`. On an `album` child in the artist view, this reflects the parent artist representing tracks by that artist on the album. On an album-view group, it reflects the album artist. Events and `selected` entries can also include `albumId` or exact member `tracks`. `addToPlaylist()` targets the playlist active when the call starts. Switching playlists during lookup leaves the target unchanged. If that playlist is deleted, nothing is added. Pass the event detail as the fourth parameter to `el.addToPlaylist(key, type, artist, detail)` to preserve track identity (including subsongs). A provided empty `tracks` array signifies zero member tracks rather than triggering a fallback name-based query. Display names alone may not distinguish albums whose underlying tags contain invalid UTF-8.
 
 ## `<fb-library-filesystem-tree>` {#fb-library-filesystem-tree}
 
@@ -76,7 +76,7 @@ Filesystem-style media library browser. Root folders are loaded via `library.get
 
 `data-node-type` identifies `header`, `root`, `directory`, and `file` nodes.
 
-Nodes also expose `data-root-id`, `data-path-id`, and `data-absolute-path`.
+Root, directory and file nodes expose `data-root-id`, `data-path-id` and `data-absolute-path`. A file’s `data-path-id` identifies its parent directory.
 
 **Events:**
 
@@ -91,7 +91,7 @@ el.addEventListener('fb-library-fs-select', e => {
   if (e.detail.file) console.log('File details:', e.detail.file);
 });
 
-// Row double-clicked
+// Double-click requests playback. The theme starts it.
 el.addEventListener('fb-library-fs-play', e => {
   console.log('Play request:', e.detail.type, e.detail.absolutePath);
 });
@@ -99,7 +99,7 @@ el.addEventListener('fb-library-fs-play', e => {
 // Context menu request; the component dispatches an event without opening a menu
 el.addEventListener('fb-library-fs-context', e => {
   const { type, rootId, pathId, absolutePath, x, y } = e.detail;
-  // Call fb.ui.showCustomMenu(...) from theme code to open a menu
+  // Call fb.notification.showCustomMenu(...) from theme code to open a menu
 });
 ```
 

@@ -20,7 +20,7 @@ Signature: `fb.discovery.getMainMenuCommands(options?: DiscoveryGetMainMenuComma
 
 Returns `{ commands, count, dynamicCount }`. Each command includes `name`, `description`, `guid`, `parentGuid`, and `index`.
 
-Components that build their submenu at runtime (`mainmenu_commands_v2`, for example ESLyric) are expanded by default, so their child commands appear alongside the static parent slot. Expanded children carry `subGuid`, `isDynamic: true`, and a `path` such as `ESLyric/Search lyrics`. The path is rooted at the owning static command, not at the top-level menu. Pass `{ expandDynamic: false }` to enumerate the static registry only.
+Components that build their submenu at runtime (`mainmenu_commands_v2`, for example ESLyric) are expanded by default, so their child commands appear alongside the static parent slot. Addressable children carry `subGuid`, `isDynamic: true`, and a `path` such as `ESLyric/Search lyrics`. The path is rooted at the owning static command, not at the top-level menu. Pass `{ expandDynamic: false }` to enumerate the static registry only.
 
 Entries the host would not show are omitted by default, because the real menu cannot reach them; pass `{ includeHidden: true }` for the unfiltered superset.
 
@@ -48,14 +48,14 @@ const popups = res.groups.filter((group) => group.name !== '');
 
 Signature: `fb.discovery.executeMainMenuCommand(guid: string, subGuid?: string): Promise<DiscoveryExecuteMainMenuCommandResponse>`
 
-Executes a main-menu command by GUID. For an entry expanded from a dynamic submenu, pass its `subGuid` as well; otherwise only the static parent command is dispatched. A GUID no command owns fails with `NOT_FOUND`.
+Executes a main-menu command by GUID. For a dynamic child, pass the parent’s `guid` and the child’s `subGuid`. The address must identify a unique, enabled leaf. A dynamic parent cannot be executed. A GUID no command owns fails with `NOT_FOUND`.
 
 The response echoes `guid`, and `subGuid` on the dynamic path; `dynamic` tells whether the dynamic execution path was taken.
 
 ```javascript
 const all = await fb.discovery.getMainMenuCommands();
 if (all.success === false) throw new Error(all.error);
-const cmd = all.commands.find((c) => c.executable);
+const cmd = all.commands.find((c) => c.executable && c.enabled && (!c.isDynamic || c.subGuid));
 if (cmd) await fb.discovery.executeMainMenuCommand(cmd.guid, cmd.subGuid);
 ```
 
@@ -83,7 +83,7 @@ Signature: `fb.discovery.executeContextMenuCommand(options: DiscoveryExecuteCont
 
 Executes a context-menu command by `options.guid` against the tracks `options.target` names. The default, `'auto'`, is the playing track, or the active playlist selection when nothing is playing. `'selection'` is the selection foobar2000's own context-menu shortcuts act on: the one the theme handed over through `selection`, or another element's. `'nowPlaying'` is the playing track only, `'playlistSelection'` the active playlist selection only. When the target holds no track, the call fails with `NO_ACTIVE_ITEM`.
 
-A `FORCE_OFF` command is refused rather than dispatched: the host never draws it, so running it would perform something the user could not have clicked. The refusal comes back as `success: false` with the code `NOT_SUPPORTED` and `hidden: true`; pass `{ force: true }` to dispatch anyway. `DEFAULT_OFF` commands (hidden unless Shift is held) are still invocable and are never refused.
+A `FORCE_OFF` command is refused rather than dispatched: the host never draws it, so running it would perform something the user could not have clicked. The refusal comes back as `success: false` with the code `NOT_SUPPORTED` and `hidden: true`; pass `{ force: true }` to dispatch anyway. `DEFAULT_OFF` alone does not block execution.
 
 `hidden` and `resolved` are returned on both paths, so "was not refused" is distinguishable from "field absent". On success the response also carries the command's `name` and `itemCount`, the number of tracks it ran against.
 
@@ -205,9 +205,9 @@ const addable = res.elements.filter((element) => element.isUserAddable);
 
 Signature: `fb.discovery.searchCommands(query: string, options?: Omit<DiscoverySearchCommandsParams, 'query'>): Promise<DiscoverySearchCommandsResponse>`
 
-Searches both menu families and returns the echoed `query`, `results`, and `count`, plus `mainMenuHits` / `contextMenuHits`. Names, descriptions, and menu paths are matched case-insensitively; case folding is ASCII-only, so UTF-8 multi-byte sequences pass through unchanged.
+Searches both menu families and returns the echoed `query`, `results`, and `count`, plus `mainMenuHits` / `contextMenuHits`. Search matches names, descriptions and main-menu paths, ignoring ASCII case. Context commands use the command name as `path`.
 
-The result `type` is `mainmenu` or `contextmenu`. Entries expanded from a runtime submenu carry `subGuid` and `isDynamic: true`; dynamic parent slots are skipped. Every hit also carries the enumeration state fields, so a caller can tell whether it is invocable without a second round trip.
+The result `type` is `mainmenu` or `contextmenu`. Dynamic children carry `isDynamic: true` and, when available, `subGuid`. Dynamic parent slots are skipped. Every hit also carries the enumeration state fields, so a caller can tell whether it is invocable without a second round trip.
 
 Pass `{ scope: 'mainmenu' }` or `{ scope: 'contextmenu' }` to search one family only, `{ expandDynamic: false }` for the static registry only, or `{ includeHidden: true }` to include entries the host would not show.
 
@@ -216,6 +216,6 @@ When the context family was searched without a track selected or playing, the re
 ```javascript
 const result = await fb.discovery.searchCommands('lyric', { scope: 'mainmenu' });
 if (result.success === false) throw new Error(result.error);
-const hit = result.results[0];
-await fb.discovery.executeMainMenuCommand(hit.guid, hit.subGuid);
+const hit = result.results.find((item) => item.executable && item.enabled && (!item.isDynamic || item.subGuid));
+if (hit) await fb.discovery.executeMainMenuCommand(hit.guid, hit.subGuid);
 ```

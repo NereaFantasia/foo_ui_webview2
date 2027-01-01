@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | paths | string[] | 是 | 要清除 ReplayGain 元数据的文件路径，至少一条。带 `\|subsong:N` 后缀时选子曲目，如 CUE 里的一首 |
 
-从音频文件中移除 ReplayGain 元数据。响应包含 `clearedCount`，指示提交给标签写入器的文件数量。由于文件标签在后台异步重写，可通过 `get()` 再次查询以确认标签已完全清除。
+从音频文件中移除 ReplayGain 元数据。若任一 WAV 文件含非 ASCII 标签文本，整批以 `NOT_SUPPORTED` 失败，不写入任何文件。响应包含 `clearedCount`，指示提交给标签写入器的文件数量。由于文件标签在后台异步重写，可通过 `get()` 再次查询以确认标签已完全清除。
 
 ```javascript
 const result = await fb.replaygain.clear(['E:\\Music\\song.flac']);
@@ -24,7 +24,7 @@ const result = await fb.replaygain.clear(['E:\\Music\\song.flac']);
 | --- | --- | --- | --- |
 | paths | string \| string[] | 是 | 单个文件路径或路径数组；SDK 总是以 `{ paths: string[] }` 发送 |
 
-响应包含 `count` 与 `results` 数组，按请求顺序对应每个文件路径。每项结果包含原请求 `path` 与 `success` 标志；若单个文件无法读取，该行将返回带 `error` 的局部失败项，而不导致整个调用失败。
+响应包含 `count` 与 `results` 数组，按请求顺序对应每个文件路径。每项结果包含原请求 `path` 与 `success` 标志；直接读取文件失败时，宿主尝试使用缓存信息。两者均不可用时，该行返回 `success: false` 和 `error`。
 
 读取成功的曲目包含 `hasReplayGain` 标识及已存储的增益数据：格式化文本 `trackGain` 与 `albumGain`（如 `-7.25 dB`），格式化峰值 `trackPeak` 与 `albumPeak`（保留六位小数）；对应的数值分别通过 `trackGainRaw`、`albumGainRaw`（单位 dB）与 `trackPeakRaw`、`albumPeakRaw`（线性幅度）提供。路径包含 `|subsong:N` 后缀时定位指定子曲目；未包含后缀时默认读取首个子曲目。
 
@@ -79,7 +79,7 @@ const result = await fb.replaygain.getSettings();
 | paths | string[] | 是 | 要扫描的文件；空列表返回 `INVALID_PARAMS`。带 `\|subsong:N` 后缀时选子曲目，如 CUE 里的一首 |
 | opts | `{ mode?: 'track' \| 'album' }` | 否 | `mode` 默认为 `'track'`，逐文件扫描音轨增益；`'album'` 把所选文件当作一张专辑扫描 |
 
-通过原生菜单命令调用 foobar2000 内置的 ReplayGain 扫描器。扫描任务发起后即返回响应回执，计算结果随后在后台写入文件。响应包含 `scannedCount`、生效的 `mode` 以及指示任务后台执行的提示文本 `note`。
+通过原生菜单命令调用 foobar2000 内置的 ReplayGain 扫描器。扫描任务发起后即返回响应回执，计算结果随后在后台写入文件。响应包含 `scannedCount`、请求的 `mode` 和提示文本 `note`。未识别出指定模式的命令时，宿主可能改用找到的第一条扫描命令。
 
 ```javascript
 await fb.replaygain.scan(['E:\\Music\\one.flac'], { mode: 'track' });

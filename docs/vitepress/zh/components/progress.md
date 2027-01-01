@@ -4,7 +4,7 @@
 
 ## `<fb-seek-bar>` {#fb-seek-bar}
 
-播放进度条，支持鼠标点击、拖拽和键盘控制。
+播放进度条，支持点击、拖拽和键盘控制。拖拽时预览位置，松开时提交跳转请求。
 
 ```html
 <fb-seek-bar></fb-seek-bar>
@@ -28,7 +28,7 @@ const el = document.querySelector('fb-seek-bar');
 if (!el) throw new Error('找不到 <fb-seek-bar>');
 
 el.addEventListener('fb-seek', e => {
-  console.log(e.detail.position); // 最终提交的 seek 位置（秒）
+  console.log(e.detail.position); // 请求跳转的位置（秒）
 });
 el.addEventListener('fb-seeking', e => {
   console.log(e.detail.position); // 拖拽过程中的即时位置（秒）
@@ -45,7 +45,7 @@ fb-seek-bar::part(thumb) { width: 12px; height: 12px; background: white; border-
 
 ## `<fb-volume-control>` {#fb-volume-control}
 
-线性音量调节滑块，集成静音切换按钮。
+线性音量调节滑块，集成静音切换按钮。拖拽时更新显示，松开时才向宿主提交音量。
 
 ```html
 <fb-volume-control></fb-volume-control>

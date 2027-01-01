@@ -112,7 +112,7 @@ document.getElementById('resize-grip')?.addEventListener('pointerdown', (e) => {
 
 签名：`fb.ui.getState(): Promise<WindowGetStateResponse>`
 
-获取窗口完整状态。
+获取顶层窗口的状态。面板读到的是 foobar2000 主框架的状态。面板调用 `minimize`、`close`、`startDrag` 等操作会以 `PANEL_MODE_UNSUPPORTED` 失败。
 
 ```javascript
 const state = await fb.ui.getState();
@@ -207,7 +207,7 @@ await fb.ui.setSize(1280, 720);
 
 ### getBounds(windowId?)
 
-获取窗口边界 `{x, y, width, height}`。`windowId` 为 `main` 或 popup 的 id；省略时取调用方窗口。
+获取窗口边界 `{x, y, width, height}`。`windowId` 可为 `main`、弹窗或子窗口的 ID。省略时取调用方顶层窗口的边界，面板取 foobar2000 主框架的边界。
 
 签名：`fb.ui.getBounds(windowId?: string): Promise<WindowGetBoundsResponse>`
 
@@ -264,7 +264,7 @@ const { hasSavedBounds } = res;
 
 签名：`fb.ui.getMinSize(windowId?: string): Promise<WindowGetMinSizeResponse>`
 
-设置/获取窗口最小尺寸。
+设置或读取请求的最小尺寸，按目标窗口的 DPI 换算为物理像素。
 
 ```javascript
 await fb.ui.setMinSize(400, 300);
@@ -886,7 +886,7 @@ await fb.ui.closeAllPopups();
 
 ### getAllWindows()
 
-获取全部已打开窗口的列表。响应 `items` 中主窗口位列首项，后续为各 popup 窗口。每个条目均包含 `windowId`、`title`、`bounds` 与 `capabilities`，以及配置的背景覆盖策略（`backdropPolicy`）与系统当前解析策略（`resolvedBackdropPolicy`）。条目类型通过 `isMain` 进行联合区分（`MainWindowInfo | PopupWindowInfo`），其中 `url`、`profile`、`behavior` 与 `resolvedBehavior` 仅属于 `PopupWindowInfo`。
+响应 `items` 列出弹窗和子窗口。若有独立主窗口，则排在首项。列表不含面板。每个条目均包含 `windowId`、`title`、`bounds` 与 `capabilities`，以及配置的背景覆盖策略（`backdropPolicy`）与系统当前解析策略（`resolvedBackdropPolicy`）。条目类型通过 `isMain` 进行联合区分（`MainWindowInfo | PopupWindowInfo`），其中 `url`、`profile`、`behavior` 与 `resolvedBehavior` 仅属于 `PopupWindowInfo`。
 
 签名：`fb.ui.getAllWindows(): Promise<WindowListResponse>`
 

@@ -49,7 +49,7 @@ Signature: `fb.notification.showCustomMenu(options: UiShowCustomMenuParams): Pro
 
 Opens a modal native popup menu at the current system cursor coordinates and waits for user selection. The `selectedId` field in the response contains the ID of the clicked item, or `null` if the menu is dismissed without selection. An accepted choice also dispatches a `ui:menuItemClicked` event (`{ id, label }`) to the calling window.
 
-The `x`, `y`, and `suppressDefault` options are retained for backward compatibility and do not affect placement; the menu always opens at the current system cursor position.
+`x`, `y` and `suppressDefault` are ignored. When both `w` and `h` are positive, the menu avoids the rectangle of that size starting at the cursor.
 
 ```javascript
 const res = await fb.notification.showCustomMenu({

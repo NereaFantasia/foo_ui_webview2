@@ -1,6 +1,6 @@
 # fb.metadata Metadata and Artwork Writes
 
-`fb.metadata` reads and writes track tags, performs raw file reads, and manages embedded or sidecar artwork. Tag-write methods dispatch asynchronously and report final completion through `metadata:writeComplete`.
+`fb.metadata` reads and writes track tags, performs raw file reads, and manages embedded or sidecar artwork. Tag-write methods dispatch asynchronously and report final completion through `metadata:writeComplete`. Writing or removing tags fails with `NOT_SUPPORTED` if the resulting WAV tags contain non-ASCII text. `writeBatch()` records this error per item.
 
 ## read(path, opts?)
 
@@ -9,11 +9,11 @@ Signature: `fb.metadata.read(path: string, opts?: Omit<MetadataReadParams, 'path
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | Track path |
-| `opts.cueIndex` | `number` | No | 1-based track index inside a CUE sheet or image. Equivalent to a `\|subsong:<n>` path suffix; the option wins when both are given |
+| `opts.cueIndex` | `number` | No | Subsong number reported by foobar2000 (CUE tracks start at 1). Equivalent to a `\|subsong:<n>` path suffix; a nonnegative option wins when both are given |
 
 Returns `{ success, path, tags, info }`. `tags` preserves upstream key casing and each value is a `string` or `string[]`. `info` carries `duration`, `bitrate`, `sampleRate`, `channels`, and `codec`.
 
-The host inspects cached metadata first; if missing or lacking a title tag, it reads the audio file directly from disk. Tracks that cannot be opened or parsed fail with `OPERATION_FAILED`.
+The host inspects cached metadata first; if missing or lacking a title tag, it reads the audio file directly from disk. If the direct read fails, the host uses any cached information it found. With neither source available, the call fails with `OPERATION_FAILED`.
 
 ```javascript
 const result = await fb.metadata.read('E:\\Music\\song.flac');
@@ -50,7 +50,7 @@ Signature: `fb.metadata.readByPath(path: string, opts?: Omit<MetadataReadByPathP
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | Track path |
-| `opts.cueIndex` | `number` | No | 1-based track index inside a CUE sheet or image, as in `read()` |
+| `opts.cueIndex` | `number` | No | Subsong number reported by foobar2000 (CUE tracks start at 1), as in `read()` |
 
 Returns the flat `metadata.readByPath` object. Tag keys become top-level fields alongside host status and path fields. This method does not invoke `metadata.readRaw`.
 
@@ -70,7 +70,7 @@ Signature: `fb.metadata.removeField(path: string, field: string, opts?: Omit<Met
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | Track path |
 | `field` | `string` | Yes | Single tag name to remove |
-| `opts.cueIndex` | `number` | No | 1-based track index inside a CUE sheet or image; targets a single contained track instead of the container |
+| `opts.cueIndex` | `number` | No | Subsong number reported by foobar2000 (CUE tracks start at 1); targets a single contained track instead of the container |
 
 Dispatches `metadata.removeField` with `tags: [field]`. The receipt can contain `dispatched`, `subsong`, `removedTags`, `removedCount`, and `note`; final completion is reported by `metadata:writeComplete` with `operation: 'removeTag'`.
 
@@ -89,7 +89,7 @@ Signature: `fb.metadata.removeTag(path: string, tags: string[], opts?: Omit<Meta
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | Track path |
 | `tags` | `string[]` | Yes | Tag names to remove |
-| `opts.cueIndex` | `number` | No | 1-based track index inside a CUE sheet or image; targets a single contained track instead of the container |
+| `opts.cueIndex` | `number` | No | Subsong number reported by foobar2000 (CUE tracks start at 1); targets a single contained track instead of the container |
 
 Dispatches an asynchronous tag deletion task and returns a receipt. Tag names are normalized to uppercase, and `removedTags` preserves input order; if `tags` is empty, the method succeeds immediately without dispatching file operations. Final execution status is reported via `metadata:writeComplete`.
 
@@ -112,7 +112,7 @@ Signature: `fb.metadata.write(path: string, tags: JsonObject, opts?: Omit<Metada
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | Track path |
 | `tags` | `JsonObject` | Yes | Tag updates; `null`, an empty string or an empty array removes the corresponding tag |
-| `opts.cueIndex` | `number` | No | 1-based track index inside a CUE sheet or image; writes tags to that single contained track instead of the container |
+| `opts.cueIndex` | `number` | No | Subsong number reported by foobar2000 (CUE tracks start at 1); writes tags to that single contained track instead of the container |
 
 Tag names are normalized to uppercase; keys differing only in case refer to the same tag. String values are written verbatim; numeric values are formatted as decimal strings (e.g. `2.5` becomes `2.500000`); booleans and objects are ignored.
 
@@ -120,7 +120,7 @@ A non-empty string array replaces all values for that tag, preserving element or
 
 For array updates, `tagsApplied` echoes the written array; deletions (including empty arrays) are reported as `null`. `tagsSet` and `tagsRemoved` track affected fields rather than individual value counts. Multivalue tag capabilities depend on the underlying audio container and tag writer; inspect the completion event for final write results.
 
-On successful dispatch, the call returns an operation receipt containing `dispatched`, `handlePath`, `subsong`, `tagsApplied`, and field counters; if no modifications are required, the receipt returns `note: "No tags to update"`. `canonicalPath` appears only in failure envelopes when files cannot be opened. Receipts indicate task acceptance only, not completed disk writes.
+On successful dispatch, the call returns an operation receipt containing `dispatched`, `handlePath`, `subsong`, `tagsApplied`, and field counters; if no modifications are required, the receipt includes `path` and `note: "No tags to update"` and no completion event follows. `canonicalPath` appears only in failure envelopes when files cannot be opened. Receipts indicate task acceptance only, not completed disk writes.
 
 ```javascript
 await fb.metadata.write('E:\\Music\\song.flac', {
@@ -163,7 +163,7 @@ Signature: `fb.metadata.setBrowseInfo(tracks: BrowseInfoEntry[]): Promise<Metada
 | --- | --- | --- | --- |
 | `tracks` | `BrowseInfoEntry[]` | Yes | Per-track `path`, `fields` and the optional `duration` (seconds) and `artworkUrl` |
 
-Invokes [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo). foobar2000 uses the fields wherever the files' own tags leave a field empty: in its own views, title formatting, its Windows media controls and the rows of host methods such as `queue.get`. `artworkUrl` gives the front cover, which the host downloads when a picture is read. Pass all tracks in one call, before queueing them.
+Invokes [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo). foobar2000 uses the fields wherever the files' own tags leave a field empty: in its own views, title formatting, its Windows media controls and the rows of host methods such as `queue.get`. `library.*` and `metadata.read` still read file tags only. The host downloads an HTTP(S) `artworkUrl` for the front cover when needed. The data persists across restarts and is keyed by the full path. Setting it again replaces all fields and `artworkUrl`. Pass all tracks in one call before playback so Windows media controls show the title and artist.
 
 For tracks served by a web service, set the fields first and queue each URL with a `|subsong:0` suffix, so foobar2000 adds it without requesting it from the server:
 
@@ -189,7 +189,7 @@ Signature: `fb.metadata.readRaw(path: string, opts?: Omit<MetadataReadRawParams,
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | Track path |
-| `opts.cueIndex` | `number` | No | 1-based track index inside a CUE sheet or image, as in `read()` |
+| `opts.cueIndex` | `number` | No | Subsong number reported by foobar2000 (CUE tracks start at 1), as in `read()` |
 
 `fb.metadata.readRaw(path, options?)` bypasses the metadb cache and reads the file directly. `options` is `Omit<MetadataReadRawParams, 'path'>` and may contain `cueIndex`. The typed result is `MetadataReadRawResponse`: the fields of `read()` plus `source`, which is always `'file'`. A file that cannot be read fails with `OPERATION_FAILED`.
 
@@ -203,13 +203,13 @@ const raw = await fb.metadata.readRaw('E:\\Music\\album.flac', {
 
 `readBatch()` parses metadata synchronously on the host main thread, which can cause UI latency when processing unindexed files and cannot be aborted in progress. `probeBatchAsync()` performs disk inspection asynchronously on worker threads, supports mid-flight cancellation, and classifies specific failure reasons.
 
-`read()`, `readBatch()`, `readRaw()`, and `readByPath()` likewise report accurate `duration`, `bitrate`, and `sampleRate` for unindexed files; `probeBatchAsync()` is designed for high-volume scenarios where main thread blocking must be avoided.
+`read()` and `readRaw()` return technical fields such as `info.duration` and `info.sampleRate`. `readBatch()` returns flat fields such as `tags.DURATION` and `tags.SAMPLERATE`, while `readByPath()` puts them at the top level.
 
 ### probeBatchAsync(paths, options?)
 
 Signature: `fb.metadata.probeBatchAsync(paths: string[], options?: Omit<MetadataProbeBatchAsyncParams, 'paths'>): Promise<MetadataProbeBatchAsyncResponse>`
 
-Returns immediately with `{ success, operationId, totalCount }`. Results arrive on `metadata:probeProgress`, followed by exactly one `metadata:probeComplete`.
+Returns immediately with `{ success, operationId, totalCount }`. Results arrive on `metadata:probeProgress`, followed by one `metadata:probeComplete` unless dispatch fails. Match both events by `operationId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -228,7 +228,9 @@ Each result entry is a `MetadataProbeResultItem`:
 | `tags` | `Record<string, string \| string[]>` | Flat map with upper-cased keys, as in `readBatch()`. Omitted when `includeTags` is `false` |
 
 ```javascript
+let operationId;
 const off = fb.on('metadata:probeProgress', (event) => {
+	if (event.operationId !== operationId) return;
 	console.log(`${event.done} / ${event.total}`);
 	for (const item of event.results) {
 		if (item.success) {
@@ -239,14 +241,23 @@ const off = fb.on('metadata:probeProgress', (event) => {
 	}
 });
 
-fb.on('metadata:probeComplete', (event) => {
+const offComplete = fb.on('metadata:probeComplete', (event) => {
+	if (event.operationId !== operationId) return;
 	console.log('done', event.successCount, event.failureCount, event.cancelled);
 	off();
+	offComplete();
 });
 
-const receipt = await fb.metadata.probeBatchAsync(droppedPaths, {
-	includeTags: false,
-});
+let receipt;
+try {
+	receipt = await fb.metadata.probeBatchAsync(droppedPaths, { includeTags: false });
+	if (receipt.success === false) throw new Error(receipt.error);
+	operationId = receipt.operationId;
+} catch (error) {
+	off();
+	offComplete();
+	throw error;
+}
 ```
 
 ### cancelProbe(operationId)
@@ -273,8 +284,8 @@ If `paths` is not an array or contains non-string elements, validation returns `
 
 ### Known boundaries
 
-- The batch surface does not honour the legacy `#N` subsong spelling that `read()` still accepts. `#N` would mis-split an extensionless filename ending in `#<digits>`, and this endpoint's input is arbitrary user-dropped filenames. Use `|subsong:N`.
-- `read()` / `readBatch()` / `readRaw()` / `readByPath()` decide whether to re-read from disk by looking for a `title` tag, so a cached entry that has a title but no `bitrate` is not re-read. `probeBatchAsync()` uses the host's own partial-info flag instead and does not have this gap; the older four are unchanged.
+- `probeBatchAsync()` does not honour the legacy `#N` subsong spelling that `read()` and `readBatch()` still accept. `#N` would mis-split an extensionless filename ending in `#<digits>`, and this endpoint's input is arbitrary user-dropped filenames. Use `|subsong:N`.
+- `read()`, `readBatch()` and `readByPath()` use a cached entry with a `title` tag even if it lacks `bitrate`. `readRaw()` always reads the file. `probeBatchAsync()` checks the host’s partial-info flag.
 
 ## Artwork
 
@@ -338,7 +349,7 @@ const result = await fb.metadata.embedArtwork(
 
 Signature: `fb.metadata.removeEmbeddedArt(path: string, options?: Omit<MetadataRemoveEmbeddedArtParams, 'path'>): Promise<MetadataRemoveEmbeddedArtResponse>`
 
-`fb.metadata.removeEmbeddedArt()` accepts `type` and `removeAll` parameters. Omitting `type` or specifying `removeAll: true` removes all embedded pictures. Successful responses include `removedTypes`: returning `['all']` when removing all pictures, or listing the specific removed picture types. Audio file formats unsupported by the album art editor fail with `NOT_SUPPORTED`.
+`fb.metadata.removeEmbeddedArt()` accepts `type` and `removeAll` parameters. Omitting `type` or specifying `removeAll: true` removes all embedded pictures. Successful responses include `removedTypes`: `['all']` if the editor removed all pictures in one step, or the individual types removed if it handled them separately. Audio file formats unsupported by the album art editor fail with `NOT_SUPPORTED`.
 
 ```javascript
 await fb.metadata.removeEmbeddedArt('E:\\Music\\song.flac', {

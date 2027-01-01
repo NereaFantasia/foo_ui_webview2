@@ -19,8 +19,7 @@
 
 传入 `dnd:enter` 或 `onReceiveChanged` 中实际收到的会话 ID，查询候选类型计数。
 首次调用启动属性查询，`state` 为 `pending` 时可再次查询。`BUSY` 表示其他会话占用
-唯一分类工作槽。不读取文件内容，不展开目录。包括不受信页面在内，结果都只返回
-汇总计数；接口不接受任意路径，也不返回文件名。
+唯一分类工作槽。不读取文件内容，不展开目录。可调用桥接接口的页面即使没有路径权限也能取得汇总计数。接口不接受任意路径，也不返回文件名。
 
 ready 时，`counts` 区分 `mediaCandidates`、`playlists`、`archives`、`imageCandidates`、
 `directories`、`unknown`。类别互斥，合计等于 Enter 时 CF_HDROP 的条目数 `total`。
@@ -134,7 +133,7 @@ effect 默认 `'copy'`。`'move'` 只接受由 rows 解析的结果：
 签名：`fb.dnd.prepareNewPlaylistCopy(options: DndPrepareNewPlaylistCopyParams): Promise<DndPrepareNewPlaylistCopyResponse>`
 
 传入 resolveOperationId 和名称原文 name，准备复制到新列表。名称允许为空串，不含 NUL，
-最多 1024 个 UTF-8 字节；需要建议名时先调用 `fb.dnd.suggestPlaylistName()`。
+最多 1024 个 UTF-8 字节；需要建议名时先调用 `fb.dnd.suggestPlaylistName(resolveOperationId)`。
 选择和焦点选项与 prepareCopy 相同。
 
 ```typescript
@@ -228,7 +227,8 @@ async function onRowDrop(e: DragEvent, playlistGuid: string, contentVersion: str
     const raw = e.dataTransfer?.getData(ROWS);
     if (!raw) return;
     e.preventDefault();
-    const effect = e.dataTransfer?.dropEffect === 'copy' ? 'copy' : 'move';
+    const effect = e.dataTransfer?.dropEffect;
+    if (effect !== 'copy' && effect !== 'move') return;
     const accepted = await fb.dnd.resolveAsync({ rows: JSON.parse(raw) });
     if (accepted.success === false) return; // STALE_TARGET：源行已经变了
     let state = await fb.dnd.getResolveState(accepted.operationId);
@@ -251,16 +251,13 @@ async function onRowDrop(e: DragEvent, playlistGuid: string, contentVersion: str
 
 启用原生接收后，来自其他窗口的列表行拖放操作仍交由页面处理；同时携带拖出文件的行拖放同样保持此逻辑。
 
-源页面在 `dragend` 事件中接收到 `'move'` 仅表示目标窗口接受了移动手势。目标窗口在放下后才提交变更，提交操作仍可能因 `STALE_TARGET` 或 `LOCKED` 失败，或以 `partial` 状态完成。请勿在源页面中主动移除曲目行，应统一监听 `playlist:itemsRemoved` 与 `playlist:itemsAdded` 事件进行状态刷新，所有窗口均会接收到该事件。
+源页面在 `dragend` 事件中接收到 `'move'` 仅表示目标窗口接受了移动手势。目标窗口在放下后才提交变更，提交操作仍可能因 `STALE_TARGET` 或 `LOCKED` 失败，或以 `partial` 状态完成。请勿在源页面中主动移除曲目行。同列表移动时监听 `playlist:itemsReordered`，跨列表移动时监听 `playlist:itemsAdded` 和 `playlist:itemsRemoved`。
 
-任何页面或外部进程均可构造行描述，但无法预测 `contentVersion`：若版本不匹配或已过期，操作直接失败并返回 `STALE_TARGET`，不写入任何数据。`source: 'other-window'` 仅标识拖放来源窗口类型，不作为安全授权凭据。
+任何页面或外部进程均可构造行描述。`contentVersion` 用于核对列表内容版本，不能验证发送者身份。版本不匹配时，解析以 `STALE_TARGET` 失败。`source: 'other-window'` 仅标识拖放来源窗口类型，不作为安全授权凭据。
 
 ## 工作原理
 
-Windows 把拖入的文件列表交给原生窗口而非页面，浏览器引擎中 `File.path` 恒为
-`null`。本命名空间**不替代** HTML5 拖放：标准的 `dragenter` / `dragover` /
-`drop` 事件照原样触发，`fb.dnd` 与它们并行运行，只回答 HTML5 无法回答的那个
-问题——文件在磁盘上的真实位置。
+Windows 把拖入的文件列表交给原生窗口而非页面，浏览器的 `File` 对象不提供真实文件路径。除原生接收接管的手势外，`fb.dnd` 与 HTML5 拖放事件并行，提供这些路径。
 
 宿主把每次拖放记为一个带 id 的**会话**，并在任何 `dnd:*` 监听器运行之前将其
 发布到顶层文档的 `window.__fbDndSession`。
@@ -268,8 +265,7 @@ Windows 把拖入的文件列表交给原生窗口而非页面，浏览器引擎
 ## 接受放下
 
 页面按 HTML5 的方式接受放下：在接收放下的元素上，`dragover` 里调
-`preventDefault()`。没有处理函数这样做的地方，宿主替页面拒收：光标显示禁止，松手时拒绝放置操作，不派发 `dnd:drop` 事件，并阻止浏览器默认打开拖入的文件。文本框保留默认
-的文本放下。
+`preventDefault()`。没有处理函数这样做的地方，宿主替页面拒收：光标显示禁止，松手时不派发 `dnd:drop` 事件，浏览器也不会打开拖入的文件。文件选择框仍可接收文件，可编辑区域仍可接收文本。
 
 拖动进入窗口的前 500 毫秒内，在页面响应前光标默认显示复制样式以避免瞬间闪烁为禁止图标；此时间窗内触发的放置操作仍会正常派发。随后光标样式将根据页面的事件响应实时更新。
 
@@ -300,7 +296,7 @@ document.getElementById('playlist')?.addEventListener('dragover', (event) => {
 | --- | --- | --- | --- |
 | `sessionId` | `string` | 否 | 要查询的会话，取自 `dnd:*` 载荷。省略则查询本窗口当前活动或最近结束的会话 |
 
-返回 `{ sessionId, paths, resolvedPaths }`。`paths` 与 `resolvedPaths` 长度恒
+返回 `{ sessionId, paths, resolvedPaths, source? }`。下次拖入会覆盖会话。会话结束后保留 60 秒，未收到离开或放下时最多保留 5 分钟。找不到会话时 `sessionId` 为空串，省略 `source`。`paths` 与 `resolvedPaths` 长度恒
 相等；会话已过期、未携带文件列表，或 origin 不被信任时两者同为空数组。
 `resolvedPaths` 见下文「快捷方式目标」一节。
 
@@ -366,7 +362,7 @@ fb.on('dnd:drop', ({ source, paths }) => {
 
 签名：`fb.dnd.getPaths(): string[]`
 
-同步读取快照，因此仅为尽力而为。以下情况返回空数组：无活动会话、拖放未携带
+离开或放下后，快照保留 1.5 秒，新会话会覆盖它。以下情况返回空数组：没有快照、拖放未携带
 文件列表、origin 不被信任、宿主尚未发布会话——快速拖放可能在发布完成前就抵达
 页面的 `drop` 处理函数。该方法建议仅用于乐观 UI 预显，实际业务数据请使用 `getPathsAsync`。
 
@@ -378,8 +374,7 @@ const optimistic = fb.dnd.getPaths();
 
 签名：`fb.dnd.hasFiles(): boolean`
 
-适用于 `dragover`：此时浏览器不提供 `dataTransfer.files`，只暴露
-`items.length`，页面无法区分文件拖放与其他载荷。它与 `getPaths` 有同样的时序
+适用于 `dragover`。此时 `dataTransfer.files` 为空，也可用 `dataTransfer.types.includes('Files')` 判断是否拖入文件。它与 `getPaths` 有同样的时序
 注意事项；权威值是 `dnd:enter` 载荷中的 `hasFiles` 字段。
 
 ```javascript
@@ -495,7 +490,7 @@ fb.on('dnd:capabilitiesChanged', (caps) => {
 面板的 WebView 在独立进程中持有自己的 drop target，宿主无法接管。请在展示依赖
 路径的 UI 之前调用 `getCapabilities()`，不要根据窗口类型推断结果。
 
-对不受信任的 origin 同样不提供路径。此时 HTML5 拖放事件仍然工作，因此在
+只有内置虚拟来源和当前开发服务器来源有资格读取真实路径。其他可调用桥接接口的页面会收到空路径数组。不受信任的页面调用桥接接口时，Promise 以 `ORIGIN_DENIED` 拒绝。此时 HTML5 拖放事件仍然工作，因此在
 `paths` 为 `false` 时隐藏全部拖放提示的页面会损失可用功能——应对两个标志分别
 判断。
 
@@ -626,7 +621,7 @@ trackEl.addEventListener('dragend', (e) => {
 
 ```javascript
 const off = fb.dnd.onDragEnded(({ code, error }) => {
-    if (code === 'PERMISSION_DENIED') token = null; // 下次重新申请
+    token = null; // 下次重新申请
     console.warn('drag-out refused:', code, error);
 });
 ```
@@ -648,7 +643,7 @@ const off = fb.dnd.onDragEnded(({ code, error }) => {
 - 携带有效 token 的拖放若被宿主接管则附加物理文件；若未成功附加，则降级为不含外部文件的常规网页拖放，页面内部放置逻辑仍可正常响应。拖出到资源管理器既不会生成文件，也不会泄露 token 原始文本。若 token 无法清除，该次拖放将被取消。
 - 未携带 token 的常规拖放（文本、图片、超链接）不受此机制影响，不会触发 `dnd:dragEnded` 与 `dnd:dragCompleted`。
 - 拖放过程中，宿主窗口同步等待放置目标响应，与普通网页拖拽相同。目标程序响应延迟会导致交互等待，页面无法缩短该系统调用耗时。
-- 在 `<iframe>` 里，token 交互复用通用的 `invoke` 通道。安全边界是宿主的 origin 校验，不能依赖 iframe 嵌入关系。
+- 在 `<iframe>` 中调用 `prepareDrag()` 时，Promise 以 `NOT_SUPPORTED` 拒绝。请在顶层页面申请 token。触摸发起的拖动会在页面的 `dragstart` 处理函数运行前被宿主取消。
 
 ## 不支持的能力
 
@@ -733,7 +728,7 @@ ID 绑定发起请求时的精确窗口与文档。导航、host 重建或关闭
 
 | 限制 | 数值 |
 | --- | --- |
-| 输入 | 256 项；每条路径规范化前后各不超过 4096 UTF-8 字节；合计 64 KiB |
+| `paths` 或 `handles` 输入 | 最多 256 项，每条路径规范化前后各不超过 4096 UTF-8 字节，合计 64 KiB。`rows` 最多接受 2048 个行号 |
 | 原生工作与结果校验 | 整个进程一次一项；取消后仍须等实际完成才释放占用 |
 | ready 结果 | 2048 个 handle，身份字段的紧凑 JSON 不超过 1 MiB |
 | 公开登记 | 每文档 2 个，进程 4 个，包括 pending 与终态 |

@@ -4,18 +4,18 @@
 
 签名：`fb.audio.subscribeSpectrum(callback: SpectrumCallback | SpectrumBinsCallback, options?: AudioSubscribeSpectrumParams): SpectrumSubscription`
 
-订阅实时频谱数据。自动启动 C++ 频谱采集流，返回取消订阅函数（同时停止采集）。
+订阅实时频谱数据。自动启动 C++ 频谱采集流，返回取消本次订阅的函数。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
 | callback | function | 只接收本订阅的帧。频带输出时类型为 `AudioSpectrumPayload`：`spectrum` 加上 [`audio.subscribeSpectrum`](../api/audio.md#audio-subscribespectrum) 列出的帧字段（`subscriptionId`、`bands`、`fftSize`、`scale`、`sampleRate`、`state`、`streamTime`、`hostTime` 等），旧版宿主只发 `spectrum`。`output: 'bins'` 时类型为 `SpectrumBinsFrame`：`firstBin` 加上 `channels: 'mix'` 时的 `spectrum`，或 `'stereo'` 时的 `left` 与 `right` |
 | options.fftSize | number | FFT 大小，2 的幂（256–65536），默认 1024。65536 是组件自己的封顶，只在需要原始 bin 分辨率时才有意义。频点输出按给定值算；频带输出在 32 带以上会提升点数 |
-| options.bands | number | 频带输出的频段数，默认 48 |
-| options.fps | number | 刷新率 (1-60)，默认 30 |
+| options.bands | number | 频带数，限制在 8 到 `fftSize / 2` 之间。省略或传 `0` 时 SDK 取 48 |
+| options.fps | number | 刷新率，限制在 1–60 帧/秒。省略或传 `0` 时 SDK 取 30 |
 | options.scale | `'weighted' \| 'db'` | `'weighted'`（默认）是取值 `[0, 1]` 的显示用曲线；`'db'` 是频带功率 dB，满幅正弦读 0 dB。频点输出恒为 dB：不给或给 `'db'` |
 | options.output | `'bands' \| 'bins'` | `'bins'` 不出频带，改出 FFT 的线性频点，逐频点给 dB 功率，见[频点输出](../api/audio.md#频点输出)。`'bands'`（默认）为兼容保留 |
 | options.channels | `'mix' \| 'stereo'` | 只用于频点输出：`'mix'`（默认）把各声道平均进 `spectrum`，`'stereo'` 分出 `left` 与 `right` |
-| options.backgroundThrottle | boolean | 默认 `true`：别的程序在前台期间每秒至多 12 帧，通常在 10 到 12 帧之间。传 `false` 保持原帧率 |
+| options.backgroundThrottle | boolean | 默认 `true`：别的程序在前台期间每秒至多 12 帧，通常在 10 到 12 帧之间。传 `false` 保持原帧率。两种设置都不向隐藏页面推帧 |
 | options.minFrequency | number | 频带范围的下限（Hz），不小于 1，默认 20 |
 | options.maxFrequency | number | 上限（Hz），须大于 `minFrequency`；按流采样率的一半截，不给时也取这个值 |
 | options.event | string | 自定义事件名，默认 "audio:spectrum"。多面板场景可用不同事件名隔离数据 |
@@ -24,7 +24,7 @@
 
 ```javascript
 // 基本用法
-fb.audio.subscribeSpectrum((data) => {
+const stopBasic = fb.audio.subscribeSpectrum((data) => {
     renderVisualizer(data.spectrum);
 });
 
@@ -58,9 +58,11 @@ const bins = fb.audio.subscribeSpectrum(
 const binsOutcome = await bins.ready;
 if (binsOutcome.ok && binsOutcome.output !== 'bins') console.warn('this host has no bin output');
 
-// 取消订阅（同时停止 C++ 采集，释放可视化资源）
+// 使用完毕后取消这五个订阅
+stopBasic();
 unsubscribe();
 unsubscribeCustom();
+meter();
 bins();
 ```
 
@@ -147,7 +149,7 @@ const { left, right } = res;
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
 | path | string | 音频文件路径，支持 path\|subsong:N 格式 |
-| options.resolution | number | 波形分辨率（数据点数量），范围 64-4096，默认 256 |
+| options.resolution | number | 波形分辨率（数据点数量），超出 64–4096 时取最近的边界值，默认 256 |
 | options.method | string | 采样方法："peak"（峰值）或 "rms"（均方根），默认 "rms" |
 | options.scale | string | 波形刻度："linear" 或 "db"，默认 "linear" |
 | options.signed | boolean | 保留正负极性，默认 false |
@@ -160,7 +162,7 @@ const { left, right } = res;
 
 **返回值**: Promise，resolve 时返回波形数据对象。缓存命中立即以 `status: 'ready'` 返回，未命中时等待对应的完成事件。`result.maxAmplitude` 是归一化前所选序列的最大值（线性满幅）：`linear` 档用 `waveform[i] * maxAmplitude` 还原电平，`db` 档 dBFS = `(v * 60 - 60) + 20 * log10(maxAmplitude)`。
 
-**提前结束等待**: `signal` 中止时以名为 `AbortError` 的 `DOMException` reject，超时以 `{ success: false, error: 'TIMEOUT' }` reject，两者都会经 `cancelFullWaveform` 取消宿主任务：排队中的直接丢弃，解码中的在解码器察觉中止后让出解码槽位。调用前已中止的 `signal` 直接 reject、不调宿主。缓存命中时 `signal` 不影响结果。
+**提前结束等待**: `signal` 中止时以名为 `AbortError` 的 `DOMException` reject，超时以 `{ success: false, error: 'TIMEOUT' }` reject，两者都会经 `cancelFullWaveform` 取消宿主任务：仅在没有其他请求等待同一次解码时，宿主才丢弃排队任务或中止解码。调用前已中止的 `signal` 直接 reject、不调宿主。缓存命中时 `signal` 不影响结果。
 
 **失败形态**: 宿主当场拒绝的请求（缺路径、路径无效、无权限、退出中）以 `{ success: false, error, code }` resolve，要检查 `success`；解码过程中失败以 `audio:fullWaveformFailed` 的载荷 reject；桥层错误以 `Error` reject。
 
@@ -392,9 +394,9 @@ async function playMix(buffer: AudioBuffer, aHandle: string, bHandle: string) {
 }
 ```
 
-- `buffer` 须为双声道，采样率与两首曲目解码后的采样率相同，最多 64 MiB。两端各留约 6 毫秒做渐变，`switchAt` 须在两段渐变之间。
+- `buffer` 须为双声道，采样率在 3000–768000 Hz 之间且与两首曲目解码后的采样率相同，最多 64 MiB。两端各留约 6 毫秒做渐变，`switchAt` 须在两段渐变之间。
 - `from.path` 和 `to.path` 分别传正在播放的曲目和确定的下一首。两首都须在本地、时长已知且可跳转。用 `track.handle` 可保留 CUE 子曲目编号。
-- `leaveAt + switchAt` 不能超过 A 的时长，`enterAt` 不能小于片段在 `switchAt` 之后的时长。
+- `leaveAt + switchAt` 不能超过 A 的时长，`enterAt` 不能小于片段在 `switchAt` 之后的时长，且须早于 B 的结尾。
 - 混音可以变速，过渡期间界面显示的曲内位置仍按正常速度前进。
 - `signal` 接受 `AbortSignal`。中止信号可取消上传、准备或等待切入的过渡。切入之后，片段继续播放。
 
@@ -463,9 +465,9 @@ if (current) {
 - 样本是 DSP 链的输出，在 ReplayGain 与音量之前；与 `audio:spectrum` 不同，不含 ReplayGain。
 - `ready` 以宿主的应答 resolve，从不 reject：`{ ok: true, subscriptionId }`，或 `{ ok: false, code, error }`——不在 WebView2 宿主页面里或运行时不支持共享缓冲时 `NOT_SUPPORTED`，本页面已有 8 个流订阅时 `OPERATION_FAILED`，参数越界时 `INVALID_PARAMS`。
 - `format` 在首块音频到达前为 `null`，之后是 `{ sampleRate, channels, capacityFrames, epoch }`；`onFormat(listener)` 在首块缓冲到达时触发，采样率或声道数变化时再触发。换格式前还没读走的旧格式帧随旧缓冲一起丢弃，计入下一次返回帧的 `read()` 的 `dropped`。
-- 没有新写入（停止、暂停）、首块缓冲未到、流已结束时 `read()` 返回 `null`。
+- 没有新写入（停止、暂停）、首块缓冲未到、流已结束或并发写入导致读取重试耗尽时，`read()` 返回 `null`。最后一种情况可在下一帧重试。
 - 结果里还有 `segments`：在媒体时间重新起算处（起播、seek、换曲）把帧切开，每段为 `{ offset, segment, startSeconds, reason, estimated }`，`offset` 是这一段在各声道数组里的起始下标。写版本 1 缓冲的宿主没有段表，恒为一段、`segment: null`。
-- `unsubscribe()` 之后、宿主拒绝订阅时、或宿主停止写入且一秒内没有新缓冲跟上时，`ended` 变为 `true`，`onEnded(listener)` 触发一次。
+- `unsubscribe()` 之后、宿主拒绝订阅时、或 SDK 检测到缓冲的 `ended` 标志且一秒内未收到新缓冲时，`ended` 变为 `true`，`onEnded(listener)` 触发一次。
 - `options.interval` 向核心请求回调间隔，秒（0.01 至 0.2）。核心按约 16 ms 的步长取整，缺省 200 ms，并对全组件的流订阅采用其中最短的请求值。`options.bufferSeconds`（0.1 至 10，缺省 1）决定环的长度；起播后的首块最多带 0.8 s 音频。
 - 用完调 `unsubscribe()`：在宿主移除订阅，并释放页面对共享内存的视图。
 
@@ -492,7 +494,7 @@ stream.unsubscribe();
 
 频点输出基于 foobar2000 的内置 FFT 计算，固定采用高斯窗。若需自定义窗函数、补零扩展、多分辨率 FFT 组合或采用其他变换算法，可直接消费实时 PCM 流自行计算：
 
-- 指定最小采集间隔 `interval: 0.016`（默认 200 ms 时每秒仅刷新约 5 次）。该配置作用于当前组件的所有活跃流订阅。
+- 指定 `interval: 0.016`，请求约每 16 ms 采集一次（默认 200 ms 时每秒仅刷新约 5 次）。该配置作用于当前组件的所有活跃流订阅。
 - 尽管平均每 16 ms 生成一块数据，实际投递间隔存在动态波动（约 3–50 ms）；若渲染帧未获取到新样本，可沿用上一帧数据或采用时间加权平滑。
 - 采样点位于 ReplayGain 处理前，因此电平与 `audio:spectrum` 相差一个 ReplayGain 增益。相对物理音频输出的延迟与常规可视化流相当（约十数毫秒及等待下一数据块的时间）。
 - `read()` 仅返回自上次读取以来新写入的帧数据，调用方须自行维护最近 `N` 个历史样本缓冲以执行 FFT 变换。发生定位或切歌时，`segments` 标记时间重置边界；如需避免频域跨段污染，可在边界处重置历史样本。
@@ -645,7 +647,7 @@ for (const stream of res.streams) {
 
 实验性 API，后续版本可能发生变化。
 
-返回 `selectedIndex`，即 foobar2000 解码的那一路；文件的输入不提供流信息时为 `null`。路径被 `getAudioStreams()` 或 `setAudioStream()` 处理过之后不再读文件，适合轮询。
+返回 `selectedIndex`，即 foobar2000 解码的那一路；文件的输入不提供流信息时为 `null`。轮询时复用缓存中的流布局。文件没有流信息或缓存失效时会重新打开文件。
 
 ## setAudioStream()
 
@@ -653,9 +655,9 @@ for (const stream of res.streams) {
 
 实验性 API，后续版本可能发生变化。
 
-保存 foobar2000 解码该文件的哪一路音频流，作为与自带流选择器共用的用户偏好。省略 `index` 则改回默认流。`index` 超过流数量时返回 `INVALID_PARAMS`；文件没有可选的流时返回 `NOT_SUPPORTED`。
+保存 foobar2000 解码该文件的哪一路音频流，作为与自带流选择器共用的用户偏好。省略 `index` 则改回默认流。`index` 大于或等于流数量时返回 `INVALID_PARAMS`；文件没有可选的流时返回 `NOT_SUPPORTED`。
 
-流在文件重新打开时才换。文件正是正在播放的曲目且选择变了时，宿主在当前位置重启该曲目（`restarted: true`）；传 `restart: false` 则不打断播放，新流在下次打开时生效。
+流在文件重新打开时才换。更改正在播放的文件的音频流时，若能在播放列表中定位当前项，宿主会在当前位置重启该曲目（`restarted: true`）。无法定位或传入 `restart: false` 时，当前播放仍使用原来的流。
 
 要跟踪选择的变化：通过本方法做的改动，监听 `audio:audioStreamChanged`；别处的改动（如自带流选择器）以该文件曲目的 `metadb:changed` 送达页面，正在播放的曲目另有 `playback:edited`，收到后重新调用 `getAudioStreams()`。
 

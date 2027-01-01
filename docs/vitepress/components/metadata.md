@@ -22,11 +22,11 @@ Read-only track properties panel grouped into metadata, technical information, a
 
 - **metadata** — TITLE, ARTIST, ALBUM, ALBUMARTIST, DATE, GENRE, TRACKNUMBER, COMMENT
 - **technical** — codec, bitrate, sample rate, channels, duration
-- **location** — absolute file path
+- **location** — the supplied path or current track key, which may include a `|subsong:N` suffix
 
 ## `<fb-search-bar>` {#fb-search-bar}
 
-Debounced media-library search input with a minimum-length filter. Enter searches immediately and bypasses the debounce delay; an empty query is ignored.
+Debounced media-library search input with a minimum-length filter. Enter bypasses both the delay and the minimum length. Empty queries are ignored. `fb-search-result` returns up to 100 tracks. `count` is the number returned, also 0 on failure.
 
 ```html
 <fb-search-bar placeholder="Search tracks..." debounce="300" min-length="2">

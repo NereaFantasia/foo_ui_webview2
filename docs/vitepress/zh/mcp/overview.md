@@ -1,6 +1,6 @@
 # MCP Server 概述
 
-通过 [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 让 AI 智能体直接操控 foobar2000。服务器默认注册 **11 个工具**：10 个 Bridge 工具和 `fb2k_page_inspect`。将 `FB2K_ENABLE_EVAL` 设为 `1` 或 `true` 后还会注册 `fb2k_page_evaluate`；设置 `FB2K_READ_ONLY` 后只剩 5 个只读工具。
+通过 [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 让 AI 智能体直接操控 foobar2000。服务器默认注册 **11 个工具**：10 个 Bridge 工具和 `fb2k_page_inspect`。将 `FB2K_ENABLE_EVAL` 设为 `1` 或 `true` 后还会注册 `fb2k_page_evaluate`；将 `FB2K_READ_ONLY` 设为 `1` 或 `true` 后只剩 5 个只读工具。
 
 ## 什么是 MCP
 
@@ -27,7 +27,7 @@ C++ BridgeCore → foobar2000 SDK
 2. 服务器按 `playback.play` 的声明检查其余参数，并填入声明的默认值。
 3. 通过 CDP 在 WebView2 中执行 `window.fb2k.invoke('playback.play', {})`。
 4. C++ 后端处理请求并返回 JSON 结果。
-5. MCP Server 以紧凑 JSON 把结果返回给客户端；`artwork.getCurrent` 与 `artwork.getForTrack` 的封面以图片随结果返回。
+5. MCP Server 以紧凑 JSON 返回成功结果，失败时报告工具错误。`artwork.getCurrent` 与 `artwork.getForTrack` 的封面符合格式和大小限制时随结果以图片返回。
 
 ### 关键设计
 
@@ -35,7 +35,7 @@ C++ BridgeCore → foobar2000 SDK
 | --- | --- |
 | 预连接 | stdio 服务启动后尝试预先建立 CDP 连接；失败时在首次工具调用时重试 |
 | 截图预热 | 每次成功连接 CDP 后，先尽力执行一次 1×1 PNG 截图，再进行真实截图 |
-| 自动重连 | 连接断开后按 1 秒、2 秒、4 秒指数退避策略自动重连 |
+| 自动重连 | 断开后在下次调用时立即连接，失败后依次等待 1 秒、2 秒、4 秒重试 |
 | 控制台记录 | 自动收集页面的 Console 控制台输出与未捕获异常（含历史留存消息，上限 200 条） |
 | 频率限制 | 允许最多连续 40 次突发工具调用，稳态速率限制为每秒 20 次 |
 | 结构化日志 | 采用 JSON Lines 格式输出至 stderr，避免污染基于 stdout 的 MCP 协议流 |
@@ -55,7 +55,7 @@ C++ BridgeCore → foobar2000 SDK
 | `fb2k_track_read` | 只读 | 曲目文件的标签、技术信息、评分与封面 |
 | `fb2k_track_write` | 破坏性 | 写入标签、评分与封面 |
 | `fb2k_page_inspect` | 只读 | 页面的截图、DOM 快照与控制台消息 |
-| `fb2k_page_evaluate` | 破坏性，条件注册 | 在页面里执行 JavaScript，仅在设置 `FB2K_ENABLE_EVAL` 时注册 |
+| `fb2k_page_evaluate` | 破坏性，条件注册 | 在页面里执行 JavaScript，仅当 `FB2K_ENABLE_EVAL` 为 `1` 或 `true` 且未开启只读模式时注册 |
 
 每个工具的全部 action 及其参数见[工具](./tools.md)页。
 
@@ -69,7 +69,7 @@ C++ BridgeCore → foobar2000 SDK
 | 参数格式 | `action` 加该方法的参数 | JS 函数参数 | JSON 对象 |
 
 ::: tip 参数取自声明
-Bridge 工具与 C++ 参数解析器、SDK 类型由同一份宿主方法声明生成，所以每个 action 接受的参数正好就是其方法接受的参数。调用之前，服务器按所选方法的声明检查全部参数，包括取值范围、枚举、数组元素类型与嵌套必填字段；方法会拒绝的参数以工具错误返回，并列出该方法接受的参数。少数 action 比方法更严，例如分页上限为 500 行，免得一次调用塞满客户端的上下文。
+Bridge 工具与 C++ 参数解析器、SDK 类型由同一份宿主方法声明生成。服务器在调用前检查取值范围、枚举、数组元素类型与嵌套必填字段，参数组合和运行状态由宿主检查。部分 action 的限制更严。`library.search` 和 `library.getAlbums` 每页最多 500 行，`library.getArtists` 每页最多 1,000 行。
 :::
 
 ## 使用示例

@@ -25,7 +25,7 @@ unsubscribe();
 follower.dispose();
 ```
 
-`media.getStreamUrl(path)`、`media.getContainerInfo(path)`、`media.readSubtitleTrack(path, trackId)` 与 `media.getKeyframes(path, trackId?)` 返回宿主的成功或失败信封，可用 `unwrap` 或检查 `success`。路径权限、容器范围、地址寿命、HTTP 响应与[内嵌字幕](../api/media.md#media-readsubtitletrack)见 [Media API](../api/media.md)。媒体地址要求可信的 HTTP(S) 页面，以及提供 `ICoreWebView2_22` 的 WebView2 运行时。
+`media.getStreamUrl(path)`、`media.getContainerInfo(path)`、`media.readSubtitleTrack(path, trackId)` 与 `media.getKeyframes(path, trackId?)` 返回宿主的成功或失败信封，可用 `unwrap` 或检查 `success`。路径权限、容器范围、地址寿命、HTTP 响应与[内嵌字幕](../api/media.md#media-readsubtitletrack)见 [Media API](../api/media.md)。媒体地址要求可信的 HTTP(S) 页面，以及提供 `ICoreWebView2_22` 的 WebView2 运行时。指定结束位置的 Range 请求每次最多返回 2 MiB。连续读取 `bytes=N-` 较慢时，64 位宿主会把分段从 2 MiB 逐步增至最多 8 MiB，32 位宿主仍为 2 MiB。
 
 ## 判断浏览器能力
 
@@ -46,7 +46,7 @@ follower.dispose();
 
 用 `new MediaElementFollower(element, { clock?, offsetSeconds? })` 创建。传入的 `PlaybackClock` 仍由调用方释放；不传时，跟随器自建并负责释放。正的偏移量表示元素比 foobar2000 时钟提前相应秒数。
 
-[`PlaybackClock.stalled`](./player.md#playbackclock) 为 `true` 时，跟随器将元素暂停在当前帧，不跳转也不调速。播放位置再次变化后，跟随器会在需要时对齐位置并继续播放。若已调用 `suspend()`，仍须调用 `resume()` 才能恢复跟随。自定义时钟可以省略 `stalled`，此时跟随器仍只依据播放状态和位置同步。
+[`PlaybackClock.stalled`](./player.md#playbackclock) 为 `true` 时，跟随器将元素暂停在当前帧，不跳转也不调速。播放位置再次变化后，跟随器首次检查偏差时采用 50 ms 的阈值，按需对齐位置并继续播放。若已调用 `suspend()`，仍须调用 `resume()` 才能恢复跟随。自定义时钟可以省略 `stalled`，此时跟随器仍只依据播放状态和位置同步。
 
 传入的元素不能带有 `srcObject` 或 `<source>` 子元素，构造器会拒绝这些竞争来源。跟随器持有元素期间，外部代码不要修改媒体源。跟随器在设置源之前设定 `preload="metadata"`、静音和匿名 CORS。
 
@@ -94,7 +94,7 @@ async function followOnlineTrack(trackId: string) {
 
 ### 章节子曲目
 
-foobar2000 把 MP4 与 Matroska 文件的每一章当作一个子曲目播放，位置从章节起点算。在 [`media.getContainerInfo`](../api/media.md#章节) 里找到这一章并传入它的起点，连续的几章就会一直用同一个已加载的文件：
+foobar2000 将 MP4 或 Matroska 章节作为独立子曲目播放时，位置从章节起点算。在 [`media.getContainerInfo`](../api/media.md#章节) 里找到这一章并传入它的起点，连续的几章就会一直用同一个已加载的文件：
 
 ```ts
 import { media, unwrap, MediaElementFollower } from 'foo-webview-sdk/bridge';
@@ -137,7 +137,7 @@ if (track) {
 
 ### 进度条预览
 
-`KeyframePreview` 把视频文件的关键帧做成进度条上的缩略图：用 `media.getKeyframes` 列出关键帧，经 `media.getStreamUrl` 地址读取，再用 WebCodecs 逐帧解码。`frameAt(seconds)` 返回该时刻及之前最近的关键帧与一个 JPEG 的 object URL；新的调用会中止尚未完成的旧调用，指针每次移动都可以调用。`prefetch()` 在后台补齐缩略图，能软解时用软解；页面不可见时，或 `video` 选项的元素正以高于 1080 像素的画面播放时暂停。缓存淘汰缩略图或调用 `dispose()` 时撤销对应地址，拿到后应立即赋给元素。限制见 [`media.getKeyframes`](../api/media.md#media-getkeyframes)。
+`KeyframePreview` 把视频文件的关键帧做成进度条上的缩略图：用 `media.getKeyframes` 列出关键帧，经 `media.getStreamUrl` 地址读取，再用 WebCodecs 逐帧解码。`frameAt(seconds)` 返回该时刻及之前最近的关键帧时间和 JPEG 对象 URL。早于首帧时取首帧，没有关键帧时返回 `null`。新的调用会中止尚未完成的旧调用，指针每次移动都可以调用。`prefetch()` 在后台补齐缩略图，能软解时用软解；页面不可见时，或 `video` 选项的元素正以高于 1080 像素的画面播放时暂停。缓存淘汰缩略图或调用 `dispose()` 时撤销对应地址，拿到后应立即赋给元素。限制见 [`media.getKeyframes`](../api/media.md#media-getkeyframes)。
 
 ```ts
 import * as fb from 'foo-webview-sdk/bridge';

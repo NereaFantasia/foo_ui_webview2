@@ -4,7 +4,7 @@
 
 ## `<fb-lyrics-panel>` {#fb-lyrics-panel}
 
-Lyrics panel displaying synchronized LRC or plain-text lyrics. Synchronized lines highlight in real time, and clicking a timestamped line seeks playback.
+Lyrics panel displaying synchronized LRC or plain-text lyrics. Synchronized lines highlight in real time, and clicking a timestamped line seeks playback. For plain text the component uses the zero-based line number as seconds for both highlighting and seeking.
 
 ```html
 <fb-lyrics-panel></fb-lyrics-panel>
@@ -12,7 +12,7 @@ Lyrics panel displaying synchronized LRC or plain-text lyrics. Synchronized line
 
 | Attribute | Type | Default | Description |
 | --- | --- | --- | --- |
-| `source` | string | `'any'` | Lyric source type for retrieval |
+| `source` | string | `'any'` | `embedded`, `file` or `any`. Other values use `any`. |
 | `scroll` | string | `'smooth'` | Uses smooth scrolling for the exact value `smooth`; otherwise uses automatic scrolling |
 | `has-lyrics` | boolean | — | Read-only reflection of whether lyrics were rendered |
 | `current-line` | string | — | Read-only zero-based active-line index, or `-1` |
@@ -52,7 +52,7 @@ Real-time spectrum visualization component with device-pixel-ratio scaling and `
 | `bands` | string | `'64'` | Requested band count |
 | `fps` | string | `'30'` | Host spectrum-stream rate |
 | `mode` | `'raw' \| 'bars' \| 'wave'` | `'bars'` | Rendering mode |
-| `fft-size` | string | automatic | FFT size override. Values below 256 are raised, the result is rounded up to a power of two, and anything above 65536 is clamped |
+| `fft-size` | string | automatic | Omitted values and values below 256 use `max(256, bands × 2)`. The result is rounded up to a power of two and capped at 65536 |
 | `dpr` | string | `devicePixelRatio` | Pixel-ratio override; lower values such as `dpr="1"` reduce canvas cost |
 | `fall-speed` | string | `'0.28'` | Fall interpolation coefficient strictly between 0 and 1 (observed) |
 | `rise-speed` | string | `'0.65'` | Rise interpolation coefficient strictly between 0 and 1 (observed) |
@@ -96,7 +96,7 @@ When the playing track changes or the element disconnects while decoding is in p
 
 | Attribute | Type | Default | Description |
 | --- | --- | --- | --- |
-| `src` | string | current track | Explicit track path; when present, track-change reloads and playback-time cursor updates are not subscribed |
+| `src` | string | current track | A nonempty path at connection disables track following, cursor updates and click-to-seek |
 | `resolution` | string | `'200'` | Requested waveform sample count |
 | `mode` | `'peak' \| 'rms'` | `'rms'` | Host-side sampling method |
 | `cue-index` | string | — | Optional CUE sheet subsong index |
@@ -104,7 +104,7 @@ When the playing track changes or the element disconnects while decoding is in p
 | `gamma` | string | `'1.5'` | Gamma exponent in the range $(0, 2]$; observed and used by `normalize="gamma"` |
 | `status` | `'pending' \| 'ready' \| 'failed'` | — | Read-only generation state |
 | `progress` | string | — | Read-only cursor ratio from 0 to 1 |
-| `error` | string | — | Read-only failure code when `status="failed"` |
+| `error` | string | — | On rejection, the `error` text or `Unknown error`. A resolved failure sets only `status`. |
 
 **CSS Parts:** `canvas`, `cursor`
 

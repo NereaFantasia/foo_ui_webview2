@@ -9,7 +9,7 @@
 3. 右键单击布局中的空白区域，选择 `Add New UI Element`，再选择 `WebView2 Panel`。
 4. 退出布局编辑模式。
 
-在布局编辑模式下，各个 WebView2 面板不渲染实际网页，而是显示 “WebView2 Panel / 右键单击进行配置” 的占位提示；退出编辑模式后页面自动恢复。
+在布局编辑模式下，面板隐藏页面，显示面板名称和“右键或双击进行配置”的提示。退出编辑模式后，页面恢复显示。
 
 ## 在 Columns UI 中添加面板 {#往-columns-ui-里加面板}
 
@@ -27,18 +27,18 @@
 | --- | --- |
 | `Template` | `(Follow global)`，或 `<profile>\webview-ui\` 下只给该面板使用的专属模板文件夹 |
 | `URL Override (optional)` | 不加载本地模板、直接加载的 URL 地址；优先级高于 `Template` |
-| `Allow this site to access foobar2000 and this computer` | 授权该 URL 覆盖页面调用宿主 API（包括文件读写与系统命令执行）。本机环回地址（`localhost`、`127.x.x.x`、`[::1]`）自动受信任，不显示该复选框。其他来源（origin）的页面可以正常加载，但勾选之前不能调用 API。授权按来源记录：URL 改为其他来源后，勾选会被清除 |
-| `Resources path` | 只读：当前面板实际加载的物理目录绝对路径，发生回退时附带说明 |
+| `Allow this site to access foobar2000 and this computer` | 授权该 URL 覆盖页面调用宿主 API（包括文件读写与系统命令执行）。内置来源与本机环回地址（`localhost`、`127.x.x.x`、`[::1]`）自动受信任，不显示该复选框。其他来源（origin）的页面可以正常加载，但勾选之前不能调用 API。授权按来源记录：URL 改为其他来源后，勾选会被清除 |
+| `Resources path` | 只读。显示覆盖 URL 或解析出的模板目录及回退说明，不受开发服务器设置影响 |
 | `Transparent Background`、`Grab Focus`、`Enable Drag & Drop`、`Enable DevTools` | 面板独立开关；`Enable DevTools` 与全局开发者设置叠加生效 |
 | `Edge Style` | 面板边框样式：无边框（None）、凹陷（Sunken）或灰边（Grey） |
 
-确认配置对话框后修改即时生效；当模板路径、URL 覆盖或安全权限发生变更时，面板将自动重新加载页面。面板自定义模板必须包含有效的 `index.html` 入口文件，否则宿主将回退使用全局模板。注意：运行中的页面无法通过 API 动态修改模板、URL 覆盖或 DevTools 开关，`panel.setConfig` 端点仅支持调整面板名称、背景透明、焦点捕获与拖放开关。
+确认配置对话框后修改即时生效；当模板路径、URL 覆盖或安全权限发生变更时，面板将自动重新加载页面。面板自定义模板必须包含有效的 `index.html` 入口文件，否则宿主从全局模板开始[继续查找](../concepts/page-loading.md)。注意：运行中的页面无法通过 API 动态修改模板、URL 覆盖或 DevTools 开关，`panel.setConfig` 端点仅支持调整面板名称、背景透明、焦点捕获与拖放开关。
 
 <a id="让页面适应面板"></a>
 
 ## 页面针对面板模式的自适应处理
 
-面板内承载的页面无权控制 foobar2000 宿主顶层窗口：涉及窗口尺寸、位置、材质或状态的 `window.*` 方法均以 `PANEL_MODE_UNSUPPORTED` 失败；非独立主界面环境下 `tray.*` 与 `taskbar.*` 同样受限。建议在页面初始化阶段查询当前模式，并隐藏仅在独立窗口中生效的窗口控制按钮：
+面板不能控制 foobar2000 顶层窗口。调用 `window.minimize` 等方法会以 `PANEL_MODE_UNSUPPORTED` 失败。面板可以调用 `window.getState` 查询状态，也可以向 `window.setBounds` 传入弹出窗口的 `windowId` 调整该窗口。`tray.*` 与 `taskbar.*` 要求 WebView2 UI 为活动主界面。建议在页面初始化阶段查询当前模式，并隐藏仅在独立窗口中生效的窗口控制按钮：
 
 ```javascript
 const info = await fb2k.invoke('window.getMode');

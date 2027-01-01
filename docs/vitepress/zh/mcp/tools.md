@@ -1,12 +1,12 @@
 # 工具
 
-服务器把 Bridge API 归并成少数几个工具。每个工具对应一个命名空间，或其中同一类改动，调用时用 `action` 指定要调用的宿主方法，该方法的参数与它并列传入：
+服务器把 Bridge API 归并成少数几个工具。一个 Bridge 工具可以包含多个命名空间的相关方法。调用时用 `action` 指定宿主方法，其余参数与它并列传入：
 
 ```json
-{ "action": "playlist.getTracks", "playlistGuid": "{…}", "count": 50 }
+{ "action": "playlist.getTracks", "playlist": 0, "count": 50 }
 ```
 
-按方法做的事分组，工具的[注解](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)才对其中每个 action 都成立：只读工具不会改动任何东西，客户端可以不经确认直接放行。调用到达 foobar2000 之前，服务器按所选方法自己的声明检查参数，方法会拒绝的情况直接报出，并列出该方法接受的参数。返回值就是该方法经 `fb2k.invoke()` 返回的内容。`artwork.getCurrent` 与 `artwork.getForTrack` 例外：封面以图片返回，其余字段仍是 JSON。
+按方法做的事分组，工具的[注解](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)才对其中每个 action 都成立：只读工具不会改动任何东西，客户端可以不经确认直接放行。服务器先按所选 action 的声明检查参数。参数组合由宿主检查，例如不能同时传入 `playlist` 和 `playlistGuid`。成功时返回 `fb2k.invoke()` 的结果。处理函数返回失败时，工具报错并附上错误消息及已有的 `code` 和 `details`。`artwork.getCurrent` 与 `artwork.getForTrack` 例外：封面以图片返回，其余字段仍是 JSON。
 
 把 `FB2K_READ_ONLY` 设为 `1` 或 `true` 时只注册只读工具。
 
@@ -209,8 +209,8 @@
 | Action | 参数 | 结果 |
 | --- | --- | --- |
 | `screenshot` | `fullPage?` | 页面的 PNG 截图。`fullPage` 为 `true` 时先把视口调整为整个内容的尺寸；省略时截取当前视口。 |
-| `domSnapshot` | — | 每个元素一行，形如 `tag#id.class "text"`，按层级缩进。只有唯一子节点是文本的元素才带文本，截断到 80 个字符。 |
-| `consoleMessages` | `limit?` | 页面最近的控制台消息与未捕获异常，每行 `[level] text`，从旧到新。服务器从第一次连上页面起收集，页面此前留存的消息也会一并送来，保留最近 200 条；`limit`（默认 100）限制返回条数。 |
+| `domSnapshot` | — | 按文档树遍历，不进入 Shadow DOM。每个元素一行，形如 `tag#id.class "text"`，按层级缩进。只有唯一子节点是文本的元素才带文本，截断到 80 个字符。 |
+| `consoleMessages` | `limit?` | 页面最近的控制台消息与未捕获异常，每行 `[level] text`，从旧到新。服务器从第一次连上页面起收集，页面此前留存的消息也会一并送来，保留最近 200 条；`limit` 限制返回条数，取 1 至 200 的整数，默认 100。 |
 
 ### `fb2k_page_evaluate`
 
@@ -218,7 +218,7 @@
 
 | 参数 | 说明 |
 | --- | --- |
-| `expression` | 在页面里求值的 JavaScript，结果以 JSON 返回。 |
+| `expression` | 在页面里求值的非空 JavaScript 表达式。若返回 Promise，服务器等待其完成。结果以 JSON 返回，`undefined` 转为 `null`。 |
 
 ::: danger 安全边界
 `fb2k_page_evaluate` 在页面里执行任意 JavaScript，能调用页面可以调用的全部 Bridge 方法。只在可信的开发或调试会话里开启。
@@ -228,4 +228,4 @@
 
 - **频率**：服务器一次最多连续接受 40 次工具调用，之后每秒 20 次；超出的调用失败，错误信息说明要等多久。
 - **响应长度**：文本结果超过 `FB2K_MAX_RESPONSE_CHARS` 个字符（默认 100000）时被截断，截断处附一条说明，建议分页或少要几个 `fields`。
-- **图片**：封面只有是 PNG、JPEG、GIF 或 WebP，且不超过 `FB2K_MAX_IMAGE_BYTES` 字节（默认 3932160，即 3.75 MiB，base64 编码后正好是 Claude API 单张图片接受的 5 MiB）时才以图片返回；否则结果只带其余字段，并附一条说明，写明图片为什么没有附上。
+- **图片**：封面只有是 PNG、JPEG、GIF 或 WebP，且不超过 `FB2K_MAX_IMAGE_BYTES` 字节（默认 3932160，即 3.75 MiB，base64 编码后为 5 MiB）时才以图片返回；否则结果只带其余字段，并附一条说明，写明图片为什么没有附上。

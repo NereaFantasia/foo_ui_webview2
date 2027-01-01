@@ -41,7 +41,7 @@ Signature: `fb.sharedState.set(key: string, value: JsonValue, silent?: boolean, 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `key` | `string` | Yes | Logical key to update |
-| `value` | `unknown` | Yes | JSON-serializable value. A top-level `null` is rejected; use `delete()` to remove a key |
+| `value` | `JsonValue` | Yes | JSON-serializable value. A top-level `null` is rejected; use `delete()` to remove a key |
 | `silent` | `boolean` | No | Suppresses the change event when `true`; defaults to `false` |
 | `ttlMs` | `number` | No | Time to live in milliseconds; when omitted or non-positive, the key does not expire |
 
@@ -55,7 +55,7 @@ await fb.sharedState.set('playlist:active-filter', 'favorites', false, 60_000);
 
 Signature: `fb.sharedState.get(key: string): Promise<StateGetResponse>`
 
-`fb.sharedState.get(key: string): Promise<StateGetResponse>` reads one value.
+`fb.sharedState.get(key: string): Promise<StateGetResponse>` reads one value. Missing and expired keys return `exists: false`. Only `get()` and `keys()` sweep expired keys and emit `state:deleted` with reason `expired`.
 
 ```javascript
 const res = await fb.sharedState.get('playlist:active-filter');
@@ -65,11 +65,11 @@ const { value } = res;
 
 ## Events
 
-- `fb.sharedState.onChange(handler)` subscribes to `state:changed` and returns an unsubscribe function. The typed payload is `StateChangedPayload<T>` with `key`, `value`, `previousValue`, `sourceWindowId`, and optional `expiresAt` fields.
+- `fb.sharedState.onChange(handler)` subscribes to `state:changed` and returns an unsubscribe function. The callback parameter is `unknown`. Use `fb.on('state:changed', handler)` for an inferred `StateChangedPayload` with `key`, `value`, `previousValue`, `sourceWindowId`, and optional `expiresAt` fields.
 - `fb.sharedState.onDelete(handler)` subscribes to `state:deleted` and returns an unsubscribe function. `StateDeletedPayload.reason` is either `'deleted'` or `'expired'`.
 
 ```javascript
-const off = fb.sharedState.onChange(({ key, value }) => {
+const off = fb.on('state:changed', ({ key, value }) => {
 	console.log(key, value);
 });
 

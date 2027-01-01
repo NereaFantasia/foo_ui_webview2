@@ -93,10 +93,10 @@ Add the same server configuration under **MCP Servers** in Cursor settings.
 | --- | --- | --- |
 | `FB2K_CDP_PORT` | `9222` | WebView2 CDP debugging port used by the MCP client |
 | `FB2K_CDP_HOST` | `localhost` | WebView2 CDP host address |
-| `FB2K_CDP_TARGET_URL` | unset | URL substring that pins the CDP page target when several WebViews (popups, panels, tray menu overlay) share the port, e.g. `foo-ui-webview2.local`. When set and nothing matches, connecting fails and lists the candidates instead of guessing. |
+| `FB2K_CDP_TARGET_URL` | unset | Case-sensitive URL substring that selects the first matching CDP page target when several WebViews (popups, panels, tray menu overlay) share the port, e.g. `foo-ui-webview2.local`. When set and nothing matches, connecting fails and lists the candidates instead of guessing. |
 | `FB2K_READ_ONLY` | unset | Set to `1` or `true` to register only the read-only tools |
 | `FB2K_ENABLE_EVAL` | unset | Set to `1` or `true` to register `fb2k_page_evaluate`; ignored in read-only mode |
-| `FB2K_MAX_RESPONSE_CHARS` | `100000` | Longest text result, in characters; a longer one is cut and marked |
+| `FB2K_MAX_RESPONSE_CHARS` | `100000` | Text retained before appending a truncation notice, in characters |
 | `FB2K_MAX_IMAGE_BYTES` | `3932160` | Largest cover sent as an image, in bytes (3.75 MiB); a larger one is left out and the result says so |
 
 ::: warning `FB2K_ENABLE_EVAL`
@@ -115,13 +115,13 @@ Add the same server configuration under **MCP Servers** in Cursor settings.
 ### Connection sequence
 
 ```text
-MCP server starts
+MCP server starts listening on stdio and pre-connects in the background
     │
-    ├─ GET http://localhost:9222/json → discover the first non-DevTools page target
+    ├─ GET http://localhost:9222/json → list non-DevTools page targets and select one
     ├─ connect to the target over WebSocket
     ├─ enable Runtime and Page in parallel
     ├─ attempt a 1×1 PNG warm-up capture
-    └─ ready for tool calls
+    └─ CDP connection ready
 ```
 
 ### Connection failures
@@ -131,8 +131,8 @@ MCP server starts
 | foobar2000 is not running | CDP discovery or connection fails | Start foobar2000 |
 | CDP is disabled | No page target is available | Enable CDP and restart foobar2000 |
 | Host or port does not match | Discovery or connection fails | Set `FB2K_CDP_HOST` / `FB2K_CDP_PORT` to the runtime endpoint |
-| Connection is lost | The cached client is dropped; the next call reconnects | Let the retry sequence complete |
-| A Bridge invocation exceeds the timeout | The call fails after 30 seconds | Check whether foobar2000 or the WebView2 page is responsive |
+| Connection is lost | The next call attempts to connect immediately and retries up to three times | Let the retry sequence complete |
+| A call times out | 10 seconds per connection attempt, then 15 seconds for a screenshot or 30 seconds for an invocation or evaluation. Bridge `pending` notices do not extend the MCP timeout. | Check whether foobar2000 or the WebView2 page is responsive |
 
 ### Background behavior & keep-alive
 
@@ -147,7 +147,7 @@ When **Enable CDP remote debugging** is on, the companion option **Keep WebView 
 | Tools act on the wrong window (for example the tray menu overlay) | Several page targets share port 9222 | Set `FB2K_CDP_TARGET_URL` (for example `foo-ui-webview2.local`) |
 
 ::: tip Target pinning
-Popups, DUI/CUI panels, and the tray menu overlay are separate CDP page targets on the same port. The client prefers targets with a concrete URL — the tray overlay and the built-in onboarding page both report `about:blank` — and warns on stderr when several candidates exist. Set `FB2K_CDP_TARGET_URL` to pin one deterministically; a filter that matches nothing fails with the candidate list rather than binding to an arbitrary page.
+Popups, DUI/CUI panels, and the tray menu overlay are separate CDP page targets on the same port. Without a filter, the client prefers URLs other than `about:blank`. It warns on stderr when several preferred targets remain or all are blank. With `FB2K_CDP_TARGET_URL`, it takes the first case-sensitive substring match. Use a substring unique to the desired page. No match produces an error listing the candidates.
 :::
 
 ## Pairing with Chrome DevTools MCP
@@ -159,7 +159,7 @@ The server can be paired with [chrome-devtools-mcp](https://github.com/ChromeDev
 | `foo-ui-webview2-mcp` | Semantic Bridge API | Playback, playlists, library, queue, and metadata |
 | `chrome-devtools-mcp` | Generic browser inspection and interaction | DOM inspection, input, and visual debugging |
 
-Both clients target the WebView2 CDP endpoint at `localhost:9222` by default.
+Configure both clients to use the same CDP endpoint, for example `localhost:9222`.
 
 ::: tip Connection ownership
 If another CDP client prevents this server from attaching to the selected page target, disconnect that client and retry the MCP tool call.

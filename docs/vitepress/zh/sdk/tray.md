@@ -204,7 +204,7 @@ await fb.tray.showBalloon({
 ```javascript
 await fb.tray.setContextMenu(items, {
   render: 'webview',
-  // 省略 layoutMode 即为 'flat'
+  layoutMode: 'flat', // 省略时沿用当前布局
   css: `
     #menu { display: flex; flex-direction: column; gap: 2px; }
     .fb-item[data-zone="playback"] { opacity: 0.95; }
@@ -218,10 +218,10 @@ await fb.tray.setContextMenu(items, {
 const ver = await fb.config.getVersionInfo();
 if (ver.success === false) throw new Error(ver.error);
 const plugin = ver?.plugin?.version; // 启用 zones 前先探测版本
-// zones 自 1.10.0 起提供；需兼容旧版时先探测运行时版本
+const [major, minor] = (plugin ?? '').replace(/^v/, '').split('.').map(Number);
 await fb.tray.setContextMenu(items, {
   render: 'webview',
-  layoutMode: 'zones',
+  ...(major > 1 || (major === 1 && minor >= 10) ? { layoutMode: 'zones' } : {}),
   css: `
     .fb-zone[data-zone="top"] { display: flex; flex-direction: column; }
     .fb-zone[data-zone="playback"] { display: grid; gap: 4px; }
@@ -280,7 +280,7 @@ await fb.tray.setMenuZones({
 }, { render: 'webview', showPlaybackControls: false, autoNowPlaying: true });
 ```
 
-旧版插件拒收这些键，整次调用以 `INVALID_PARAMS` 失败。
+2.4.0 版不接受示例中的 `keepOpen`，整次调用以 `INVALID_PARAMS` 失败。
 
 ## 滑块方向与可访问性
 
@@ -294,10 +294,11 @@ await fb.tray.setContextMenu([
   { id: 'vol', type: 'slider', label: 'Volume', min: 0, max: 100, value: 40 },
 ], { render: 'webview' });
 
-// 纵向——先探测插件版本，不要硬编码一个假的最低版本号
+// 纵向滑块自 1.10.0 起提供。
 const res = await fb.config.getVersionInfo();
 if (res.success === false) throw new Error(res.error);
 const { plugin } = res;
+const [major, minor] = (plugin?.version ?? '').replace(/^v/, '').split('.').map(Number);
 await fb.tray.setContextMenu([
   {
     id: 'vol',
@@ -306,7 +307,7 @@ await fb.tray.setContextMenu([
     min: 0,
     max: 100,
     value: 40,
-    orientation: 'vertical',
+    ...(major > 1 || (major === 1 && minor >= 10) ? { orientation: 'vertical' } : {}),
   },
 ], { render: 'webview' });
 ```
@@ -314,7 +315,7 @@ await fb.tray.setContextMenu([
 ### 键盘 / ARIA / 减弱动效
 
 - 导航态：roving `tabindex` + 真实行焦点；Up/Down/Home/End 移动；Enter/Space 激活；子菜单 Right/Enter 展开并聚焦，Left 关闭并还原焦点，Escape 逐层退出。
-- 编辑态（评分 / 滑块 / 分段控件）：Enter 或 Right 进入，焦点落到内部控件——`.fb-rating-control`、`.fb-slider-control`，或当前选中的 `.fb-seg-btn`，三者都带 `data-fb-focusable="1"`；Escape/Enter 退回该行。只有这三个元素会拿到真实 DOM 焦点，浏览器的默认焦点环（`:focus-visible`）也画在它们身上。默认样式表与受保护样式表都不给这个焦点环写样式；`cssReplace` 模式下请针对这三个选择器设置或重置它，而不是针对 `.fb-item`。
+- 编辑态（评分 / 滑块 / 分段控件）：Enter 或 Right 进入，焦点落到内部控件——`.fb-rating-control`、`.fb-slider-control`，或当前选中的 `.fb-seg-btn`，三者都带 `data-fb-focusable="1"`；Escape/Enter 退回该行。编辑时这三个元素会拿到真实 DOM 焦点，浏览器的默认焦点环（`:focus-visible`）也画在它们身上。默认样式表与受保护样式表都不给这个焦点环写样式；`cssReplace` 模式下请针对这三个选择器设置或重置它，而不是针对 `.fb-item`。
 - 在评分 / 滑块 / 分段控件行上滚动鼠标滚轮可调值（向上滚 = 增大），步长与方向和方向键一致。该行必须处于启用状态，滑块还必须不是常量滑块。当**另一行**正处于编辑态时，滚轮不生效，菜单照常滚动。
 - 纵向滑块：最小值在下、最大值在上；Up/Right 增大，Down/Left 减小；Home 取最小值，End 取最大值。
 - `checked: false` 仍表示这是一个可勾选项（`menuitemcheckbox`）；普通菜单项直接不写 `checked`。

@@ -16,7 +16,7 @@
 | --- | --- | --- | --- |
 | `active-index` | string | — | 只读反映当前激活播放列表索引 |
 | `count` | string | — | 只读反映播放列表总数 |
-| `native-context` | boolean | false | 开启时同时呼出原生播放列表右键菜单（observed） |
+| `native-context` | boolean | false | 派发事件后激活右键点击的列表，激活成功后打开原生菜单 |
 
 **只读宿主状态：** 拖拽标签时为 `dragging`，标签栏内容溢出时为 `overflow`
 
@@ -64,7 +64,7 @@ el.addEventListener('fb-playlist-reorder', e => {
 | `sort-column` | string | — | 当前排序列 ID（observed 与 reflected） |
 | `sort-direction` | `'asc' \| 'desc'` | `'asc'` | 当前排序方向（observed 与 reflected） |
 
-带有 `fixed` 的列不可调整宽度或重排。**只读宿主状态：** `resizing`（正在调宽）、`reordering`（正在重排）
+带有 `fixed` 的列不可调宽、拖动或点击排序。点击可排序的列会派发 `fb-column-sort`，由主题执行排序。**只读宿主状态：** `resizing`（正在调宽）、`reordering`（正在重排）
 
 **CSS Parts:** `header`, `cell`, `cell-{id}`, `resize-handle`, `sort-icon`, `sort-active`, `drop-indicator`, `drag-ghost`, `label`
 
@@ -134,7 +134,7 @@ el.addEventListener('fb-header-context', e => {
 
 `row` 上的状态属性（可用于 CSS 选择器）：`selected`、`focused`、`playing`。
 
-若 `playlist` 设置为 GUID，当其他播放列表增删或重排时，视图仍保持锁定该列表；若该列表被移除，视图变为空白。若设置为索引序号，视图展示对应位置的列表，列表变动时重新定位索引。若未指定该属性，视图自动跟随当前活动播放列表。组件确定目标列表后，与宿主的后续交互及事件 `detail` 均统一使用 `playlistGuid` 寻址。
+若 `playlist` 设置为 GUID，当其他播放列表增删或重排时，视图仍保持锁定该列表；若该列表被移除，视图变为空白。若设置为索引序号，视图展示对应位置的列表，列表变动时重新定位索引。若未指定该属性，视图自动跟随当前活动播放列表，没有活动列表时显示为空。组件确定目标列表后，与宿主的后续交互及事件 `detail` 均统一使用 `playlistGuid` 寻址。
 
 **事件：**
 
@@ -190,7 +190,7 @@ el.addEventListener('fb-queue-remove', e => {
 
 ## `<fb-playlist-selector>` {#fb-playlist-selector}
 
-播放列表下拉选择器组件。
+播放列表下拉选择器。选择选项只派发 `fb-playlist-pick`。若要切换活动播放列表，调用 `fb.playlist.setActive(e.detail.guid)`。
 
 ```html
 <fb-playlist-selector></fb-playlist-selector>

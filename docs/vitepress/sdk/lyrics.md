@@ -33,7 +33,7 @@ Signature: `fb.lyrics.get(path?: string, options?: Omit<LyricsGetParams, 'path'>
 | `options.format` | `string` | No | Sidecar file format filter; accepted values are `'lrc'`, `'txt'`, or `'any'`. Defaults to `'any'` (tries `.lrc` before `.txt`). Applies to sidecar file lookups only |
 | `options.filename` | `string` | No | Exact sidecar filename beside the audio file; a non-empty string overrides candidate generation rules and bypasses `format`, while `source` and `type` filters remain enforced |
 
-Resolves with a `LyricsGetResponse` structure. Callers must evaluate `success`, then inspect `available` to determine whether lyrics were located; matched results include `source`, `sourcePath`, `tagName`, `lyrics`, and `synced`. Automatic resolution policy: verified single-track audio files check for an identical base filename before trying `<First Artist> - <Title>`; subsong tracks only attempt the artist/title pattern. See [Sidecar lookup and naming](/api/lyrics#sidecar-lookup).
+Resolves with a `LyricsGetResponse` structure. Callers must evaluate `success`, then inspect `available` to determine whether lyrics were located; matches include `source`, `lyrics` and `synced`. Only file results carry `sourcePath`. Embedded results carry `tagName` only when `type` is `synced` or `unsynced`. Automatic resolution policy: verified single-track audio files check for an identical base filename before trying `<First Artist> - <Title>`; subsong tracks only attempt the artist/title pattern. See [Sidecar lookup and naming](/api/lyrics#sidecar-lookup).
 
 ```javascript
 const path = 'E:\\Music\\song.flac';
@@ -51,13 +51,13 @@ Invokes the underlying `lyrics.save` endpoint to persist lyrics text. The `optio
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `path` | `string` | Yes | Track path the lyrics belong to |
-| `lyricsText` | `string` | Yes | Lyrics text to save |
+| `lyricsText` | `string` | Yes | Nonempty lyrics text to save |
 | `options.target` | `LyricsSaveTarget \| LyricsSaveTarget[]` | No | Save destination; accepted values are `'file'` (sidecar file beside the audio, default), `'embedded'` (metadata tag within the audio container), or `'all'` (persists to both) |
 | `options.filename` | `string` | No | Exact filename (including extension) for the `file` target. Supplying a non-empty string overrides default naming rules and ignores `format` |
 | `options.tagName` | `string` | No | Metadata tag field name for `embedded` target writes; defaults to `'LYRICS'` |
 | `options.format` | `string` | No | Sidecar file format extension (`'lrc'` or `'txt'`); defaults to `'lrc'`. Ignored when a non-empty `filename` is provided |
 
-Resolves with a `LyricsSaveResponse` structure. When targeting a single destination, the response describes that specific operation (`savedTo` absolute path for `file`, asynchronous receipt for `embedded`). When targeting multiple destinations, individual outcomes are keyed under `results`, and the overall operation fails with `OPERATION_FAILED` only when all targets fail. Note that the `embedded` target only submits an asynchronous tag write to the host queue: `dispatched: true` in the receipt confirms queue ingestion, with final persistence status delivered via the `metadata:writeComplete` event.
+Resolves with a `LyricsSaveResponse` structure. When targeting a single destination, the response describes that specific operation (`savedTo` absolute path for `file`, asynchronous receipt for `embedded`). Duplicate targets collapse into one. With multiple distinct targets, individual outcomes are keyed under `results`, and the overall operation fails with `OPERATION_FAILED` only when all targets fail. Note that the `embedded` target only submits an asynchronous tag write to the host queue: `dispatched: true` in the receipt confirms queue ingestion, with final persistence status delivered via the `metadata:writeComplete` event.
 
 ```javascript
 const result = await fb.lyrics.save(
@@ -82,4 +82,4 @@ const all = await fb.lyrics.save(path, text, { target: 'all' }); // both sidecar
 if (all.success === false) throw new Error(all.error);
 ```
 
-All three methods enforce standardized Windows filename validation rules. When track metadata tags are missing, the host cannot automatically derive a subsong's sidecar filename; an explicit `filename` must be provided. Sidecar file writes invalidate read caches prior to returning; embedded writes invalidate caches after underlying metadata modifications complete on disk. For details regarding the removed `config` target and legacy subsong naming compatibility, refer to [Migration Notes](/api/lyrics#migrating-older-callers).
+All three methods enforce standardized Windows filename validation rules. When track metadata tags are missing, the host cannot automatically derive a subsong's sidecar filename; an explicit `filename` must be provided. Saving a sidecar overwrites an existing file of the same name. Sidecar file writes invalidate read caches prior to returning; embedded writes invalidate caches after underlying metadata modifications complete on disk. For details regarding the removed `config` target and legacy subsong naming compatibility, refer to [Migration Notes](/api/lyrics#migrating-older-callers).

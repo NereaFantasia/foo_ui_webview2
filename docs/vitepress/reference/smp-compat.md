@@ -38,7 +38,7 @@ The compatibility layer therefore uses a **cache + event** model: eventual consi
 const state = await fb2k.invoke('playback.getState');
 ```
 
-**Compatibility layer** — reads are local/sync; writes update the cache first and notify C++ asynchronously.
+**Compatibility layer** — cached properties read synchronously. Their setters update the cache before notifying C++ asynchronously.
 
 ```javascript
 const playing = fb.IsPlaying; // from _cache.isPlaying
@@ -62,21 +62,21 @@ plman.ActivePlaylist = 2;
 
 ## Architecture overview
 
-Core entry: `sdk/src/smp` / published `smp-compat.js` — cache system, event mapping, `plman`, and `fb` extensions.
+Core entry: `sdk/src/smp/bootstrap.ts` / published `smp-compat.js` (ESM) and `smp-compat.global.js` (IIFE) — cache system, event mapping, `plman`, and `fb` extensions.
 
-Wrapper modules under `sdk/src/smp/` include:
+The bundle includes these modules from `sdk/src/smp/`:
 
 | File | Class / object | Role |
 | --- | --- | --- |
-| `utils.js` | shared helpers | handle normalization, menu item builders |
-| `FbMetadbHandle.js` | `FbMetadbHandle` | track handle surface |
-| `FbMetadbHandleList.js` | `FbMetadbHandleList` | handle list surface |
-| `FbTitleFormat.js` | `FbTitleFormat` | titleformat evaluation helpers |
-| `FbProfiler.js` | `FbProfiler` | timing helper |
-| `FbFileInfo.js` | `FbFileInfo` | metadata/info surface |
-| `FbUiSelectionHolder.js` | `FbUiSelectionHolder` | selection holder |
-| `ContextMenuManager.js` | `ContextMenuManager` | context menu manager |
-| `MainMenuManager.js` | `MainMenuManager` | main menu manager |
+| `utils.ts` | shared helpers | handle normalization, menu item builders |
+| `classes/FbMetadbHandle.ts` | `FbMetadbHandle` | track handle surface |
+| `classes/FbMetadbHandleList.ts` | `FbMetadbHandleList` | handle list surface |
+| `classes/FbTitleFormat.ts` | `FbTitleFormat` | titleformat evaluation helpers |
+| `classes/FbProfiler.ts` | `FbProfiler` | timing helper |
+| `classes/FbFileInfo.ts` | `FbFileInfo` | metadata/info surface |
+| `classes/FbUiSelectionHolder.ts` | `FbUiSelectionHolder` | selection holder |
+| `classes/ContextMenuManager.ts` | `ContextMenuManager` | context menu manager |
+| `classes/MainMenuManager.ts` | `MainMenuManager` | main menu manager |
 
 ### Cache + event mechanism
 
@@ -90,7 +90,7 @@ Cached fields include playback state, playlist metadata, follow-cursor flags, Re
 
 | Property | Type | Access | Notes |
 | --- | --- | --- | --- |
-| `fb.IsPlaying` | boolean | read-only | Playing state |
+| `fb.IsPlaying` | boolean | read-only | `true` while playing or paused |
 | `fb.IsPaused` | boolean | read-only | Paused state |
 | `fb.Volume` | number | read/write | Volume in dB (`-100..0`) |
 | `fb.PlaybackTime` | number | read/write | Position in seconds |
@@ -170,8 +170,8 @@ In SMP, `fb.GetSelection()` returns the first selected handle or `null`, and `fb
 
 | Property | Type | Access | Notes |
 | --- | --- | --- | --- |
-| `plman.ActivePlaylist` | number | read/write | Active playlist index |
-| `plman.PlayingPlaylist` | number | read-only | Playing playlist index (`-1` when not playing) |
+| `plman.ActivePlaylist` | number | read/write | Cached active playlist index. Falls back to 0 when no playlist is active. |
+| `plman.PlayingPlaylist` | number | read-only | Cached playing playlist index (`-1` if none is marked). Stopping playback does not reset this field. |
 | `plman.PlaylistCount` | number | read-only | Playlist count |
 | `plman.PlaybackOrder` | number | read/write | Playback order |
 
@@ -230,14 +230,14 @@ unsub();
 
 | SMP event | WebView2 event | Callback args |
 | --- | --- | --- |
-| `on_playback_starting` | `playback:starting` | `(command, is_paused)` |
+| `on_playback_starting` | `playback:starting` | `(command, is_paused)` — play 1, next 2, previous 3, random 5, otherwise 0 |
 | `on_playback_new_track` | `playback:trackChanged` | `(track_info)` |
 | `on_playback_stop` | `playback:stopped` | `(reason: 0=user,1=eof,2=starting_another,3=shutting_down)` |
 | `on_playback_pause` | `playback:paused` | `(is_paused)` |
 | `on_playback_seek` | `playback:seeked` | `(time)` |
 | `on_playback_time` | `playback:time` | `(time)` |
 | `on_playback_order_changed` | `playback:orderChanged` | `(new_order_index)` |
-| `on_playback_queue_changed` | `playback:queueChanged` | `(origin)` |
+| `on_playback_queue_changed` | `playback:queueChanged` | `(origin)` — user added 0, user removed 1, playback advanced 2, otherwise 0 |
 | `on_playback_edited` | `playback:edited` | `(data)` |
 | `on_playback_dynamic_info` | `playback:dynamicInfo` | `(data)` |
 | `on_playback_dynamic_info_track` | `playback:dynamicInfoTrack` | `(data)` |
@@ -292,7 +292,7 @@ Utility formatting notes: `utils.FormatDuration(seconds)` returns `H:MM:SS` or `
 ### smp.ready
 
 ```javascript
-await window.smp.ready;
+await window.smp.ready; // Resolves even if the initial cache read failed.
 ```
 
 ### smp.refreshCache()
@@ -305,7 +305,7 @@ await smp.refreshCache();
 
 ### smp.dispose()
 
-Remove cache-related listeners. Call on unload/navigation.
+Removes cache listeners. To remove your `fb.onSMP` callbacks, call the unsubscribe function returned by each registration.
 
 ```javascript
 smp.dispose();
@@ -324,7 +324,7 @@ handle.Length;     // Duration (seconds)
 handle.FileSize;   // Size in bytes
 handle.HandleId;   // Canonical identifier (including subsong suffix)
 handle.Compare(other); // Comparison
-await handle.GetFileInfo(); // Returns FbFileInfo
+await handle.GetFileInfo(); // Returns FbFileInfo or null
 ```
 
 ### FbMetadbHandleList
@@ -362,6 +362,7 @@ p.Print();  p.Reset();
 
 ```javascript
 const info = await handle.GetFileInfo();
+if (!info) throw new Error("GetFileInfo failed");
 info.MetaCount;  info.InfoCount;
 info.MetaFind('artist');  info.MetaName(0);
 info.MetaValueCount(0);   // Number of values for a specific metadata field
@@ -375,7 +376,7 @@ info.InfoFind('codec');   info.InfoName(0);   info.InfoValue(0);
 const cm = fb.CreateContextMenuManager();
 cm.InitNowPlaying();  // Or cm.InitContext(handleList) / cm.InitContextPlaylist()
 const items = await cm.BuildMenu();
-// Display via ui.showCustomMenu or a custom HTML menu
+// Render the tree and pass the chosen item ID to ExecuteByID.
 await cm.ExecuteByID(selectedId);
 ```
 
@@ -438,7 +439,7 @@ if (wasapi) await fb.SetOutputDevice(wasapi.outputId, wasapi.deviceId);
 | `fb.Version` | `string` (read-only) | foobar2000 version string |
 | `fb.RunContextCommandWithMetadb(cmd, handle)` | `boolean` | Execute context command on specific handle; see matching rules below |
 | `fb.ClearPlaylist()` | `boolean` | Clear active playlist |
-| `fb.GetLibraryRelativePath(handle)` | `string` | Get path relative to foobar2000 installation directory |
+| `fb.GetLibraryRelativePath(handle)` | `string` | Strips the foobar2000 installation directory prefix if present, otherwise returns the input path. |
 
 ### Playlist Queue Operations
 
@@ -465,32 +466,32 @@ await plman.MovePlaylist(3, 0);
 
 | API | Limitation | Notes |
 | --- | --- | --- |
-| `fb.GetQueryItems(handles, query)` | `handles` ignored | Always queries the full library |
+| `fb.GetQueryItems(handles, query)` | `handles` ignored | Searches the whole library. An empty query returns an empty list. |
 | `fb.GetFocusItem(force)` | `force=true` fallback not implemented | Returns `null` when no focus item exists |
 | `plman.FindOrCreatePlaylist(name, unlocked)` | `unlocked` ignored | Does not auto-unlock after create |
 | `plman.CreateAutoPlaylist(idx, ...)` | position arg ignored | Always appends |
 | `plman.AddItemToPlaybackQueue(handle)` | path-based enqueue | Enqueues through `queue.addPaths`; the path keeps its `\|subsong:N` suffix, so the queued entry is the same subsong |
-| `fb.RunContextCommandWithMetadb(cmd, handle)` | full menu path required, no fallback | The menu is built for the given tracks; `cmd` is matched case-insensitively against the full slash-separated path from the menu root, and the first match runs. Returns `false` when nothing matches or the menu cannot be built or run; it never falls back to the selection or the playing track |
+| `fb.RunContextCommandWithMetadb(cmd, handle)` | full menu path required, no fallback | The menu is built for the given tracks; `cmd` is matched case-insensitively against the full slash-separated path from the menu root, and the first match is submitted for validation. The host rejects ambiguous paths or changed targets |
 | `window.NotifyOthers(name, info)` | no automatic `on_notify_data` | Receivers should use `fb2k.on('window:message', ...)` |
 | `utils.ColourPicker()` | no native picker | Returns the provided default |
-| All methods | Promise-based where C++ is async | Unlike original SMP sync APIs |
+| Host queries and commands | Return Promises | Cached properties, factories and pure JavaScript helpers remain synchronous |
 | GDI / canvas APIs | unsupported | Use HTML/CSS/Canvas instead |
 
 ::: warning Matching Rules for RunContextCommandWithMetadb
-The context menu is constructed for the specified tracks. `cmd` is compared case-insensitively against the full slash-separated path from the root of the menu, and the first matching command is executed. If no command matches, menu creation fails, or execution fails, the method returns `false` without falling back to current selection or now playing tracks.
+The context menu is constructed for the specified tracks. `cmd` is compared case-insensitively against the full slash-separated path from the root of the menu, and the first match is submitted. With `targetKey`, the host checks the path and tracks again. Missing, ambiguous or changed targets and other host failure results yield `false`. A rejected Bridge call rejects the Promise. There is no fallback to the selection or playing track.
 :::
 
 ## window helpers
 
 | Method | Notes | Lower-level API |
 | --- | --- | --- |
-| `window.GetProperty(name, default?)` | Persistent property read | `config.get` with `smp.prop.` prefix |
-| `window.SetProperty(name, value)` | Persistent property write (`null` removes) | `config.set` / `config.remove` |
-| `window.NotifyOthers(name, info)` | Broadcast to other windows | `window.broadcast` |
+| `window.GetProperty(name, default?)` | Persistent property read (Promise) | `config.get` with `smp.prop.` prefix |
+| `window.SetProperty(name, value)` | Persistent property write (Promise, `null` or `undefined` removes) | `config.set` / `config.remove` |
+| `window.NotifyOthers(name, info)` | Sends `{ type: "smp.notifyOthers", name, info }` in `message` without waiting | `window.broadcast` |
 
 ## utils object
 
-Loading `dist/smp-compat.global.js` after `dist/bridge.global.js` installs `window.utils`. With ES modules, import `smpUtilsNamespace` from `foo-webview-sdk/smp-compat` or use the `utils` property returned by `bootstrapSmpCompat(fb)`.
+Loading `dist/smp-compat.global.js` after `dist/bridge.global.js` installs `window.utils`. With ES modules, import `smpUtilsNamespace` from `foo-webview-sdk/smp-compat` or use the `utils` property returned by `bootstrapSmpCompat(fb)`. Host-backed utilities and wrapper classes use `window.smp.invoke`. Call `installSmpGlobals` with the bootstrap result before using them.
 
 ### Pure JS Methods (no backend dependency)
 
@@ -501,8 +502,35 @@ Loading `dist/smp-compat.global.js` after `dist/bridge.global.js` installs `wind
 | `utils.FormatFileSize(bytes)` | `string` | Bytes → human-readable size (`KB`/`MB`/`GB`) |
 | `utils.SplitFilePath(path)` | `[dir, name, ext]` | Split file path into directory, file name, and extension |
 | `utils.PathWildcardMatch(path, pattern)` | `boolean` | Wildcard pattern matching (`*`, `?`) |
-| `utils.DateStringFromTimestamp(ts)` | `string` | Unix timestamp → formatted date string |
-| `utils.CheckFont(name)` | `boolean` | Check whether a font is installed and available |
+| `utils.DateStringFromTimestamp(ts)` | `string` | Unix timestamp in seconds → local date and time |
+| `utils.CheckFont(name)` | `boolean` | Result of `document.fonts.check()` for the font, or `false` if unavailable |
+
+### File operations (Promises)
+
+| Method | Resolves to | Host API |
+| --- | --- | --- |
+| `utils.FileExists(path)` | boolean | `file.exists` |
+| `utils.IsFile(path)` | boolean | `file.getInfo` |
+| `utils.IsDirectory(path)` | boolean | `file.getInfo` |
+| `utils.GetFileSize(path)` | number | `file.getInfo` |
+| `utils.ReadTextFile(path, codepage?)` | string | `file.read`, ignores `codepage` |
+| `utils.ReadUTF8(path)` | string | `file.read` |
+| `utils.WriteTextFile(path, content)` | boolean | `file.write` |
+| `utils.Glob(pattern)` | string[] | `file.list`, non-recursive |
+| `utils.ListFiles(folder, recursive?)` | string[] | `file.list` |
+| `utils.ListFolders(folder, recursive?)` | string[] | `file.list` → `directories` |
+
+### Other methods
+
+| Method | Return | Implementation |
+| --- | --- | --- |
+| `utils.GetClipboardText()` | `Promise<string>` | `clipboard.read` |
+| `utils.SetClipboardText(text)` | `Promise<void>` | `clipboard.write` |
+| `utils.CheckComponent(name, isDll?)` | `Promise<boolean>` | `config.getComponents` |
+| `utils.ReadINI(path, section, key, default?)` | `Promise<string>` | `file.read` and local parsing |
+| `utils.WriteINI(path, section, key, value)` | `Promise<boolean>` | `file.read` and `file.write` |
+| `utils.InputBox(wid, prompt, caption, default?, errorOnCancel?)` | string | `window.prompt()`. Cancelling returns the default or throws if `errorOnCancel` is true. |
+| `utils.ColourPicker(wid, default)` | number | Returns the supplied number or 0. |
 
 ## Migration example
 

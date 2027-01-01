@@ -9,9 +9,9 @@ foo_ui_webview2 是一个 foobar2000 UI 组件：它通过 Microsoft WebView2 �
 
 ## 页面与宿主
 
-组件向所有加载的页面注入全局对象 `window.fb2k`。调用 `fb2k.invoke('playback.play')` 时，消息经由 WebView2 发送到 C++ 原生后端，由宿主执行对应操作并返回结构化结果信封。反方向上，曲目切换等播放器事件以具名通知的形式到达前端，通过 `fb2k.on('playback:trackChanged', handler)` 接收。方法调用采用点号分隔（`playback.play`），事件通知采用冒号分隔（`playback:trackChanged`）。协议细节见 [Bridge 协议](/zh/reference/bridge)。
+组件向所有加载的页面注入全局对象 `window.fb2k`。受信任的顶层页面调用 `fb2k.invoke('playback.play')` 时，消息经由 WebView2 发送到 C++ 原生后端，由宿主执行对应操作并返回结构化结果信封。反方向上，曲目切换等播放器事件以具名通知的形式到达前端，通过 `fb2k.on('playback:trackChanged', handler)` 接收。方法调用采用点号分隔（`playback.play`），事件通知采用冒号分隔（`playback:trackChanged`）。协议细节见 [Bridge 协议](/zh/reference/bridge)。
 
-页面与播放器的所有交互均经过此 Bridge 通道。在 foobar2000 之外（例如普通浏览器标签页），页面不存在 `window.fb2k`，SDK 调用将以 `NOT_SUPPORTED` 错误信封解决（resolve）。加载哪个页面及路径如何解析，由[页面从哪里加载](./page-loading.md)中定义的优先级规则决定。
+方法调用和事件通知经过 Bridge，解码后的 PCM 样本等数据通过 WebView2 共享缓冲区传输。在 foobar2000 之外（例如普通浏览器标签页），页面不存在 `window.fb2k`，`fb.invoke()` 返回 `NOT_SUPPORTED` 错误信封。加载哪个页面及路径如何解析，由[页面从哪里加载](./page-loading.md)中定义的优先级规则决定。
 
 <a id="bridge-与-sdk"></a>
 
@@ -23,13 +23,13 @@ foo_ui_webview2 是一个 foobar2000 UI 组件：它通过 Microsoft WebView2 �
 - **功能性 Web Components (`fb-*`)**：如播放控制按钮、播放列表视图等开箱即用的自定义元素，内置与宿主的实时状态同步与交互逻辑，遵循无视觉偏见的零样式设计（仅提供 Part 与 Slot 供主题样式化）。
 - **SMP 兼容层**：面向 Spider Monkey Panel (SMP) 现有脚本的移植适配层，模拟经典对象的属性与事件体系。
 
-组件提供 400 多个方法和 100 多个事件，按命名空间分组，例如 `playback`、`playlist`、`library`、`window`。[API 概述](/zh/api/overview)列出每个命名空间的方法数和所在页面，[SDK 命名空间](/zh/sdk/namespaces)列出对应的 `fb.*` 封装。
+组件提供 500 多个方法和 100 多个事件，按命名空间分组，例如 `playback`、`playlist`、`library`、`window`。[API 概述](/zh/api/overview)列出每个命名空间的方法数和所在页面，[SDK 命名空间](/zh/sdk/namespaces)列出对应的 `fb.*` 封装。
 
 ::: tip 从 Spider Monkey Panel (SMP) 迁移
 SDK 自带 SMP 兼容层，包含：
 - **35 个 SMP 事件映射**：`on_playback_new_track` 等核心事件原生对齐
 - **8 个包装器类**：`FbMetadbHandle`、`FbTitleFormat`、`ContextMenuManager` 等
-- **完整的 `fb` / `plman` 对象**：支持同步属性访问、播放控制与播放列表管理
+- **`fb` 扩展与 `plman` 对象**：支持同步属性访问、播放控制与播放列表管理
 
 兼容层采用「本地缓存 + 事件驱动」机制将异步宿主调用适配为 SMP 同步属性模型。该缓存具备最终一致性，适合 UI 渲染；若需进行精确的事务性控制，可直接调用原生 `fb2k.invoke()`。注意：原 SMP 中基于 Windows GDI/GDI+ 的即时绘制逻辑（如 `on_paint(gr)` 回调及绘图上下文 API）无法直接映射，此类视觉渲染应采用现代化标准 Web 技术栈（HTML、CSS、SVG 或 Canvas 2D/WebGL）进行重构。详见 [SMP 兼容层](/zh/reference/smp-compat)。
 :::

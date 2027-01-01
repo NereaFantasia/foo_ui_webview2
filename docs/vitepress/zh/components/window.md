@@ -66,7 +66,7 @@ el.addEventListener('fb-window-close', e => { /* 关闭 */ });
 
 ## `<fb-popup-panel>` {#fb-popup-panel}
 
-声明式弹出窗口触发器与容器组件。从 DOM 移除元素时自动关闭对应弹窗。
+声明式弹出窗口触发器与容器组件。打开时读取配置属性。从 DOM 移除元素时自动请求关闭弹窗，启用 `before-close` 后弹窗可取消关闭。
 
 ```html
 <fb-popup-panel url="settings.html" width="600" height="400" popup-title="设置">
@@ -81,11 +81,11 @@ el.addEventListener('fb-window-close', e => { /* 关闭 */ });
 | `height` | string | `'300'` | 弹窗初始高度（像素） |
 | `popup-title` | string | `''` | 弹窗窗口标题 |
 | `resizable` | string | enabled | 允许调整大小；设置为 exact 字符串 `false` 时禁用调整 |
-| `always-on-top` | boolean | false | 启用窗口置顶（observed） |
-| `show-in-taskbar` | boolean | false | 在系统任务栏显示图标（observed） |
+| `always-on-top` | boolean | false | 启用窗口置顶 |
+| `show-in-taskbar` | boolean | false | 在系统任务栏显示图标 |
 | `frame` | string | enabled | 启用窗口边框；设置为 exact 字符串 `false` 时为无边框窗口 |
-| `transparent` | boolean | false | 启用窗口背景透明（observed） |
-| `before-close` | boolean | false | 启用窗口关闭前确认拦截（observed） |
+| `transparent` | boolean | false | 启用窗口背景透明 |
+| `before-close` | boolean | false | 启用窗口关闭前确认拦截 |
 | `open` | boolean | — | 只读反映弹窗当前是否处于打开状态 |
 | `window-id` | string | — | 只读反映当前弹窗的窗口 ID |
 
@@ -93,7 +93,7 @@ el.addEventListener('fb-window-close', e => { /* 关闭 */ });
 
 **JS API**
 
-下例使用顶层 `await`，请在模块脚本中运行。若要接收这次打开弹窗的 `fb-popup-open` 事件，请在调用 `open()` 前绑定监听器。
+下例使用顶层 `await`，请在模块脚本中运行。若要接收这次打开弹窗的 `fb-popup-open` 事件，请在调用 `open()` 前绑定监听器。`fb-popup-message` 转发本页收到的全部 `window:message`，需按 `sourceWindowId` 筛选。
 
 ```js
 /** @type {import('foo-webview-sdk/components').FbPopupPanel | null} */
@@ -119,6 +119,7 @@ el.addEventListener('fb-popup-close', e => {
   console.log('弹窗关闭:', e.detail.windowId);
 });
 el.addEventListener('fb-popup-message', e => {
+  if (e.detail.sourceWindowId !== el.windowId) return;
   console.log('弹窗消息:', e.detail.sourceWindowId, e.detail.message);
 });
 ```

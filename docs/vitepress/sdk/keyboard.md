@@ -6,7 +6,7 @@
 
 Signature: `fb.keyboard.getRegisteredHotkeys(): Promise<KeyboardGetRegisteredHotkeysResponse>`
 
-Returns `{ success, hotkeys }`. Each `HotkeyInfo` contains `id`, `key`, `action`, and `global`; a hotkey entry also has `windowId`, the window that registered it and receives its presses. The returned list orders hotkeys first, followed by shortcuts; shortcut entries have `id` `0` and `global` `false`. Shortcut entries will be removed alongside `registerShortcut()` in 3.0.
+Returns `{ success, hotkeys }`. Each `HotkeyInfo` contains `id`, `key`, `action`, and `global`; a hotkey entry also has `windowId` if the host identified the registering window. The returned list orders hotkeys first, followed by shortcuts; shortcut entries have `id` `0` and `global` `false`. Shortcut entries will be removed alongside `registerShortcut()` in 3.0.
 
 ```javascript
 const res = await fb.keyboard.getRegisteredHotkeys();
@@ -42,7 +42,7 @@ Signature: `fb.keyboard.unregisterHotkey(options: KeyboardUnregisterHotkeyParams
 | `options.key` | `string` | No | Registered key expression |
 | `options.id` | `number` | No | Numeric registration ID |
 
-Removes a hotkey or shortcut. Exactly one of `id` or `key` must be provided: `id` removes a hotkey by the numeric ID returned by `registerHotkey()`; `key` removes a hotkey or shortcut by its registered key combination string. Removing shortcuts by `key` will be removed alongside `registerShortcut()` in 3.0.
+Removes a hotkey or shortcut. Exactly one of `id` or `key` must be provided: `id` removes a hotkey by the numeric ID returned by `registerHotkey()`; `key` must match the original string exactly, including case. A matching hotkey is removed first, otherwise the matching shortcut is removed. Removing shortcuts by `key` will be removed alongside `registerShortcut()` in 3.0.
 
 ```javascript
 const result = await fb.keyboard.unregisterHotkey({

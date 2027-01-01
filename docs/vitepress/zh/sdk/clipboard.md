@@ -1,6 +1,6 @@
 # fb.clipboard 剪贴板
 
-`fb.clipboard` 经宿主进程读写剪贴板上的文本、HTML 和文件列表。
+`fb.clipboard` 经宿主进程读写剪贴板上的文本和文件列表，也可写入 HTML。
 
 ## read()
 

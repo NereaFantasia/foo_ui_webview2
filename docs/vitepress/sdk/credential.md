@@ -2,9 +2,9 @@
 
 Requires version 2.4.0 or later of both the component and the [SDK](../how-to/load-sdk.md).
 
-`fb.credential` saves API keys, access tokens, user names and passwords for the page. Each template, development server and URL page has its own credentials, encrypted for the current Windows user. See the [Credential API](../api/credential.md) for what the host protects and what it does not.
+`fb.credential` saves API keys, access tokens, user names and passwords for the page. Credentials are encrypted for the current Windows user. Templates are separated by name. Development server and URL pages share credentials by origin (scheme, host and port). Each scope holds up to 64 credentials. See the [Credential API](../api/credential.md) for what the host protects and what it does not.
 
-A page can send its own credentials anywhere. Do not write them to logs or into prompts for a language model. In Mock mode the console shows every call's parameters, including credential values.
+A page can send its own credentials anywhere. Do not write them to logs or into prompts for a language model. Without a host, these SDK calls return `NOT_SUPPORTED`.
 
 ## create(options)
 

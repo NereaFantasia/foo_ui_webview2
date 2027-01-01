@@ -1,6 +1,6 @@
 # `fb.playlist` playlist management
 
-Every method on this page that takes a playlist (`index`, `playlistIndex`) accepts a `PlaylistRef`: the playlist's index, or the `guid` string that `getAll()`, `getActive()`, `create()` and `duplicate()` report. An index names whichever playlist is at that position when the host handles the call; a `guid` keeps naming the same playlist while others are added, removed or reordered, and fails with `NOT_FOUND` once that playlist is gone. `fb.library.addToPlaylist` and `fb.artwork.getByPlaylistItem` take a `PlaylistRef` too.
+Every method on this page that takes a playlist (`index`, `playlistIndex`) accepts a `PlaylistRef`: the playlist's index, or the `guid` string that `getAll()`, `getActive()`, `create()` and `duplicate()` report. An index names whichever playlist is at that position when the host handles the call; a `guid` keeps naming the same playlist while others are added, removed or reordered, and normally fails with `NOT_FOUND` once that playlist is gone. For a missing playlist, `getTracks()` and `getTracksAt()` return empty pages, `getCount()` returns 0 and `getFocused()` returns `index: -1`. `fb.library.addToPlaylist` and `fb.artwork.getByPlaylistItem` take a `PlaylistRef` too.
 
 ## getAll()
 
@@ -11,11 +11,11 @@ Resolves with `{ playlists, count }`, every playlist as `PlaylistInfo[]` in play
 ```javascript
 const res = await fb.playlist.getAll();
 if (res.success === false) throw new Error(res.error);
-// res.playlists: [{index: 0, guid: "{…}", name: "Default", trackCount: 100, isActive: true, isPlaying: false, isLocked: false, isAutoplaylist: false}, ...]
+// res.playlists: [{index: 0, guid: "{…}", name: "Default", trackCount: 100, isActive: true, isPlaying: false, isLocked: false, canReorder: true, isAutoplaylist: false}, ...]
 ```
 
 ::: tip `PlaylistInfo` has no duration
-`PlaylistInfo` does not expose a `duration` field. Its fields are `index`, `guid`, `name`, `trackCount`, `isActive`, `isPlaying`, `isLocked` and `isAutoplaylist`; `getActive()` and `getPlaying()` report the duration.
+`PlaylistInfo` does not expose a `duration` field. Its fields are `index`, `guid`, `name`, `trackCount`, `isActive`, `isPlaying`, `isLocked`, `canReorder` and `isAutoplaylist`; `getActive()` and `getPlaying()` report the duration.
 :::
 
 When populating menus or selectors, store the `guid` of each playlist and pass it upon user selection:
@@ -39,7 +39,7 @@ Gets or sets the active playlist. `getActive()` resolves with `PlaylistGetActive
 ```javascript
 const info = await fb.playlist.getActive();
 if (info.success === false) throw new Error(info.error);
-// {found, index, name, trackCount, isActive, isPlaying, isLocked, duration}
+// {found, index, guid, name, trackCount, isActive, isPlaying, isLocked, canReorder, duration}
 if (info.found) console.log(info.index, info.name);
 
 await fb.playlist.setActive(1);
@@ -53,11 +53,11 @@ Fetches a slice of playlist tracks. Resolves with the page object `{ playlist, s
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `index` | `number` | Playlist index |
-| `start` | `number?` | Start offset |
-| `count` | `number?` | Maximum number of tracks |
+| `index` | `PlaylistRef` | Playlist index or GUID |
+| `start` | `number?` | Start offset, default 0 |
+| `count` | `number?` | Maximum number of tracks, default 100 |
 | `formats` | `Record<string, string>?` | Named Title Formatting columns; each row carries their values under `formats` |
-| `fields` | `string[]?` | Track keys to project; every row then holds exactly these plus `index` |
+| `fields` | `string[]?` | Nonempty list of track keys. Each row also keeps `index` and any requested `formats` |
 
 ```javascript
 const page = await fb.playlist.getTracks(0, 200, 200, undefined, ['title', 'album']);
@@ -67,7 +67,7 @@ console.log(`${page.tracks.length} of ${page.total}`);
 
 `fields` draws from the same case-sensitive list `library.query` takes. Omit it to keep the whole row, which also carries `composer`, `comment` and the foo_playcount statistics. A rejected request, such as one naming an unknown field, resolves with `{ success: false, code: 'INVALID_PARAMS' }`.
 
-Each page payload carries `contentVersion`, as does `getGroupRuns()`. Pages with matching `contentVersion` belong to the same data snapshot. A differing `contentVersion` indicates rows were inserted, deleted, reordered, or replaced concurrently, even if `total` remains unchanged.
+Pages for an existing playlist carry `playlistGuid` and `contentVersion`, as does `getGroupRuns()`. Matching versions identify the same row order, even if tags have changed. Pass the version to methods accepting `expectedVersion` to reject stale row numbers with `STALE_TARGET`. A differing `contentVersion` indicates rows were inserted, deleted, reordered, or replaced concurrently, even if `total` remains unchanged.
 
 ## getTracksPage(index, start, count, formats?, fields?)
 
@@ -86,7 +86,7 @@ A run is a maximal stretch of adjacent tracks whose group key is equal, compared
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `patterns` | `string[]` | One or two Title Formatting expressions; the second sub-groups within each run |
-| `index` | `number?` | Playlist to group; defaults to the active playlist |
+| `index` | `PlaylistRef?` | Playlist to group; defaults to the active playlist |
 
 ```javascript
 const res = await fb.playlist.getGroupRuns([
@@ -112,7 +112,7 @@ Signature: `fb.playlist.getMatchingRows(query: string, index?: PlaylistRef): Pro
 
 Signature: `fb.playlist.getTracksAt(index: PlaylistRef, rows: readonly number[], formats?: Record<string, string>, fields?: string[]): Promise<PlaylistGetTracksAtResponse>`
 
-Filtering large playlists requires two steps: `getMatchingRows()` executes the query and returns matching row indices (`{ playlist, playlistGuid, total, items, count }`, with `items` in ascending order), followed by `getTracksAt()` to fetch row data for selected indices. `getTracksAt()` preserves the input order (matching `getTracks()` row format); out-of-range indices are skipped, and each returned row includes `index`.
+Filtering large playlists requires two steps: `getMatchingRows()` executes the query and returns matching row indices (`{ playlist, playlistGuid, contentVersion, total, items, count }`, with `items` in ascending order), followed by `getTracksAt()` to fetch row data for selected indices. `getTracksAt()` preserves the input order (matching `getTracks()` row format); indices past the end are skipped, negative indices fail with `INVALID_PARAMS`, and each returned row includes `index`.
 
 ```javascript
 const guid = '{A9624480-77F0-4A2B-A76F-7EAB0C2EEC1C}';
@@ -121,6 +121,7 @@ if (hits.success === false) {
   // details.param is 'query' when the query itself was refused
 } else {
   const page = await fb.playlist.getTracksAt(guid, hits.items.slice(0, 50), undefined, ['title']);
+  if (page.success && page.contentVersion === hits.contentVersion) console.log(page.tracks);
 }
 ```
 
@@ -132,13 +133,13 @@ The returned rows represent a point-in-time snapshot. When a `playlist:itemsAdde
 
 Signature: `fb.playlist.playTrack(playlistIndex: PlaylistRef, trackIndex: number, options?: Omit<PlaylistPlayTrackParams, 'playlist' | 'playlistGuid' | 'index'>): Promise<PlaylistPlayTrackResponse>`
 
-Starts a specific playlist item, as double-clicking it does. Resolves with `PlaylistPlayTrackResponse`; a row past the last one fails with `INVALID_INDEX`.
+Starts a specific playlist item, as double-clicking it does. Resolves with `PlaylistPlayTrackResponse`; a row past the last one fails with `INVALID_INDEX`. With `deferred: true`, the host rechecks the playlist, row and any `expectedVersion` after the reply and skips playback if they no longer match. `muted: true` mutes before scheduling and does not restore the volume.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `playlistIndex` | `number` | Playlist index |
+| `playlistIndex` | `PlaylistRef` | Playlist index or GUID |
 | `trackIndex` | `number` | Track index |
-| `options` | `Omit<PlaylistPlayTrackParams, 'playlist' \| 'index'>?` | `deferred` and `muted` |
+| `options` | `Omit<PlaylistPlayTrackParams, 'playlist' \| 'playlistGuid' \| 'index'>?` | `deferred` and `muted` default to `false`. `expectedVersion` checks the row order |
 
 ```javascript
 await fb.playlist.playTrack(0, 4); // Fifth item in the first playlist
@@ -149,11 +150,11 @@ await fb.playlist.playTrack(0, 0, { muted: true });
 
 Signature: `fb.playlist.add(index: PlaylistRef, paths: string[]): Promise<PlaylistAddPathsResponse>`
 
-Adds paths or URLs to a playlist. Each entry is limited to 2048 characters; longer entries are skipped and counted in `invalidCount`.
+Adds files, folders or URLs. Explicit subsongs come first. foobar2000 expands, deduplicates and sorts the remaining paths. Paths over 2048 UTF-8 bytes are skipped and counted in `invalidCount`. Use `addSequential()` to preserve input order.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `index` | `number` | Playlist index |
+| `index` | `PlaylistRef` | Playlist index or GUID |
 | `paths` | `string[]` | Paths or URLs |
 
 ```javascript
@@ -166,11 +167,11 @@ console.log(`Added ${r.addedCount} tracks`);
 
 Signature: `fb.playlist.removeTracks(playlist: PlaylistRef, indices: number[], expectedVersion?: string): Promise<PlaylistRemoveTracksResponse>`
 
-Removes the specified track indices; indices past the last row, and negative ones, are ignored. Resolves with `PlaylistRemoveTracksResponse`; a playlist that blocks removing tracks, or whose lock refuses the change, fails with `LOCKED`.
+Removes the specified track indices; indices past the last row are ignored, and negative indices fail with `INVALID_PARAMS`. Resolves with `PlaylistRemoveTracksResponse`; a playlist that blocks removing tracks, or whose lock refuses the change, fails with `LOCKED`.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `index` | `number` | Playlist index |
+| `index` | `PlaylistRef` | Playlist index or GUID |
 | `indices` | `number[]` | Track indices to remove |
 
 ```javascript
@@ -181,7 +182,7 @@ await fb.playlist.removeTracks(0, [0, 2, 5]);
 
 Signature: `fb.playlist.getPlaying(): Promise<PlaylistGetPlayingResponse>`
 
-Resolves with `PlaylistGetPlayingResponse`, the same shape as `getActive()`; `found` is `false` when nothing is playing.
+Resolves with `PlaylistGetPlayingResponse`, the same shape as `getActive()`; `found` is `false` when foobar2000 has no playing playlist. The last playing playlist can still be available after stopping.
 
 ```javascript
 const playing = await fb.playlist.getPlaying();
@@ -243,7 +244,7 @@ await fb.playlist.rename(0, 'Favorites');
 
 Signature: `fb.playlist.duplicate(index: PlaylistRef, name?: string): Promise<PlaylistDuplicateResponse>`
 
-Duplicates a playlist and resolves with `PlaylistDuplicateResponse`, whose `index` is the copy. When `name` is omitted or empty, the new playlist is named with ` (Copy)` appended to the original name.
+Duplicates a playlist and resolves with `PlaylistDuplicateResponse`, whose `index` and `guid` identify the copy and `sourcePlaylist` and `sourcePlaylistGuid` identify the original. When `name` is omitted or empty, the new playlist is named with ` (Copy)` appended to the original name.
 
 ```javascript
 const r = await fb.playlist.duplicate(0);
@@ -257,7 +258,7 @@ Signature: `fb.playlist.addAsync(index: PlaylistRef, paths: string[]): Promise<P
 
 Signature: `fb.playlist.addSequential(index: PlaylistRef, paths: string[]): Promise<PlaylistAddPathsSequentialResponse>`
 
-[`addAsync`](../api/playlist.md#playlist-addpathsasync) returns a receipt after adding direct URLs, selected subsongs, files and folder contents. Playlist files expand afterwards. Match [`playlist:addComplete`](../api/events.md#playlist-addcomplete) by the receipt's `operationId` and read the number of rows added from the event's `addedCount`.
+[`addAsync`](../api/playlist.md#playlist-addpathsasync) adds direct stream URLs and explicit subsongs first, then files and folder contents in input order, retaining duplicates. Chapter expansion follows the player’s Add Files settings. Playlist files expand after the receipt. Match [`playlist:addComplete`](../api/events.md#playlist-addcomplete) by the receipt's `operationId` and read the number of rows added from the event's `addedCount`. `totalCount` counts accepted paths. Check `status` for `completed`, `partial`, `failed` or `cancelled`, since `success` is always `true`.
 
 [`addSequential`](../api/playlist.md#playlist-addpathssequential) preserves the input order across all paths and returns the row of each track added.
 
@@ -279,7 +280,7 @@ Adds tracks by reference, without expanding folders or cue sheets. Each `Playlis
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `index` | `number` | Playlist index |
+| `index` | `PlaylistRef` | Playlist index or GUID |
 | `handles` | `PlaylistHandleRef[]` | Tracks to append |
 | `options` | `InsertedRowOptions` | Optional. `clearSelection` clears the previous selection, `selectInserted` selects the new rows and `focusInserted` focuses the first new row, without activating the playlist or starting playback. Each defaults to `false` |
 
@@ -298,7 +299,7 @@ Inserts tracks before row `insertIndex`; past the last row, they are appended. R
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `index` | `number` | Playlist index |
+| `index` | `PlaylistRef` | Playlist index or GUID |
 | `insertIndex` | `number` | Insertion position |
 | `handles` | `PlaylistHandleRef[]` | Tracks to insert, as for `addHandles()` |
 | `options` | `InsertedRowOptions` | Optional. `clearSelection` clears the previous selection, `selectInserted` selects the new rows and `focusInserted` focuses the first new row, without activating the playlist or starting playback. Each defaults to `false` |
@@ -323,7 +324,7 @@ Signature: `fb.playlist.getFocused(index: PlaylistRef): Promise<PlaylistGetFocus
 
 Signature: `fb.playlist.setFocused(playlist: PlaylistRef, trackIndex: number, expectedVersion?: string): Promise<PlaylistSetFocusedTrackResponse>`
 
-Gets or sets the focused playlist track (cursor position). `getFocused()` resolves with `{ playlist, index }`, with `index` being `-1` when no track is focused or the playlist does not exist; passing a negative `trackIndex` to `setFocused()` clears the focus cursor.
+Gets or sets the focused playlist track (cursor position). `getFocused()` returns `{ playlist, playlistGuid, index }`. With no focus, `index` is `-1`. A missing playlist returns only `index: -1` in addition to `success`. A negative `trackIndex` clears focus.
 
 ```javascript
 const r = await fb.playlist.getFocused(0);
@@ -340,8 +341,8 @@ Signature: `fb.playlist.getSelectedTracks(index: PlaylistRef): Promise<PlaylistG
 
 Gets selected indices or selected track details.
 
-- `getSelection()` resolves with `{ items: number[], count, playlist }`.
-- `getSelectedTracks()` resolves with `{ playlist, count, tracks }`, where rows are complete `PlaylistTrack` objects without play statistics. An empty selection returns `tracks: []`; if the targeted playlist does not exist, it resolves with a failure envelope.
+- `getSelection()` resolves with `{ items: number[], count, playlist, playlistGuid, contentVersion }`.
+- `getSelectedTracks()` resolves with `{ playlist, playlistGuid, contentVersion, count, tracks }`, where rows are complete `PlaylistTrack` objects without play statistics. An empty selection returns `tracks: []`; if the targeted playlist does not exist, it resolves with a failure envelope.
 
 ```javascript
 const sel = await fb.playlist.getSelection(0); // {items: [0, 5, 10], count: 3}
@@ -358,11 +359,11 @@ Signature: `fb.playlist.selectAll(index: PlaylistRef): Promise<PlaylistSelectAll
 
 Signature: `fb.playlist.deselectAll(index: PlaylistRef): Promise<PlaylistDeselectAllResponse>`
 
-Sets, selects all, or clears selection. `setSelection()` ignores indices past the last row and negative ones.
+Sets, selects all, or clears selection. `setSelection()` ignores indices past the last row and fails with `INVALID_PARAMS` on negative indices.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `index` | `number` | Playlist index |
+| `index` | `PlaylistRef` | Playlist index or GUID |
 | `indices` | `number[]` | Track indices to select |
 | `clearOthers` | `boolean` | Clear existing selection first; defaults to `true` |
 
@@ -380,7 +381,7 @@ Moves playlist items by a relative delta. The call first replaces the selection 
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `index` | `number` | Playlist index |
+| `index` | `PlaylistRef` | Playlist index or GUID |
 | `indices` | `number[]` | Item indices to move |
 | `delta` | `number` | Relative offset; positive moves down, negative moves up |
 
@@ -397,7 +398,7 @@ Sorts tracks using a Title Formatting expression.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `index` | `number` | Playlist index |
+| `index` | `PlaylistRef` | Playlist index or GUID |
 | `pattern` | `string` | Title Formatting expression |
 | `descending` | `boolean` | Descending order; defaults to `false` |
 | `selectedOnly` | `boolean` | Sort selected items only; defaults to `false` |
@@ -415,7 +416,7 @@ Signature: `fb.playlist.shuffle(index: PlaylistRef): Promise<PlaylistShuffleResp
 
 Signature: `fb.playlist.reverse(index: PlaylistRef): Promise<PlaylistReverseResponse>`
 
-Applies an explicit item order, shuffles tracks, or reverses the playlist.
+Applies an explicit item order, shuffles tracks, or reverses the playlist. `order` must list each existing row exactly once. `order[i]` is the old index of the new row `i`.
 
 ```javascript
 await fb.playlist.reorder(0, [3, 1, 0, 2]);
@@ -536,7 +537,7 @@ const res = await fb.playlist.getAutoplaylistQuery(0);
 
 Signature: `fb.playlist.setAutoplaylistQuery(playlist: PlaylistRef, options: Omit<PlaylistSetAutoplaylistQueryParams, 'playlist' | 'playlistGuid'>): Promise<PlaylistSetAutoplaylistQueryResponse>`
 
-Update a built-in autoplaylist using the exact texts from `getAutoplaylistQuery`. A mismatch returns `STALE_TARGET` with the current rules in `details.current`. The host compares text, so it cannot detect an edit that restored the original text.
+Update a built-in autoplaylist using the exact texts from `getAutoplaylistQuery`. A mismatch returns `STALE_TARGET` with the current rules in `details.current`. The host compares text, so it cannot detect an edit that restored the original text. If `OPERATION_FAILED` includes `details.reason: "rollbackFailed"`, the rules are in an unknown state. Read them again before retrying.
 
 | Option | Type | Meaning |
 | --- | --- | --- |
@@ -720,9 +721,9 @@ The host clears the playlist **before** resolving `paths`. If no tracks resolve,
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `options.playlist` | `number` | Playlist index |
+| `options.playlist` | `number?` | Playlist index. Use `playlistGuid` instead for a GUID. Omit both for the active playlist |
 | `options.paths` | `string[]` | Paths to load; the rows follow this order |
-| `options.playIndex` | `number?` | Row to play, counted in the order of `paths`; host default is `0` |
+| `options.playIndex` | `number?` | Row after expansion and skipping invalid paths. Defaults to `0` and falls back to `0` past the last row |
 | `options.stopFirst` | `boolean?` | Stop current playback first; host default is `true` |
 | `options.autoPlay` | `boolean?` | Start playback; host default is `true` |
 
@@ -755,7 +756,7 @@ Signature: `fb.playlist.focusTrack(playlistIndex: PlaylistRef, trackIndex: numbe
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `playlistIndex` | `number` | Yes | Playlist index |
+| `playlistIndex` | `PlaylistRef` | Yes | Playlist index or GUID |
 | `trackIndex` | `number` | Yes | Track index |
 
 Deprecated: the same operation as `setFocused()`.
@@ -782,9 +783,9 @@ Signature: `fb.playlist.getFocusTrack(index: PlaylistRef): Promise<PlaylistGetFo
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `index` | `number` | Yes | Playlist index |
+| `index` | `PlaylistRef` | Yes | Playlist index or GUID |
 
-Deprecated: returns `{ playlist, index }` as `getFocused()` does, except that a playlist that does not exist fails with `INVALID_INDEX`.
+Deprecated. Returns `{ playlist, playlistGuid, index }`. A missing playlist fails with `INVALID_INDEX` for an index or `NOT_FOUND` for a GUID.
 
 ```javascript
 const focus = await fb.playlist.getFocusTrack(0);

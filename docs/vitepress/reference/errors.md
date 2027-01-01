@@ -4,11 +4,11 @@
 
 ## Error structure
 
-All Bridge failures follow a machine-readable envelope. Successful payloads remain endpoint-specific; failures always include a stable `code`.
+Handler failures, rejected Bridge requests and asynchronous failures are reported separately.
 
 ### Synchronous API failures
 
-`fb2k.invoke()` failures return:
+When the handler reports a failure, `fb2k.invoke()` resolves with a result like this:
 
 ```json
 {
@@ -22,7 +22,7 @@ All Bridge failures follow a machine-readable envelope. Successful payloads rema
 - `error` — human-readable message (`string`)
 - `code` — machine-readable code (`string`, `UPPER_SNAKE_CASE`)
 
-Some handlers also attach a `details` object:
+Some handlers attach extra fields at the top level or in a `details` object:
 
 ```json
 {
@@ -54,15 +54,15 @@ The following failures reject the Promise with an `Error` instead of resolving w
 | --- | --- |
 | The method name is missing | `INVALID_REQUEST` |
 | The method does not exist | `METHOD_NOT_FOUND` |
-| `params` is not an object | `INVALID_PARAMS` |
+| The host receives a non-null `params` value that is not an object | `INVALID_PARAMS` |
 | The handler threw an exception | `INTERNAL_ERROR` |
 | The page origin is not trusted | `ORIGIN_DENIED` |
 | The call came from a subframe | `NOT_SUPPORTED` |
-| No answer arrived within 30 seconds | `TIMEOUT` |
+| No response or `pending` notice for 30 seconds | `TIMEOUT` |
 
 ### Timeouts
 
-`fb2k.invoke()` waits up to 30 seconds for a response, then rejects with an `Error` whose `code` is `TIMEOUT`. The host may still be executing the operation or may have already completed it; late responses are dropped, so callers should treat the outcome as unknown. A call that opens a modal dialog or a menu waits until it closes. See [operation results](./bridge.md#operation-results).
+`fb2k.invoke()` starts a 30-second timer. Each `pending` notice restarts it. On expiry the call rejects with an `Error` whose `code` is `TIMEOUT`. The host may still be executing the operation or may have already completed it; late responses are dropped, so callers should treat the outcome as unknown. The host sends these notices while a modal dialog or menu is open and while `playlist.addPathsAsync` reads files and folders. See [operation results](./bridge.md#operation-results).
 
 ## Standard error codes (`ApiErrorCode`)
 
@@ -105,7 +105,7 @@ The following failures reject the Promise with an `Error` instead of resolving w
 | --- | --- |
 | `OPERATION_FAILED` | Generic operation failure |
 | `CANCELLED` | The caller cancelled an async task (for example `audio.cancelFullWaveform`) |
-| `TIMEOUT` | The page stopped waiting after 30 seconds; the call may still have run. Reported by `fb2k.invoke()` itself, not by the host |
+| `TIMEOUT` | The page stopped waiting after 30 seconds without a response or `pending` notice. The call may still have run. Reported by `fb2k.invoke()` itself, not by the host |
 
 ### Security
 
@@ -133,8 +133,8 @@ Specialized error codes for menu command invocation and inter-component port mes
 
 | Code | Meaning |
 | --- | --- |
-| `MENU_ITEM_DISABLED` | The menu command exists but is disabled (`menu.runMainMenuCommand`) |
-| `MENU_MATCH_AMBIGUOUS` | A command name or path matched several commands; the failure lists them in `details.candidates` (`menu.runMainMenuCommand`) |
+| `MENU_ITEM_DISABLED` | The command is disabled, or a checked context menu item or its parent is disabled or hidden (`menu.runMainMenuCommand`, `menu.runContextCommandById`) |
+| `MENU_MATCH_AMBIGUOUS` | Multiple matches. `menu.runMainMenuCommand` lists candidates in `details.candidates`. `menu.runContextCommandById` reports `details.reason: "ambiguousPath"` for a non-unique path. |
 | `MENU_COMMAND_NOT_FOUND` | No menu command has that name or path (`menu.runMainMenuCommand`, `menu.runContextCommand`) |
 | `PORT_NOT_FOUND` | No open port has that id (`port.disconnect`, `port.postMessage`, `port.postMessageTo`) |
 | `TARGET_NOT_FOUND` | The target port of `port.postMessageTo` does not exist |
@@ -179,4 +179,4 @@ fb2k.on('http:response', (data) => {
 
 - Synchronous API failure responses consistently provide `success: false` and a human-readable `error` description.
 - Machine-readable `code` fields cover all standard error categories; consumers should branch on `code` rather than parsing error message strings, and treat `code` as optional when reading payloads from older hosts.
-- Artwork endpoints provide an additional `available` boolean field indicating cover image presence.
+- For `artwork.getForTrack`, `available` indicates whether artwork was read. For `artwork.getFb2kUrl`, it only indicates that a URL was built.

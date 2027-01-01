@@ -51,7 +51,7 @@ await client.setNext({ afterAttemptId: accepted.attemptId, endOfQueue: true });
 每次更新都要指明接在哪次尝试之后。同一条目重播会得到新的 `attemptId`，针对旧尝试的更新
 会被拒绝。不能同时提供新条目和 `endOfQueue: true`。
 
-foobar2000 会在当前曲目快结束时选定接下来播哪一首，选定后无法撤回。距结尾不到输出缓冲长度
+foobar2000 会在当前曲目快结束时选定接下来播哪一首，选定后无法撤回。剩余时长已知且不超过输出缓冲长度
 加 1 秒时，撤销或替换已缓冲的下一条以 `CONFLICT` 拒绝，`details.reason` 为 `nextPreselected`；
 已缓冲的下一条照常接着播放，等它开始后再调整之后的条目。
 
@@ -110,7 +110,7 @@ await client.release();
 
 `client.subscribe(listener)` 返回取消订阅的函数。回调的事件包含 `name`（`stateChanged`、
 `needNext`、`operationCompleted`、`attemptFinished`、`attemptRechecked` 或 `controlChanged`）和对应类型的 `payload`。
-尝试以 `unknown` 结束且未播满 1 秒时，随后会收到 `attemptRechecked`：宿主重开了该资源，报告是否再次
+尝试以 `unknown` 结束且未播满 1 秒时，复查完成且会话仍存在时会收到 `attemptRechecked`：宿主重开了该资源，报告是否再次
 失败及原因（`accessDenied`、`notFound`、`unsupportedContent`、`network`）。它用来决定下一步，例如
 重新解析地址或跳过该条目，不能当作原来那次失败原因的证明。
 客户端按 `eventSeq` 去重；尚未处理的操作终态即使早于最新快照，也会保留。发现序号缺口时
@@ -124,9 +124,9 @@ await client.release();
 或控制权交接事件后，本地写入停止，重新认领控制后才能继续。
 
 `waitForOperation(id, { timeoutMs, signal })` 先检查已保存的事件，再查询宿主；尚未结束时继续
-等待终态。默认超时为 30000 毫秒。超时或 abort 只拒绝本地等待，不取消宿主操作。
+等待终态。`timeoutMs` 须为有限正数，默认 30000 毫秒。超时或 abort 只拒绝本地等待，不取消宿主操作。
 
-`stop()` 停止播放，保留会话供查询。`release()` 释放控制与缓冲，正在解码的资源继续播放。释放失败时（例如接管的队列出现只交还了一部分），客户端保留凭据并刷新 `client.state`。
+`stop()` 停止播放，保留会话供查询。`release()` 释放控制与缓冲，正在解码的资源继续播放。临近曲末时，交还已接管的队列可能以 `CONFLICT` 失败，`details.reason` 为 `nextPreselected`。释放失败时客户端会尝试刷新 `client.state`，未失去控制权时保留凭据。
 `dispose()` 取消订阅、拒绝未结束的等待并禁止继续发命令，不停止播放，也不释放宿主会话。
 在所属组件或页面销毁时调用它。
 

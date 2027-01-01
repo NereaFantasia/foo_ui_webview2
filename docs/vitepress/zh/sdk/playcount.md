@@ -12,7 +12,7 @@
 
 返回 `{ success, count, results }`。每条 `PlaycountInfo` 结果都有自己的 `success`，可能含 `playCount`、`firstPlayed`、`lastPlayed`、`added`、`rating` 和 `inLibrary`。
 
-宿主对本调用的处理与 `get()` 完全相同：按请求顺序逐项解析路径并返回对应条目，条目原样回显 `path`（包含 `|subsong:N` 后缀）。未播放曲目的 `playCount` 为 `0`；`rating` 范围为 1 至 5，未评分时缺省；时间戳字段在无记录时缺省。无法解析的路径条目标记为 `success: false` 并包含 `error` 描述。若未安装 foo_playcount 组件，播放计数均返回 `0` 且日期字段缺省。
+`get()` 与 `getBatch()` 均在后台读取数据库记录，不会为未缓存的曲目打开文件。宿主按请求顺序逐项解析路径并返回对应条目，条目原样回显 `path`（包含 `|subsong:N` 后缀）。未播放曲目的 `playCount` 为 `0`；`rating` 范围为 1 至 5，未评分时缺省；时间戳字段在无记录时缺省。无法解析的路径条目标记为 `success: false` 并包含 `error` 描述。若未安装 foo_playcount 组件，播放计数均返回 `0` 且日期字段缺省。
 
 ```javascript
 const result = await fb.playcount.getBatch([

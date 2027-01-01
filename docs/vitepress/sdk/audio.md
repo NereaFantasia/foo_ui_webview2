@@ -10,12 +10,12 @@ Subscribes to real-time spectrum data. The SDK starts the host spectrum pipeline
 | --- | --- | --- |
 | callback | function | Receives this subscription's frames only. Band output passes `AudioSpectrumPayload`: `spectrum` plus the frame fields listed under [`audio.subscribeSpectrum`](../api/audio.md#audio-subscribespectrum) (`subscriptionId`, `bands`, `fftSize`, `scale`, `sampleRate`, `state`, `streamTime`, `hostTime` and more); older hosts send `spectrum` only. With `output: 'bins'` it passes `SpectrumBinsFrame`: `firstBin` plus `spectrum` for `channels: 'mix'`, or `left` and `right` for `'stereo'` |
 | options.fftSize | number | FFT size; a power of two from 256 to 65536. Defaults to 1024. 65536 is this component's ceiling and is only worth it when you need raw bin resolution. Bin output uses it as given; band output raises it for 32 or more bands |
-| options.bands | number | Number of frequency bands for band output. Defaults to 48 |
-| options.fps | number | Refresh rate from 1 to 60 FPS. Defaults to 30 |
+| options.bands | number | Band count, clamped to 8 through `fftSize / 2`. The SDK uses 48 when omitted or `0` |
+| options.fps | number | Refresh rate, clamped to 1–60 FPS. The SDK uses 30 when omitted or `0` |
 | options.scale | `'weighted' \| 'db'` | `'weighted'` (default) is a display curve in `[0, 1]`; `'db'` is band power in dB where a full-scale sine reads 0 dB. Bin output is always in dB: omit it or pass `'db'` |
 | options.output | `'bands' \| 'bins'` | `'bins'` delivers the FFT's linear bins as power in dB instead of bands; see [Bin output](../api/audio.md#bin-output). `'bands'` (default) is kept for compatibility |
 | options.channels | `'mix' \| 'stereo'` | Bin output only: `'mix'` (default) averages the channels into `spectrum`, `'stereo'` delivers `left` and `right` |
-| options.backgroundThrottle | boolean | Defaults to `true`, which limits the subscription to at most 12 FPS, usually 10 to 12, while another application is in the foreground. Pass `false` to keep the full rate |
+| options.backgroundThrottle | boolean | Defaults to `true`, which limits the subscription to at most 12 FPS, usually 10 to 12, while another application is in the foreground. Pass `false` to keep the full rate. Hidden pages receive no frames either way |
 | options.minFrequency | number | Lower edge of the band range in Hz, at least 1. Defaults to 20 |
 | options.maxFrequency | number | Upper edge in Hz, greater than `minFrequency`; capped at half the stream's sample rate, which is also the default |
 | options.event | string | Custom event name. Defaults to `audio:spectrum`; distinct names can isolate data across panels |
@@ -24,7 +24,7 @@ The returned function has a `ready` property: a promise that settles with the ho
 
 ```javascript
 // Basic usage
-fb.audio.subscribeSpectrum((data) => {
+const stopBasic = fb.audio.subscribeSpectrum((data) => {
     renderVisualizer(data.spectrum);
 });
 
@@ -58,9 +58,11 @@ const bins = fb.audio.subscribeSpectrum(
 const binsOutcome = await bins.ready;
 if (binsOutcome.ok && binsOutcome.output !== 'bins') console.warn('this host has no bin output');
 
-// Detach listeners and release host visualization resources
+// When finished, unsubscribe from all five streams
+stopBasic();
 unsubscribe();
 unsubscribeCustom();
+meter();
 bins();
 ```
 
@@ -149,7 +151,7 @@ Generates a complete file waveform with background decoding, caching, and asynch
 | Parameter | Type | Description |
 | --- | --- | --- |
 | path | string | Audio file path; supports the `path\|subsong:N` form |
-| options.resolution | number | Number of waveform points, from 64 to 4096. Defaults to 256 |
+| options.resolution | number | Number of waveform points, clamped to 64–4096. Defaults to 256 |
 | options.method | `'peak' \| 'rms'` | Aggregation method. Defaults to `'rms'` |
 | options.scale | `'linear' \| 'db'` | Amplitude scale. Defaults to `'linear'` |
 | options.signed | boolean | Preserve signed polarity. Defaults to `false` |
@@ -162,7 +164,7 @@ Generates a complete file waveform with background decoding, caching, and asynch
 
 **Returns:** A promise for `FullWaveformResult`. A cache hit resolves immediately with `status: 'ready'`; on a cache miss, the SDK waits for the matching completion event. `result.maxAmplitude` is the largest value of the selected sequence before normalization, in linear full-scale units: on the `linear` scale `waveform[i] * maxAmplitude` restores the level, on `db` the dBFS value is `(v * 60 - 60) + 20 * log10(maxAmplitude)`.
 
-**Ending the wait early:** an aborted `signal` rejects with a `DOMException` named `AbortError`, the timeout rejects with `{ success: false, error: 'TIMEOUT' }`, and both cancel the host task through `cancelFullWaveform`; a queued decode is dropped and a running one gives up its decode slot as soon as the decoder notices. A signal that is already aborted rejects without calling the host. A cache hit resolves whatever the signal does.
+**Ending the wait early:** an aborted `signal` rejects with a `DOMException` named `AbortError`, the timeout rejects with `{ success: false, error: 'TIMEOUT' }`, and both cancel the host task through `cancelFullWaveform`; the host drops a queued decode or interrupts a running one only when no other request is waiting for it. A signal that is already aborted rejects without calling the host. A cache hit resolves whatever the signal does.
 
 **Failures:** a request the host refuses up front (missing or invalid path, permission, shutdown) resolves with `{ success: false, error, code }`, so check `success`; a decode that fails later rejects with the `audio:fullWaveformFailed` payload; a bridge-level error rejects with an `Error`.
 
@@ -394,9 +396,9 @@ async function playMix(buffer: AudioBuffer, aHandle: string, bHandle: string) {
 }
 ```
 
-- `buffer` must be stereo, match the decoded sample rate of both tracks and fit in 64 MiB. Allow about 6 ms at each end for a short fade. Place `switchAt` between the two fades.
+- `buffer` must be stereo, match the decoded sample rate of both tracks (3000–768000 Hz) and fit in 64 MiB. Allow about 6 ms at each end for a short fade. Place `switchAt` between the two fades.
 - Pass the playing track as `from.path` and its known successor as `to.path`. Both must be local and seekable with a known duration. Use `track.handle` to preserve the subsong index for cue sheets.
-- Keep `leaveAt + switchAt` within A's duration and set `enterAt` to at least the duration of the mix after `switchAt`.
+- Keep `leaveAt + switchAt` within A's duration and set `enterAt` to at least the duration of the mix after `switchAt`, but before the end of B.
 - You can change the tempo in the mix, but the displayed track position advances at normal speed.
 - Pass an `AbortSignal` as `signal` to cancel the upload, preparation or wait for the cut. Once the player enters the mix, it keeps playing.
 
@@ -465,9 +467,9 @@ Subscribes to the audio foobar2000 is playing and returns a `PcmStream` handle a
 - The samples are what the DSP chain outputs, before ReplayGain and the volume control; unlike `audio:spectrum` they do not include ReplayGain.
 - `ready` resolves with the host's answer and never rejects: `{ ok: true, subscriptionId }`, or `{ ok: false, code, error }` with `NOT_SUPPORTED` outside a WebView2 host or on a runtime without shared buffers, `OPERATION_FAILED` when the page already has 8 stream subscriptions, `INVALID_PARAMS` for values out of range.
 - `format` is `null` until the first chunk of audio arrives, then `{ sampleRate, channels, capacityFrames, epoch }`; `onFormat(listener)` fires for the first buffer and again whenever the sample rate or channel count changes. Frames of the previous format that were not read before the change are discarded with its buffer and counted in the `dropped` of the next `read()` that returns frames.
-- `read()` returns `null` while nothing new was written (playback stopped or paused), before the first buffer, and after the stream ended.
+- `read()` returns `null` while nothing new was written (playback stopped or paused), before the first buffer, after the stream ends, or if concurrent writes prevent a consistent read. In the last case, try again on the next frame.
 - The result also carries `segments`: the frames cut where media time restarts (a start, seek or track change), each run as `{ offset, segment, startSeconds, reason, estimated }` with `offset` its first index in the planes. A host that writes version-1 buffers has no segment table, so there is always one run with `segment: null`.
-- `ended` turns `true`, and `onEnded(listener)` fires once, after `unsubscribe()`, when the host refused the subscription, or when the host stopped writing and no new buffer followed within a second.
+- `ended` turns `true`, and `onEnded(listener)` fires once, after `unsubscribe()`, when the host refused the subscription, or when the SDK detects the buffer’s `ended` flag and no new buffer follows within a second. Pausing playback alone does not end the stream.
 - `options.interval` asks the core for a callback interval in seconds (0.01 to 0.2). The core rounds it to about 16 ms steps, defaults to 200 ms, and applies the shortest interval any stream subscription in the component asked for. `options.bufferSeconds` (0.1 to 10, default 1) sizes the ring; the first chunk after playback starts can hold up to 0.8 s of audio.
 - Call `unsubscribe()` when done: it removes the subscription on the host and releases the page's view of the shared memory.
 
@@ -494,7 +496,7 @@ stream.unsubscribe();
 
 Bin output uses foobar2000's FFT, whose Gaussian window is fixed. To choose custom window functions, zero-padding, or alternative transforms, compute directly from the live PCM stream:
 
-- Request the shortest interval `interval: 0.016` (the default 200 ms updates only ~5 times per second). This setting affects all active stream subscriptions across the component.
+- Request `interval: 0.016` for a callback about every 16 ms (the default 200 ms updates only ~5 times per second). This setting affects all active stream subscriptions across the component.
 - Chunks arrive every 16 ms on average with dynamic jitter (approx. 3–50 ms); when a rendering frame receives no new samples, redraw the previous frame or apply temporal smoothing.
 - Samples are tapped before ReplayGain processing, so levels differ from `audio:spectrum` by the ReplayGain gain. Relative latency to audible output mirrors the standard visualization pipeline (~10+ ms plus chunk buffering).
 - `read()` delivers only frames written since the previous call; maintain a local history buffer of the most recent `N` samples for FFT analysis. `segments` marks where media time restarts after a seek or track change; clear the history there so that one spectrum does not mix the two.
@@ -647,7 +649,7 @@ Signature: `fb.audio.getAudioStreamSelection(path: string): Promise<AudioGetAudi
 
 Experimental API; it may change in future releases.
 
-Returns `selectedIndex`, the stream foobar2000 decodes, or `null` when the file's input offers no stream information. Once `getAudioStreams()` or `setAudioStream()` has seen the path the file is not read again, so the call suits polling.
+Returns `selectedIndex`, the stream foobar2000 decodes, or `null` when the file's input offers no stream information. Polling reuses the cached stream layout. Files without stream information and paths no longer in the cache are opened again.
 
 ## setAudioStream()
 
@@ -655,9 +657,9 @@ Signature: `fb.audio.setAudioStream(path: string, index?: number, options?: { re
 
 Experimental API; it may change in future releases.
 
-Stores the audio stream foobar2000 decodes for a file, as the preference the built-in stream selector shares. Omit `index` to use the default stream again. An `index` beyond the stream count fails with `INVALID_PARAMS`; a file without selectable streams fails with `NOT_SUPPORTED`.
+Stores the audio stream foobar2000 decodes for a file, as the preference the built-in stream selector shares. Omit `index` to use the default stream again. An `index` greater than or equal to the stream count fails with `INVALID_PARAMS`; a file without selectable streams fails with `NOT_SUPPORTED`.
 
-The stream changes when the file is opened again. When the file is the playing track and the selection changed, the host restarts the track at its current position (`restarted: true`); pass `restart: false` to leave it playing and apply the stream at the next opening.
+The stream changes when the file is opened again. When the selection changes for the playing file, the host restarts it at its current position if it can locate the playing playlist item (`restarted: true`). If the item cannot be located or `restart: false` is set, playback continues with the old stream.
 
 To follow the selection, listen to `audio:audioStreamChanged` for changes made through this method. A change made elsewhere, such as by the built-in stream selector, reaches the page as `metadb:changed` for the file's tracks and, for the playing track, `playback:edited`; read `getAudioStreams()` again after them.
 

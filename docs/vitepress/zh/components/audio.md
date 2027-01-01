@@ -12,7 +12,7 @@
 
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `max` | string | `'5'` | 最大评分星数（observed） |
+| `max` | string | `'5'` | 显示的星数（observed）。宿主只接受 0 至 5 的评分。 |
 | `readonly` | boolean | false | 只读模式；开启后禁用点击、键盘与悬停预览交互（observed） |
 | `value` | string | — | 只读反映当前评分数值 |
 
@@ -42,7 +42,7 @@ el.addEventListener('fb-rating-change', e => {
 
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `device-name` | string | — | 只读反映当前音频输出设备名称 |
+| `device-name` | string | — | 选中的设备名称（只读）。`fb-output-change` 在宿主确认切换前派发。 |
 
 **CSS Parts:** `select`
 
@@ -69,7 +69,7 @@ DSP 效果预设下拉选择器组件。
 
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `preset-name` | string | — | 只读反映当前生效的 DSP 预设名称 |
+| `preset-name` | string | — | 选中的预设名称（只读）。`fb-dsp-change` 在宿主确认切换前派发。 |
 
 **CSS Parts:** `select`
 
@@ -87,7 +87,7 @@ el.addEventListener('fb-dsp-change', e => {
 
 ## `<fb-replaygain-selector>` {#fb-replaygain-selector}
 
-回放增益（ReplayGain）处理模式下拉选择器组件。
+回放增益（ReplayGain）来源模式下拉选择器。`fb-replaygain-change` 在宿主确认切换前派发。
 
 ```html
 <fb-replaygain-selector></fb-replaygain-selector>

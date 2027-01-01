@@ -22,7 +22,7 @@ Signature: `fb.panel.setConfig(options: PanelSetConfigParams): Promise<PanelSetC
 | --- | --- | --- | --- |
 | `options.panelName` | `string` | No | Panel name |
 | `options.transparentBackground` | `boolean` | No | Whether the panel background is transparent |
-| `options.grabFocus` | `boolean` | No | Whether the panel takes focus |
+| `options.grabFocus` | `boolean` | No | Acquire the selection holder and send focus events when the panel gains focus |
 | `options.enableDragDrop` | `boolean` | No | Whether drag-and-drop is enabled |
 
 Only these four keys can be set from a page; omitted keys keep their value, and the other `PanelConfig` fields change only through the panel's settings dialog. The response's `changed` tells whether any field actually changed.
@@ -58,9 +58,9 @@ fb.on('ui:coloursChanged', apply);
 Panel lifecycle and configuration changes use the `panel:*` event family. Subscribe through `fb.on()`:
 
 - `panel:configChanged` — `PanelConfigChangedPayload`
-- `panel:focus` and `panel:blur` — empty payload `{}`
-- `panel:initialized` — payload `{ mode, panelMode, windowId }`
-- `panel:visibilityChanged` — payload `{ visible }`
+- `panel:focus` and `panel:blur` — empty payload `{}`, only with `grabFocus` enabled
+- `panel:initialized` — `{ mode, panelMode, windowId }` once the WebView is ready. This can precede subscription, so read `fb.ui.getMode()` at startup.
+- `panel:visibilityChanged` — `{ visible }` in Default UI only
 
 ```javascript
 const off = fb.on('panel:configChanged', (config) => {

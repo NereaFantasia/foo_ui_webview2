@@ -4,11 +4,11 @@
 
 ## 错误结构概述
 
-foo_ui_webview2 的所有 API 在失败时遵循统一的错误信封结构。
+处理函数返回的失败、Bridge 拒绝的请求与异步任务失败分别按以下方式报告。
 
 ### 同步 API 错误
 
-通过 `fb2k.invoke()` 调用的 API 在失败时返回：
+处理函数返回失败时，`fb2k.invoke()` 的 Promise 正常完成，结果如下：
 
 ```json
 {
@@ -22,7 +22,7 @@ foo_ui_webview2 的所有 API 在失败时遵循统一的错误信封结构。
 - `error` — 面向人类的错误描述（string）
 - `code` — 机器可读错误码（string，UPPER_SNAKE_CASE）
 
-部分 API 还可能包含 `details` 对象提供额外上下文：
+部分接口还在顶层或 `details` 对象中返回额外字段：
 
 ```json
 {
@@ -54,15 +54,15 @@ foo_ui_webview2 的所有 API 在失败时遵循统一的错误信封结构。
 | --- | --- |
 | 缺少方法名 | `INVALID_REQUEST` |
 | 方法不存在 | `METHOD_NOT_FOUND` |
-| `params` 不是对象 | `INVALID_PARAMS` |
+| 宿主收到的 `params` 非 `null` 且不是对象 | `INVALID_PARAMS` |
 | handler 抛出异常 | `INTERNAL_ERROR` |
 | 页面来源不受信任 | `ORIGIN_DENIED` |
 | 在子框架中调用 | `NOT_SUPPORTED` |
-| 30 秒内没有应答 | `TIMEOUT` |
+| 连续 30 秒未收到应答或 `pending` 通知 | `TIMEOUT` |
 
 ### 超时
 
-`fb2k.invoke()` 等待响应的最长时间为 30 秒，超时将以 `code` 为 `TIMEOUT` 的 `Error` 拒绝。此时宿主可能仍在执行该操作或已执行完毕，迟延到达的响应将被丢弃，调用方应将操作结果视为状态未知。弹出模态对话框或菜单的调用会一直等到它关闭。详见[操作结果](./bridge.md#operation-results)。
+`fb2k.invoke()` 的超时时间为 30 秒，每次收到 `pending` 通知后重新计时。超时将以 `code` 为 `TIMEOUT` 的 `Error` 拒绝。此时宿主可能仍在执行该操作或已执行完毕，迟延到达的响应将被丢弃，调用方应将操作结果视为状态未知。模态对话框或菜单打开期间，以及 `playlist.addPathsAsync` 读取文件和文件夹期间，宿主会定期发送该通知。详见[操作结果](./bridge.md#operation-results)。
 
 ## 标准错误码 (ApiErrorCode)
 
@@ -105,7 +105,7 @@ foo_ui_webview2 的所有 API 在失败时遵循统一的错误信封结构。
 | --- | --- |
 | `OPERATION_FAILED` | 通用操作失败 |
 | `CANCELLED` | 调用方取消了异步任务（如 `audio.cancelFullWaveform`） |
-| `TIMEOUT` | 页面等待超过 30 秒超时，调用可能已被执行。由 `fb2k.invoke()` 报告，非宿主返回 |
+| `TIMEOUT` | 连续 30 秒未收到应答或 `pending` 通知，调用可能已被执行。由 `fb2k.invoke()` 报告，非宿主返回 |
 
 ### 安全
 
@@ -133,8 +133,8 @@ foo_ui_webview2 的所有 API 在失败时遵循统一的错误信封结构。
 
 | Code | 说明 |
 | --- | --- |
-| `MENU_ITEM_DISABLED` | 菜单命令存在但被禁用（`menu.runMainMenuCommand`） |
-| `MENU_MATCH_AMBIGUOUS` | 命令名或路径匹配到多条命令，失败的 `details.candidates` 列出它们（`menu.runMainMenuCommand`） |
+| `MENU_ITEM_DISABLED` | 主菜单命令被禁用，或校验的上下文菜单项或其父项被禁用或隐藏（`menu.runMainMenuCommand`、`menu.runContextCommandById`） |
+| `MENU_MATCH_AMBIGUOUS` | 匹配到多条命令。`menu.runMainMenuCommand` 在 `details.candidates` 中列出候选项。`menu.runContextCommandById` 遇到不唯一的路径时返回 `details.reason: "ambiguousPath"`。 |
 | `MENU_COMMAND_NOT_FOUND` | 没有菜单命令是这个名称或路径（`menu.runMainMenuCommand`、`menu.runContextCommand`） |
 | `PORT_NOT_FOUND` | 没有打开的端口是这个 id（`port.disconnect`、`port.postMessage`、`port.postMessageTo`） |
 | `TARGET_NOT_FOUND` | `port.postMessageTo` 的目标端口不存在 |
@@ -183,4 +183,4 @@ fb2k.on('http:response', (data) => {
 
 - 同步 API 失败响应均保证包含 `success: false` 与面向人类排障的 `error` 文本描述。
 - 机器可读的 `code` 字段覆盖所有标准错误分类，消费方应优先使用 `code` 进行逻辑分流与国际化提示；读取较旧宿主的载荷时，应将 `code` 视为可选字段。
-- artwork 相关端点额外提供专用 `available` 字段指示封面可用性。
+- `artwork.getForTrack` 的 `available` 表示是否读到封面。`artwork.getFb2kUrl` 的 `available` 只表示是否生成了地址。

@@ -107,12 +107,12 @@ Signature: `fb.menu.runContextCommandById(id: number, options?: Omit<MenuRunCont
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | `number` | Yes | The `commandId` of a context-menu node, as `getContextMenu()` reported it |
-| `options.mode` | `string` | No | The `mode` the menu was built with; defaults to `'auto'` |
+| `options.mode` | `string` | No | The resolved `mode` returned by `getContextMenu()`; defaults to `'auto'` |
 | `options.handles` | `JsonValue[]` | No | The `handles` the menu was built with |
 | `options.expectPath` | `string` | No | The node's `path`. Give it together with `expectTarget` |
 | `options.expectTarget` | `string` | No | The `targetKey` that `getContextMenu()` reported. Give it together with `expectPath` |
 
-Runs the context-menu item whose `commandId` a `getContextMenu()` call reported. The host rebuilds the menu from `options.mode` and `options.handles`, so pass the values that call used. An id is valid only for the menu it came from, so do not store it; an id the rebuilt menu does not contain fails with `NOT_FOUND`.
+Runs the context-menu item whose `commandId` a `getContextMenu()` call reported. The host rebuilds the menu. Pass the original `handles` and the resolved `mode` returned by `getContextMenu()`, even if you requested `auto`. An id is valid only for the menu it came from, so do not store it; an id the rebuilt menu does not contain fails with `NOT_FOUND`.
 
 Without `expectPath` and `expectTarget`, a changed menu can have a different command at that same id and execute it without failing. With both, the host refuses instead and runs nothing; `details.reason` is `targetChanged`, `commandChanged`, `ambiguousPath`, `disabled` or `unsupportedTargetMode`. Reopen the menu after a refusal. See [Targets and completion](#command-targets).
 
@@ -120,10 +120,11 @@ Without `expectPath` and `expectTarget`, a changed menu can have a different com
 const opts = { mode: 'selection' };
 const menu = await fb.menu.getContextMenu(opts);
 if (menu.success === false) throw new Error(menu.error);
-const node = menu.items.find((item) => item.type === 'command');
+const node = menu.items.find((item) => item.type === 'command' &&
+    item.guid?.toUpperCase() === '{6F441057-1D18-4A58-9AC4-8F409CDA7DFD}');
 if (node && node.type === 'command' && node.commandId !== undefined && node.path && menu.targetKey) {
     const res = await fb.menu.runContextCommandById(node.commandId, {
-        ...opts,
+        mode: menu.mode,
         expectPath: node.path,
         expectTarget: menu.targetKey,
     });
@@ -191,7 +192,7 @@ const result = await fb.menu.showNativePopup({ mode: 'selection' });
 
 Signature: `fb.menu.popup(items: MenuPopupItem[], position?: MenuPopupPosition, options?: MenuPopupOptions): Promise<string | null>`
 
-Preferred convenience API. It displays a self-drawn menu and waits for a selection. It resolves to the selected item's `id`, or `null` when the menu is dismissed by an outside click, Escape, or another close reason. Events are correlated by menu ID, so overlapping calls do not resolve one another.
+Preferred convenience API. It displays a self-drawn menu and waits for a selection. It resolves to the selected item's `id`, or `null` when the menu is dismissed by an outside click, Escape, or another close reason. A `menu.show` failure envelope also gives `null`. Bridge errors reject the promise. Events are matched by menu ID.
 
 ```javascript
 const id = await fb.menu.popup(
@@ -220,11 +221,26 @@ Signature: `fb.menu.show(items: MenuPopupItem[], position?: MenuPopupPosition, o
 Low-level API. It shows the menu and resolves with `MenuShowResponse`, including `{ success, menuId }` on success. User interaction arrives asynchronously through `menu:select` and `menu:dismiss`.
 
 ```javascript
-const res = await fb.menu.show([{ id: 'a', label: 'A' }]);
-if (res.success === false) throw new Error(res.error);
-const { menuId } = res;
-fb.on('menu:select', (e) => { if (e.menuId === menuId) console.log(e.itemId); });
-fb.on('menu:dismiss', (e) => { if (e.menuId === menuId) console.log('dismissed', e.reason); });
+const shown = fb.menu.show([{ id: 'a', label: 'A' }]);
+const offSelect = fb.on('menu:select', async (e) => {
+    const res = await shown;
+    if (res.success && e.menuId === res.menuId) console.log(e.itemId);
+});
+const offDismiss = fb.on('menu:dismiss', async (e) => {
+    const res = await shown;
+    if (res.success && e.menuId === res.menuId) {
+        console.log('dismissed', e.reason);
+        offSelect();
+        offDismiss();
+    }
+});
+try {
+    fb.unwrap(await shown);
+} catch (error) {
+    offSelect();
+    offDismiss();
+    throw error;
+}
 ```
 
 #### Caller, Security, and Resource Boundaries
@@ -288,7 +304,7 @@ fb.on('menu:valueChanged', (e) => {
 });
 ```
 
-Passing `undefined` for `position` anchors the menu at the cursor, which is what a `contextmenu` handler usually wants.
+`position.x` and `position.y` are physical screen pixels. Each omitted or negative coordinate uses the corresponding cursor coordinate. Omit `position` to use the cursor.
 
 #### Styling guide
 
@@ -328,7 +344,7 @@ await fb.menu.close('api');
 | `subtitle` | `string` | `'nowplaying'` secondary line |
 | `value` | `number` | Current value: `'rating'` stars `0..max`, `'slider'` an integer in `[min, max]`, `'segmented'` the zero-based selected index |
 | `min` / `max` | `number` | `'slider'` range; defaults to `0` and `100`. For `'rating'`, `max` is the number of stars, `1` to `10`; other values draw `5` |
-| `step` | `number` | `'slider'` step for the mouse wheel and the arrow keys, capped at the range; defaults to a twentieth of the range |
+| `step` | `number` | `'slider'` step for the mouse wheel and the arrow keys, capped at the range. The default is one twentieth of the range rounded to an integer, at least 1 for a nonconstant slider |
 | `orientation` | `'horizontal' \| 'vertical'` | `'slider'` axis; defaults to horizontal |
 | `segments` | `{ label?, iconSvg?, enabled? }[]` | `'segmented'` options, rendered as one row of mutually exclusive choices |
 | `submenu` | `MenuPopupItem[]` | Nested child items rendered as a flyout |
@@ -340,7 +356,7 @@ leave the row unchanged. To style hints, target `.fb-shortcut` or `[part="item-s
 
 `'rating'`, `'slider'`, and `'segmented'` are value controls: changing one reports through `menu:valueChanged` as `{ menuId, itemId, value }` and **keeps the menu open**, so the page decides what a value means and can update foobar2000 while the menu stays on screen. A `'nowplaying'` card is an ordinary selection instead: it reports through `menu:select` and closes the menu, like any normal row.
 
-Besides clicking and the arrow keys, the mouse wheel over a value-control row steps it (scroll up = increase): one step per wheel event, one star for `'rating'`, `step` (by default a twentieth of the range) for `'slider'`, and the next enabled segment for `'segmented'`. The row must be enabled, and a slider whose `min` equals its `max` never moves. While a *different* row is in editor mode the wheel is ignored and the menu scrolls instead.
+Besides clicking and the arrow keys, the mouse wheel over a value-control row steps it (scroll up = increase): one step per wheel event, one star for `'rating'`, `step` for `'slider'`, and the next enabled segment for `'segmented'`. The row must be enabled, and a slider whose `min` equals its `max` never moves. While a *different* row is in editor mode the wheel is ignored and the menu scrolls instead.
 
 An `iconSvg` is parsed with `DOMParser` and only an allowlisted set of shape elements and attributes is cloned into the live document, so raw markup injection is not possible. Illegal or oversized icons are dropped silently and the row is drawn without one.
 
@@ -350,7 +366,7 @@ An `iconSvg` is parsed with `DOMParser` and only an allowlisted set of shape ele
 | --- | --- | --- |
 | `menu:select` | `MenuSelectPayload` with `{ menuId, itemId }` | An item is selected; the menu then closes |
 | `menu:valueChanged` | `{ menuId, itemId, value }` | A rating, slider, or segmented control changes value. The menu stays open |
-| `menu:dismiss` | `MenuDismissPayload` with `{ menuId, reason }` | The menu closes. Host reasons include `outside`, `escape`, `select`, `api`, `timeout`, and `blur` |
+| `menu:dismiss` | `MenuDismissPayload` with `{ menuId, reason }` | The menu closes. Reasons include `outside`, `escape`, `select`, `api`, `timeout`, `blur`, `replaced` and the reason passed to `close()` |
 
 These events go to the page that called `menu.show`, so `fb.menu.popup()` resolves in a popup or panel page as it does in the main window. When that page is gone by the time the menu reports, they go to a page under the same top-level window, and then to the main window's page. A menu closed by another page's `menu.show` or `menu.close` still reports its `menu:dismiss` to the page that opened it.
 
@@ -361,7 +377,12 @@ await fb.menu.getMainMenu('View');
 await fb.menu.getContextMenu({ mode: 'auto' });
 await fb.menu.runMainMenuCommand('View/Console');
 await fb.menu.runContextCommand('Properties');
-await fb.menu.runContextCommandById(3, { mode: 'selection' });
+async function runChosenItem(menu, item) {
+    if (item.commandId === undefined || !item.path || !menu.targetKey) return;
+    return fb.menu.runContextCommandById(item.commandId, {
+        mode: menu.mode, expectPath: item.path, expectTarget: menu.targetKey,
+    });
+}
 await fb.menu.showNativePopup({ mode: 'selection' });
 ```
 

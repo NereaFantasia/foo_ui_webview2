@@ -311,7 +311,7 @@ npm run dev
 2. 在 `URL` 框中填写 `http://localhost:5173`
 3. 点击 `应用`
 
-foobar2000 窗口将重新加载并呈现该页面。播放任意曲目：封面、曲目标题与艺术家即时呈现，播放进度随之推进，播放按钮自动切换为暂停状态。点击进度条任意位置可直接定位，同时支持上一曲与下一曲控制。
+foobar2000 窗口将重新加载并呈现该页面。播放一首带有封面、标题和艺术家信息且可跳转的曲目。页面显示封面和曲目信息，播放进度随之推进，播放按钮自动切换为暂停状态。点击进度条任意位置可直接定位，同时支持上一曲与下一曲控制。
 
 若窗口仍显示原有主题，请在 foobar2000 控制台查找 `Dev server navigation failed`。无法连接开发服务器时，宿主会加载本地主题。请确认终端中的 `npm run dev` 仍在运行，且地址与开发者设置中的 URL 一致，必要时重启 foobar2000。
 
@@ -405,7 +405,7 @@ document.querySelector('#random').addEventListener('click', () => {
 
 `fb.player.getState()` 读取初始播放状态，`fb.on('playback:stateChanged', ...)` 在状态变化时更新界面。`success` 表示本次调用是否成功。浏览器中没有宿主时，调用返回 `success: false`，页面保留默认文本。
 
-保存修改后，文本即时更新为 “Playing”。在 foobar2000 中暂停，文本随之变为 “Paused”；点击 `Random track` 按钮，播放器将随机切播下一首曲目。
+保存修改后，文本根据当前播放状态显示 “Playing”、“Paused” 或 “Stopped”。点击 `Random track` 按钮，播放器将从活动播放列表中随机播放一首曲目。
 
 ## 安装主题至 Profile {#安装主题}
 

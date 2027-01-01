@@ -6,9 +6,9 @@ This feature is experimental. For a standard crossfade, enable Crossfader in foo
 
 ## Try three tracks {#try-it}
 
-1. Pick three local stereo tracks from different albums, each at least 12 seconds long and all at the same sample rate (for example, 44.1 kHz). Put them in one playlist in the order you want to hear them. With an empty playback queue, choose Default playback order and turn off Stop after current and Crossfader.
+1. Pick three local stereo tracks from different albums, each at least 12 seconds long and all at the same sample rate (for example, 44.1 kHz). Put them in one playlist in the order you want to hear them. With an empty playback queue and no active `jitQueue` or `jitSession`, choose Default playback order and turn off Stop after current and Crossfader.
 2. Create an `sdk` folder next to the theme's `index.html` and [copy the SDK's `bridge.global.js` into it](./load-sdk.md#without-a-bundler). Put these two lines before `</body>`. If the page already loads the first script, add only the second line. Run the example in just one window.
-3. Save the full JavaScript block as `blend.js` next to `index.html`. Reload the theme, press F12 to [open the developer tools](./dev-server.md#open-the-developer-tools) and select Console. **Now play the first track from the playlist.** The script listens for each track to start.
+3. Save the full JavaScript block as `blend.js` next to `index.html`. [Enable the developer tools](./dev-server.md#open-the-developer-tools), reload the theme, press F12 and select Console. **Now play the first track from the playlist.** The script listens for each track to start.
 
 ```html
 <script src="./sdk/bridge.global.js"></script>

@@ -19,7 +19,7 @@ The methods on `fb.player` are developer-friendly convenience aliases, with some
 | `setVolume(volume)` | `playback.setVolume` |
 | `volumeUp()` | `playback.volumeUp` |
 | `volumeDown()` | `playback.volumeDown` |
-| `mute()` | `playback.mute` |
+| `mute(muted?)` | `playback.mute` |
 | `toggleMute()` | `playback.toggleMute` |
 | `getState()` | `playback.getState` |
 | `getCurrentTrack()` | `playback.getCurrentTrack` |
@@ -81,7 +81,7 @@ await fb.player.prev();
 
 Signature: `fb.player.seek(seconds: number): Promise<PlaybackSetPositionResponse>`
 
-Seeks to a position in the current track.
+Seeks to a position in the current track. Stopped playback returns `NO_ACTIVE_ITEM`, and a non-seekable track returns `NOT_SUPPORTED`.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -156,7 +156,7 @@ await fb.player.random();
 
 Signature: `fb.player.getState(): Promise<PlaybackGetStateResponse>`
 
-Returns `{ state, canSeek, canPause }`.
+Returns `{ state, canSeek, canPause }`. `canPause` is always `true`, including when stopped.
 
 ```javascript
 const state = await fb.player.getState();
@@ -241,7 +241,7 @@ await fb.player.setStopAfterCurrent(true);
 
 Signature: `fb.player.getCurrentTrackIndex(includeTrackInfo?: boolean): Promise<PlaybackGetCurrentTrackIndexResponse>`
 
-Returns `{ found, playlist, index, track? }`; `playlist` and `index` are `null` when the playing track has no playlist location. Pass `true` to add the `track` row.
+Returns `{ found, playlist, playlistGuid, index, track? }`. `playlist`, `playlistGuid` and `index` are `null` when the playing track has no playlist location. Pass `true` to add the `track` row.
 
 ```javascript
 const r = await fb.player.getCurrentTrackIndex();
@@ -253,7 +253,7 @@ console.log(`Current item index: ${r.index}`);
 
 Signature: `fb.player.playPath(path: string): Promise<PlaybackPlayPathResponse>`
 
-Starts playback from a path. CUE entries may use the host's subsong suffix format.
+Appends one track to the active playlist and plays it, creating a playlist if needed. Use `|subsong:N` to select a subsong. A playlist lock can refuse the insertion with `LOCKED`.
 
 ```javascript
 await fb.player.playPath('E:\\Music\\song.flac');
@@ -263,11 +263,11 @@ await fb.player.playPath('E:\\Music\\song.flac');
 
 Signature: `fb.player.playPaths(paths: string[], options?: number | { startIndex?: number; replace?: boolean }): Promise<PlaybackPlayPathsResponse>`
 
-Adds and plays multiple paths. The second argument may be a numeric `startIndex` or `{ startIndex?, replace? }`; `replace: true` clears the active playlist before insertion, while the default appends.
+Adds and plays multiple paths. The second argument may be a numeric `startIndex` or `{ startIndex?, replace? }`; `replace: true` clears the active playlist before insertion, while the default appends. Folders and playlist files are not expanded. `startIndex` counts added rows from 0. An out-of-range index starts the first added row, but `startedAt` echoes the requested index.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `paths` | `string[]` | Absolute paths; entries may carry a `|subsong:N` suffix |
+| `paths` | `string[]` | Absolute paths; entries may carry a `\|subsong:N` suffix |
 | `options` | `number \| { startIndex?: number; replace?: boolean }` | Start offset or extended options |
 
 ```javascript
@@ -341,9 +341,9 @@ Interpolates real-time playback position between discrete host events, designed 
 - `resync()` ignores read failures by default. When playback resumption requires a verified fresh snapshot, use `resync({ rejectOnFailure: true })`: both calls must succeed before readings are applied. Host failures reject with `ApiCallError` preserving the native `code`; bridge transport errors also reject. If concurrent requests prevent acquiring a complete snapshot, strict synchronization may reject and should be handled before continuing playback.
 - `position(at?)` returns the estimated position in seconds at the given `performance.now()` timestamp (defaulting to now), bounded by `duration` when known. The value remains static while `state` is `paused` and returns `0` when `stopped`.
 - During playback, if `hostTime` advances by at least 300 ms across consecutive readings of the same position, the read-only `stalled` flag becomes `true`. `state` stays `playing` and `position()` holds the reported value. [`MediaElementFollower`](./media.md#following-playback) holds the current frame and resumes when the position changes.
-- When deviation between incoming events and current estimation is small, the clock moves its estimate by a quarter of the difference to prevent visual jitter caused by host sampling noise. If deviation exceeds `resyncThresholdSeconds` (0.25 s by default), the clock immediately snaps to the reported position. Delayed updates arriving immediately after a seek are discarded.
+- When deviation between incoming events and current estimation is small, the clock moves its estimate by a quarter of the difference to prevent visual jitter caused by host sampling noise. If deviation exceeds `resyncThresholdSeconds` (0.25 s by default), the clock immediately snaps to the reported position. For 250 ms after a seek, high-resolution samples that disagree by more than the threshold are ignored.
 - `onChange(listener)` notifies listeners of non-continuous jumps: `start` upon initial readiness, `seek`, `state`, `track`, and `resync` following manual synchronization or threshold realignment. A change to `stalled` alone does not trigger this callback.
-- Updates delayed past `maxDeliveryDelayMs` (1000 ms by default) or bearing anomalous timestamps caused by system clock adjustments are ignored. If the host omits `hostTime`, updates fall back to arrival time as the sampling baseline, introducing a small latency equal to transport delay.
+- `playback:timeHighRes` samples delayed past `maxDeliveryDelayMs` (1000 ms by default) or dated more than 2 ms in the future are ignored. For `seeked` and `stateChanged`, the clock uses arrival time instead. If the host omits `hostTime`, updates fall back to arrival time as the sampling baseline, introducing a small latency equal to transport delay.
 - Call `dispose()` when the instance is no longer needed.
 
 ```javascript

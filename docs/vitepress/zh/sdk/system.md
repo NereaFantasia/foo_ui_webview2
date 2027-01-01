@@ -20,7 +20,8 @@ if (res.success === false) throw new Error(res.error);
 
 ```javascript
 const stats = await fb.system.getApiStats();
-// { success: true, totalApis: 368, internalApis: 368, externalApis: 0, pluginCount: 0, byNamespace: { playback: 27, ... } }
+if (stats.success === false) throw new Error(stats.error);
+console.log(stats.totalApis, stats.byNamespace.playback);
 ```
 
 ## getApisByNamespace(namespace)

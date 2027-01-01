@@ -93,10 +93,10 @@ npm start
 | --- | --- | --- |
 | FB2K_CDP_PORT | 9222 | WebView2 CDP 调试端口 |
 | FB2K_CDP_HOST | localhost | WebView2 CDP 主机地址 |
-| FB2K_CDP_TARGET_URL | — | 固定 CDP page target 的 URL 子串（弹窗/面板/托盘 overlay 多 WebView 共享端口时用），示例 `foo-ui-webview2.local`；设置后无匹配会报错并列出全部候选，不会乱绑 |
+| FB2K_CDP_TARGET_URL | — | 按 URL 子串区分大小写，选择首个匹配的 CDP page target（弹窗/面板/托盘 overlay 多 WebView 共享端口时用），示例 `foo-ui-webview2.local`；设置后无匹配会报错并列出全部候选，不会乱绑 |
 | FB2K_READ_ONLY | — | 设为 `1` 或 `true` 时只注册只读工具 |
 | FB2K_ENABLE_EVAL | — | 设为 `1` 或 `true` 时注册 `fb2k_page_evaluate`（安全风险）；只读模式下不生效 |
-| FB2K_MAX_RESPONSE_CHARS | 100000 | 文本结果的最大字符数；超出部分被截断并附说明 |
+| FB2K_MAX_RESPONSE_CHARS | 100000 | 截断前保留的文本字符数，截断说明另计 |
 | FB2K_MAX_IMAGE_BYTES | 3932160 | 以图片返回的封面最多多少字节（3.75 MiB）；更大的封面不附上，结果里会说明 |
 
 ::: warning 关于 FB2K_ENABLE_EVAL
@@ -114,9 +114,9 @@ npm start
 
 ### 连接流程
 
-MCP Server 启动
+MCP Server 开始监听 stdio，并在后台预连接
     │
-    ├─ GET http://localhost:9222/json → 发现 page 类型 target
+    ├─ GET http://localhost:9222/json → 列出非 DevTools 的 page 类型 target 并选择一个
     │
     ├─ WebSocket 连接到 target
     │
@@ -124,17 +124,17 @@ MCP Server 启动
     │
     ├─ 1×1 截图预热渲染管线
     │
-    └─ 就绪，等待工具调用
+    └─ CDP 连接就绪
 
 ### 连接失败处理
 
 | 场景 | 表现 | 解决方案 |
 | --- | --- | --- |
-| foobar2000 未运行 | WebView2 not available at port 9222 | 启动 foobar2000 |
-| CDP 未启用 | 同上 | 在开发者子页启用并重启 |
-| 端口被占用 | 连接超时 | 更换端口或关闭占用程序 |
-| 连接中断 | 自动重连（最多 3 次） | 等待自动恢复 |
-| 调用超时 | 30 秒后返回错误 | 检查 foobar2000 是否卡顿 |
+| foobar2000 未运行 | CDP 发现或连接失败 | 启动 foobar2000 |
+| CDP 未启用 | 找不到可用的页面目标 | 在开发者子页启用并重启 |
+| 主机或端口不匹配 | CDP 发现或连接失败 | 核对 `FB2K_CDP_HOST` 与 `FB2K_CDP_PORT` |
+| 连接中断 | 下次调用时立即连接，失败后最多重试 3 次 | 等待重试结束 |
+| 调用超时 | 每次连接限时 10 秒。连接后截图限时 15 秒，Bridge 调用或脚本求值限时 30 秒。Bridge 的 `pending` 通知不会延长 MCP 超时。 | 检查 foobar2000 或 WebView2 页面是否仍有响应 |
 
 ### 后台行为与 keep-alive
 
@@ -149,7 +149,7 @@ MCP Server 启动
 | 工具作用在错误窗口（如托盘菜单 overlay） | 多个 page target 共享 9222 端口 | 设置 `FB2K_CDP_TARGET_URL`（如 `foo-ui-webview2.local`） |
 
 ::: tip 固定 target
-弹窗、DUI/CUI 面板与托盘菜单 overlay 是同端口下彼此独立的 CDP page target。客户端优先选择有具体 URL 的 target——托盘 overlay 与内置引导页都显示为 `about:blank`——多候选时向 stderr 告警。用 `FB2K_CDP_TARGET_URL` 可以锁定到唯一 target；过滤无匹配会报错并列出候选，而不是绑到任意页面。
+弹窗、DUI/CUI 面板与托盘菜单 overlay 是同端口下彼此独立的 CDP page target。未设置过滤条件时，客户端优先选择 URL 不为 `about:blank` 的页面。有多个优先候选或全部为空白页时向 stderr 告警。设置 `FB2K_CDP_TARGET_URL` 后，按区分大小写的子串取首个匹配项。请使用目标页面独有的子串。无匹配时会报错并列出候选。
 :::
 
 ## 与 Chrome DevTools MCP 配合
@@ -161,8 +161,8 @@ MCP Server 启动
 | foo-ui-webview2-mcp | 语义化 Bridge API | 播放控制、播放列表、媒体库 |
 | chrome-devtools-mcp | 通用 DOM 交互 | 点击按钮、填写输入框 |
 
-两者均连接 `localhost:9222` 的同一个 WebView2 实例。
+将两个客户端配置为使用同一个 CDP 端点，例如 `localhost:9222`。
 
-::: tip 便携版配置
-WebView2 CDP 同一时刻仅支持一个客户端连接同一 target。如果 chrome-devtools-mcp 已连接，foo-ui-webview2-mcp 可能需要等待其断开。
+::: tip 连接冲突
+若其他 CDP 客户端导致服务器无法连接选定的页面，请先断开该客户端，再重试工具调用。
 :::

@@ -1,6 +1,6 @@
 # 常见任务
 
-本指南演示通过原生 Bridge 实例 `fb2k` 执行常见控制任务的完整代码范例。所有调用在 [SDK](/zh/sdk/namespaces) 中均提供类型完备的对应 `fb.*` 方法。
+以下示例使用原生 Bridge 实例 `fb2k`。请按示例提供页面元素、界面更新函数和播放列表选择状态。所有调用在 [SDK](/zh/sdk/namespaces) 中均提供类型完备的对应 `fb.*` 方法。
 
 ## 场景 1：构建播放器界面
 
@@ -82,6 +82,8 @@ fb2k.on('playback:time', (data) => {
 fb2k.on('playback:volumeChanged', (data) => {
     volumeSlider.value = data.volume;
 });
+
+await initPlayer();
 ```
 
 ## 场景 2：播放列表管理
@@ -97,7 +99,7 @@ async function loadPlaylists() {
     res.playlists.forEach((pl, index) => {
         const item = document.createElement('div');
         item.className = 'playlist-item' + (pl.isActive ? ' active' : '');
-        item.innerHTML = `
+        item.textContent = `
             ${pl.name}
         ${pl.trackCount} 首
         `;
@@ -120,7 +122,7 @@ async function loadTracks(playlist, page = 0) {
     result.tracks.forEach(track => {
         const item = document.createElement('div');
         item.className = 'track-item';
-        item.innerHTML = `
+        item.textContent = `
             ${track.index + 1}
             ${track.title}
             ${track.artist}
@@ -174,7 +176,7 @@ async function loadAlbums() {
     
     for (const album of result.albums) {
         const artwork = await fb2k.invoke('artwork.getForTrack', {
-            path: album.firstTrackAbsolutePath, type: 'front'
+            path: album.firstTrackPath, type: 'front'
         });
         // 渲染专辑卡片...
     }
@@ -207,6 +209,7 @@ fb2k.on('window:stateChanged', (state) => {
     updateMaximizeButton(state.isMaximized);
 });
 
+// 启用“获取焦点”后才会收到焦点事件。
 fb2k.on('panel:focus', () => {
     document.body.classList.remove('window-inactive');
 });
@@ -291,13 +294,26 @@ async function exportPlaylistToFile() {
     if (result.success === false) throw new Error(result.error);
     // dialog.saveFile 返回 { canceled, filePath }
     if (!result.canceled) {
-        const res = await fb2k.invoke('playlist.getTracks', { count: 10000 });
-        if (res.success === false) throw new Error(res.error);
-        const { tracks } = res;
-        await fb2k.invoke('file.write', {
+        const first = await fb2k.invoke('playlist.getTracks', { count: 500 });
+        if (first.success === false) throw new Error(first.error);
+        const { tracks, playlistGuid, contentVersion, total } = first;
+        if (!playlistGuid) throw new Error('No active playlist');
+        while (tracks.length < total) {
+            const page = await fb2k.invoke('playlist.getTracks', {
+                playlistGuid, start: tracks.length, count: 500
+            });
+            if (page.success === false) throw new Error(page.error);
+            if (page.contentVersion !== contentVersion || !page.count) {
+                throw new Error('Playlist changed during export');
+            }
+            tracks.push(...page.tracks);
+        }
+        const saved = await fb2k.invoke('file.write', {
             path: result.filePath,
-            content: JSON.stringify(tracks, null, 2)
+            content: JSON.stringify(tracks, null, 2),
+            atomic: true
         });
+        if (saved.success === false) throw new Error(saved.error);
     }
 }
 ```

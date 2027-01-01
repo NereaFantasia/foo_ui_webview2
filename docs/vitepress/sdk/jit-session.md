@@ -54,7 +54,7 @@ Each update names the attempt it follows. Replaying an entry creates a new `atte
 for an older attempt is rejected. A new entry and `endOfQueue: true` cannot be supplied together.
 
 foobar2000 picks the track that follows shortly before the current one ends, and that choice
-cannot be taken back. Within the output buffer length plus one second of the end, withdrawing or
+cannot be taken back. When the remaining time is known and at most the output buffer length plus one second, withdrawing or
 replacing a buffered next entry rejects with `CONFLICT` and `details.reason: "nextPreselected"`;
 the buffered entry plays next, and you can change what follows it once it starts.
 
@@ -117,7 +117,7 @@ playback as it is. `getCapabilities().adoption` tells whether the host supports 
 
 `client.subscribe(listener)` returns an unsubscribe callback. Its event has a `name`
 (`stateChanged`, `needNext`, `operationCompleted`, `attemptFinished`, `attemptRechecked` or
-`controlChanged`) and a typed `payload`. `attemptRechecked` follows an attempt that ended as
+`controlChanged`) and a typed `payload`. `attemptRechecked` can follow an attempt that ended as
 `unknown` within its first second: the host reopened the resource and reports whether it failed
 again and why (`accessDenied`, `notFound`, `unsupportedContent`, `network`). Treat it as a hint
 for what to do next, such as resolving the address again or skipping the entry, not as proof of
@@ -135,13 +135,11 @@ commands. Host playback can still change between an event and a command. On `CON
 writes until control is claimed again.
 
 `waitForOperation(id, { timeoutMs, signal })` first checks retained events, then queries the host
-and waits for a terminal if needed. The default timeout is 30000 milliseconds. Timeout and abort
+and waits for a terminal if needed. `timeoutMs` must be positive and finite and defaults to 30000 milliseconds. Timeout and abort
 reject the local wait; they do not cancel the host operation.
 
 `stop()` stops playback and retains the session for queries. `release()` relinquishes control and
-the buffer while the currently decoding resource continues. If it fails, for example because adopted
-queue occurrences could only partly be given back, the client keeps its credentials and refreshes
-`client.state`. `dispose()` removes subscriptions,
+the buffer while the currently decoding resource continues. Restoring an adopted queue can fail with `CONFLICT` and `details.reason: "nextPreselected"` near the end of a track. On a failed release, the client tries to refresh `client.state` and keeps its credentials unless it loses ownership. `dispose()` removes subscriptions,
 rejects pending waits and prevents further commands; it does not stop or release the host session.
 Call it when the owning component or page is disposed.
 

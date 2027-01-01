@@ -49,7 +49,7 @@ await fb.notification.showToast({
 
 在当前系统光标所在坐标弹出模态原生快捷菜单并阻塞等待用户交互。响应中的 `selectedId` 为被单击菜单项的 ID；若菜单直接关闭未选择任何项，值为 `null`。选中项同时触发 `ui:menuItemClicked` 事件（载荷为 `{ id, label }`）通知调用窗口。
 
-参数中的 `x`、`y` 与 `suppressDefault` 字段为向后兼容保留，不产生定位影响；菜单始终锚定于系统光标位置。
+宿主忽略 `x`、`y` 和 `suppressDefault`。当 `w` 和 `h` 均为正数时，菜单会避开以光标为左上角、宽高为 `w` 和 `h` 的矩形。
 
 ```javascript
 const res = await fb.notification.showCustomMenu({

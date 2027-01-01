@@ -20,7 +20,7 @@ console.log(res.totalServices, res.services.components);
 
 返回 `{ commands, count, dynamicCount }`。每个命令包含 `name`、`description`、`guid`、`parentGuid` 与 `index`。
 
-对在运行时构建子菜单的组件（`mainmenu_commands_v2`，例如 ESLyric），默认会展开其动态子树，因此结果中除静态父项外还包含子命令。展开出的子项带有 `subGuid`、`isDynamic: true` 以及形如 `ESLyric/搜索歌词` 的 `path`。该路径以所属静态命令为根，不含顶层菜单。传入 `{ expandDynamic: false }` 可只枚举静态注册表。
+对在运行时构建子菜单的组件（`mainmenu_commands_v2`，例如 ESLyric），默认会展开其动态子树，因此结果中除静态父项外还包含子命令。可按地址执行的子项带有 `subGuid`、`isDynamic: true` 以及形如 `ESLyric/搜索歌词` 的 `path`。该路径以所属静态命令为根，不含顶层菜单。传入 `{ expandDynamic: false }` 可只枚举静态注册表。
 
 宿主不会显示的条目在真实菜单里点不到，默认不列出；传 `{ includeHidden: true }` 可取回未过滤的完整集合。
 
@@ -34,14 +34,14 @@ const dynamic = all.commands.filter((cmd) => cmd.isDynamic);
 
 签名：`fb.discovery.executeMainMenuCommand(guid: string, subGuid?: string): Promise<DiscoveryExecuteMainMenuCommandResponse>`
 
-按 GUID 执行主菜单命令。若目标是从动态子菜单展开出的条目，需同时传入其 `subGuid`；否则只会派发静态父命令。没有命令拥有该 GUID 时以 `NOT_FOUND` 失败。
+按 GUID 执行主菜单命令。动态子项须同时传入父命令的 `guid` 和自己的 `subGuid`，且须唯一定位到已启用的叶子项。动态父项不能执行。没有命令拥有该 GUID 时以 `NOT_FOUND` 失败。
 
 返回值回显 `guid`，走动态路径时还回显 `subGuid`；`dynamic` 表示是否走了动态执行路径。
 
 ```javascript
 const all = await fb.discovery.getMainMenuCommands();
 if (all.success === false) throw new Error(all.error);
-const cmd = all.commands.find((c) => c.executable);
+const cmd = all.commands.find((c) => c.executable && c.enabled && (!c.isDynamic || c.subGuid));
 if (cmd) await fb.discovery.executeMainMenuCommand(cmd.guid, cmd.subGuid);
 ```
 
@@ -51,7 +51,7 @@ if (cmd) await fb.discovery.executeMainMenuCommand(cmd.guid, cmd.subGuid);
 
 按 `options.guid` 执行上下文菜单命令，作用于 `options.target` 指定的曲目。缺省的 `'auto'` 为正在播放的曲目，没有播放时为活动播放列表的选中项；`'selection'` 为 foobar2000 自己的上下文快捷键所用的选区，即主题经 `selection` 交给宿主的那一份，或其他界面元素的选区；`'nowPlaying'` 只取正在播放的曲目，`'playlistSelection'` 只取活动播放列表的选中项。目标里没有曲目时以 `NO_ACTIVE_ITEM` 失败。
 
-`FORCE_OFF` 的命令会被拒绝而非派发：宿主从不绘制它，执行等于做了一件用户根本点不到的事。拒绝时返回 `success: false`，错误码为 `NOT_SUPPORTED`，并带 `hidden: true`；传 `{ force: true }` 可强制派发。`DEFAULT_OFF`（按 Shift 才显示）仍可调用，永不拒绝。
+`FORCE_OFF` 的命令会被拒绝而非派发：宿主从不绘制它，执行等于做了一件用户根本点不到的事。拒绝时返回 `success: false`，错误码为 `NOT_SUPPORTED`，并带 `hidden: true`；传 `{ force: true }` 可强制派发。`DEFAULT_OFF` 本身不妨碍执行。
 
 `hidden` 与 `resolved` 在两条路径上都会返回，因此「未被拒绝」与「无此字段」可以区分。成功时返回值还带命令的 `name` 和 `itemCount`（命令作用于多少首曲目）。
 
@@ -205,9 +205,9 @@ const addable = res.elements.filter((element) => element.isUserAddable);
 
 签名：`fb.discovery.searchCommands(query: string, options?: Omit<DiscoverySearchCommandsParams, 'query'>): Promise<DiscoverySearchCommandsResponse>`
 
-搜索主菜单与右键菜单两侧的命令，返回原始 `query`、`results`、`count`，以及 `mainMenuHits` / `contextMenuHits`；名称、描述与菜单路径均按不区分大小写匹配。大小写折叠仅作用于 ASCII，UTF-8 多字节序列原样通过。
+搜索主菜单与右键菜单两侧的命令，返回原始 `query`、`results`、`count`，以及 `mainMenuHits` / `contextMenuHits`；按名称、描述和主菜单路径匹配，仅忽略 ASCII 大小写。右键菜单命令的 `path` 取命令名。
 
-结果的 `type` 为 `mainmenu` 或 `contextmenu`。运行时子菜单展开项带有 `subGuid` 与 `isDynamic: true`，动态父槽位会被跳过。每条结果还携带列举端点的状态字段，调用方无需再发一次请求即可判断能否执行。
+结果的 `type` 为 `mainmenu` 或 `contextmenu`。动态子项带 `isDynamic: true`，有子项 GUID 时还带 `subGuid`。动态父项会被跳过。每条结果还携带列举端点的状态字段，调用方无需再发一次请求即可判断能否执行。
 
 传 `{ scope: 'mainmenu' }` 或 `{ scope: 'contextmenu' }` 可只搜单一菜单族，`{ expandDynamic: false }` 只搜静态注册表，`{ includeHidden: true }` 则连宿主不显示的条目一并搜索。
 
@@ -216,6 +216,6 @@ const addable = res.elements.filter((element) => element.isUserAddable);
 ```javascript
 const result = await fb.discovery.searchCommands('lyric', { scope: 'mainmenu' });
 if (result.success === false) throw new Error(result.error);
-const hit = result.results[0];
-await fb.discovery.executeMainMenuCommand(hit.guid, hit.subGuid);
+const hit = result.results.find((item) => item.executable && item.enabled && (!item.isDynamic || item.subGuid));
+if (hit) await fb.discovery.executeMainMenuCommand(hit.guid, hit.subGuid);
 ```

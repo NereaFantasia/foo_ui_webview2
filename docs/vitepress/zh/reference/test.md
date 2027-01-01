@@ -11,7 +11,7 @@ const result = await fb2k.invoke('test.echo', { message: 'hello' });
 // { "success": true, "echo": "hello", "input": { "message": "hello" } }
 ```
 
-若请求中省略 `message` 字段，则 `echo` 与 `input` 字段均原样回显完整的 params 参数对象。
+示例省略了内部字段。`input` 还包含宿主添加的调用方信息。若省略 `message`，`echo` 与 `input` 均返回这个补充后的参数对象。
 
 ## test.ping
 

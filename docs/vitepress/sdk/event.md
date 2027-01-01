@@ -1,12 +1,12 @@
 # fb.event Cross-Window Events
 
-`fb.event` emits application-defined events to connected windows. Subscribe to those event names through `fb.on()`, `fb.once()`, or `fb.off()`; the handler receives `{ payload, sourceWindowId }`, the value the sender gave and the ID of the window that sent it.
+`fb.event` emits application-defined events to connected windows. Subscribe with `fb.on()` or `fb.once()`. Use the returned function to unsubscribe, or `fb.off()` with the original `fb.on()` handler. The handler receives `{ payload, sourceWindowId }`, the value the sender gave and the ID of the window that sent it.
 
 ## emit(eventName, payload?, excludeSelf?)
 
 Signature: `fb.event.emit(eventName: string, payload?: JsonValue, excludeSelf?: boolean): Promise<EventEmitResponse>`
 
-Broadcasts an event to every connected window. Set `excludeSelf` to `true` to omit the originating window; it defaults to `false`.
+Broadcasts an event to every connected window and returns the number of targets in `recipients`. An omitted or `null` payload arrives as `{}`. Set `excludeSelf` to `true` to omit the originating window; it defaults to `false`.
 
 ```javascript
 await fb.event.emit('theme:accentChanged', { color: '#4cc2ff' }, true);
@@ -19,10 +19,10 @@ Signature: `fb.event.emitTo(eventName: string, payload: JsonValue, targetWindowI
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `eventName` | `string` | Yes | Custom event name |
-| `payload` | `unknown` | Yes | JSON-serializable event payload; `null` arrives as `{}` |
+| `payload` | `JsonValue` | Yes | JSON-serializable event payload; `null` arrives as `{}` |
 | `targetWindowId` | `string` | Yes | Destination window ID, such as `main` or a `windowId` a port reports |
 
-Sends the event to one window only. Fails with `NOT_FOUND`, `details` carrying `targetWindowId`, when no open window has that ID.
+Sends the event to one window only. If the target does not exist, the failure envelope includes `code: "NOT_FOUND"` and a top-level `targetWindowId`.
 
 ```javascript
 await fb.event.emitTo(

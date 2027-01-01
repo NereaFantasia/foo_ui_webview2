@@ -84,7 +84,10 @@ Signature: `fb.dsp.addDsp(guid: string, position?: number): Promise<DspAddDspRes
 Adds the DSP identified by `guid` with its default settings, optionally at a specific chain position (`-1` or omitted appends). The response carries `addedDsp` and the `position` it landed at.
 
 ```javascript
-await fb.dsp.addDsp('{00000000-0000-0000-0000-000000000000}', 0);
+const available = await fb.dsp.getAvailable();
+if (available.success === false) throw new Error(available.error);
+const eq = available.dsps.find((entry) => entry.name === 'Equalizer');
+if (eq) await fb.dsp.addDsp(eq.guid, 0);
 ```
 
 ## removeDsp(index)
@@ -122,7 +125,7 @@ await fb.dsp.moveDsp(2, 0);
 
 Signature: `fb.dsp.getEqualizer(): Promise<DspGetEqualizerResponse>`
 
-Reads the built-in equalizer. `available` is `false` when it is not installed or stores its settings in another format. `enabled` tells whether the active chain holds it. `gains` lists the 18 band gains in dB, in the order of `frequencies` (Hz); it is `null` when the equalizer is not enabled. With several equalizer entries in the chain, the first one is read.
+Reads the built-in equalizer. `available` is `false` when it is not installed or its default preset has an unsupported size. `enabled` tells whether the active chain holds it. `gains` lists the 18 band gains in dB, in the order of `frequencies` (Hz); it is `null` when the equalizer is not enabled. With several equalizer entries in the chain, the first one is read.
 
 Read again on `audio:dspPresetChanged` to follow changes made in the native equalizer panel, the DSP manager or other pages. Your own `setEqualizer()` calls send that event too, so skip the refresh while the user is dragging a slider.
 
@@ -143,7 +146,7 @@ Signature: `fb.dsp.setEqualizer(params: DspSetEqualizerParams): Promise<DspSetEq
 | params.gains | number[] | No | 18 whole-decibel gains from -20 to 20, in the order of `frequencies` |
 | params.enabled | boolean | No | `true` turns the equalizer on, `false` turns it off |
 
-Give at least one key. Turning the equalizer on inserts it at the head of the chain, with `gains` or with every band at 0 dB. Turning it off removes it from the chain and discards its gains, so pass `gains` again when turning it back on. `gains` alone never turns it on: when the chain has no equalizer, the call fails with `NOT_FOUND`. The response carries the state after the write, shaped like `getEqualizer()`.
+Give at least one key. Combining `enabled: false` with `gains` fails with `INVALID_PARAMS`. Enabling a missing equalizer inserts it at the head of the chain with `gains` or 0 dB on every band. If already enabled, it keeps its gains when `gains` is omitted. Turning it off removes it from the chain and discards its gains, so pass `gains` again when turning it back on. `gains` alone never turns it on: when the chain has no equalizer, the call fails with `NOT_FOUND`. The response carries the state after the write, shaped like `getEqualizer()`.
 
 While a slider is dragged, call it each time a band's whole-decibel value changes. On foobar2000 2.25 and later, the host applies these writes with reduced latency until 5 seconds pass without one. The reduction takes effect shortly after the first write, so call it with the unchanged gains when the drag starts.
 

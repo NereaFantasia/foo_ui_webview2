@@ -22,11 +22,11 @@
 
 - **metadata** — TITLE, ARTIST, ALBUM, ALBUMARTIST, DATE, GENRE, TRACKNUMBER, COMMENT
 - **technical** — 编解码器（codec）、比特率（bitrate）、采样率（sample rate）、声道数（channels）、时长（duration）
-- **location** — 音频文件绝对路径
+- **location** — 传入的路径或当前曲目的标识，可能带有 `|subsong:N` 后缀
 
 ## `<fb-search-bar>` {#fb-search-bar}
 
-带输入去抖（debounce）与最小字符过滤的媒体库搜索栏。按 Enter 键立即发起搜索并跳过去抖等待；空查询将被忽略。
+带输入去抖（debounce）与最小字符过滤的媒体库搜索栏。按 Enter 键跳过去抖等待和最小长度检查。空查询会被忽略。`fb-search-result` 最多返回 100 首曲目，`count` 是本次返回的条数，搜索失败时为 0。
 
 ```html
 <fb-search-bar placeholder="搜索曲目..." debounce="300" min-length="2">

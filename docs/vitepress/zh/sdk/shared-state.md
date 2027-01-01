@@ -41,7 +41,7 @@ const { keys } = res;
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `key` | `string` | 是 | 要写入的键 |
-| `value` | `unknown` | 是 | 可序列化为 JSON 的数据值；顶层传入 `null` 将被拒绝，移除键请使用 `delete()` |
+| `value` | `JsonValue` | 是 | 可序列化为 JSON 的数据值；顶层传入 `null` 将被拒绝，移除键请使用 `delete()` |
 | `silent` | `boolean` | 否 | 为 `true` 时不发出变更事件，默认 `false` |
 | `ttlMs` | `number` | 否 | 存活时间（毫秒）；若省略或小于等于 0，则该键永不过期 |
 
@@ -55,7 +55,7 @@ await fb.sharedState.set('playlist:active-filter', 'favorites', false, 60_000);
 
 签名：`fb.sharedState.get(key: string): Promise<StateGetResponse>`
 
-`fb.sharedState.get(key: string): Promise<StateGetResponse>` 读取一个值。
+`fb.sharedState.get(key: string): Promise<StateGetResponse>` 读取一个值。键不存在或已过期时返回 `exists: false`。只有 `get()` 和 `keys()` 才清理过期键并发送原因是 `expired` 的 `state:deleted`。
 
 ```javascript
 const res = await fb.sharedState.get('playlist:active-filter');
@@ -65,11 +65,11 @@ const { value } = res;
 
 ## 事件
 
-- `fb.sharedState.onChange(handler)` 订阅 `state:changed` 并返回取消订阅函数。类型化 payload 为 `StateChangedPayload<T>`，包含 `key`、`value`、`previousValue`、`sourceWindowId` 和可选的 `expiresAt`。
+- `fb.sharedState.onChange(handler)` 订阅 `state:changed` 并返回取消订阅函数。回调参数的类型为 `unknown`。用 `fb.on('state:changed', handler)` 可推断 `StateChangedPayload` 类型，包含 `key`、`value`、`previousValue`、`sourceWindowId` 和可选的 `expiresAt`。
 - `fb.sharedState.onDelete(handler)` 订阅 `state:deleted` 并返回取消订阅函数。`StateDeletedPayload.reason` 为 `'deleted'` 或 `'expired'`。
 
 ```javascript
-const off = fb.sharedState.onChange(({ key, value }) => {
+const off = fb.on('state:changed', ({ key, value }) => {
 	console.log(key, value);
 });
 

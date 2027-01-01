@@ -68,7 +68,7 @@ el.addEventListener('fb-stop', e => { /* playback stopped */ });
 
 ## `<fb-prev-button>` {#fb-prev-button}
 
-Skips to the previous track.
+Requests the previous track. `fb-prev` fires when the command succeeds.
 
 ```html
 <fb-prev-button>⏮</fb-prev-button>
@@ -84,12 +84,12 @@ Skips to the previous track.
 const el = document.querySelector('fb-prev-button');
 if (!el) throw new Error('Missing <fb-prev-button>.');
 
-el.addEventListener('fb-prev', e => { /* previous track selected */ });
+el.addEventListener('fb-prev', e => { /* previous track requested */ });
 ```
 
 ## `<fb-next-button>` {#fb-next-button}
 
-Skips to the next track.
+Requests the next track. `fb-next` fires when the command succeeds.
 
 ```html
 <fb-next-button>⏭</fb-next-button>
@@ -105,7 +105,7 @@ Skips to the next track.
 const el = document.querySelector('fb-next-button');
 if (!el) throw new Error('Missing <fb-next-button>.');
 
-el.addEventListener('fb-next', e => { /* next track selected */ });
+el.addEventListener('fb-next', e => { /* next track requested */ });
 ```
 
 ## `<fb-shuffle-button>` {#fb-shuffle-button}

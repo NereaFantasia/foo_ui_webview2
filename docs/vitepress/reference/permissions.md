@@ -1,6 +1,6 @@
 # Permissions reference
 
-Path-bearing Bridge endpoints are validated by BridgeCore path-security specs before the handler body runs. Validation may resolve file locations and query the filesystem and media membership; rejected requests do not enter the handler. A path the policy refuses returns `PERMISSION_DENIED`; a parameter of the wrong shape or type returns `INVALID_PARAMS`.
+BridgeCore validates path parameters declared with `@security` before the handler runs. Validation may resolve file locations and query the filesystem and media membership; rejected requests do not enter the handler. A path the policy refuses returns `PERMISSION_DENIED`; a parameter of the wrong shape or type returns `INVALID_PARAMS`. `playback.playPaths` skips non-string and denied entries. A successful response reports any skips in `skippedPaths`. If all entries are skipped the call fails with `INVALID_PARAMS`.
 
 Counts are taken from the `@security` and `@pathKey` declarations in `src/api/schema/*.ts`, which generate the path-security specs every registration uses:
 
@@ -31,7 +31,7 @@ Counts are taken from the `@security` and `@pathKey` declarations in `src/api/sc
 ::: tip Level relationships
 - Standard filesystem channel: `None < Read < Write`
 - Media channel: `None < Read < MediaRead < MediaWrite`
-- Independent write channels: `Write`, `MediaWrite`, and `FileWrite` form three separate write channels; `FileRemove` is `FileWrite` with the user folders themselves taken out
+- Independent write channels: `Write`, `MediaWrite`, and `FileWrite` form three separate write channels; `FileRemove` also excludes user folders and their ancestors from `FileWrite`
 :::
 
 ::: warning Tag edits can affect files outside the media library
@@ -240,9 +240,9 @@ These endpoints manage their own policy outside ordinary decorator specs:
 
 | API | Policy notes |
 | --- | --- |
-| `shell.exec` | No executable whitelist; optional `cwd` still goes through PathSecurity |
-| `shell.spawn` | No executable whitelist; absolute executable path and `cwd` are path-checked |
-| `console.log` | Log directory restriction, reserved device names, and `.log` / `.txt` extension allowlist |
+| `shell.exec` | No executable whitelist; a rejected `cwd` returns `INVALID_PATH` |
+| `shell.spawn` | No executable whitelist; a rejected absolute executable path returns `PERMISSION_DENIED`, a rejected `cwd` returns `INVALID_PATH` |
+| `log.write` | `file` accepts a plain `.log` or `.txt` filename in the profile, excluding reserved device names. Invalid names fall back to `webview_ui.log`. |
 
 ## Path security details
 
@@ -265,7 +265,7 @@ System-drive protected directories include:
 
 The foobar2000 profile directory is exempt from this list. A portable installation inside `C:\Program Files\` can still read and write its own profile, including its template folders.
 
-Outside the protected directories, Read on the system drive allows only the foobar2000 profile, the temporary directory, OneDrive, the user's Music, Videos, Pictures, Desktop, Documents and Downloads folders, and the public Music, Videos, Pictures, Documents and Downloads folders under `C:\Users\Public\`.
+Outside the protected directories, Read on the system drive allows the foobar2000 profile, the parent of the component directory, the temporary directory, OneDrive, the user's Music, Videos, Pictures, Desktop, Documents and Downloads folders, and the public Music, Videos, Pictures, Documents and Downloads folders under `C:\Users\Public\`.
 
 Non-system drives are generally allowed for portable / NAS media workflows under Read.
 
@@ -297,7 +297,7 @@ admits the path:
 When saving a lyrics or artwork sidecar, the host also checks the output path under `MediaWrite`.
 Embedding tags alone requires only the audio path check.
 
-Protected system directories are always off limits. Elsewhere, any of the following permits a write.
+The profile exemption also applies here. Outside protected directories, any of the following permits a write.
 
 - The file is in the foobar2000 profile or temporary directory.
 - The file is in the media library or a playlist, or it is eligible for indexing in a watch folder.

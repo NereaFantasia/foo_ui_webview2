@@ -11,7 +11,7 @@
 | `opts.offset` | `number` | 否 | 返回的第一个 handle 的下标，默认 `0` |
 | `opts.limit` | `number` | 否 | 最多返回的 handle 数；`0` 表示从 `offset` 起的全部。省略时按 100 封顶 |
 
-按页读取当前的全局选择。返回 `count`（整个选择的条数，不是本页的条数）、`type`（选择的来源，如 `active_playlist_selection`、`media_library_viewer`）、`handles`、实际生效的 `offset` 和 `hasMore`。handle 是原生路径，子曲目不为 `0` 时附加 `|subsong:N`。只有省略 `limit` 且选择超过 100 条时才出现 `truncated: true`。该调用只读状态，不做修改。
+按页读取当前的全局选择。返回 `count`（整个选择的条数，不是本页的条数）、`type`（选择的来源，如 `active_playlist_selection`、`media_library_viewer`）、`handles`、请求传入的 `offset` 和 `hasMore`。handle 是原生路径，子曲目不为 `0` 时附加 `|subsong:N`。只有省略 `limit` 且选择超过 100 条时才出现 `truncated: true`。该调用只读状态，不做修改。
 
 ```javascript
 const sel = await fb.selection.get({ offset: 0, limit: 50 });
@@ -51,7 +51,7 @@ console.log(result.mode);
 | --- | --- | --- | --- |
 | `opts.includeTrackInfo` | `boolean` | 否 | 是否把完整的曲目行作为 `track` 一并返回，默认 `false` |
 
-解析查看器应当显示的曲目：先按查看器模式偏好的来源，那里没有曲目时回退到另一来源。该调用恒成功。`found` 表示两个来源里是否有曲目，`mode` 是本次解析依据的偏好。找到曲目时，响应另带 `source`（`now_playing` 或 `selection`）、`handle`，曲目在播放列表中的位置已知时还带 `playlistIndex` / `itemIndex`。
+解析查看器应当显示的曲目：先按查看器模式偏好的来源，那里没有曲目时回退到另一来源。该调用恒成功。`found` 表示两个来源里是否有曲目，`mode` 是本次解析依据的偏好。找到曲目时，响应另带 `source`（`now_playing` 或 `selection`）、`handle`，曲目在播放列表中的位置已知时还带 `playlistIndex`、`playlistGuid` 和 `itemIndex`。来源为选区时，取活动列表中的首个匹配行。
 
 ```javascript
 const view = await fb.selection.getViewingTrack({ includeTrackInfo: true });
@@ -67,7 +67,7 @@ if (view.found) console.log(view.source, view.handle, view.track?.title);
 | --- | --- | --- | --- |
 | `handles` | `string[]` | 是 | 要选中的曲目，原生路径加可选的 `\|subsong:N` 后缀；至少一条 |
 
-用给定曲目替换全局选择，返回 `count`，即交给选择的曲目数。handle 按字符串直接生成，不做查找，不存在的路径同样会被选中；后缀不是数字时按子曲目 `0` 处理。没有任何一条字符串能生成 handle 时，调用以 `INVALID_PARAMS` 失败。
+用给定曲目替换全局选择，返回 `count`，即交给选择的曲目数。宿主规范化路径后创建句柄，文件不存在也可以选中；后缀不是数字时按子曲目 `0` 处理。没有任何一条字符串能生成 handle 时，调用以 `INVALID_PARAMS` 失败。
 
 宿主只在调用期间持有这份选择，而 foobar2000 在没有任何持有者时清空选择。所以新选择要在调用结束后留下，得有别的持有者在，比如开着 `grabFocus` 且有焦点的调用方面板自己持有的那个。
 

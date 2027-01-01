@@ -25,6 +25,7 @@ Members whose names start with `_` are internal; do not use them.
 
 ```json
 {
+    "type": "invoke",
     "id": 1,
     "method": "playback.play",
     "params": {}
@@ -33,6 +34,7 @@ Members whose names start with `_` are internal; do not use them.
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `type` | string | `invoke` |
 | `id` | number | Auto-increment request id used to match responses |
 | `method` | string | API method name as `namespace.action` |
 | `params` | object | Request parameters |
@@ -95,10 +97,10 @@ When the host refuses the request itself (no `method`, an unknown method, or a h
 
 ## Operation results {#operation-results}
 
-Operations such as expanding playlist files, copying files, probing tags and resolving drops return a receipt and report the outcome in an event. Both carry the same operation ID (`operationId`, or `copyId` for drag-and-drop copies).
+Expanding playlist files, copying files asynchronously, probing tags in the background and resolving drops use receipts and completion events. A drop can finish before its receipt arrives. Both carry the same operation ID (`operationId`, or `copyId` for drag-and-drop copies).
 
-- **A receipt is not a result.** `status: 'pending'` in a receipt only means the host accepted the call.
-- **How it ended.** End events and state queries use these values where they apply: `completed`, `partial` (some of it was done), `cancelled`, `failed` (none of it was done) and `unknown` (the host cannot tell). Each method lists the values it reports.
+- **A receipt is not a result.** `status: 'pending'` means the final outcome is pending. `playlist.addPathsAsync` may already have added tracks by then.
+- **How it ended.** Use `status` on `playlist:addComplete` (`completed`, `partial`, `cancelled` or `failed`). Its `success` is always `true`, and cancellation keeps earlier additions. Drop resolution uses `ready` for success. A drag-and-drop copy may report `unknown`.
 - **Subscribe first.** `playlist:addComplete` can arrive immediately after the receipt. Subscribe before calling and keep events until you can match their operation IDs.
 
 ```javascript
@@ -120,7 +122,7 @@ async function addPathsAndWait(paths) {
 }
 ```
 
-- **Missed events.** Where a method offers a state query (`dnd.getResolveState`, `dnd.getCopyState`, `jitSession.getOperation`), use it after a reload, or when the event may have arrived before subscription.
+- **Missed events.** Use `dnd.getResolveState` and `dnd.getCopyState` in the originating document only. Reloading invalidates its IDs. `jitSession.getOperation` can still read retained records after a reload using the session and operation IDs.
 - **Commands do not report completion.** Menu command responses include `completion: 'unknown'`: foobar2000 does not report whether a command completed execution or whether a dialog it opened was cancelled.
 - **A timeout leaves the outcome unknown.** By default, `fb2k.invoke()` waits 30 seconds, then rejects with `code: 'TIMEOUT'` and discards late responses. The operation may still be running. The page restarts the timer on periodic notifications from the host while a modal dialog or menu is open (2.3.0+) and while [`playlist.addPathsAsync`](../api/playlist.md#playlist-addpathsasync) reads files and folders (2.5.0+).
 
@@ -128,21 +130,21 @@ async function addPathsAndWait(paths) {
 
 ### Async calls
 
-Every `fb2k.invoke()` returns a Promise — **always `await` or use `.then()`**:
+Every `fb2k.invoke()` returns a Promise. **Use `await` or `.then()` to read the result**:
 
 ```javascript
 // ✅ Correct
 await fb2k.invoke('playback.play');
 const current = await fb2k.invoke('playback.getCurrentTrack');
 
-// ❌ Wrong: missing await leaves the call unfinished
+// ❌ Wrong: the caller proceeds without waiting for a response
 fb2k.invoke('playback.play');
 const pending = fb2k.invoke('playback.getCurrentTrack'); // Promise, not result
 ```
 
 ### Event name format
 
-Events use **colon-separated** names:
+Namespaced host events use **colon-separated** names:
 
 ```javascript
 // ✅ Correct
@@ -163,19 +165,20 @@ fb2k.on('playbackTrackChanged', callback);
 | --- | --- | --- |
 | API input/output | 0-100 | Percent as a number, not necessarily whole; 0=mute, 100=max |
 | Slider controls | 0-100 | Bind directly |
-| dB conversion | - | percent = 100 × 10^(dB/20); -100dB reads as 0%, 0dB as 100% |
+| dB conversion | - | At or below −100 dB use 0%. Otherwise use 100 × 10^(dB/20), capped at 100% |
 
 ### Path format
 
-Track objects returned by the API include two path fields:
+A full track row includes these path fields:
 
 | Field | Description |
 | --- | --- |
 | `path` | foobar2000 internal path (may be `file-relative://`, etc.) |
-| `absolutePath` | Local filesystem absolute path (preferred) |
+| `absolutePath` | Native path without a subsong suffix, or the stored path if conversion fails |
+| `handle` | `absolutePath` with `\|subsong:N` appended for a nonzero subsong |
 
-::: warning Always prefer absolutePath
-When calling path-based APIs such as `artwork.getForTrack`, pass `absolutePath`, not `path`.
+::: warning Keep the subsong index
+Use `handle` with track APIs that accept a subsong suffix, such as `artwork.getForTrack`. For local file operations, use the physical file path.
 :::
 
 #### Path kinds

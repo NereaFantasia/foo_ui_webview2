@@ -4,7 +4,7 @@
 
 ## 只带行为，不带外观
 
-组件的 Shadow DOM 仅包含布局、流排版与尺寸等纯结构性样式，不预设颜色、背景、字体、边框、内/外边距、阴影或过渡动画（未设置样式的 `<fb-seek-bar>` 不显示可见色块）。视觉呈现完全由宿主主题控制，通过以下三种扩展机制实现：
+组件的 Shadow DOM 仅包含布局、流排版与尺寸等纯结构性样式，不预设颜色、背景、字体、边框、阴影或过渡动画。部分控件用内边距扩大点击区域（未设置样式的 `<fb-seek-bar>` 不显示可见色块）。视觉呈现完全由宿主主题控制，通过以下三种扩展机制实现：
 
 - **CSS Part（部件样式化）**：组件内部关键 DOM 节点显式暴露 `part` 属性标识符，主题可在外部通过标准 `::part()` 伪元素穿透 Shadow DOM 进行精细化视觉定制（如 `fb-seek-bar::part(fill)` 自定义进度填充色）。
 - **宿主属性（状态反射）**：组件实时运行时状态作为只读属性同步至宿主元素（如 `<fb-play-button>` 的 `[playing]`、`<fb-shuffle-button>` 的 `[active]` 或 `<fb-volume-control>` 的 `[muted]`），供主题直接通过属性选择器挂接状态驱动的样式规则。
@@ -16,7 +16,7 @@
 
 用户操作以 `CustomEvent` 的形式向外派发，事件名固定为 `fb-` 加短横线连接（kebab-case），如 `fb-play` 或 `fb-seek`。所有事件均开启 `bubbles: true` 与 `composed: true`，支持穿透 Shadow DOM 边界并在 `document` 层统一捕获。
 
-组件内部不调用原生菜单：交互时派发携带屏幕坐标与目标条目上下文的专用事件（如 `<fb-playlist-view>` 派发 `fb-track-context`、`<fb-playlist-tabs>` 派发 `fb-playlist-context`、`<fb-queue-view>` 派发 `fb-queue-context`、`<fb-library-tree>` 派发 `fb-library-context`），最终由主题调用 `fb.notification.showCustomMenu()` 等端点呈现业务菜单。
+视图组件在处理右键的位置取消宿主菜单，派发携带视口坐标（CSS 像素）与目标条目上下文的专用事件（如 `<fb-playlist-view>` 派发 `fb-track-context`、`<fb-playlist-tabs>` 派发 `fb-playlist-context`、`<fb-queue-view>` 派发 `fb-queue-context`、`<fb-library-tree>` 派发 `fb-library-context`），最终由主题调用 `fb.notification.showCustomMenu({ items })` 在当前光标位置显示菜单。
 
 ## 组件使用主题的 SDK {#组件用的是主题的-sdk}
 
@@ -25,9 +25,9 @@ Web Components 自身不创建独立的 Bridge 连接，而是复用主题环境
 - **构建工具环境**：通过 `foo-webview-sdk/components` 导出的 `registerComponents()`，将组件与当前模块绑定的 SDK 实例关联。
 - **原生脚本环境**：引入 `components.global.js` 时自动完成注册，并绑定至 `bridge.global.js` 挂载的 `window.fb`。
 
-组件在首次挂载至 DOM 时动态解析 SDK 实例，因此脚本引入顺序不影响正常执行。若未检测到有效 SDK 运行时，组件将抛出包含加载指引的显式错误。
+组件挂载到 DOM 时查找 SDK。请在挂载前加载 `bridge.global.js`，建议先于 `components.global.js` 加载。若未检测到有效 SDK 运行时，组件将抛出包含加载指引的显式错误。
 
-当宿主不可用或调用失败（例如在无 foobar2000 宿主的浏览器中点击播放）时，元素保持当前状态，不向页面抛出异常。
+调用失败时的显示取决于组件。例如在普通浏览器中，`<fb-play-button>` 初次读取状态后显示播放图标，`<fb-track-text>` 显示占位文本。
 
 ## 相关页面
 

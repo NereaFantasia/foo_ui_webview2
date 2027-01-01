@@ -2,16 +2,16 @@
 
 foo_ui_webview2 提供 **36 个无样式 Web Components**（Custom Elements）功能积木，专注于播放器控件逻辑与 Bridge 数据流，通过 CSS Parts、Slots、只读宿主属性与自定义事件实现完全解耦的自定义 UI。
 
-通过 SDK 加载组件：使用打包工具时调用 `registerComponents()`，无打包工具时直接引入 `components.global.js`（详见[在主题里加载 SDK](/zh/how-to/load-sdk)）。组件外观定制指南见[给组件加样式](/zh/how-to/style-components)，运行时生命周期与底层通信机制见[组件的工作方式](/zh/concepts/components)。
+通过 SDK 加载组件：使用打包工具时调用 `registerComponents()`，无打包工具时依次引入 `bridge.global.js` 和 `components.global.js`（详见[在主题里加载 SDK](/zh/how-to/load-sdk)）。组件外观定制指南见[给组件加样式](/zh/how-to/style-components)，运行时生命周期与底层通信机制见[组件的工作方式](/zh/concepts/components)。
 
 ## 设计约定
 
 组件遵循统一的架构约定，确保功能与表现层彻底分离：
 
-- **零样式功能积木**：组件仅包含结构排版与流式布局，不预设任何视觉样式主张（无 `color`、`background`、`font`、`padding`、`margin`、`border-radius`、`box-shadow`、`transition` 等）。所有视觉呈现均由宿主主题通过 CSS 定义。
+- **零样式功能积木**：组件仅包含结构排版与流式布局，不预设任何视觉样式主张（无 `color`、`background`、`font`、`margin`、`border-radius`、`box-shadow`、`transition` 等）。所有视觉呈现均由宿主主题通过 CSS 定义。
 - **CSS Part 与 Slot 规范**：内部元素通过 kebab-case 命名的 `part` 属性暴露，供外部使用 `::part()` 选择器定义外观；可替换的视觉图元（如播放/暂停图标）通过 `slot` 插槽开放。
 - **只读宿主属性**：内部运行状态通过只读宿主属性向外反映（如 `[playing]`、`[active]`、`[muted]`），供主题编写状态驱动的选择器样式。
-- **右键菜单**。`fb-track-context` 等右键事件可冒泡并穿过 Shadow DOM 边界。`detail.x` 和 `detail.y` 是相对视口的坐标，单位为 CSS 像素。主题可调用 `ui.showCustomMenu` 显示菜单。启用 `native-context` 后，`<fb-playlist-tabs>` 派发事件后还会打开原生菜单。右键点击 `<fb-titlebar>` 会打开系统菜单。
+- **右键菜单**。`fb-track-context` 等右键事件可冒泡并穿过 Shadow DOM 边界。`detail.x` 和 `detail.y` 是相对视口的坐标，单位为 CSS 像素。主题可调用 `fb.notification.showCustomMenu` 显示菜单。启用 `native-context` 后，`<fb-playlist-tabs>` 派发事件后还会打开原生菜单。右键点击 `<fb-titlebar>` 会打开系统菜单。
 
 ## 组件速查表
 
@@ -42,7 +42,7 @@ foo_ui_webview2 提供 **36 个无样式 Web Components**（Custom Elements）�
 | 标签名 | 说明 |
 | --- | --- |
 | [`<fb-track-text>`](./track-info#fb-track-text) | 通用曲目文本展示（支持 title、artist、album 等预设字段及自定义 TitleFormat 表达式） |
-| [`<fb-cover-art>`](./track-info#fb-cover-art) | 封面图展示（支持 SDK URL 辅助查询并在缺失时回退到标准内置封面） |
+| [`<fb-cover-art>`](./track-info#fb-cover-art) | 封面图展示（无封面时显示占位插槽） |
 | [`<fb-time-current>`](./track-info#fb-time-current) | 当前播放时间展示 |
 | [`<fb-time-total>`](./track-info#fb-time-total) | 当前曲目总时长展示 |
 | [`<fb-time-remaining>`](./track-info#fb-time-remaining) | 当前曲目剩余时间展示 |

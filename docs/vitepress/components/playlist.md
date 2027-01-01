@@ -16,7 +16,7 @@ The `+` button calls `fb.playlist.create()` so the host chooses an unused name.
 | --- | --- | --- | --- |
 | `active-index` | string | — | Read-only active playlist index |
 | `count` | string | — | Read-only playlist count |
-| `native-context` | boolean | false | Also opens the native playlist context menu when present |
+| `native-context` | boolean | false | After dispatching the event, activates the right-clicked playlist and opens its native menu if activation succeeds |
 
 **Read-only Host States:** `dragging` while a tab is being dragged; `overflow` while the tab strip overflows
 
@@ -63,7 +63,7 @@ Resizable column header with drag reordering and click-to-sort behavior. It is t
 | `sort-column` | string | — | Current sort column ID (observed and reflected) |
 | `sort-direction` | `'asc' \| 'desc'` | `'asc'` | Current sort direction (observed and reflected) |
 
-`fixed` columns cannot be resized or reordered. **Read-only Host States:** `resizing` and `reordering`
+`fixed` columns cannot be resized, dragged or clicked to sort. Sorting emits `fb-column-sort`. The theme applies the sort. **Read-only Host States:** `resizing` and `reordering`
 
 **CSS Parts:** `header`, `cell`, `cell-{id}`, `resize-handle`, `sort-icon`, `sort-active`, `drop-indicator`, `drag-ghost`, `label`
 
@@ -189,7 +189,7 @@ el.addEventListener('fb-queue-remove', e => {
 
 ## `<fb-playlist-selector>` {#fb-playlist-selector}
 
-Playlist dropdown selector.
+Playlist dropdown selector. Picking an option emits `fb-playlist-pick` without activating the playlist. To switch playlists, call `fb.playlist.setActive(e.detail.guid)`.
 
 ```html
 <fb-playlist-selector></fb-playlist-selector>

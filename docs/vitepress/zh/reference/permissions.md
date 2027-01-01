@@ -1,6 +1,6 @@
 # 路径权限模型参考 {#权限系统}
 
-涉及文件路径的 Bridge API 会先由 BridgeCore 路径安全规范（Path-security spec）在执行业务 handler 之前进行拦截校验。校验过程可能涉及文件位置解析、文件系统查询与媒体库成员资格判定；未通过校验的请求直接阻断且不进入业务处理函数。被安全策略拒绝的路径返回 `PERMISSION_DENIED`；参数形状或类型错误返回 `INVALID_PARAMS`。
+BridgeCore 在执行业务 handler 前校验声明了 `@security` 的路径参数。校验过程可能涉及文件位置解析、文件系统查询与媒体库成员资格判定；未通过校验的请求直接阻断且不进入业务处理函数。被安全策略拒绝的路径返回 `PERMISSION_DENIED`；参数形状或类型错误返回 `INVALID_PARAMS`。`playback.playPaths` 跳过非字符串和被拒的路径。有跳过项时，成功响应的 `skippedPaths` 给出数量。全部跳过时返回 `INVALID_PARAMS`。
 
 计数来自 `src/api/schema/*.ts` 里的 `@security` 与 `@pathKey` 声明，各注册点的路径安全 spec 都由它们生成：
 
@@ -31,7 +31,7 @@
 ::: tip 权限层级关系
 - 普通文件系统通道：`None < Read < Write`
 - 媒体文件通道：`None < Read < MediaRead < MediaWrite`
-- 独立写通道：`Write`、`MediaWrite` 与 `FileWrite` 是三条平行的独立写入通道；`FileRemove` 是去掉用户文件夹本身的 `FileWrite`
+- 独立写通道：`Write`、`MediaWrite` 与 `FileWrite` 是三条平行的独立写入通道；`FileRemove` 在 `FileWrite` 基础上排除用户文件夹本身及其祖先目录
 :::
 
 ::: warning 标签编辑可以修改媒体库以外的文件
@@ -233,9 +233,9 @@ if (result.success === false) {
 
 | API | 校验方式 |
 | --- | --- |
-| `shell.exec` | 无命令白名单；可选 `cwd` 仍走 PathSecurity |
-| `shell.spawn` | 无可执行白名单；绝对可执行路径与 `cwd` 做路径校验 |
-| `console.log` | 日志目录限制 + 保留设备名过滤 + `.log` / `.txt` 扩展名白名单 |
+| `shell.exec` | 无命令白名单；`cwd` 未通过路径校验时返回 `INVALID_PATH` |
+| `shell.spawn` | 无可执行白名单；绝对可执行路径未通过校验时返回 `PERMISSION_DENIED`，`cwd` 未通过时返回 `INVALID_PATH` |
+| `log.write` | `file` 只接受配置目录下的 `.log` 或 `.txt` 文件名，排除保留设备名。名称无效时写入 `webview_ui.log`。 |
 
 ## 路径安全规则详解
 
@@ -258,7 +258,7 @@ if (result.success === false) {
 
 foobar2000 的 profile 目录不受上表限制。便携版装在 `C:\Program Files\` 下时，仍能读写自己的 profile，包括其中的模板文件夹。
 
-保护目录以外，系统盘在 Read 下只放行 foobar2000 profile、临时目录、OneDrive、用户的音乐、视频、图片、桌面、文档和下载文件夹，以及 `C:\Users\Public\` 下公共的音乐、视频、图片、文档和下载文件夹。
+保护目录以外，系统盘在 Read 下放行 foobar2000 profile、组件所在目录的上级目录、临时目录、OneDrive、用户的音乐、视频、图片、桌面、文档和下载文件夹，以及 `C:\Users\Public\` 下公共的音乐、视频、图片、文档和下载文件夹。
 
 非系统盘在 Read 下通常放行，以支持 NAS / 便携版场景。
 
@@ -286,7 +286,7 @@ foobar2000 的 profile 目录不受上表限制。便携版装在 `C:\Program Fi
 `lyrics.save` 与 `metadata.embedArtwork` 先按 [FileWrite](#filewrite) 校验音频路径。
 保存外挂歌词或封面时，宿主还会按 `MediaWrite` 单独校验输出文件。仅写入内嵌标签时只检查音频路径。
 
-系统保护目录始终拒绝写入。其他路径符合以下任一条件即可写入。
+此处同样适用 profile 目录的例外规则。保护目录以外的路径符合以下任一条件即可写入。
 
 - 位于 foobar2000 配置目录或临时目录。
 - 文件已在媒体库或播放列表中，或位于监视目录内且允许入库。

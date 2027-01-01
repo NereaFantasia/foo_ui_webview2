@@ -40,7 +40,7 @@ Signature: `fb.taskbar.setThumbnailButtons(buttons: ThumbnailButton[]): Promise<
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| buttons | ThumbnailButton[] | Yes | Up to seven buttons with `id`, `tooltip`, optional `icon`, and optional state flags |
+| buttons | ThumbnailButton[] | Yes | Up to seven buttons with `id` and optional `tooltip`, `icon` and state flags |
 
 Every button `icon` uses raw Base64-encoded `.ico` file bytes. PNG, JPEG, SVG,
 Data URLs, and the `file.write`-specific `base64:` marker are not accepted icon
@@ -57,5 +57,5 @@ const result = await fb.taskbar.setThumbnailButtons([
 Update an existing thumbnail-toolbar button without reinstalling the toolbar:
 
 ```javascript
-await fb.taskbar.updateButton({ id: 'play', tooltip: 'Pause', enabled: true });
+await fb.taskbar.updateButton({ id: 'play-pause', tooltip: 'Pause', enabled: true });
 ```

@@ -6,8 +6,8 @@
 
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
-| volume | number | 当前音量（0-100） |
-| isPlaying | boolean | 仅在播放状态为 `playing` 时为 `true`，暂停或停止时为 `false` |
+| volume | number | 最近一次事件报告的音量（0–100），初始为 `0`。用 `fb.player.getVolume()` 读取当前值 |
+| isPlaying | boolean | `trackChanged` 先将其设为 `true`，即使起播时已暂停。随后的 `stateChanged` 仅在 `playing` 时将其设为 `true` |
 | currentTrack | `TrackInfo \| null` | 最近一次曲目切换事件报告的曲目。初始值为 `null`，停止播放后保留 |
 | position | number | 播放位置，单位为秒。所有窗口隐藏时，宿主跳过时间更新。 |
 

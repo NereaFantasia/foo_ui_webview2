@@ -4,11 +4,11 @@
 
 ## rating.set
 
-设置曲目评分。优先调用 foo_playcount 上下文菜单；该命令不可用时回退至向音频文件写入 `RATING` 元数据标签。
+设置曲目评分。优先调用 foo_playcount 上下文菜单；该命令不可用时只向第一首目标曲目写入 `RATING` 标签。若写入后的 WAV 标签含非 ASCII 文本，回退写入以 `NOT_SUPPORTED` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `path` | string | 否 | 音频文件路径（支持 `path\|subsong:N` 格式）；省略时按 handler 规则默认操作当前播放曲目 |
+| `path` | string | 否 | 音频文件路径（支持 `path\|subsong:N` 格式）；省略时优先操作当前播放曲目，停止时操作活动列表的选中项。两者均无则返回 `NO_ACTIVE_ITEM` |
 | `rating` | number | 是 | 评分星级（`0`–`5`，`0` 表示清除评分） |
 | `cueIndex` | number | 否 | CUE 单轨子曲目索引（优先级高于路径中的 `\|subsong:N` 标识） |
 
@@ -19,7 +19,7 @@
 
 ## rating.get
 
-获取曲目评分。优先从 foo_playcount 统计数据库中读取（对应 `%rating%` TitleFormat），不可用时回退读取音频文件 `RATING` 标签。
+获取曲目评分。优先取 `%rating%` 中 1 至 5 的评分，否则读取文件的 `RATING` 标签，将数值限制在 0 至 5 之间。无法读取的标签按缺失处理。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -40,12 +40,12 @@
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `rating` | number | 评分星级（`0`–`5`，`0` 表示未评分） |
-| `storage` | string | 评分存储来源：`"stats"`（源自 foo_playcount 数据库）或 `"file"`（源自音频文件元数据标签） |
+| `storage` | string | 评分存储来源：`"stats"`（源自 foo_playcount 数据库）或 `"file"`（文件标签或两种来源均无评分） |
 
 
 ## playcount.get
 
-获取播放统计信息（源自 foo_playcount）。详细参数与返回值契约见 [Playcount API](/zh/api/playcount#playcount-get)。
+通过 Title Formatting 读取缓存中的统计字段，播放次数缺失时为 0。详细参数与返回值契约见 [Playcount API](/zh/api/playcount#playcount-get)。
 
 ## playcount.getBatch
 

@@ -28,7 +28,7 @@ await fb.shell.openWith('E:\\Music\\cover.jpg');
 
 签名：`fb.shell.openExternal(url: string): Promise<ShellOpenExternalResponse>`
 
-用默认浏览器打开 URL。
+用系统默认程序打开 `http://`、`https://` 或 `mailto:` 地址。其他协议返回 `INVALID_PARAMS`。
 
 ```javascript
 await fb.shell.openExternal('https://www.foobar2000.org');
@@ -38,7 +38,7 @@ await fb.shell.openExternal('https://www.foobar2000.org');
 
 签名：`fb.shell.exec(command: string, options?: Omit<ShellExecParams, 'command'>): Promise<ShellExecResponse>`
 
-执行系统命令。
+启动命令行进程，成功时立即返回 `processId`。
 
 ::: warning 安全限制
 不限制可执行命令（主题来自用户自己或可信来源，信任边界等同于安装一个 foobar2000 组件）。若提供 `cwd`，会经路径安全校验拒绝系统目录等越界路径。破坏性文件操作请用 `fb.file.*`，其受 PathSecurity 路径黑名单保护。
@@ -57,10 +57,10 @@ await fb.shell.exec('notepad', { args: ['E:\\notes.txt'] });
 
 签名：`fb.shell.spawn(executable: string, options?: Omit<ShellSpawnParams, 'executable'>): Promise<ShellSpawnResponse>`
 
-结构化启动进程（推荐用于启动 Node 服务）。
+结构化启动进程，默认隐藏窗口并立即返回 `processId`。`waitForExitMs` 为正数时另带 `exited`。等待期间退出时还带 `exitCode`，退出码非零时以 `OPERATION_FAILED` 失败并带上这三个字段。
 
 ::: warning 安全限制
-不限制可执行文件（信任主题作者）。绝对路径可执行文件与 `cwd` 会经路径安全校验，拒绝指向系统目录等越界路径。
+不限制可执行文件（信任主题作者）。绝对路径可执行文件与 `cwd` 会经路径安全校验，拒绝指向系统目录等越界路径。`cwd` 为空字符串时继承 foobar2000 的工作目录，非空且只有空白字符时 SDK 直接返回 `INVALID_PARAMS`。
 :::
 
 | 参数 | 类型 | 说明 |

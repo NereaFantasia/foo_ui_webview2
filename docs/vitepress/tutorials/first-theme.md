@@ -309,7 +309,7 @@ In foobar2000, open `File → Preferences → Display → WebView2 UI → Develo
 2. Type `http://localhost:5173` into the `URL` box
 3. Click `Apply`
 
-The foobar2000 window reloads and displays the page. Play any track: the album art, track title, and artist populate immediately, playback progress advances, and the play button toggles to pause. Clicking along the seek bar navigates the track, and the transport controls take effect.
+The foobar2000 window reloads and displays the page. Play a seekable track with album art, title, and artist tags. The artwork and track details appear, playback progress advances, and the play button toggles to pause. Clicking along the seek bar navigates the track, and the transport controls take effect.
 
 If the previous theme appears, check the foobar2000 console for `Dev server navigation failed`. The host loads the local theme when it cannot reach the development server. Check that `npm run dev` is running and that its URL matches the Developer settings, then restart foobar2000 if needed.
 
@@ -403,7 +403,7 @@ document.querySelector('#random').addEventListener('click', () => {
 
 `fb.player.getState()` reads the initial playback state. `fb.on('playback:stateChanged', ...)` keeps it up to date. The `success` flag tells you whether the call succeeded. In a browser without the host, the call returns `success: false` and the fallback text stays visible.
 
-Save the file. The status line updates to "Playing". Pausing in foobar2000 toggles it to "Paused"; clicking `Random track` commands the host to jump to a random item.
+Save the file. The status line shows "Playing", "Paused" or "Stopped" according to the current state. Click `Random track` to play a random track from the active playlist.
 
 ## Install the theme into the profile {#install-the-theme}
 

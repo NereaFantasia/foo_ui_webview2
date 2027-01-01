@@ -24,7 +24,7 @@ Signature: `fb.dnd.getHoverSummary(sessionId: string): Promise<DndGetHoverSummar
 Query candidate type counts for a session received through `dnd:enter` or `onReceiveChanged`.
 The first call starts attribute queries; poll again while `state` is `pending`. `BUSY` means
 another session owns the single classification slot. No file contents are read and directories
-are not expanded. The result contains counts only, including for untrusted pages; it never
+are not expanded. Pages allowed to call the bridge can obtain counts even without path access. This method never
 accepts arbitrary paths or returns filenames.
 
 When ready, `counts` separates `mediaCandidates`, `playlists`, `archives`, `imageCandidates`,
@@ -158,7 +158,7 @@ Signature: `fb.dnd.prepareNewPlaylistCopy(options: DndPrepareNewPlaylistCopyPara
 
 Prepare a COPY into a new playlist with `resolveOperationId` and the exact `name`.
 The name may be empty, must not contain NUL, and is limited to 1024 UTF-8 bytes.
-Use `fb.dnd.suggestPlaylistName()` first if the page needs a suggested name.
+Use `fb.dnd.suggestPlaylistName(resolveOperationId)` first if the page needs a suggested name.
 The selection and focus options are the same as for `prepareCopy`.
 
 ```typescript
@@ -264,7 +264,8 @@ async function onRowDrop(e: DragEvent, playlistGuid: string, contentVersion: str
     const raw = e.dataTransfer?.getData(ROWS);
     if (!raw) return;
     e.preventDefault();
-    const effect = e.dataTransfer?.dropEffect === 'copy' ? 'copy' : 'move';
+    const effect = e.dataTransfer?.dropEffect;
+    if (effect !== 'copy' && effect !== 'move') return;
     const accepted = await fb.dnd.resolveAsync({ rows: JSON.parse(raw) });
     if (accepted.success === false) return; // STALE_TARGET: the source rows changed
     let state = await fb.dnd.getResolveState(accepted.operationId);
@@ -287,17 +288,14 @@ The browser's default `dropEffect` does not inspect modifier keys (it remains `c
 
 With native reception enabled, rows dragged from another window are still delivered to the page; rows carrying drag-out files follow the same handling.
 
-Receiving `'move'` in the source page `dragend` event indicates only that the target accepted the gesture. The target commits changes after drop, and commit operations may still fail with `STALE_TARGET` or `LOCKED`, or complete in `partial` state. Avoid manually deleting rows in the source page; instead, refresh state by listening for `playlist:itemsRemoved` and `playlist:itemsAdded`, which are delivered to all windows.
+Receiving `'move'` in the source page `dragend` event indicates only that the target accepted the gesture. The target commits changes after drop, and commit operations may still fail with `STALE_TARGET` or `LOCKED`, or complete in `partial` state. Do not delete the source rows yourself. Listen for `playlist:itemsReordered` for moves within a playlist, and `playlist:itemsAdded` and `playlist:itemsRemoved` for moves between playlists.
 
-Any page or external process can construct row descriptors, but cannot predict `contentVersion`: mismatched or expired versions fail with `STALE_TARGET` without writing data. `source: 'other-window'` indicates gesture origin only and carries no security authorization.
+Any page or external process can construct row descriptors. A `contentVersion` mismatch rejects stale rows with `STALE_TARGET`. The version does not authenticate the sender. `source: 'other-window'` indicates gesture origin only and carries no security authorization.
 
 ## How it works
 
 Windows delivers a dropped file list to the native window, not to the page, and
-`File.path` is always `null` in a browser engine. This namespace does not replace
-HTML5 drag and drop: the standard `dragenter` / `dragover` / `drop` events keep
-firing exactly as before, and `fb.dnd` runs alongside them as a side channel that
-answers the one question HTML5 cannot — where the files actually live on disk.
+the browser’s `File` object does not expose the filesystem path. Unless native reception takes over a gesture, `fb.dnd` supplies these paths alongside HTML5 drag events.
 
 The host tracks each drag as a *session* with an id, and publishes it to the
 top-level document as `window.__fbDndSession` before any `dnd:*` listener runs.
@@ -306,9 +304,7 @@ top-level document as `window.__fbDndSession` before any `dnd:*` listener runs.
 
 A page accepts a drop the HTML5 way: `dragover` calls `preventDefault()` over the
 element that takes it. Where no handler does, the host refuses the drop for the
-page. The cursor shows "forbidden", releasing there drops nothing, emits no
-`dnd:drop`, and prevents the browser from opening the dropped file. Text fields
-keep their default text drop.
+page: the cursor shows "forbidden", releasing there emits no `dnd:drop`, and the browser does not open the file. File inputs still accept files, and editable fields still accept text.
 
 During the first 500 ms after entering the window, the cursor defaults to copy before the page responds, preventing transient flashes of the forbidden icon; drops during this interval are delivered normally. Thereafter, the cursor updates dynamically based on page responses.
 
@@ -341,7 +337,7 @@ by index.
 | --- | --- | --- | --- |
 | `sessionId` | `string` | No | Session to query, from a `dnd:*` payload. Omit to query the session that is active or most recently ended for this window |
 
-Returns `{ sessionId, paths, resolvedPaths }`. `paths` and `resolvedPaths` are
+Returns `{ sessionId, paths, resolvedPaths, source? }`. A new drag replaces the session. An ended session remains available for 60 seconds. Without a leave or drop it expires after five minutes. A missing session has `sessionId: ""` and no `source`. `paths` and `resolvedPaths` are
 always the same length, and both are empty when the session expired, carried no
 file list, or the origin is not trusted with paths. See
 [Shortcut targets](#shortcut-targets) for `resolvedPaths`.
@@ -409,8 +405,8 @@ fb.on('dnd:drop', ({ source, paths }) => {
 
 Signature: `fb.dnd.getPaths(): string[]`
 
-Synchronous snapshot read, and therefore best-effort. Returns an empty array when
-no session is active, when the drag carries no file list, when the origin is not
+The snapshot stays available for 1.5 seconds after leave or drop unless replaced earlier. Returns an empty array when
+there is no snapshot, when the drag carries no file list, when the origin is not
 trusted with paths, or when the host has not published the session yet — a fast
 drag can reach the page's `drop` handler before publication completes. This method is
 recommended only for optimistic UI rendering; use `getPathsAsync` for reliable data fetching.
@@ -423,9 +419,7 @@ const optimistic = fb.dnd.getPaths();
 
 Signature: `fb.dnd.hasFiles(): boolean`
 
-Useful during `dragover`, where the browser withholds `dataTransfer.files` and
-exposes only `items.length`, leaving the page unable to tell a file drag from
-other payloads. Carries the same timing caveat as `getPaths`; the authoritative
+Useful during `dragover`, when `dataTransfer.files` is empty. The page can also check `dataTransfer.types.includes('Files')`. Carries the same timing caveat as `getPaths`; the authoritative
 value is the `hasFiles` field of the `dnd:enter` payload.
 
 ```javascript
@@ -550,7 +544,7 @@ A panel's WebView owns its drop target in a separate process, which the host
 cannot take over. Check `getCapabilities()` before showing UI that depends on
 paths, rather than assuming the outcome from the window type.
 
-Paths are also withheld from untrusted origins. HTML5 drag events keep working in
+Only the built-in virtual origin and the current development server origin qualify for real paths. Other pages with bridge access receive empty path arrays. An untrusted page’s bridge calls reject with `ORIGIN_DENIED`. HTML5 drag events keep working in
 that case, so a page that hides all drop affordances when `paths` is `false` loses
 working functionality — branch on the two flags independently.
 
@@ -693,7 +687,7 @@ A valid token is consumed before checking `effectAllowed` or attaching the file 
 
 ```javascript
 const off = fb.dnd.onDragEnded(({ code, error }) => {
-    if (code === 'PERMISSION_DENIED') token = null; // mint a fresh one next time
+    token = null; // mint a fresh one next time
     console.warn('drag-out refused:', code, error);
 });
 ```
@@ -717,7 +711,7 @@ Hosts before 2.4.0 do not send this event; there, read the outcome from the elem
 - Drag gestures with valid tokens attach physical files if accepted by the host; if attachment fails, they fall back to standard web drags without external files, while internal page drop handlers remain functional. Dropping into File Explorer produces neither files nor raw token strings. If token text cannot be sanitized, the gesture is cancelled.
 - Drag gestures without tokens (text, images, hyperlinks) are unaffected and raise neither `dnd:dragEnded` nor `dnd:dragCompleted`.
 - During drag interactions, the host window waits synchronously for destination responses, as it does for a plain page drag. External application delays cannot be bypassed by the page.
-- Inside an `<iframe>`, token exchanges use the standard `invoke` channel. Do not rely on framing as a security boundary; the host's origin check is the boundary.
+- Inside an `<iframe>`, `prepareDrag()` rejects with `NOT_SUPPORTED`. Request the token in the top-level page. The host cancels touch-initiated drags before page `dragstart` handlers run.
 
 ## Not supported
 
@@ -807,7 +801,7 @@ archive expansion.
 
 | Limit | Value |
 | --- | --- |
-| Input | 256 entries; 4096 UTF-8 bytes per path before and after normalization; 64 KiB total |
+| `paths` or `handles` input | Up to 256 entries, 4096 UTF-8 bytes per path before and after normalization, 64 KiB total. `rows` accepts up to 2048 indices |
 | Native work and result validation | One operation per process; cancellation keeps the slot until actual completion |
 | Ready result | 2048 handles and 1 MiB compact identity JSON |
 | Public registrations | Two per document, four per process, including pending and terminal records |

@@ -11,7 +11,7 @@ const result = await fb2k.invoke('test.echo', { message: 'hello' });
 // { "success": true, "echo": "hello", "input": { "message": "hello" } }
 ```
 
-If `message` is omitted, both `echo` and `input` contain the full params object.
+The example omits internal fields. `input` also includes the caller context added by the host. Without `message`, `echo` and `input` both contain this augmented object.
 
 ## test.ping
 

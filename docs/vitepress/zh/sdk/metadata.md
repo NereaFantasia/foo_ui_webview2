@@ -1,6 +1,6 @@
 # fb.metadata 元数据与封面写入
 
-`fb.metadata` 用于读取和写入曲目标签、直接读取原始文件，以及管理嵌入式或同目录封面。标签写入方法异步派发，并通过 `metadata:writeComplete` 报告最终结果。
+`fb.metadata` 用于读取和写入曲目标签、直接读取原始文件，以及管理嵌入式或同目录封面。标签写入方法异步派发，并通过 `metadata:writeComplete` 报告最终结果。写入或删除标签后若 WAV 标签仍含非 ASCII 文本，单项调用以 `NOT_SUPPORTED` 失败，`writeBatch()` 按项记录错误。
 
 ## read(path, opts?)
 
@@ -9,11 +9,11 @@
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `path` | `string` | 是 | 曲目路径 |
-| `opts.cueIndex` | `number` | 否 | CUE 或镜像内的曲目序号，从 1 开始。等同于路径后缀 `\|subsong:<n>`，两者都给时以该选项为准 |
+| `opts.cueIndex` | `number` | 否 | foobar2000 报告的子曲目序号，CUE 曲号从 1 开始。等同于路径后缀 `\|subsong:<n>`，该选项非负时优先于路径后缀 |
 
 返回 `{ success, path, tags, info }`。`tags` 的键保留文件里原样的大小写，每个值是 `string` 或 `string[]`。`info` 含 `duration`、`bitrate`、`sampleRate`、`channels` 和 `codec`。
 
-宿主优先读取缓存信息；若未命中缓存或缓存中不含标题标签，则直接从底层音频文件读取。无法打开或读取失败的曲目返回 `OPERATION_FAILED`。
+宿主优先读取缓存信息；若未命中缓存或缓存中不含标题标签，则直接从底层音频文件读取。直接读取失败时仍可返回已有的缓存信息。两者都不可用时返回 `OPERATION_FAILED`。
 
 ```javascript
 const result = await fb.metadata.read('E:\\Music\\song.flac');
@@ -50,7 +50,7 @@ const result = await fb.metadata.readBatch([
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `path` | `string` | 是 | 曲目路径 |
-| `opts.cueIndex` | `number` | 否 | CUE 或镜像内的曲目序号，从 1 开始，同 `read()` |
+| `opts.cueIndex` | `number` | 否 | foobar2000 报告的子曲目序号，CUE 曲号从 1 开始，同 `read()` |
 
 返回扁平的 `metadata.readByPath` 对象：标签键和宿主的状态、路径字段并列在顶层。本方法不会调用 `metadata.readRaw`。
 
@@ -70,7 +70,7 @@ console.log(fields.TITLE, fields.DURATION);
 | --- | --- | --- | --- |
 | `path` | `string` | 是 | 曲目路径 |
 | `field` | `string` | 是 | 要删除的单个标签名 |
-| `opts.cueIndex` | `number` | 否 | CUE 或镜像内的曲目序号，从 1 开始；只作用于其中这一首，不作用于整个容器 |
+| `opts.cueIndex` | `number` | 否 | foobar2000 报告的子曲目序号，CUE 曲号从 1 开始；只作用于其中这一首，不作用于整个容器 |
 
 以 `tags: [field]` 派发 `metadata.removeField`。回执可能含 `dispatched`、`subsong`、`removedTags`、`removedCount` 和 `note`；最终结果由 `operation` 为 `'removeTag'` 的 `metadata:writeComplete` 报告。
 
@@ -89,7 +89,7 @@ const receipt = await fb.metadata.removeField(
 | --- | --- | --- | --- |
 | `path` | `string` | 是 | 曲目路径 |
 | `tags` | `string[]` | 是 | 要删除的标签名 |
-| `opts.cueIndex` | `number` | 否 | CUE 或镜像内的曲目序号，从 1 开始；只作用于其中这一首，不作用于整个容器 |
+| `opts.cueIndex` | `number` | 否 | foobar2000 报告的子曲目序号，CUE 曲号从 1 开始；只作用于其中这一首，不作用于整个容器 |
 
 异步派发标签删除任务并返回操作回执。标签名自动转换为大写，`removedTags` 按输入顺序返回；若 `tags` 为空，操作立即成功返回且不派发任何写入任务。最终执行结果通过 `metadata:writeComplete` 事件通知。
 
@@ -112,7 +112,7 @@ await fb.metadata.removeTag('E:\\Music\\album.cue', ['COMMENT'], {
 | --- | --- | --- | --- |
 | `path` | `string` | 是 | 曲目路径 |
 | `tags` | `JsonObject` | 是 | 要改的标签；值为 `null`、空字符串或空数组时删除对应标签 |
-| `opts.cueIndex` | `number` | 否 | CUE 或镜像内的曲目序号，从 1 开始；只把标签写到其中这一首，不写到整个容器 |
+| `opts.cueIndex` | `number` | 否 | foobar2000 报告的子曲目序号，CUE 曲号从 1 开始；只把标签写到其中这一首，不写到整个容器 |
 
 标签名自动转换为大写规范化，仅大小写不同的键视为同一标签。字符串值原样写入；数值转换为十进制文本（如 `2.5` 格式化为 `2.500000`）；布尔值与对象类型将被忽略。
 
@@ -120,7 +120,7 @@ await fb.metadata.removeTag('E:\\Music\\album.cue', ['COMMENT'], {
 
 数组写入时，`tagsApplied` 回显该数组；执行删除时（含传入空数组）标记为 `null`。`tagsSet` 与 `tagsRemoved` 统计受影响的字段数，而非值元素数量。受底层音频格式及标签写入器限制，多值标签支持可能存在差异，最终状态应以完成事件为准。
 
-派发成功后返回操作回执，包含 `dispatched`、`handlePath`、`subsong`、`tagsApplied` 及受影响字段计数；若无可更新字段，则回执仅包含 `note: "No tags to update"`。`canonicalPath` 仅在文件无法打开时包含于失败信封中。回执仅代表任务受理，不代表磁盘写入已完成。
+派发成功后返回操作回执，包含 `dispatched`、`handlePath`、`subsong`、`tagsApplied` 及受影响字段计数；若无可更新字段，则回执含 `path` 和 `note: "No tags to update"`，不再发送完成事件。`canonicalPath` 仅在文件无法打开时包含于失败信封中。回执仅代表任务受理，不代表磁盘写入已完成。
 
 ```javascript
 await fb.metadata.write('E:\\Music\\song.flac', {
@@ -163,7 +163,7 @@ const result = await fb.metadata.writeBatch([
 | --- | --- | --- | --- |
 | `tracks` | `BrowseInfoEntry[]` | 是 | 逐曲目的 `path`、`fields`，以及可选的 `duration`（秒）与 `artworkUrl` |
 
-调用 [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo)。文件自身的标签缺少某个字段时，foobar2000 的视图、标题格式化、Windows 媒体控件以及 `queue.get` 等宿主方法返回的行都使用这些字段。`artworkUrl` 给出正面封面，宿主在读取图片时下载。全部曲目在入队前放在一次调用里传入。
+调用 [`metadata.setBrowseInfo`](../api/metadata.md#metadata-setbrowseinfo)。文件自身的标签缺少某个字段时，foobar2000 的视图、标题格式化、Windows 媒体控件以及 `queue.get` 等宿主方法返回的行都使用这些字段。`library.*` 和 `metadata.read` 仍只读文件自身的标签。`artworkUrl` 为正面封面的 HTTP(S) 地址，宿主在需要时下载。信息按完整路径保存，重启后仍保留。再次设置会替换全部字段和 `artworkUrl`。请在播放前一次传入全部曲目，Windows 媒体控件才能显示标题和艺术家。
 
 网络服务提供的曲目，先设置字段，再给地址加上 `|subsong:0` 后缀入队，foobar2000 就直接加入，不向服务器请求：
 
@@ -189,7 +189,7 @@ await fb.queue.insertNext(tracks.map(track => `${track.path}|subsong:0`), 0);
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `path` | `string` | 是 | 曲目路径 |
-| `opts.cueIndex` | `number` | 否 | CUE 或镜像内的曲目序号，从 1 开始，同 `read()` |
+| `opts.cueIndex` | `number` | 否 | foobar2000 报告的子曲目序号，CUE 曲号从 1 开始，同 `read()` |
 
 `fb.metadata.readRaw(path, options?)` 绕过 metadb 缓存并直接读取文件。`options` 类型为 `Omit<MetadataReadRawParams, 'path'>`，可包含 `cueIndex`。返回的 `MetadataReadRawResponse` 是 `read()` 的各字段加上 `source`，`source` 恒为 `'file'`。读不出的文件以 `OPERATION_FAILED` 失败。
 
@@ -203,13 +203,13 @@ const raw = await fb.metadata.readRaw('E:\\Music\\album.flac', {
 
 `readBatch()` 在宿主主线程同步读取元数据，大量未入库文件可能导致界面短暂停顿且无法中途取消。`probeBatchAsync()` 将磁盘探测移至工作线程异步执行，支持中途取消，并提供细分的错误分类。
 
-`read()`、`readBatch()`、`readRaw()` 及 `readByPath()` 针对未入库文件同样返回准确的 `duration`、`bitrate` 及 `sampleRate`；`probeBatchAsync()` 适用于避免主线程阻塞的大批量文件探测场景。
+`read()` 和 `readRaw()` 返回 `info.duration`、`info.sampleRate` 等技术字段。`readBatch()` 返回 `tags.DURATION`、`tags.SAMPLERATE` 等扁平字段，`readByPath()` 则将这些大写键放在顶层。
 
 ### probeBatchAsync(paths, options?)
 
 签名：`fb.metadata.probeBatchAsync(paths: string[], options?: Omit<MetadataProbeBatchAsyncParams, 'paths'>): Promise<MetadataProbeBatchAsyncResponse>`
 
-立即返回 `{ success, operationId, totalCount }`。结果通过 `metadata:probeProgress` 分批到达，最后必有且仅有一次 `metadata:probeComplete`。
+立即返回 `{ success, operationId, totalCount }`。结果通过 `metadata:probeProgress` 分批到达，随后发送一次 `metadata:probeComplete`，分发异常时可能缺失。两个事件都按 `operationId` 匹配。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -228,7 +228,9 @@ const raw = await fb.metadata.readRaw('E:\\Music\\album.flac', {
 | `tags` | `Record<string, string \| string[]>` | 键名大写的扁平表，与 `readBatch()` 一致。`includeTags` 为 `false` 时不返回 |
 
 ```javascript
+let operationId;
 const off = fb.on('metadata:probeProgress', (event) => {
+	if (event.operationId !== operationId) return;
 	console.log(`${event.done} / ${event.total}`);
 	for (const item of event.results) {
 		if (item.success) {
@@ -239,14 +241,23 @@ const off = fb.on('metadata:probeProgress', (event) => {
 	}
 });
 
-fb.on('metadata:probeComplete', (event) => {
+const offComplete = fb.on('metadata:probeComplete', (event) => {
+	if (event.operationId !== operationId) return;
 	console.log('done', event.successCount, event.failureCount, event.cancelled);
 	off();
+	offComplete();
 });
 
-const receipt = await fb.metadata.probeBatchAsync(droppedPaths, {
-	includeTags: false,
-});
+let receipt;
+try {
+	receipt = await fb.metadata.probeBatchAsync(droppedPaths, { includeTags: false });
+	if (receipt.success === false) throw new Error(receipt.error);
+	operationId = receipt.operationId;
+} catch (error) {
+	off();
+	offComplete();
+	throw error;
+}
 ```
 
 ### cancelProbe(operationId)
@@ -273,8 +284,8 @@ const { cancelled } = res;
 
 ### 已知边界
 
-- 批量面不认 `read()` 仍然接受的 `#N` 旧式 subsong 写法。`#N` 会把「无扩展名且以 `#<数字>` 结尾」的文件名切错，而本端点的输入正是用户拖进来的任意文件名。请用 `|subsong:N`。
-- `read()` / `readBatch()` / `readRaw()` / `readByPath()` 判断要不要重新读盘时只看有没有 `title` 标签，所以「缓存里有 title 但没有 `bitrate`」不会被重读。`probeBatchAsync()` 改用宿主自己的 partial-info 标志，没有这个缺口；那四个 API 保持原样。
+- `probeBatchAsync()` 不识别 `read()` 和 `readBatch()` 仍然接受的 `#N` 子曲目写法。`#N` 会把「无扩展名且以 `#<数字>` 结尾」的文件名切错，而本端点的输入正是用户拖进来的任意文件名。请用 `|subsong:N`。
+- `read()`、`readBatch()` 和 `readByPath()` 在缓存有 `title` 标签时使用缓存，即使缺少 `bitrate` 也不重新读取。`readRaw()` 始终直接读文件。`probeBatchAsync()` 根据宿主的 partial-info 标志判断是否需要读取。
 
 ## 封面
 
@@ -336,7 +347,7 @@ const result = await fb.metadata.embedArtwork(
 
 签名：`fb.metadata.removeEmbeddedArt(path: string, options?: Omit<MetadataRemoveEmbeddedArtParams, 'path'>): Promise<MetadataRemoveEmbeddedArtResponse>`
 
-`fb.metadata.removeEmbeddedArt()` 接受 `type` 与 `removeAll` 参数。省略 `type` 或设置 `removeAll: true` 时将移除所有嵌入图片。成功响应包含 `removedTypes`：全量删除时返回 `['all']`，否则列出已移除的具体封面类型。若当前音频文件格式不支持专辑封面编辑，调用返回 `NOT_SUPPORTED`。
+`fb.metadata.removeEmbeddedArt()` 接受 `type` 与 `removeAll` 参数。省略 `type` 或设置 `removeAll: true` 时将移除所有嵌入图片。成功响应包含 `removedTypes`：编辑器一次删除全部图片时返回 `['all']`，逐项删除时列出各类型。若当前音频文件格式不支持专辑封面编辑，调用返回 `NOT_SUPPORTED`。
 
 ```javascript
 await fb.metadata.removeEmbeddedArt('E:\\Music\\song.flac', {

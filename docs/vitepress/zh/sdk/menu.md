@@ -106,12 +106,12 @@ async function runChosenDynamicContextCommand(node) {
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `number` | 是 | 右键菜单节点的 `commandId`，取自 `getContextMenu()` 的结果 |
-| `options.mode` | `string` | 否 | 构建菜单时用的 `mode`，默认 `'auto'` |
+| `options.mode` | `string` | 否 | `getContextMenu()` 返回的实际 `mode`，默认 `'auto'` |
 | `options.handles` | `JsonValue[]` | 否 | 构建菜单时用的 `handles` |
 | `options.expectPath` | `string` | 否 | 节点的 `path`，须与 `expectTarget` 一起给出 |
 | `options.expectTarget` | `string` | 否 | `getContextMenu()` 报告的 `targetKey`，须与 `expectPath` 一起给出 |
 
-运行 `getContextMenu()` 报告的 `commandId` 对应的右键菜单项。宿主按 `options.mode` 与 `options.handles` 重建菜单，所以要传那次调用用的值。id 只对产生它的那份菜单有效，不要保存；重建的菜单里没有该 id 时以 `NOT_FOUND` 失败。
+运行 `getContextMenu()` 报告的 `commandId` 对应的右键菜单项。宿主会重建菜单。请传入原来的 `handles` 和 `getContextMenu()` 返回的实际 `mode`，即使查询时传的是 `auto`。id 只对产生它的那份菜单有效，不要保存；重建的菜单里没有该 id 时以 `NOT_FOUND` 失败。
 
 不传 `expectPath` 和 `expectTarget` 时，菜单变化后同一个 id 可能对应另一条命令，执行时并不报错。两项都传时，宿主改为拒绝执行、什么都不运行，`details.reason` 为 `targetChanged`、`commandChanged`、`ambiguousPath`、`disabled` 或 `unsupportedTargetMode`。被拒绝后请重新打开菜单。另见[操作目标与完成结果](#command-targets)。
 
@@ -119,10 +119,11 @@ async function runChosenDynamicContextCommand(node) {
 const opts = { mode: 'selection' };
 const menu = await fb.menu.getContextMenu(opts);
 if (menu.success === false) throw new Error(menu.error);
-const node = menu.items.find((item) => item.type === 'command');
+const node = menu.items.find((item) => item.type === 'command' &&
+    item.guid?.toUpperCase() === '{6F441057-1D18-4A58-9AC4-8F409CDA7DFD}');
 if (node && node.type === 'command' && node.commandId !== undefined && node.path && menu.targetKey) {
     const res = await fb.menu.runContextCommandById(node.commandId, {
-        ...opts,
+        mode: menu.mode,
         expectPath: node.path,
         expectTarget: menu.targetKey,
     });
@@ -187,7 +188,7 @@ const result = await fb.menu.showNativePopup({ mode: 'selection' });
 
 签名：`fb.menu.popup(items: MenuPopupItem[], position?: MenuPopupPosition, options?: MenuPopupOptions): Promise<string | null>`
 
-推荐入口：弹出自绘菜单并等待用户选择。选中返回所选项的 `id`，被取消（外点击 / Esc / 其他原因）时返回 `null`。事件按菜单 id 匹配，多个调用不会互相串扰。
+推荐入口：弹出自绘菜单并等待用户选择。选中返回所选项的 `id`，被取消（外点击 / Esc / 其他原因）时返回 `null`。`menu.show` 返回失败信封时也得到 `null`，桥接错误则使 Promise 拒绝。事件按菜单 id 匹配。
 
 ```javascript
 const id = await fb.menu.popup(
@@ -216,11 +217,26 @@ if (id) console.log('selected', id);
 底层方法：仅弹出菜单并返回 `{ success, menuId }`；用户选择通过 `menu:select` / `menu:dismiss` 事件回传。
 
 ```javascript
-const res = await fb.menu.show([{ id: 'a', label: 'A' }]);
-if (res.success === false) throw new Error(res.error);
-const { menuId } = res;
-fb.on('menu:select', (e) => { if (e.menuId === menuId) console.log(e.itemId); });
-fb.on('menu:dismiss', (e) => { if (e.menuId === menuId) console.log('dismissed', e.reason); });
+const shown = fb.menu.show([{ id: 'a', label: 'A' }]);
+const offSelect = fb.on('menu:select', async (e) => {
+    const res = await shown;
+    if (res.success && e.menuId === res.menuId) console.log(e.itemId);
+});
+const offDismiss = fb.on('menu:dismiss', async (e) => {
+    const res = await shown;
+    if (res.success && e.menuId === res.menuId) {
+        console.log('dismissed', e.reason);
+        offSelect();
+        offDismiss();
+    }
+});
+try {
+    fb.unwrap(await shown);
+} catch (error) {
+    offSelect();
+    offDismiss();
+    throw error;
+}
 ```
 
 #### 调用方 / 安全 / 资源边界
@@ -283,7 +299,7 @@ fb.on('menu:valueChanged', (e) => {
 });
 ```
 
-`position` 传 `undefined` 表示锚定到光标位置，这通常正是 `contextmenu` 处理器需要的。
+`position.x` 和 `position.y` 为屏幕物理像素坐标。某一项省略或为负数时，取光标对应坐标。省略 `position` 时使用光标位置。
 
 #### 样式指南
 
@@ -323,7 +339,7 @@ await fb.menu.close('api');
 | `subtitle` | `string` | `'nowplaying'` 次行 |
 | `value` | `number` | 当前值：`'rating'` 为 `0..max` 星，`'slider'` 为 `[min, max]` 内的整数，`'segmented'` 为选中段的从 0 起索引 |
 | `min` / `max` | `number` | `'slider'` 范围，默认 `0` 与 `100`。用于 `'rating'` 时 `max` 是星的个数，取 `1` 至 `10`，其他值按 `5` 绘制 |
-| `step` | `number` | `'slider'` 的滚轮与方向键步长，超过量程时按量程处理；默认为量程的二十分之一 |
+| `step` | `number` | `'slider'` 的滚轮与方向键步长，超过量程时按量程处理。默认取量程的二十分之一并四舍五入，量程非零时至少为 1 |
 | `orientation` | `'horizontal' \| 'vertical'` | `'slider'` 轴向，默认水平 |
 | `segments` | `{ label?, iconSvg?, enabled? }[]` | `'segmented'` 的各段，渲染为一行互斥单选 |
 | `submenu` | `MenuPopupItem[]` | 子菜单，渲染右展开箭头 |
@@ -334,7 +350,7 @@ await fb.menu.close('api');
 
 `'rating'` / `'slider'` / `'segmented'` 是值控件：改变其值会以 `{ menuId, itemId, value }` 经 `menu:valueChanged` 回报，并**保持菜单打开**——索引到业务含义由前端决定，可以在菜单仍显示时就更新 foobar2000。`'nowplaying'` 卡片则属于普通选择：与任意普通行一样经 `menu:select` 回报并关闭菜单。
 
-除点击与方向键外，在值控件行上滚动鼠标滚轮也能调值（向上滚 = 增大）：每个滚轮事件走一步，`'rating'` 一步一星，`'slider'` 一步为 `step`（默认为量程的二十分之一），`'segmented'` 一步跳到下一个启用段。该行必须处于启用状态，`min` 与 `max` 相等的滑块则永远不动。当**另一行**正处于编辑态时，滚轮不生效，改为滚动菜单。
+除点击与方向键外，在值控件行上滚动鼠标滚轮也能调值（向上滚 = 增大）：每个滚轮事件走一步，`'rating'` 一步一星，`'slider'` 一步为 `step`，`'segmented'` 一步跳到下一个启用段。该行必须处于启用状态，`min` 与 `max` 相等的滑块则永远不动。当**另一行**正处于编辑态时，滚轮不生效，改为滚动菜单。
 
 `iconSvg` 由 `DOMParser` 解析，只把白名单内的图形元素与属性克隆进实时文档，因此不存在裸标记注入。非法或超限图标被静默丢弃，该行照常绘制、只是没有图标。
 
@@ -344,7 +360,7 @@ await fb.menu.close('api');
 | --- | --- | --- |
 | `menu:select` | `{ menuId, itemId }` | 选中某项后触发，随后自动关闭 |
 | `menu:valueChanged` | `{ menuId, itemId, value }` | rating / slider / segmented 值变更，菜单保持打开 |
-| `menu:dismiss` | `{ menuId, reason }` | 关闭（reason：outside / escape / select / api / timeout / blur） |
+| `menu:dismiss` | `{ menuId, reason }` | 关闭（`outside`、`escape`、`select`、`api`、`timeout`、`blur`、`replaced` 或 `close()` 指定的原因） |
 
 这些事件发给调用 `menu.show` 的页面，所以在 popup 或面板页面里调用的 `fb.menu.popup()` 与在主窗口里一样能 resolve。菜单回报时该页面已不在的，发给同一顶层窗口下的页面，再没有就发给主窗口的页面。菜单被别的页面的 `menu.show` 或 `menu.close` 关掉时，`menu:dismiss` 仍发给打开它的页面。
 
@@ -355,7 +371,12 @@ await fb.menu.getMainMenu('View');
 await fb.menu.getContextMenu({ mode: 'auto' });
 await fb.menu.runMainMenuCommand('View/Console');
 await fb.menu.runContextCommand('Properties');
-await fb.menu.runContextCommandById(3, { mode: 'selection' });
+async function runChosenItem(menu, item) {
+    if (item.commandId === undefined || !item.path || !menu.targetKey) return;
+    return fb.menu.runContextCommandById(item.commandId, {
+        mode: menu.mode, expectPath: item.path, expectTarget: menu.targetKey,
+    });
+}
 await fb.menu.showNativePopup({ mode: 'selection' });
 ```
 

@@ -66,7 +66,7 @@ el.addEventListener('fb-window-close', e => { /* close requested */ });
 
 ## `<fb-popup-panel>` {#fb-popup-panel}
 
-Declarative popup-window trigger. Removing the element closes its popup automatically.
+Declarative popup-window trigger. Removing the element requests closure. The popup reads these options when opened and can cancel closure with `before-close`.
 
 ```html
 <fb-popup-panel url="settings.html" width="600" height="400" popup-title="Settings">
@@ -93,7 +93,7 @@ Declarative popup-window trigger. Removing the element closes its popup automati
 
 **JavaScript API**
 
-Run this example in a module script for top-level `await`. To receive `fb-popup-open` for this call, attach the listener before calling `open()`.
+Run this example in a module script for top-level `await`. To receive `fb-popup-open` for this call, attach the listener before calling `open()`. `fb-popup-message` forwards every `window:message` received by the page. Filter by `sourceWindowId`.
 
 ```js
 /** @type {import('foo-webview-sdk/components').FbPopupPanel | null} */
@@ -119,6 +119,7 @@ el.addEventListener('fb-popup-close', e => {
   console.log('Popup closed:', e.detail.windowId);
 });
 el.addEventListener('fb-popup-message', e => {
+  if (e.detail.sourceWindowId !== el.windowId) return;
   console.log('Popup message:', e.detail.sourceWindowId, e.detail.message);
 });
 ```

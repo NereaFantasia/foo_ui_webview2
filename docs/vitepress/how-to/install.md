@@ -35,7 +35,7 @@ Release packages contain architecture-specific binaries (`foo_ui_webview2.dll`, 
 After a successful installation, check the following integration points:
 
 - `Webview2 UI` appears in the Default User Interface list
-- Menu item `View → WebView2 UI → Show/Hide Window` is available
+- `View → WebView2 UI` shows `Show/Hide Window` if the standalone or background window exists, or `Preferences...` otherwise
 - Preferences page `File → Preferences → Display → WebView2 UI` is registered
 - Advanced setting branch `File → Preferences → Advanced → Tools → WebView2 UI` appears
 

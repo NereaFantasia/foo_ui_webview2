@@ -1,6 +1,6 @@
 # MCP Server Overview
 
-Control foobar2000 from an AI agent through the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/). The server registers **11 tools by default**: 10 Bridge tools and `fb2k_page_inspect`. Setting `FB2K_ENABLE_EVAL` to `1` or `true` adds `fb2k_page_evaluate`; setting `FB2K_READ_ONLY` leaves only the 5 read-only tools.
+Control foobar2000 from an AI agent through the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/). The server registers **11 tools by default**: 10 Bridge tools and `fb2k_page_inspect`. Setting `FB2K_ENABLE_EVAL` to `1` or `true` adds `fb2k_page_evaluate`; setting `FB2K_READ_ONLY` to `1` or `true` leaves only the 5 read-only tools.
 
 ## What is MCP?
 
@@ -27,7 +27,7 @@ C++ BridgeCore -> foobar2000 SDK
 2. The server checks the other arguments against the declaration of `playback.play` and fills in its declared defaults.
 3. The CDP client evaluates `window.fb2k.invoke('playback.play', {})` in WebView2.
 4. The C++ Bridge handles the request and returns a JSON-compatible value.
-5. The MCP server returns the result to the client as compact JSON; the cover of `artwork.getCurrent` or `artwork.getForTrack` comes with it as an image.
+5. The MCP server returns successful results as compact JSON and reports failures as tool errors. `artwork.getCurrent` and `artwork.getForTrack` can also return a cover image within the format and size limits.
 
 ### Implementation characteristics
 
@@ -35,7 +35,7 @@ C++ BridgeCore -> foobar2000 SDK
 | --- | --- |
 | Pre-connect | Initiates a CDP connection on startup; retries on the first tool call if disconnected |
 | Screenshot warm-up | Each successful CDP connection performs a best-effort 1×1 PNG capture before real screenshots |
-| Automatic reconnect | Reconnects automatically with 1 s, 2 s, and 4 s exponential backoff delays |
+| Automatic reconnect | After a disconnect the next call connects immediately, then retries after 1 s, 2 s and 4 s if needed |
 | Console recording | Buffers console messages and uncaught exceptions (including pre-existing logs, up to 200) |
 | Rate limit | Allows bursts of up to 40 calls, sustained at 20 calls/second |
 | Structured logging | Writes JSON Lines to stderr to keep stdout clear for MCP JSON-RPC traffic |
@@ -55,7 +55,7 @@ C++ BridgeCore -> foobar2000 SDK
 | `fb2k_track_read` | read-only | Tags, technical info, ratings and artwork of track files |
 | `fb2k_track_write` | destructive | Writing tags, ratings and artwork |
 | `fb2k_page_inspect` | read-only | Screenshot, DOM snapshot and console messages of the page |
-| `fb2k_page_evaluate` | destructive, conditional | JavaScript in the page, with `FB2K_ENABLE_EVAL` only |
+| `fb2k_page_evaluate` | destructive, conditional | JavaScript in the page when `FB2K_ENABLE_EVAL` is `1` or `true` and read-only mode is off |
 
 Every action of every tool, with its parameters, is listed on the [Tools](./tools.md) page.
 
@@ -69,7 +69,7 @@ Every action of every tool, with its parameters, is listed on the [Tools](./tool
 | Parameters | `action` plus the method's parameters | SDK function arguments | JSON object |
 
 ::: tip Parameters come from the declarations
-The Bridge tools are generated from the same host method declarations as the C++ parameter parsers and the SDK types, so an action takes exactly what its method takes. The server checks every argument against the chosen method's declaration, with its ranges, enums, array element types and nested required fields, before the call; an argument the method would refuse comes back as a tool error that lists what the method takes. A few actions are narrower than their methods, for example page sizes capped at 500 rows so one call cannot flood the client's context.
+The Bridge tools use the same declarations as the C++ parsers and SDK types. The server checks ranges, enums, array element types and required fields before the call. The host checks runtime conditions and combinations of parameters. Some actions have stricter limits. `library.search` and `library.getAlbums` accept up to 500 rows per page, `library.getArtists` up to 1,000.
 :::
 
 ## Usage examples

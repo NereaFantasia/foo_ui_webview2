@@ -32,14 +32,14 @@ SMP 的绝大多数 API 是**同步**的——调用立即返回结果。但 Web
 
 ### 两种模式对比
 
-**底层 API（`fb2k.invoke`）**：每次调用都是独立的异步请求→后端执行→返回真实结果。无状态、强一致。
+**底层 API（`fb2k.invoke`）**：每次调用都是独立的异步请求，返回宿主处理这次请求时的结果。
 
 ```javascript
 // 底层 API：每次都从后端拿真实值
 const state = await fb2k.invoke('playback.getState'); // → C++ → 返回
 ```
 
-**兼容层**：读走本地缓存（同步），写走双通道（先更新缓存，再异步通知后端）。
+**兼容层**：缓存属性同步读取。给这些属性赋值时，先更新缓存，再异步通知后端。
 
 ```javascript
 // 兼容层：读取从缓存立即返回，不经过 C++
@@ -56,7 +56,7 @@ plman.ActivePlaylist = 2;
 - SMP 脚本的同步读取语义得以保留，`fb.IsPlaying`、`plman.PlaylistCount` 等立即返回。
 - 适合高频 UI 渲染场景，无需每帧进行异步 `await`。
 - setter 采用即时更新本地缓存 + 异步通知后端的机制，使赋值后立即重新读取能够得到预期值。
-- 无死锁风险：依托 Chromium 消息循环与事件驱动机制，与底层 Bridge 共享同一通信架构。
+- 与底层 Bridge 共用 Chromium 消息循环和事件机制。
 - 无额外越权面：所有底层调用统一由 BridgeCore 接入并经历同等权限检查。
 
 ### 风险与注意事项
@@ -67,21 +67,21 @@ plman.ActivePlaylist = 2;
 
 ## 架构概述
 
-**核心**：`sdk/smp-compat.js` — IIFE 封装，提供缓存系统、事件映射、`plman` 对象、`fb` 扩展属性/方法
+**核心**：`sdk/src/smp/bootstrap.ts`，发布为 `smp-compat.js`（ESM）和 `smp-compat.global.js`（IIFE），提供缓存系统、事件映射、`plman` 对象、`fb` 扩展属性/方法
 
-**包装器类**（`sdk/smp/` 目录，按需自动加载）：
+**包装器类**（随兼容层一起加载，以下文件位于 `sdk/src/smp/`）：
 
 | 文件 | 类名 | 说明 |
 | --- | --- | --- |
-| `utils.js` | `smpUtils` | 共享工具模块（`toHandleId`、`normalizeHandleList`、`buildMenuItems`） |
-| `FbMetadbHandle.js` | `FbMetadbHandle` | 曲目句柄（`Path`、`RawPath`、`SubSong`、`Length`、`FileSize`、`HandleId`） |
-| `FbMetadbHandleList.js` | `FbMetadbHandleList` | 曲目列表（`Count`、`Add`、`Remove`、`RemoveById`、`Find`、`Clone`） |
-| `FbTitleFormat.js` | `FbTitleFormat` | 标题格式化（`Expression`、`Eval`、`EvalWithMetadb`、`EvalWithMetadbs`） |
-| `FbProfiler.js` | `FbProfiler` | 性能计时器（`Time`、`Reset`、`Print`） |
-| `FbFileInfo.js` | `FbFileInfo` | 文件元数据（`MetaCount`、`InfoCount`、`MetaFind`、`MetaName`、`MetaValue`、`MetaValueCount`） |
-| `FbUiSelectionHolder.js` | `FbUiSelectionHolder` | UI 选择持有者（`SetSelection`、`SetPlaylistSelectionTracking`、`SetPlaylistTracking`） |
-| `ContextMenuManager.js` | `ContextMenuManager` | 上下文菜单管理器（`InitContext`、`InitContextPlaylist`、`InitNowPlaying`、`BuildMenu`、`ExecuteByID`） |
-| `MainMenuManager.js` | `MainMenuManager` | 主菜单管理器（`Init`、`BuildMenu`、`ExecuteByID`） |
+| `utils.ts` | `smpUtils` | 共享工具模块（`toHandleId`、`normalizeHandleList`、`buildMenuItems`） |
+| `classes/FbMetadbHandle.ts` | `FbMetadbHandle` | 曲目句柄（`Path`、`RawPath`、`SubSong`、`Length`、`FileSize`、`HandleId`） |
+| `classes/FbMetadbHandleList.ts` | `FbMetadbHandleList` | 曲目列表（`Count`、`Add`、`Remove`、`RemoveById`、`Find`、`Clone`） |
+| `classes/FbTitleFormat.ts` | `FbTitleFormat` | 标题格式化（`Expression`、`Eval`、`EvalWithMetadb`、`EvalWithMetadbs`） |
+| `classes/FbProfiler.ts` | `FbProfiler` | 性能计时器（`Time`、`Reset`、`Print`） |
+| `classes/FbFileInfo.ts` | `FbFileInfo` | 文件元数据（`MetaCount`、`InfoCount`、`MetaFind`、`MetaName`、`MetaValue`、`MetaValueCount`） |
+| `classes/FbUiSelectionHolder.ts` | `FbUiSelectionHolder` | UI 选择持有者（`SetSelection`、`SetPlaylistSelectionTracking`、`SetPlaylistTracking`） |
+| `classes/ContextMenuManager.ts` | `ContextMenuManager` | 上下文菜单管理器（`InitContext`、`InitContextPlaylist`、`InitNowPlaying`、`BuildMenu`、`ExecuteByID`） |
+| `classes/MainMenuManager.ts` | `MainMenuManager` | 主菜单管理器（`Init`、`BuildMenu`、`ExecuteByID`） |
 
 ### 缓存 + 事件机制
 
@@ -95,7 +95,7 @@ plman.ActivePlaylist = 2;
 
 | 属性 | 类型 | 读/写 | 说明 |
 | --- | --- | --- | --- |
-| fb.IsPlaying | boolean | 只读 | 是否正在播放 |
+| fb.IsPlaying | boolean | 只读 | 播放或暂停时均为 `true` |
 | fb.IsPaused | boolean | 只读 | 是否暂停 |
 | fb.Volume | number | 读写 | 音量 dB（-100..0） |
 | fb.PlaybackTime | number | 读写 | 当前播放位置（秒） |
@@ -175,8 +175,8 @@ plman.ActivePlaylist = 2;
 
 | 属性 | 类型 | 读/写 | 说明 |
 | --- | --- | --- | --- |
-| plman.ActivePlaylist | number | 读写 | 激活的播放列表索引 |
-| plman.PlayingPlaylist | number | 只读 | 正在播放的播放列表索引（不播放时返回 -1） |
+| plman.ActivePlaylist | number | 读写 | 缓存的活动列表索引，没有活动列表时为 0 |
+| plman.PlayingPlaylist | number | 只读 | 缓存的播放来源列表索引（无对应列表时为 -1）。停止播放不会重置此字段。 |
 | plman.PlaylistCount | number | 只读 | 播放列表总数 |
 | plman.PlaybackOrder | number | 读写 | 播放顺序 |
 
@@ -235,14 +235,14 @@ unsub(); // 取消订阅
 
 | SMP 事件 | WebView2 事件 | 回调参数 |
 | --- | --- | --- |
-| `on_playback_starting` | playback:starting | (command, `is_paused`) |
+| `on_playback_starting` | playback:starting | (command, `is_paused`)，播放 1，下一首 2，上一首 3，随机 5，其他 0 |
 | `on_playback_new_track` | playback:trackChanged | (`track_info`) |
 | `on_playback_stop` | playback:stopped | (reason: 0=user,1=eof,2=`starting_another`,3=`shutting_down`) |
 | `on_playback_pause` | playback:paused | (`is_paused`) |
 | `on_playback_seek` | playback:seeked | (time) |
 | `on_playback_time` | playback:time | (time) |
 | `on_playback_order_changed` | playback:orderChanged | (`new_order_index`) |
-| `on_playback_queue_changed` | playback:queueChanged | (origin) |
+| `on_playback_queue_changed` | playback:queueChanged | (origin)，用户添加 0，用户移除 1，播放推进 2，其他 0 |
 | `on_playback_edited` | playback:edited | (data) |
 | `on_playback_dynamic_info` | playback:dynamicInfo | (data) |
 | `on_playback_dynamic_info_track` | playback:dynamicInfoTrack | (data) |
@@ -309,7 +309,7 @@ console.log('cache refreshed');
 
 ### smp.dispose()
 
-清理所有事件监听器，防止内存泄漏。在组件卸载或页面切换时调用。
+移除缓存更新监听器。自行注册的 `fb.onSMP` 回调需分别调用注册时返回的取消订阅函数。
 
 ```javascript
 smp.dispose(); // 移除所有缓存更新的事件监听
@@ -328,7 +328,7 @@ handle.Length;     // 时长（秒）
 handle.FileSize;   // 字节数
 handle.HandleId;   // 完整 ID（含 subsong 后缀）
 handle.Compare(other); // 比较
-await handle.GetFileInfo(); // 返回 FbFileInfo
+await handle.GetFileInfo(); // 返回 FbFileInfo 或 null
 ```
 
 ### FbMetadbHandleList
@@ -366,6 +366,7 @@ p.Print();  p.Reset();
 
 ```javascript
 const info = await handle.GetFileInfo();
+if (!info) throw new Error("GetFileInfo failed");
 info.MetaCount;  info.InfoCount;
 info.MetaFind('artist');  info.MetaName(0);
 info.MetaValueCount(0);   // 某个 meta 字段的多值数量
@@ -379,7 +380,7 @@ info.InfoFind('codec');   info.InfoName(0);   info.InfoValue(0);
 const cm = fb.CreateContextMenuManager();
 cm.InitNowPlaying();  // 或 cm.InitContext(handleList) / cm.InitContextPlaylist()
 const items = await cm.BuildMenu();
-// 用 ui.showCustomMenu 显示或自定义 HTML 菜单
+// 由主题显示菜单树，将选中项的 ID 传给 ExecuteByID。
 await cm.ExecuteByID(selectedId);
 ```
 
@@ -436,10 +437,10 @@ if (wasapi) await fb.SetOutputDevice(wasapi.outputId, wasapi.deviceId);
 | fb.Version | string (只读) | foobar2000 版本字符串 |
 | fb.RunContextCommandWithMetadb(cmd, handle) | boolean | 对指定句柄执行上下文命令，匹配规则见下 |
 | fb.ClearPlaylist() | boolean | 清空活动播放列表 |
-| fb.GetLibraryRelativePath(handle) | string | 获取相对于 foobar 目录的路径 |
+| fb.GetLibraryRelativePath(handle) | string | 移除 foobar2000 安装目录前缀，前缀不匹配时返回原路径 |
 
 ::: warning RunContextCommandWithMetadb 的匹配规则
-按给定曲目建右键菜单，`cmd` 与从菜单根起、以斜杠分隔的完整路径比较，不分大小写，取第一个命中的命令执行。找不到命令、建菜单失败或执行失败都返回 `false`，不会回退到选中项或正在播放的曲目。
+按给定曲目建右键菜单，`cmd` 与从菜单根起、以斜杠分隔的完整路径比较，不分大小写，提交第一个匹配项。菜单带 `targetKey` 时，宿主再次核对路径与曲目。未匹配、路径有歧义、目标变化或宿主返回失败时得到 `false`，不会回退到选中项或正在播放的曲目。Bridge 拒绝调用时 Promise 也会被拒绝。
 :::
 
 | 方法 | 返回 | 说明 |
@@ -465,7 +466,7 @@ await plman.MovePlaylist(3, 0);
 
 | API | 限制 | 说明 |
 | --- | --- | --- |
-| fb.GetQueryItems(handles, query) | handles 参数被忽略 | 始终搜索整个媒体库，等效于 fb.GetLibraryItems() + filter。当传入完整库作为 handles 时无影响 |
+| fb.GetQueryItems(handles, query) | handles 参数被忽略 | 搜索整个媒体库。查询字符串为空时返回空列表。 |
 | fb.GetFocusItem(force) | force=true fallback 未实现 | SMP 中 force=true 会在无 focus item 时返回第 0 项，当前实现直接返回 null |
 | plman.FindOrCreatePlaylist(name, unlocked) | unlocked 参数被忽略 | 创建后不会自动 unlock |
 | plman.CreateAutoPlaylist(idx, ...) | idx 位置参数被忽略 | 始终追加到末尾 |
@@ -477,8 +478,8 @@ SMP 风格的窗口属性持久化存储，底层使用 `config.get/set/remove`�
 
 | 方法 | 说明 | 底层 API |
 |------|------|----------|
-| `window.GetProperty(name, default?)` | 读取持久化属性 | `config.get` (键前缀 `smp.prop.`) |
-| `window.SetProperty(name, value)` | 写入持久化属性（`null` 删除） | `config.set` / `config.remove` |
+| `window.GetProperty(name, default?)` | 读取持久化属性（返回 Promise） | `config.get` (键前缀 `smp.prop.`) |
+| `window.SetProperty(name, value)` | 写入持久化属性（返回 Promise，`null` 或 `undefined` 删除） | `config.set` / `config.remove` |
 | `window.NotifyOthers(name, info)` | 向其他窗口广播消息 | `window.broadcast` |
 
 ```javascript
@@ -493,7 +494,7 @@ window.NotifyOthers('theme_changed', { theme: 'light' });
 
 > `NotifyOthers` 是 fire-and-forget，payload 格式为 `{ type: 'smp.notifyOthers', name, info }`，通过 `window.broadcast` 发送。
 
-先加载 `dist/bridge.global.js`，再加载 `dist/smp-compat.global.js`，即可使用 `window.utils`。使用 ES 模块时，可以从 `foo-webview-sdk/smp-compat` 导入 `smpUtilsNamespace`，也可以读取 `bootstrapSmpCompat(fb)` 返回的 `utils` 属性。
+先加载 `dist/bridge.global.js`，再加载 `dist/smp-compat.global.js`，即可使用 `window.utils`。使用 ES 模块时，可以从 `foo-webview-sdk/smp-compat` 导入 `smpUtilsNamespace`，也可以读取 `bootstrapSmpCompat(fb)` 返回的 `utils` 属性。访问宿主的工具和包装器类依赖 `window.smp.invoke`，需先将启动结果传给 `installSmpGlobals`。
 
 ### 纯 JS 方法（无后端依赖）
 
@@ -504,10 +505,10 @@ window.NotifyOthers('theme_changed', { theme: 'light' });
 | utils.FormatFileSize(bytes) | string | 字节 → 人类可读（KB/MB/GB） |
 | utils.SplitFilePath(path) | [dir, name, ext] | 拆分文件路径 |
 | utils.PathWildcardMatch(path, pattern) | boolean | 通配符匹配（*、?） |
-| utils.DateStringFromTimestamp(ts) | string | Unix 时间戳 → 日期字符串 |
-| utils.CheckFont(name) | boolean | 检测字体是否可用 |
+| utils.DateStringFromTimestamp(ts) | string | Unix 时间戳（秒）→ 本地日期与时间 |
+| utils.CheckFont(name) | boolean | 返回 `document.fonts.check()` 的结果，无法检查时返回 `false` |
 
-### 文件操作方法（委托后端）
+### 文件操作方法（返回 Promise）
 
 | 方法 | 返回 | 后端 API |
 | --- | --- | --- |
@@ -515,10 +516,10 @@ window.NotifyOthers('theme_changed', { theme: 'light' });
 | utils.IsFile(path) | boolean | file.getInfo |
 | utils.IsDirectory(path) | boolean | file.getInfo |
 | utils.GetFileSize(path) | number | file.getInfo |
-| utils.ReadTextFile(path, codepage?) | string | file.read |
+| utils.ReadTextFile(path, codepage?) | string | file.read，忽略 `codepage` |
 | utils.ReadUTF8(path) | string | file.read |
 | utils.WriteTextFile(path, content) | boolean | file.write |
-| utils.Glob(pattern) | string[] | file.list |
+| utils.Glob(pattern) | string[] | file.list，不递归 |
 | utils.ListFiles(folder, recursive?) | string[] | file.list |
 | utils.ListFolders(folder, recursive?) | string[] | file.list → res.directories |
 
@@ -526,12 +527,12 @@ window.NotifyOthers('theme_changed', { theme: 'light' });
 
 | 方法 | 返回 | 后端 API |
 | --- | --- | --- |
-| utils.GetClipboardText() | string | clipboard.read |
-| utils.SetClipboardText(text) | void | clipboard.write |
-| utils.CheckComponent(name, isDll?) | boolean | config.getComponents |
-| utils.ReadINI(path, section, key, default?) | string | file.read + JS 解析 |
-| utils.WriteINI(path, section, key, value) | boolean | file.read + file.write |
-| utils.InputBox(wid, prompt, caption, default?) | string | window.prompt() |
+| utils.GetClipboardText() | `Promise<string>` | clipboard.read |
+| utils.SetClipboardText(text) | `Promise<void>` | clipboard.write |
+| utils.CheckComponent(name, isDll?) | `Promise<boolean>` | config.getComponents |
+| utils.ReadINI(path, section, key, default?) | `Promise<string>` | file.read + JS 解析 |
+| utils.WriteINI(path, section, key, value) | `Promise<boolean>` | file.read + file.write |
+| utils.InputBox(wid, prompt, caption, default?, errorOnCancel?) | string | window.prompt()，取消时返回默认值，`errorOnCancel` 为真时抛出异常 |
 | utils.ColourPicker(wid, default) | number | 返回默认值（无原生选择器） |
 
 ```javascript
@@ -566,18 +567,18 @@ const [dir, name, ext] = utils.SplitFilePath('E:\\Music\\song.flac');
 | window.NotifyOthers(name, info) | payload 整体放入 message 字段（非 data） |
 | utils.ListFiles/Glob/ListFolders | 非递归模式也返回完整路径（与 SMP 一致） |
 | utils.ColourPicker() | 返回默认值 — WebView2 无原生颜色选择器 |
-| 所有方法 | SMP 同步 → 兼容层返回 Promise |
+| 宿主查询和命令 | 返回 Promise。缓存属性、工厂与纯 JS 工具仍为同步 |
 | GDI / 画布 API | 不支持 — 使用 HTML/CSS/Canvas 替代 |
 
 ### 与底层 API 的一致性差异
 
 | 维度 | 底层 fb2k.invoke() | 兼容层 fb / plman |
 | --- | --- | --- |
-| 一致性 | 强一致（每次从后端读） | 最终一致（缓存 + 事件自愈） |
-| 死锁风险 | 无 | 无（同架构） |
+| 一致性 | 每次请求由宿主处理 | 属性读取缓存，通过事件或 `refreshCache()` 刷新 |
+| 通信方式 | 异步消息 | 通过同一套异步消息访问宿主 |
 | 安全攻击面 | 基线 | 无增加（同一入口） |
-| 时序依赖 | 无 | 有（需 await smp.ready） |
-| 写入失败反馈 | 有（返回错误） | 无（fire-and-forget） |
+| 初始化 | 等待 Bridge 可用 | 首次读取缓存前等待 `smp.ready` |
+| 写入失败反馈 | 返回失败结果或拒绝调用 | 属性赋值不等待结果，异步方法按各自的规则处理 |
 
 ## 迁移示例
 

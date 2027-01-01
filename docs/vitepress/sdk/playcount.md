@@ -12,7 +12,7 @@ Signature: `fb.playcount.getBatch(paths: string[]): Promise<PlaycountGetBatchRes
 
 Returns `{ success, count, results }`. Each `PlaycountInfo` result carries its own `success` flag and may include `playCount`, `firstPlayed`, `lastPlayed`, `added`, `rating`, and `inLibrary`.
 
-The host treats this call exactly like `get()`: it resolves paths in request order, echoing each `path` verbatim (including any `|subsong:N` suffix). `playCount` is `0` for unplayed tracks; `rating` ranges from 1 to 5 and is omitted when unrated; timestamp fields are omitted when unrecorded. Paths that fail to resolve are marked with `success: false` and an `error` description. When foo_playcount is not installed, play counts read as `0` and dates are omitted.
+Both `get()` and `getBatch()` read database records in the background without opening uncached files. For each request, it resolves paths in request order, echoing each `path` verbatim (including any `|subsong:N` suffix). `playCount` is `0` for unplayed tracks; `rating` ranges from 1 to 5 and is omitted when unrated; timestamp fields are omitted when unrecorded. Paths that fail to resolve are marked with `success: false` and an `error` description. When foo_playcount is not installed, play counts read as `0` and dates are omitted.
 
 ```javascript
 const result = await fb.playcount.getBatch([

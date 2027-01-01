@@ -34,7 +34,7 @@ el.addEventListener('fb-library-select', e => {
   console.log('当前选中项:', e.detail.selected);
 });
 
-// 双击播放
+// 双击派发播放请求，由主题执行播放。
 el.addEventListener('fb-library-play', e => {
   console.log('播放:', e.detail.key, e.detail.type, e.detail.view);
 });
@@ -42,7 +42,7 @@ el.addEventListener('fb-library-play', e => {
 // 请求右键菜单；组件本身不会弹出菜单
 el.addEventListener('fb-library-context', e => {
   const { key, type, view, x, y, selected } = e.detail;
-  // 如有需要，由主题代码调用 fb.ui.showCustomMenu(...) 弹出菜单。
+  // 如有需要，由主题代码调用 fb.notification.showCustomMenu(...) 弹出菜单。
 });
 
 // 添加到播放列表完成
@@ -55,9 +55,9 @@ el.addEventListener('fb-library-added', e => {
 
 - **artist**: 艺术家列表 → 展开显示专辑（子节点类型 `album`）
 - **album**: 专辑列表 → 展开显示曲目（子节点类型 `track`）
-- **genre**: 流派列表 → 展开显示匹配曲目
+- **genre**: 按完整流派名匹配。展开时最多显示 500 首曲目，添加整个分组时最多取 5,000 首。
 
-事件 detail 中的 `artist` 取自该行的 `data-artist`。在艺术家视图中，`album` 子节点对应其所属艺术家，该行代表该艺术家在对应专辑中的曲目；在专辑视图中，分组节点对应专辑艺术家。事件及 `selected` 中的条目还可能包含 `albumId` 或确切的成员 `tracks`。调用 `el.addToPlaylist(key, type, artist, detail)` 时，若将事件 detail 传入第四个参数，可保留专辑标识与子曲目清单。显式空 `tracks` 数组表示无成员曲目，不再执行按名回退查找。原始元数据标签包含非法 UTF-8 字符时，仅依赖显示名称可能导致同名专辑无法区分。
+事件 detail 中的 `artist` 取自该行的 `data-artist`。在艺术家视图中，`album` 子节点对应其所属艺术家，该行代表该艺术家在对应专辑中的曲目；在专辑视图中，分组节点对应专辑艺术家。事件及 `selected` 中的条目还可能包含 `albumId` 或确切的成员 `tracks`。`addToPlaylist()` 加入调用开始时的活动播放列表。查询期间切换列表不影响目标，原列表已删除则不添加。调用 `el.addToPlaylist(key, type, artist, detail)` 时，若将事件 detail 传入第四个参数，可保留专辑标识与子曲目清单。显式空 `tracks` 数组表示无成员曲目，不再执行按名回退查找。原始元数据标签包含非法 UTF-8 字符时，仅依赖显示名称可能导致同名专辑无法区分。
 
 ## `<fb-library-filesystem-tree>` {#fb-library-filesystem-tree}
 
@@ -76,7 +76,7 @@ el.addEventListener('fb-library-added', e => {
 
 node 上的 `data-node-type` 标识节点类型：`header`、`root`、`directory`、`file`。
 
-node 上的数据属性：`data-root-id`、`data-path-id`、`data-absolute-path`。
+根目录、子目录和文件节点带有 `data-root-id`、`data-path-id` 和 `data-absolute-path`。文件节点的 `data-path-id` 指向所在目录。
 
 **事件：**
 
@@ -91,7 +91,7 @@ el.addEventListener('fb-library-fs-select', e => {
   if (e.detail.file) console.log('文件信息:', e.detail.file);
 });
 
-// 双击播放
+// 双击派发播放请求，由主题执行播放。
 el.addEventListener('fb-library-fs-play', e => {
   console.log('播放:', e.detail.type, e.detail.absolutePath);
 });
@@ -99,7 +99,7 @@ el.addEventListener('fb-library-fs-play', e => {
 // 请求右键菜单；组件本身不会弹出菜单
 el.addEventListener('fb-library-fs-context', e => {
   const { type, rootId, pathId, absolutePath, x, y } = e.detail;
-  // 如有需要，由主题代码调用 fb.ui.showCustomMenu(...) 弹出菜单。
+  // 如有需要，由主题代码调用 fb.notification.showCustomMenu(...) 弹出菜单。
 });
 ```
 

@@ -8,7 +8,7 @@
 
 - 核心防御机制依托 PathSecurity 路径安全规范与协议过滤规则
 - `shell.exec` 与 `shell.spawn` 在架构设计上不设可执行文件白名单：由于 `cmd /c` 等命令行解释器可绕过白名单，白名单机制无法构成可靠安全信任边界
-- 涉及路径参数的 Bridge API 均在执行前受到 PathSecurity 强制校验；路径越界时返回 `PERMISSION_DENIED`，参数类型或结构不符时返回 `INVALID_PARAMS`
+- 声明了 `@security` 的路径参数未通过策略校验时返回 `PERMISSION_DENIED`，类型或结构不符时返回 `INVALID_PARAMS`。`playback.playPaths` 跳过被拒的条目，详见[路径权限](./permissions.md)。
 
 ## 哪些页面能调用 API
 
@@ -71,14 +71,14 @@ foobar2000 的 profile 目录不受此限：便携版装在 `C:\Program Files\` 
 
 本地目标有两种放行方式：
 
-- 用户开启 **Preferences → Advanced → Tools → WebView UI → Allow local network access**，之后所有 `http.*` 请求都能访问全部本地地址。页面无法修改这一设置与无效证书设置，对它们调用 `config.setAdvancedConfigValue` 以 `PERMISSION_DENIED` 失败。
-- 页面调用 [`http.requestLocalAccess`](../api/http.md#http-requestlocalaccess)，请用户允许访问本机上的某个端点，例如 `http://127.0.0.1:11434`。这项许可只对 `http.fetch` 生效，按模板、开发服务器或 URL 页面分别记录。
+- 用户开启 **Preferences → Advanced → Tools → WebView2 UI → Allow HTTP access to local network (127.0.0.1, 192.168.x.x)**，之后所有 `http.*` 请求都能访问全部本地地址。页面无法修改这一设置与无效证书设置，对它们调用 `config.setAdvancedConfigValue` 以 `PERMISSION_DENIED` 失败。
+- 页面调用 [`http.requestLocalAccess`](../api/http.md#http-requestlocalaccess)，请用户允许访问本机上的某个端点，例如 `http://127.0.0.1:11434`。这项许可只对 `http.fetch` 生效，本地模板按模板名记录，开发服务器和 URL 页面按来源记录。
 
 ## DevTools
 
-默认处于禁用状态。启用步骤：
+Release 构建默认禁用。面板也可在自身配置中单独启用。
 
-进入 **Preferences → Display → WebView2 UI → 开发者 → 启用开发者工具 (F12)**，点击**应用**，随后重启 foobar2000。
+进入 **Preferences → Display → WebView2 UI → 开发者 → 启用开发者工具 (F12)**，点击**应用**。设置对新建的 WebView 生效，已打开的窗口需重启 foobar2000。
 
 ## 相关 API 与错误码
 

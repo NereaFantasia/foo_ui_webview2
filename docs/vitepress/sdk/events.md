@@ -38,17 +38,17 @@ fb.off('playback:time', handler);
 
 | Event | Emitted when | Payload |
 | --- | --- | --- |
-| `playback:trackChanged` | The current track changes | `PlaybackTrackChangedPayload` |
-| `playback:stateChanged` | Playback state changes | `{ state, position?, duration? }` |
+| `playback:trackChanged` | A track starts, including the first track | `PlaybackTrackChangedPayload` |
+| `playback:stateChanged` | At playback start, again after `trackChanged` with the opened track’s `canSeek`, on pause or resume, and on user stop or EOF | `{ state, position, duration, canSeek, hostTime }` |
 | `playback:paused` | Pause state changes | `{ paused }` |
-| `playback:stopped` | Playback stops | `{ reason }` |
-| `playback:starting` | Playback is about to start | `{ command, paused? }` |
-| `playback:seeked` | Playback position is changed | `{ position }` |
+| `playback:stopped` | Playback stops, including when another track is starting | `{ reason }` |
+| `playback:starting` | Playback is about to start | `{ command, paused }` |
+| `playback:seeked` | Playback position is changed | `{ position, hostTime }` |
 | `playback:volumeChanged` | Volume or mute state changes | `{ volume, volumeDb, muted, isMuted }` |
-| `playback:time` | The normal-resolution position updates | `{ position }` |
-| `playback:timeHighRes` | The high-resolution position updates | `{ position }` |
+| `playback:time` | Position updates about once a second while a page is visible | `{ position }` |
+| `playback:timeHighRes` | Position updates about every 100 ms during playback while a page is visible | `{ position, hostTime }` |
 | `playback:orderChanged` | Playback order changes | `{ orderIndex, order }` |
-| `playback:queueChanged` | Playback queue changes | `{ origin }` |
+| `playback:queueChanged` | The queue changes. A `queue.*` call that changes it several times sends one event at the end | `{ origin, count, contentVersion }` |
 | `playback:edited` | Current-track metadata changes | `PlaybackEditedPayload` |
 | `playback:dynamicInfo` | Stream information changes | `{ bitrate, streamTitle? }` |
 | `playback:dynamicInfoTrack` | Dynamic stream-track metadata changes | `{ artist?, title? }` |
@@ -73,20 +73,23 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 
 | Event | Emitted when | Payload |
 | --- | --- | --- |
-| `playlist:activated` | Active playlist changes | `{ oldIndex, newIndex }` |
-| `playlist:created` | A playlist is created | `{ index, name }` |
-| `playlist:removed` | A playlist is removed | `{ oldCount, newCount }` |
-| `playlist:renamed` | A playlist is renamed | `{ index, name }` |
-| `playlist:reordered` | Playlist order changes | `{ count }` |
-| `playlist:lockChanged` | Playlist lock state changes | `{ playlist, locked }` |
-| `playlist:itemsAdded` | Items are added | `{ playlist, start, count }` |
-| `playlist:itemsRemoved` | Items are removed | `{ playlist, oldCount, newCount }` |
-| `playlist:itemsReordered` | Items are reordered | `{ playlist, count }` |
-| `playlist:itemsReplaced` | Items are replaced | `{ playlist, count }` |
-| `playlist:selectionChanged` | Selection changes | `{ playlist }` |
-| `playlist:focusChanged` | Focused item changes | `{ playlist, from, to }` |
+| `playlist:activated` | Active playlist changes | `{ oldIndex, newIndex, newGuid }` |
+| `playlist:created` | A playlist is created | `{ index, guid, name }` |
+| `playlist:removed` | A playlist is removed | `{ oldCount, newCount, indices, guids }` |
+| `playlist:renamed` | A playlist is renamed | `{ index, guid, name }` |
+| `playlist:reordered` | Playlist order changes | `{ count, guids }` |
+| `playlist:lockChanged` | Playlist lock state changes | `{ playlist, playlistGuid, locked }` |
+| `playlist:itemsAdded` | Items are added | `{ playlist, playlistGuid, start, count, contentVersion }` |
+| `playlist:itemsRemoved` | Items are removed | `{ playlist, playlistGuid, oldCount, newCount, contentVersion }` |
+| `playlist:itemsReordered` | Items are reordered | `{ playlist, playlistGuid, count, contentVersion }` |
+| `playlist:itemsReplaced` | Items are replaced | `{ playlist, playlistGuid, count, contentVersion }` |
+| `playlist:selectionChanged` | Selection changes | `{ playlist, playlistGuid }` |
+| `playlist:focusChanged` | Focused item changes | `{ playlist, playlistGuid, from, to }` |
 | `playlist:defaultFormatChanged` | Default formatting changes | Empty object |
-| `playlist:addComplete` | An asynchronous add completes | `{ operationId, success, addedCount, totalCount }` |
+| `playlist:addComplete` | Broadcast after `addPathsAsync` returns a receipt and finishes expanding playlist files. Check `status`, since `success` is always `true` | `{ operationId, playlistGuid, success, status, reason?, addedCount, totalCount }` |
+| `playlist:undoStateChanged` | Undo or redo availability changes after a playlist edit | `{ playlist, playlistGuid, canUndo, canRedo }` |
+| `playlist:autoplaylistConfigChanged` | A managed autoplaylist’s configuration changes | `{ playlistGuid, revision }` |
+| `playlist:autoplaylistUIResult` | A native editor call returns or fails. Only the original document receives the result | `PlaylistAutoplaylistUIResultPayload` |
 
 ## Library, metadata, and selection events
 
@@ -101,7 +104,7 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 | `metadata:probeProgress` | A batch of `metadata.probeBatchAsync` results is ready | `MetadataProbeProgressPayload` |
 | `metadata:probeComplete` | An asynchronous batch probe finishes, is cancelled, or fails | `MetadataProbeCompletePayload` |
 | `metadb:changed` | Metadata changes | `{ tracks, count, handles, truncated, fromHook, timestamp }` |
-| `selection:changed` | Global selection changes | `{ count, type, handles, truncated, track, nowPlaying }` |
+| `selection:changed` | Global selection changes less than 50 ms after the last event are skipped | `{ count, type, handles, truncated, track?, nowPlaying? }` |
 
 ## Audio events
 
@@ -109,9 +112,9 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 | --- | --- | --- |
 | `audio:spectrum` | Subscribed spectrum data updates: bands, or linear bins with `output: 'bins'` | `{ spectrum?, left?, right?, output?, firstBin?, fftSize?, bands? }` |
 | `audio:stream` | An `audio.subscribeStream` buffer was replaced because the audio format changed; the samples themselves never travel through events | `{ subscriptionId, type: 'ended', epoch, reason: 'format-change' }` |
-| `audio:dspPresetChanged` | DSP preset changes | Empty object |
-| `audio:outputDeviceChanged` | Output device changes | Empty object |
-| `audio:replaygainModeChanged` | ReplayGain mode changes | `{ mode }` |
+| `audio:dspPresetChanged` | The DSP chain or one of its settings changes | Empty object |
+| `audio:outputDeviceChanged` | The output configuration changes | Empty object |
+| `audio:replaygainModeChanged` | Any playback ReplayGain setting changes | `{ mode }` |
 | `audio:fullWaveformReady` | Full-waveform generation completes | `AudioFullWaveformReadyPayload` |
 | `audio:fullWaveformFailed` | Full-waveform generation fails or is cancelled (`code: "CANCELLED"`) | `{ taskId, path, error, code }` |
 | `audio:pcmReady` | An `audio.decodePcm` task finishes; its samples arrive as a shared buffer with the same `taskId` | `AudioPcmReadyPayload` |
@@ -121,16 +124,18 @@ const unsubscribe = fb.on('playback:itemPlayed', ({ handle, hostTime }) => {
 
 | Event | Emitted when | Payload |
 | --- | --- | --- |
-| `window:alwaysOnTopChanged` | Always-on-top changes | `{ enabled }` |
-| `window:stateChanged` | The main window or a popup changes state; sent to every window | `windowId` of the window that changed, canonical `isMaximized`, `isMinimized`, `isActive`, and `isFullscreen` fields plus compatibility aliases |
+| `window:alwaysOnTopChanged` | The foobar2000 Always on top option changes | `{ enabled }` |
+| `window:stateChanged` | Broadcast when the main window changes state or a popup enters or leaves fullscreen | `windowId` of the window that changed, canonical `isMaximized`, `isMinimized`, `isActive`, and `isFullscreen` fields plus compatibility aliases |
+| `window:activated` | The main window gains or loses activation. Main page only | `WindowActivatedPayload` |
+| `window:dpiChanged` | The main window’s DPI changes. Main page only | `WindowDpiChangedPayload` |
 | `window:popupOpened` | A popup opens | `{ windowId, title, url }` |
 | `window:popupClosed` | A popup closes | `{ windowId }` |
-| `window:beforeClose` | Close confirmation is requested | `{ windowId }` |
+| `window:beforeClose` | A popup with `beforeClose` requests confirmation. It closes after 3 seconds without a reply | `{ windowId }` |
 | `window:message` | A cross-window message arrives | `{ sourceWindowId, message }` |
 | `window:behaviorChanged` | Popup behavior changes | `{ windowId, profile, behavior, resolvedBehavior }` |
 | `window:minimizeSuppressed` | A minimize action is suppressed | `{ windowId, reason }` |
 | `window:backdropStateChanged` | A backdrop activation policy is applied | `{ windowId, active, mode, effect }` |
-| `window:hoverStateChanged` | Window hover state changes | `{ windowId, hovering }` |
+| `window:hoverStateChanged` | The pointer enters or leaves a click-through popup, or click-through is turned off | `{ windowId, hovering }` |
 | `panel:initialized` | Panel initialization completes | `PanelInitializedPayload` |
 | `panel:focus` / `panel:blur` | Panel focus changes | Empty object |
 | `panel:visibilityChanged` | DUI panel visibility changes | `{ visible }` |
@@ -166,8 +171,8 @@ Value controls report `{ id, value }`. Ratings use `0..max` (five stars by defau
 | `app:beforeQuit` | foobar2000 is about to quit; sent once to every page, panels included, whatever the interface; best effort, the host does not wait for handlers | Empty object |
 | [`prefs:changed`](./prefs.md#onchanged-listener) | Saved component preferences change. Every window and panel receives one event. | `{ changes, restartRequired }` |
 | `keyboard:hotkey` | A registered hotkey fires | `{ id, key, action }` |
-| `menu:show` | A custom menu opens | `{ menuId }` |
-| `menu:select` | A custom-menu item is selected | `{ menuId, itemId }` |
+| `menu:show` | Only the internal menu page receives this event. Theme pages can read `menuId` from the `menu.show` response | `{ menuId }` |
+| `menu:select` | A menu item is selected. Only the page that opened the menu receives this event | `{ menuId, itemId }` |
 | `menu:valueChanged` | A rating, slider, or segmented control in a custom menu changes value; the menu stays open | `{ menuId, itemId, value }` |
 | `menu:dismiss` | A custom menu closes | `{ menuId, reason }` |
 

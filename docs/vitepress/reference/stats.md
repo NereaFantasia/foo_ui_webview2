@@ -7,11 +7,11 @@ Cross-page reference for playcount and rating surfaces. Primary owners remain:
 
 ## rating.set
 
-Sets a track rating. Prefers the foo_playcount context-menu path when available; otherwise falls back to writing the file `RATING` tag.
+Sets a track rating. Prefers the foo_playcount context-menu path when available; otherwise writes the `RATING` tag of the first target only. This fallback fails with `NOT_SUPPORTED` if the resulting WAV tags contain non-ASCII text.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | string | No | Audio path (supports `path\|subsong:N`); omit to target the now-playing item when the handler allows it |
+| `path` | string | No | Audio path (supports `path\|subsong:N`); omit to rate the playing track or, if stopped, the active playlist selection. With neither, the call fails with `NO_ACTIVE_ITEM`. |
 | `rating` | number | Yes | `0`–`5`; `0` clears the rating |
 | `cueIndex` | number | No | CUE subsong index; takes priority over `\|subsong:N` embedded in `path` |
 
@@ -22,7 +22,7 @@ Install [foo_playcount](https://www.foobar2000.org/components/view/foo_playcount
 
 ## rating.get
 
-Reads a track rating. Prefers foo_playcount (`%rating%` titleformat) and falls back to the file `RATING` tag.
+Reads a track rating. Uses a `%rating%` value from 1 to 5, otherwise the file’s `RATING` tag clamped to 0–5. Missing or unreadable tags count as absent.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -43,12 +43,12 @@ Example return:
 | Field | Type | Description |
 | --- | --- | --- |
 | `rating` | number | `0`–`5`; `0` means unrated |
-| `storage` | string | `"stats"` (foo_playcount) or `"file"` (file tag) |
+| `storage` | string | `"stats"` (foo_playcount) or `"file"` (file tag or no rating from either source) |
 
 
 ## playcount.get
 
-Returns playcount statistics from foo_playcount. Full parameter/return contract: [Playcount API](/api/playcount#playcount-get).
+Reads statistics from cached Title Formatting fields. Missing play counts read as 0. Full parameter/return contract: [Playcount API](/api/playcount#playcount-get).
 
 ## playcount.getBatch
 

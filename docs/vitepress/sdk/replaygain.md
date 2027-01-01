@@ -10,7 +10,7 @@ Signature: `fb.replaygain.clear(paths: string[]): Promise<ReplaygainClearRespons
 | --- | --- | --- | --- |
 | paths | string[] | Yes | File paths whose ReplayGain metadata should be cleared; at least one. A `\|subsong:N` suffix selects a subsong, such as one track of a CUE sheet |
 
-Removes ReplayGain metadata from specified files. The response carries `clearedCount` indicating how many files were submitted to the tag writer. Because tags are updated asynchronously in the background, invoke `get()` subsequently to verify tag removal.
+Removes ReplayGain metadata from specified files. If any WAV file contains non-ASCII tag text, the entire call fails with `NOT_SUPPORTED` before any writes. The response carries `clearedCount` indicating how many files were submitted to the tag writer. Because tags are updated asynchronously in the background, invoke `get()` subsequently to verify tag removal.
 
 ```javascript
 const result = await fb.replaygain.clear(['E:\\Music\\song.flac']);
@@ -24,7 +24,7 @@ Signature: `fb.replaygain.get(paths: string | string[]): Promise<ReplaygainGetRe
 | --- | --- | --- | --- |
 | paths | string \| string[] | Yes | One file path or an array of paths; the SDK always sends `{ paths: string[] }` |
 
-Returns per-track results with `count` and `results` matching the input paths in order. Each row (`ReplayGainTrackInfo`) echoes the requested `path` with its `success` status; unreadable files return per-item failure rows containing `error` rather than rejecting the overall call.
+Returns per-track results with `count` and `results` matching the input paths in order. Each row (`ReplayGainTrackInfo`) echoes the requested `path` with its `success` status; if reading the file fails, the host tries cached information. If neither source is available, that row reports `success: false` and `error`.
 
 Successfully read rows report `hasReplayGain` alongside stored values: formatted text in `trackGain` and `albumGain` (such as `-7.25 dB`), formatted peaks in `trackPeak` and `albumPeak` (with six decimal places), and raw numeric values in `trackGainRaw`, `albumGainRaw` (dB), `trackPeakRaw`, and `albumPeakRaw` (linear amplitude). A `|subsong:N` suffix selects a specific subsong (e.g. from a CUE sheet); omitting the suffix targets the primary subsong.
 
@@ -79,7 +79,7 @@ Signature: `fb.replaygain.scan(paths: string[], opts?: { mode?: 'track' | 'album
 | paths | string[] | Yes | Files to scan; an empty list fails with `INVALID_PARAMS`. A `\|subsong:N` suffix selects a subsong, such as one track of a CUE sheet |
 | opts | `{ mode?: 'track' \| 'album' }` | No | `mode` is `'track'` by default, which scans each file's own track gain; `'album'` treats the selection as one album |
 
-Invokes foobar2000's native ReplayGain scanner via context-menu integration. The promise resolves once background scanning is dispatched, with results written to files upon completion. The response returns `scannedCount`, the active scan `mode`, and an explanatory `note`.
+Invokes foobar2000's native ReplayGain scanner via context-menu integration. The promise resolves once background scanning is dispatched, with results written to files upon completion. The response returns `scannedCount`, the requested `mode`, and `note`. If the requested command cannot be identified, the host may run the first scan command it finds.
 
 ```javascript
 await fb.replaygain.scan(['E:\\Music\\one.flac'], { mode: 'track' });

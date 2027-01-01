@@ -14,7 +14,10 @@
 用默认设置把 `guid` 指定的 DSP 插入当前链，可以指定插入位置（`-1` 或省略即追加）。响应带 `addedDsp` 和它最终所在的 `position`。
 
 ```javascript
-await fb.dsp.addDsp('{00000000-0000-0000-0000-000000000000}', 0);
+const available = await fb.dsp.getAvailable();
+if (available.success === false) throw new Error(available.error);
+const eq = available.dsps.find((entry) => entry.name === 'Equalizer');
+if (eq) await fb.dsp.addDsp(eq.guid, 0);
 ```
 
 ## applyPreset(indexOrName)
@@ -60,7 +63,7 @@ const { dsps, activePreset } = res;
 
 签名：`fb.dsp.getEqualizer(): Promise<DspGetEqualizerResponse>`
 
-读取内置均衡器。均衡器未安装，或以其他格式保存设置时，`available` 为 `false`。`enabled` 表示当前链中有没有均衡器。`gains` 是 18 段增益，单位 dB，顺序与 `frequencies`（Hz）一致；均衡器未启用时为 `null`。链中有多个均衡器时读取第一个。
+读取内置均衡器。均衡器未安装或默认预设长度不受支持时，`available` 为 `false`。`enabled` 表示当前链中有没有均衡器。`gains` 是 18 段增益，单位 dB，顺序与 `frequencies`（Hz）一致；均衡器未启用时为 `null`。链中有多个均衡器时读取第一个。
 
 要跟上原生均衡器面板、DSP 管理器和其他页面的改动，在收到 `audio:dspPresetChanged` 时重新读取。页面自己调用 `setEqualizer()` 也会发出该事件，因此用户拖动滑块期间不要按读取结果刷新。
 
@@ -143,7 +146,7 @@ if (eq) await fb.dsp.setChain([{ guid: eq.guid }]);
 | params.gains | number[] | 否 | 18 段增益，−20 到 20 的整数分贝，顺序与 `frequencies` 一致 |
 | params.enabled | boolean | 否 | `true` 启用均衡器，`false` 停用 |
 
-至少传一个键。启用时把均衡器插到链首，增益取 `gains`，不传则各段为 0 dB。停用时把均衡器从链中移除，增益随之丢失，重新启用时须再传 `gains`。只传 `gains` 不会启用均衡器：链中没有均衡器时，调用以 `NOT_FOUND` 失败。响应带写入后的状态，形状同 `getEqualizer()`。
+至少传一个键。`enabled: false` 与 `gains` 同传时以 `INVALID_PARAMS` 失败。启用时若链中没有均衡器，则插入链首，增益取 `gains`，省略时各段为 0 dB。已启用时省略 `gains` 会保留原增益。停用时把均衡器从链中移除，增益随之丢失，重新启用时须再传 `gains`。只传 `gains` 不会启用均衡器：链中没有均衡器时，调用以 `NOT_FOUND` 失败。响应带写入后的状态，形状同 `getEqualizer()`。
 
 拖动滑块时，某一段的整数分贝值每变化一次就调用一次。foobar2000 2.25 及以上版本中，宿主以较低延迟应用这些写入，直到 5 秒内没有新的写入。较低延迟在第一次写入之后不久才生效，因此拖动开始时先用未改动的增益调用一次。
 

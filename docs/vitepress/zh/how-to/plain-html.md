@@ -32,11 +32,11 @@
 </html>
 ```
 
-在偏好设置页按 `应用`，或重新加载窗口，就能看到它。
+应用模板更改或重新加载窗口即可看到页面。标题在下次切换曲目时更新。
 
 ## 在页面里调用宿主
 
-`fb2k.invoke(method, params)` 调用宿主方法并 resolve 其结果；`fb2k.on(event, handler)` 订阅事件，返回取消订阅的函数。
+`fb2k.invoke(method, params)` 返回的 Promise 以宿主结果兑现，遇到超时等桥接错误时拒绝。`fb2k.on(event, handler)` 订阅事件，返回取消订阅的函数。
 
 ```javascript
 // 所有调用都是异步的

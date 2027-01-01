@@ -8,7 +8,7 @@ Security goals are therefore geared toward **fail-safe protection** (preventing 
 
 - Primary security guardrails rely on PathSecurity specifications and protocol restrictions.
 - `shell.exec` and `shell.spawn` intentionally omit an executable file whitelist: interpreters such as `cmd /c` would bypass it, so it cannot serve as a security boundary.
-- Path-bearing Bridge APIs enforce decorator-based validation, returning `PERMISSION_DENIED` when paths violate policy and `INVALID_PARAMS` on malformed inputs.
+- For paths declared with `@security`, policy violations return `PERMISSION_DENIED` and malformed inputs return `INVALID_PARAMS`. `playback.playPaths` skips rejected entries. See [path permissions](./permissions.md).
 
 ## Which pages can call the API
 
@@ -71,14 +71,14 @@ A host name is checked against every address it resolves to. On a direct connect
 
 Local destinations can be allowed in two ways:
 
-- The user turns on **Preferences → Advanced → Tools → WebView UI → Allow local network access**. Every `http.*` request can then reach every local address. Pages cannot change this setting or the invalid-certificate setting: `config.setAdvancedConfigValue` fails with `PERMISSION_DENIED` for them.
-- A page calls [`http.requestLocalAccess`](../api/http.md#http-requestlocalaccess) to ask the user for one endpoint on this computer, such as `http://127.0.0.1:11434`. The permission applies to `http.fetch` only and is kept per template, development server or URL page.
+- The user turns on **Preferences → Advanced → Tools → WebView2 UI → Allow HTTP access to local network (127.0.0.1, 192.168.x.x)**. Every `http.*` request can then reach every local address. Pages cannot change this setting or the invalid-certificate setting: `config.setAdvancedConfigValue` fails with `PERMISSION_DENIED` for them.
+- A page calls [`http.requestLocalAccess`](../api/http.md#http-requestlocalaccess) to ask the user for one endpoint on this computer, such as `http://127.0.0.1:11434`. The permission applies to `http.fetch` only and is stored by template name or, for development servers and URL pages, by origin.
 
 ## DevTools
 
-Disabled by default. Enable via:
+Disabled by default in Release builds. A panel can also enable DevTools in its own settings.
 
-**Preferences → Display → WebView2 UI → Developer → Enable Developer Tools (F12)**, press **Apply**, then restart foobar2000.
+Select **Preferences → Display → WebView2 UI → Developer → Enable Developer Tools (F12)** and press **Apply**. The setting applies to new WebViews. Restart foobar2000 to update existing windows.
 
 ## Related runtime tokens
 

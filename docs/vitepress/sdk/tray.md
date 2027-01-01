@@ -255,7 +255,7 @@ await fb.tray.showBalloon({
 ```javascript
 await fb.tray.setContextMenu(items, {
   render: 'webview',
-  // layoutMode omitted → 'flat'
+  layoutMode: 'flat', // Omitting this keeps the current mode.
   css: `
     #menu { display: flex; flex-direction: column; gap: 2px; }
     .fb-item[data-zone="playback"] { opacity: 0.95; }
@@ -269,10 +269,10 @@ await fb.tray.setContextMenu(items, {
 const ver = await fb.config.getVersionInfo();
 if (ver.success === false) throw new Error(ver.error);
 const plugin = ver?.plugin?.version; // probe before opting into zones
-// Zones ship from 1.10.0; probe the runtime version if you must support older hosts
+const [major, minor] = (plugin ?? '').replace(/^v/, '').split('.').map(Number);
 await fb.tray.setContextMenu(items, {
   render: 'webview',
-  layoutMode: 'zones',
+  ...(major > 1 || (major === 1 && minor >= 10) ? { layoutMode: 'zones' } : {}),
   css: `
     .fb-zone[data-zone="top"] { display: flex; flex-direction: column; }
     .fb-zone[data-zone="playback"] { display: grid; gap: 4px; }
@@ -331,7 +331,7 @@ await fb.tray.setMenuZones({
 }, { render: 'webview', showPlaybackControls: false, autoNowPlaying: true });
 ```
 
-Older plugin versions reject these keys, and the whole call fails with `INVALID_PARAMS`.
+Version 2.4.0 rejects `keepOpen` in this example. The whole call fails with `INVALID_PARAMS`.
 
 ## Slider orientation & accessibility
 
@@ -345,10 +345,11 @@ await fb.tray.setContextMenu([
   { id: 'vol', type: 'slider', label: 'Volume', min: 0, max: 100, value: 40 },
 ], { render: 'webview' });
 
-// Vertical — probe plugin version first; do not hard-code a fake minimum version
+// Vertical sliders require 1.10.0 or later.
 const res = await fb.config.getVersionInfo();
 if (res.success === false) throw new Error(res.error);
 const { plugin } = res;
+const [major, minor] = (plugin?.version ?? '').replace(/^v/, '').split('.').map(Number);
 await fb.tray.setContextMenu([
   {
     id: 'vol',
@@ -357,7 +358,7 @@ await fb.tray.setContextMenu([
     min: 0,
     max: 100,
     value: 40,
-    orientation: 'vertical',
+    ...(major > 1 || (major === 1 && minor >= 10) ? { orientation: 'vertical' } : {}),
   },
 ], { render: 'webview' });
 ```
@@ -365,7 +366,7 @@ await fb.tray.setContextMenu([
 ### Keyboard / ARIA / reduced motion
 
 - Navigation mode: roving `tabindex` + real row focus; Up/Down/Home/End; Enter/Space activate; submenu Right/Enter open + focus, Left close + restore focus, Escape layer-by-layer.
-- Editor mode (rating / slider / segmented): Enter or Right enters; focus moves to the internal control — `.fb-rating-control`, `.fb-slider-control`, or the selected `.fb-seg-btn`, all marked `data-fb-focusable="1"`; Escape/Enter returns to the row. These three are the only elements that take real DOM focus, so they are where the browser draws its default focus ring (`:focus-visible`). Neither the default nor the protected stylesheet styles that ring; in `cssReplace` mode, style or reset it on these three selectors rather than on `.fb-item`.
+- Editor mode (rating / slider / segmented): Enter or Right enters; focus moves to the internal control — `.fb-rating-control`, `.fb-slider-control`, or the selected `.fb-seg-btn`, all marked `data-fb-focusable="1"`; Escape/Enter returns to the row. In editor mode these three elements take DOM focus, so they are where the browser draws its default focus ring (`:focus-visible`). Neither the default nor the protected stylesheet styles that ring; in `cssReplace` mode, style or reset it on these three selectors rather than on `.fb-item`.
 - Mouse wheel over a rating / slider / segmented row steps its value (scroll up = increase), matching the arrow keys. The row must be enabled, and a slider must be non-constant. While a *different* row is in editor mode the wheel is ignored and the menu scrolls as usual.
 - Vertical slider: min bottom / max top; Up/Right increase; Down/Left decrease; Home=min; End=max.
 - `checked: false` still marks a checkable item (`menuitemcheckbox`); omit `checked` for a normal item.

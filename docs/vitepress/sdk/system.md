@@ -38,7 +38,7 @@ const res = await fb.system.getApisByNamespace('playback');
 
 Signature: `fb.system.searchApis(query: string): Promise<SystemSearchApisResponse>`
 
-Searches registered API metadata and resolves with `{ apis }`, a `SystemApiInfo[]`.
+Searches registered API names and descriptions and resolves with `{ apis }`, a `SystemApiInfo[]`.
 
 ```javascript
 const res = await fb.system.searchApis('volume');

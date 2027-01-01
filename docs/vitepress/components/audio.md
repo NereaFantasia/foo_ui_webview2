@@ -12,7 +12,7 @@ Interactive star rating component. Activating the currently selected star clears
 
 | Attribute | Type | Default | Description |
 | --- | --- | --- | --- |
-| `max` | string | `'5'` | Maximum number of stars (observed) |
+| `max` | string | `'5'` | Number of stars displayed (observed). The host accepts ratings from 0 to 5. |
 | `readonly` | boolean | false | Disables click, keyboard, and hover-preview interactions when present (observed) |
 | `value` | string | — | Read-only reflection of the current rating |
 
@@ -42,7 +42,7 @@ Audio output device dropdown selector component.
 
 | Attribute | Type | Default | Description |
 | --- | --- | --- | --- |
-| `device-name` | string | — | Read-only reflection of the current device name |
+| `device-name` | string | — | Selected device name (read-only). `fb-output-change` fires before the host confirms the change. |
 
 **CSS Parts:** `select`
 
@@ -69,7 +69,7 @@ DSP preset dropdown selector component.
 
 | Attribute | Type | Default | Description |
 | --- | --- | --- | --- |
-| `preset-name` | string | — | Read-only reflection of the active preset name |
+| `preset-name` | string | — | Selected preset name (read-only). `fb-dsp-change` fires before the host confirms the change. |
 
 **CSS Parts:** `select`
 
@@ -87,7 +87,7 @@ el.addEventListener('fb-dsp-change', e => {
 
 ## `<fb-replaygain-selector>` {#fb-replaygain-selector}
 
-ReplayGain mode dropdown selector component.
+ReplayGain mode dropdown selector. `fb-replaygain-change` fires before the host confirms the change.
 
 ```html
 <fb-replaygain-selector></fb-replaygain-selector>

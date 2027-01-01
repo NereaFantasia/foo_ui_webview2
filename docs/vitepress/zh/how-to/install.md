@@ -35,8 +35,8 @@ foobar2000 自 v2.0 起引入 64 位架构支持。组件安装包同时包含 x
 安装完成后，可通过以下入口核验组件加载状态：
 
 - Default User Interface 选项列表中出现 `Webview2 UI`
-- 顶层菜单新增 `View → WebView2 UI → Show/Hide Window`
+- `视图 → WebView2 UI` 下，独立主窗口或后台窗口存在时显示 `显示/隐藏窗口`，否则显示 `偏好设置...`
 - 偏好设置新增页面 `File → Preferences → Display → WebView2 UI`
 - 高级配置新增分支 `File → Preferences → Advanced → Tools → WebView2 UI`
 
-组件本身不内置主题模板。在主题目录尚无 `index.html` 时，独立主窗口显示内置引导页，把主题拖入即可安装，页面上还有打开模板文件夹、下载默认主题与打开首选项的入口，嵌入面板则显示 “Frontend not found. Please install a template.”。安装主题的具体方法参见[安装主题](./install-theme.md#从内置引导页安装)与[构建第一个主题](/zh/tutorials/first-theme)。
+组件本身不内置主题模板。在主题目录尚无 `index.html` 时，独立主窗口显示内置引导页，把主题拖入即可安装，页面上还有打开模板文件夹、下载默认主题与打开首选项的入口，嵌入面板则显示“未找到前端页面。请安装模板。”。安装主题的具体方法参见[安装主题](./install-theme.md#从内置引导页安装)与[构建第一个主题](/zh/tutorials/first-theme)。

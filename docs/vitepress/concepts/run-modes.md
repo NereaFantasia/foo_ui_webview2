@@ -12,13 +12,13 @@ The same web page can run in three host modes, and the mode determines its scope
 
 ## What stays the same
 
-Every mode runs the same standard web page over the same Bridge channel. Playback, playlists, the media library, artwork, metadata, configuration, and other foobar2000 namespaces work identically everywhere; typed `fb.*` SDK methods and `fb-*` Web Components do not need to branch on host mode. A single theme codebase can therefore power both top-level windows and embedded panels.
+Every mode runs the same standard web page over the same Bridge channel. Playback, playlists, the media library, artwork, metadata, configuration, and other foobar2000 namespaces work identically everywhere; their `fb.*` methods and `fb-*` components work across modes. A single theme codebase can therefore power both top-level windows and embedded panels.
 
 ## What changes in a panel
 
 A panel is an embedded child element within a window managed by another interface component, so it cannot alter that top-level window:
 
-- The `window.*` methods that manipulate the top-level window (size, position, minimize/maximize, fullscreen, caption and drag regions, Mica, Acrylic, or other system backdrops, corner style, always-on-top) fail with `PANEL_MODE_UNSUPPORTED` when called from a panel.
+- Calls such as `window.minimize` and `window.setBounds` without a target fail with `PANEL_MODE_UNSUPPORTED` in panels. A panel can still read `window.getState` and pass a popup’s `windowId` to `window.setBounds` to move or resize that popup.
 - When WebView2 UI is not active as the primary interface, `tray.*` and `taskbar.*` fail with `PANEL_MODE_UNSUPPORTED` because there is no top-level WebView2 UI window to host tray icons or taskbar integration.
 - Each panel maintains independent configuration: it can load its own template or URL, with separate settings for transparency, focus handling, drag-and-drop, and developer tools.
 

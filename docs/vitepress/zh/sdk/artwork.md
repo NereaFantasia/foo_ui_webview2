@@ -3,11 +3,11 @@
 封面获取建议按优先级使用：
 
 1. **展示用途（推荐）**: `fb.artwork.getFb2kUrl()` / `getFb2kUrlByPath()` — 返回 `fb2k://` URL，高性能二进制响应
-2. **需要图片内容**: `fb.artwork.getForTrack()` — 返回 `dataUrl`，适合保存/上传/写入标签
+2. **需要图片内容**: `getCurrent()`、`getByPath()` 或 `getForTrack()` — 有图时 `dataUrl` 为图片的 Data URL，适合保存、上传或写入标签
 
 两类 URI 格式具有不同用途：`fb2k://` URL 只能在本组件的 WebView2 内解析，不是可持久化的图片内容；直接读取则返回标准 Data URL，保存或嵌入前须提取 Base64 载荷并按目标端点要求进行编码转换。
 
-> 封面接口统一返回 `available` / `dataUrl` / `url` 字段。
+> 读取 `dataUrl` 前先检查 `available`。对 `getFb2kUrl()` 和 `getFb2kUrlByPath()`，它只表示已生成 URL。图片请求仍可能失败，例如无法连接网络共享时返回 `503`。
 
 ## getFb2kUrl(type?, options?)
 
@@ -38,9 +38,9 @@ const res = await fb.artwork.getFb2kUrlByPath('E:\\Music\\song.flac', 'front', {
 
 ## fb2k://artwork 协议说明
 
-- URL 结构: `fb2k://artwork/<编码后的path>/<type>?maxSize=200`
-- path 必须做 URL 编码（SDK 已处理）
-- `maxSize` 可选，插件端会在协议层缩放后再返回二进制
+- URL 结构: `fb2k://artwork/?path=<编码后的路径>&type=front&maxSize=200`
+- 宿主会编码路径并构造 URL，直接使用返回的 `dataUrl`
+- `maxSize` 限制最长边，取值为 1–2048 像素。省略或传 `0` 时保留原始尺寸
 - 该 URL 只适合当前组件 WebView 中即时展示，不能传给 `fb.file.write()` 或 `fb.metadata.embedArtwork()`。
 
 ## 保存返回的封面
@@ -65,10 +65,10 @@ if (cover.available && cover.dataUrl) {
 
 签名：`fb.artwork.getForTrack(path: string, type?: AlbumArtType, options?: ArtworkOptions): Promise<ArtworkGetForTrackResponse>`
 
-获取指定曲目封面内容（返回 `dataUrl`）。适合保存/上传/写入标签。
+读取原尺寸的内嵌封面或目录封面，忽略 `options.maxSize`。显示缩略图请用 `getFb2kUrlByPath()`。两者均可传入 `file-relative://` 路径。
 
 ```javascript
-const res = await fb.artwork.getForTrack('E:\\Music\\song.flac', 'front', { maxSize: 300 });
+const res = await fb.artwork.getForTrack('E:\\Music\\song.flac', 'front');
 ```
 
 ## getCurrent(type?)
@@ -91,7 +91,7 @@ if (res.available) img.src = res.dataUrl;
 
 签名：`fb.artwork.getByPath(path: string, type?: AlbumArtType): Promise<ArtworkGetByPathResponse>`
 
-根据文件路径获取封面内容。返回 `{available, dataUrl?, type, mimeType?, size?}`。纯展示建议用 `getFb2kUrlByPath()`。
+按路径读取内嵌图片。读取流媒体的正面封面时，优先使用 `metadata.setBrowseInfo` 设置的 `artworkUrl`。foobar2000 无法解析 `file-relative://` 路径时，`getByPath()` 和 `getForTrack()` 都以 `PERMISSION_DENIED` 失败。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
@@ -106,11 +106,13 @@ const cover = await fb.artwork.getByPath('E:\\Music\\song.flac', 'front');
 
 签名：`fb.artwork.withMaxSize(url: string, maxSize?: number): string`
 
-工具函数：给 `fb2k://` URL 追加 `maxSize` 参数。
+给 `fb2k://` URL 追加 `maxSize` 参数。原地址须不含 `maxSize`，否则宿主会拒绝重复参数。URL 为空或尺寸省略、非正时原样返回。
 
 ```javascript
-const url = fb.artwork.withMaxSize('fb2k://artwork/...', 300);
-// 'fb2k://artwork/...?maxSize=300'
+const cover = await fb.artwork.getFb2kUrl();
+if (cover.success && cover.dataUrl) {
+    const url = fb.artwork.withMaxSize(cover.dataUrl, 300);
+}
 ```
 
 ## getBatch(paths)

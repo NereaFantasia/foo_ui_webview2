@@ -54,7 +54,7 @@ Signature: `fb.file.copyAsync(items: FileOpEntry[], options?: FileOpAsyncOptions
 
 Copies a batch of files and directories on a host worker thread, so the UI does not block. Resolves at once with a receipt: `operationId`, which starts with `fileop_`, and `totalCount`, the number of entries accepted. The results arrive in batches on `file:opProgress`, followed by one `file:opComplete`; see [Events](#events).
 
-Progress is reported per task entry rather than per individual file: a directory entry reports once its entire subtree has been processed. Copying a directory onto an existing destination directory merges contents and skips conflicting existing files without separate reports, completing the entry as `status: 'ok'`. A file entry whose destination exists reports `skipped` with `reason: 'already-exists'` unless `overwrite` is enabled.
+Progress is reported per task entry rather than per individual file: a directory entry reports once its entire subtree has been processed. Copying into an existing directory merges its contents. Conflicting files are skipped by default or replaced with `overwrite: true`. Skips inside a directory are not reported separately and do not by themselves change its `ok` status. A file entry whose destination exists reports `skipped` with `reason: 'already-exists'` unless `overwrite` is enabled.
 
 All paths undergo pre-validation before execution: `source` is checked for read permissions and `destination` for write permissions. If any path fails validation, the entire call fails with `PERMISSION_DENIED` without creating an `operationId`. The process enforces a limit of 8 concurrent batch operations, failing with `OPERATION_FAILED` when exceeded.
 
@@ -71,7 +71,7 @@ const { operationId } = res;
 
 Signature: `fb.file.delete(path: string, opts?: Omit<FileDeleteParams, 'path'>): Promise<FileDeleteResponse>`
 
-Deletes a file or directory. `opts.moveToTrash` defaults to `true` (Recycle Bin); passing `false` deletes permanently. Synchronous permanent deletion of a non-empty directory fails; use [`deleteAsync()`](#deleteasync-paths-options) to delete non-empty directories.
+Deletes a file or directory. Playlist rows that reference deleted files remain, including after `deleteAsync()`. `opts.moveToTrash` defaults to `true` (Recycle Bin); passing `false` deletes permanently. Synchronous permanent deletion of a non-empty directory fails; use [`deleteAsync()`](#deleteasync-paths-options) to delete non-empty directories.
 
 ```javascript
 // Recycle Bin (default)
@@ -121,7 +121,7 @@ if (res.exists && res.isFile) {
 
 Signature: `fb.file.getInfo(path: string): Promise<FileGetInfoResponse>`
 
-Returns `exists` and, when available, `isDirectory`, `isFile`, `size`, `modified`, `name`, `extension`, and `parent`. `modified` is a JavaScript timestamp in milliseconds.
+Returns `exists` and, when available, `isDirectory`, `isFile`, `size`, `modified`, `name`, `extension`, and `parent`. `modified` is a Unix timestamp in milliseconds with whole-second precision.
 
 ```javascript
 const info = await fb.file.getInfo('C:\\Music\\track.flac');
@@ -158,7 +158,7 @@ await fb.file.mkdir('C:\\Config\\my-panel\\logs');
 
 Signature: `fb.file.move(source: string, destination: string): Promise<FileMoveResponse>`
 
-Moves a file or directory to a new path; an existing file at `destination` is replaced.
+Moves a file or directory and updates playlist references to the new paths. An existing destination file is replaced. Moving a directory across volumes fails with `NOT_SUPPORTED` and `details.reason: "cross-volume"`. Use `moveAsync()` for that case.
 
 ```javascript
 await fb.file.move('C:\\Inbox\\notes.txt', 'C:\\Archive\\notes.txt');
@@ -171,9 +171,9 @@ Signature: `fb.file.moveAsync(items: FileOpEntry[], options?: FileOpAsyncOptions
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `items` | `FileOpEntry[]` | Yes | `{ source, destination }` pairs, at least one |
-| `options.overwrite` | `boolean` | No | Applies only to **file** destinations: whether to replace existing destination files; defaults to `false` (synchronous `move()` always replaces). Existing **directory** destinations are never replaced; on the same volume such entries complete as `skipped` or `failed` |
+| `options.overwrite` | `boolean` | No | Replace existing files. Defaults to `false`. A file moved to an existing directory keeps its original name inside that directory |
 
-Asynchronously moves a batch of files and directories without blocking the UI; receipts and events match `copyAsync()`. Moves within the same volume execute as renames; across volumes, the host copies the entry and deletes the source, reporting `status: 'ok'` with `reason: 'cross-volume'`. Unlike `copyAsync()`, if the destination directory exists, the entry reports `skipped` with `reason: 'already-exists'` without merging.
+Asynchronously moves a batch of files and directories without blocking the UI; receipts and events match `copyAsync()`. Moves within the same volume execute as renames; across volumes, the host copies the entry and deletes the source, reporting `status: 'ok'` with `reason: 'cross-volume'`. An existing target directory is skipped by default when moving a directory. `overwrite: true` can merge directories on the cross-volume copy path. By the time `file:opProgress` reports success, playlist references point to the new paths.
 
 Every path is checked for writing before anything starts, `source` included, since a move deletes it. One refused path fails the whole call with `PERMISSION_DENIED`, and no `operationId` is produced.
 
@@ -202,7 +202,7 @@ const { content } = res;
 
 Signature: `fb.file.rename(path: string, newName: string): Promise<FileRenameResponse>`
 
-Renames an entry within its current parent directory. `newName` is a name, not a destination path.
+Renames a file or directory within its parent and updates playlist references. Pass a single name as `newName`. The new path must pass `FileWrite` and an existing destination fails with `OPERATION_FAILED`.
 
 ```javascript
 await fb.file.rename('C:\\Music\\old.flac', 'new.flac');
@@ -212,7 +212,7 @@ await fb.file.rename('C:\\Music\\old.flac', 'new.flac');
 
 Signature: `fb.file.write(path: string, content: string, options?: Omit<FileWriteParams, 'path' | 'content'>): Promise<FileWriteResponse>`
 
-Writes text to a file. `options.encoding` defaults to `utf-8`; set `options.append` to `true` to append content instead of overwriting (defaults to `false`). Resolves with `bytesWritten`, representing the total file size in bytes after the write; with `append` enabled, this reflects the entire file size rather than only the appended bytes.
+Writes text to a file, creating missing parent directories. `options.encoding` defaults to `utf-8`; set `options.append` to `true` to append content instead of overwriting (defaults to `false`). Resolves with `bytesWritten`, representing the total file size in bytes after the write; with `append` enabled, this reflects the entire file size rather than only the appended bytes.
 
 For critical files that require transactional integrity (such as configuration files or version markers), enable `options.atomic`: the host writes to a temporary file in the target directory and replaces the destination via an atomic rename. This option cannot be combined with `append`. The destination directory must accommodate temporary filename lengths; see [Path length](/api/file#path-length).
 

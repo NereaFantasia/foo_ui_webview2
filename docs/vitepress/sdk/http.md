@@ -1,6 +1,6 @@
 # fb.http HTTP Client
 
-`fb.http` sends requests from the host process, so WebView2 CORS rules do not apply. Only `http` and `https` URLs are allowed, and local or private network addresses fail with `PERMISSION_DENIED` unless the host's Advanced Settings allow them.
+`fb.http` sends requests from the host process, so WebView2 CORS rules do not apply. Only `http` and `https` URLs are allowed, and local or private network addresses fail with `PERMISSION_DENIED` unless the host's Advanced Settings allow them. `fetch()` also accepts a loopback endpoint approved through `requestLocalAccess()`.
 
 ## fetch(input, init?)
 
@@ -54,7 +54,7 @@ Differences from the browser `fetch`:
 - `mode`, `credentials`, `cache`, `integrity`, `keepalive` and `referrer` are ignored. `credentials` concerns browser cookies and has nothing to do with HTTP authentication.
 - The host does not send the current Windows user's credentials to servers.
 
-A network failure rejects with `TypeError`, whose `cause` is the `http:fetchEnd` payload with `error` and `code`. Aborting `init.signal` cancels the host request and rejects with the signal's reason. The host also cancels the request when the page navigates or closes.
+A network failure raises a `TypeError` whose `cause` is the `http:fetchEnd` payload. Aborting `init.signal` cancels the request with the signal’s reason. Before `fetch()` resolves, it rejects on failure or cancellation. After it resolves, the error reaches the response body reader. The host also cancels the request when the page navigates or closes.
 
 `init.fb2k` holds the host options. Timeouts are in milliseconds, and `0` or less means no limit.
 
@@ -75,7 +75,7 @@ With `username`, the host answers a 401 that asks for Negotiate, NTLM, Digest or
 
 `bodyFile` and `saveTo` transfer file contents directly between disk and network. Set `Content-Type` in `headers` when sending a file with `bodyFile`.
 
-With `saveTo`, the host writes a `2xx` response to `<saveTo>.part` and replaces the destination only on success. Await `response.arrayBuffer()` to wait for the file. The returned buffer is empty. For 204 and 205, `response.body` is null, so `fetch()` itself waits for the save and rejects with `TypeError` if it fails. For other status classes, read the server’s response as usual. See [`http.fetch`](../api/http.md#http-fetch) for the limits.
+`HEAD` does not accept `saveTo`. With `saveTo`, the host writes a `2xx` response to `<saveTo>.part` and replaces the destination only on success. Await `response.arrayBuffer()` to wait for the file. The returned buffer is empty. For 204 and 205, `response.body` is null, so `fetch()` itself waits for the save and rejects with `TypeError` if it fails. For other status classes, read the server’s response as usual. See [`http.fetch`](../api/http.md#http-fetch) for the limits.
 
 ```javascript
 const response = await fb.http.fetch('https://dav.example.com/music/album.flac', {
@@ -92,7 +92,7 @@ await response.arrayBuffer(); // resolves once the file is in place
 
 Signature: `fb.http.requestLocalAccess(origin: string, reason: string): Promise<HttpRequestLocalAccessResponse>`
 
-Asks the user to let this page reach a service on this computer through `fetch()`, such as a local AI model. It resolves at once when the endpoint is already allowed; otherwise the host shows a dialog with `reason` as the page's words and resolves with `granted` once the user answers. Allowed endpoints are kept separately for each template, development server and URL page, and the user can revoke them under Preferences > Display > WebView2 UI. A refusal is not kept.
+Asks the user to let this page reach a service on this computer through `fetch()`, such as a local AI model. It resolves at once when the endpoint is already allowed; otherwise the host shows a dialog with `reason` as the page's words and resolves with `granted` once the user answers. Allowed endpoints are stored by template name or, for development servers and URL pages, by origin, and the user can revoke them under Preferences > Display > WebView2 UI. A refusal is not kept.
 
 `origin` names the endpoint as the page's URLs write it: `http://localhost:11434` and `http://127.0.0.1:11434` are different endpoints.
 
@@ -118,7 +118,7 @@ const response = await fb.http.get('https://api.example.com/data', { async: fals
 
 Signature: `fb.http.post(url: string, body?: JsonValue, options?: HttpRequestOptions): Promise<HttpResponse | HttpBinaryResponse>`
 
-Dispatches a POST request. Non-string JSON bodies are serialized by the host.
+Dispatches a POST request. The host sends strings as given, serializes objects and arrays as JSON, and sends an empty body for other values.
 
 ```javascript
 const receipt = await fb.http.post('https://api.example.com/submit', { title: 'test' });
@@ -175,7 +175,7 @@ Signature: `fb.http.request(url: string, options?: HttpRequestOptions): Promise<
 Use [`fetch()`](#fetch-input-init), which supports every method and streams the body. `request()` remains available throughout 2.x.
 :::
 
-Performs an event-driven GET and resolves once the matching `http:response` event arrives; a synchronous host response is handled as well. `options.timeout` applies to each network phase on the host. The whole request is limited by a client-side timeout of `options.timeout + 5000` ms, 35 seconds by default. To set that limit yourself, pass `options.signal`, for example `AbortSignal.timeout(300000)` for a large or slow response; the client-side timeout then does not apply, and aborting the signal cancels the request on the host and rejects with the signal's reason (2.3.0+). The SDK removes its event listener and clears the timeout on every completion path.
+Performs an event-driven GET and resolves once the matching `http:response` event arrives; a synchronous host response is handled as well. `options.timeout` applies to each network phase on the host. After the asynchronous receipt arrives, the SDK waits for the event for `options.timeout + 5000` ms, 35 seconds by default. To set that limit yourself, pass `options.signal`, for example `AbortSignal.timeout(300000)` for a large or slow response; the client-side timeout then does not apply, and aborting the signal cancels the request on the host and rejects with the signal's reason (2.3.0+). The SDK removes its event listener and clears the timeout on every completion path.
 
 Unlike other methods, `request()` resolves only on a successful response and rejects on failure: a host-reported failure throws an `Error` with its `error` string as the message; a failure delivered via `http:response` attaches the full payload to the `response` property of the `Error` instance. Client watchdog timeout also triggers rejection.
 
@@ -192,7 +192,7 @@ try {
 
 Signature: `fb.http.download(url: string, saveTo: string, options?: HttpDownloadOptions): Promise<HttpDownloadResponse>`
 
-Without `async`, the SDK waits for the download to finish and returns `status`, `bytesWritten` and `path` or a failure envelope, regardless of duration (2.3.0+). With `{ async: true }`, check `success` first. Preparation can fail before the host issues a receipt. Once you have a `requestId`, match it to `http:downloadComplete` for the outcome. With `{ async: false }`, the page waits up to 30 seconds for the host to finish writing the file.
+Without `async`, the SDK waits for the download to finish and returns `status`, `bytesWritten` and `path` or a failure envelope, without the bridge’s 30-second wait limit (2.3.0+). The host timeout defaults to 60 seconds for connection and inactivity. The download limit is 500 MiB. Check `status` even on success because non-2xx responses can also replace the file. With `{ async: true }`, check `success` first. Preparation can fail before the host issues a receipt. Once you have a `requestId`, match it to `http:downloadComplete` for the outcome. With `{ async: false }`, the page waits up to 30 seconds for the host to finish writing the file.
 
 ```javascript
 const receipt = await fb.http.download(
@@ -245,10 +245,10 @@ fb.on('http:downloadComplete', (e) => {
 | `insecureTls` | `boolean` | Requests invalid-certificate bypass when the host advanced setting also permits it |
 | `signal` | `AbortSignal` | Used by `request()` only: limits the whole request in place of the client-side timeout (2.3.0+) |
 
-For `arraybuffer` or `binary`, the SDK decodes the host base64 transport payload into an `ArrayBuffer`. Avoid enabling `insecureTls` for requests carrying credentials or sensitive data. The deprecated `verifyTls` and `sync` options, as well as the `requestId` option of `download()`, have no effect and are omitted from host requests.
+For `arraybuffer` or `binary`, `request()` and calls with `async: false` decode the response into an `ArrayBuffer`. In a raw `http:response` event, `body` is still a Base64 string. Avoid enabling `insecureTls` for requests carrying credentials or sensitive data. The deprecated `verifyTls` and `sync` options, as well as the `requestId` option of `download()`, have no effect and are omitted from host requests.
 
 ## Events
 
-- `http:response` carries the receipt `requestId` and result: on success, it includes `status`, `headers`, `body`, and `responseType` (plus `contentLength` for HEAD requests); on failure, it includes `error` and `code` (plus `cancelled: true` when cancelled by `abort()`).
+- `http:response` carries the receipt `requestId` and result: on success, it includes `status`, `headers`, `body`, and `responseType` (plus `contentLength` for HEAD when `Content-Length` is numeric); on failure, it includes `error` and `code` (plus `cancelled: true` when cancelled by `abort()`).
 - `http:fetchHead`, `http:fetchChunk`, `http:fetchEnd` and `http:fetchProgress` carry a `fetch()` response; `fetch()` handles them itself. See [Events](../api/events.md#http-fetchhead).
 - `http:downloadComplete` carries the `requestId`: on success, it includes `status`, `bytesWritten`, and `path`; on failure, it includes `error` and `code` (plus `cancelled: true` when cancelled by `abort()`).

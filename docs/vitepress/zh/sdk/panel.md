@@ -22,7 +22,7 @@ const { config } = res;
 | --- | --- | --- | --- |
 | `options.panelName` | `string` | 否 | 面板显示名 |
 | `options.transparentBackground` | `boolean` | 否 | 面板是否透明背景 |
-| `options.grabFocus` | `boolean` | 否 | 点击是否让面板获得键盘焦点 |
+| `options.grabFocus` | `boolean` | 否 | 面板获得焦点时是否接管选区并发送焦点事件 |
 | `options.enableDragDrop` | `boolean` | 否 | 是否允许拖放到面板 |
 
 页面只能改这四个键，省略的键保持原值；`PanelConfig` 的其余字段只能经面板的设置对话框修改。响应里的 `changed` 表示是否真有字段改动。
@@ -58,9 +58,9 @@ fb.on('ui:coloursChanged', apply);
 面板生命周期与配置变化使用 `panel:*` 事件族，并通过 `fb.on()` 订阅：
 
 - `panel:configChanged` — `PanelConfigChangedPayload`
-- `panel:focus` 与 `panel:blur` — payload 为空对象 `{}`
-- `panel:initialized` — payload 为 `{ mode, panelMode, windowId }`
-- `panel:visibilityChanged` — payload 为 `{ visible }`
+- `panel:focus` 与 `panel:blur` — 仅在启用 `grabFocus` 时发送，载荷为空对象 `{}`
+- `panel:initialized` — WebView 就绪时发送一次 `{ mode, panelMode, windowId }`，可能早于订阅，启动时请调用 `fb.ui.getMode()`
+- `panel:visibilityChanged` — 仅 Default UI 面板发送 `{ visible }`
 
 ```javascript
 const off = fb.on('panel:configChanged', (config) => {

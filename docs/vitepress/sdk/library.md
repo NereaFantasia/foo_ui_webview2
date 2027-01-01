@@ -6,12 +6,12 @@
 
 Signature: `fb.library.search(query: string, limit?: number, options?: Omit<LibrarySearchParams, 'query' | 'limit'>): Promise<LibrarySearchResponse>`
 
-Searches the media library and returns a `LibrarySearchResponse`.
+Searches in library order and returns a `LibrarySearchResponse`. A `SORT BY` clause is accepted but ignored. An empty query or a disabled library returns an empty page.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `query` | `string` | foobar2000 query expression |
-| `limit` | `number?` | Maximum result count |
+| `limit` | `number?` | Maximum result count, default 100 |
 | `options` | `Omit<LibrarySearchParams, 'query' \| 'limit'>?` | Additional native search options (`offset`, `fields`) |
 | `options.fields` | `string[]?` | Track keys to project; see [Field projection](#field-projection) |
 
@@ -33,7 +33,7 @@ const narrow = await fb.library.search('artist HAS Beatles', 500, {
 
 Signature: `fb.library.getAlbums(limit?: number | LibraryGetAlbumsParams): Promise<LibraryGetAlbumsResponse>`
 
-Returns album aggregates. Pass either a numeric limit or a `LibraryGetAlbumsParams` object.
+Returns a page of albums, up to 100 by default. Pass a numeric limit or a `LibraryGetAlbumsParams` object with `offset` and `limit`.
 
 ```javascript
 const albums = await fb.library.getAlbums(50);
@@ -44,16 +44,16 @@ const albums = await fb.library.getAlbums(50);
 
 Signature: `fb.library.getArtists(limit?: number, options?: Omit<LibraryGetArtistsParams, 'limit'>): Promise<LibraryGetArtistsResponse>`
 
-Returns artist aggregates.
+Returns up to 1000 artist rows by default. A disabled library returns `LIBRARY_DISABLED`.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `limit` | `number?` | Maximum result count. Caps the artist rows only, never the `albums` inside them |
 | `options` | `Omit<LibraryGetArtistsParams, 'limit'>?` | Additional native options: `sort` (`name` / `trackCount` / `albumCount`) and `includeAlbums` |
 
-Resolves to `LibraryArtistsResponse`; each `items` row is an `ArtistInfo` — `{ name, albumCount, trackCount, totalDuration }`, plus `albums?: ArtistAlbumRef[]` (`{ name, artist }`) when `options.includeAlbums` is `true`.
+Resolves to `LibraryArtistsResponse`; each `items` row is an `ArtistInfo` — `{ name, albumCount, trackCount, totalDuration }`, plus `albums?: ArtistAlbumRef[]` (`{ name, artist, albumId? }`) when `options.includeAlbums` is `true`.
 
-> Every credited artist gets its own entry, so a track tagged with several artists is counted under each of them. `trackCount` is a participation count and the entries add up to more than the total number of tracks; `albumCount` and `totalDuration` are counted per artist the same way.
+> Every credited artist gets its own entry, so a track tagged with several artists is counted under each of them. `trackCount` is a participation count and the entries can add up to more than the total number of tracks; `albumCount` and `totalDuration` are counted per artist the same way.
 
 > `includeAlbums` produces the full artist-to-albums mapping from a single library scan without separate `getArtistAlbums` calls. Each `albums` element's `(name, artist)` matches the identity `getAlbums` groups by (`artist` prioritizes the first `album artist` value, falling back to the first `artist` value). When `albumId` is absent, this pair corresponds to one `getAlbums` row; when present, match by `albumId` rather than display names. Elements are de-duplicated by this identity and sorted by `name`, then `artist`; `albumCount` de-duplicates by album name only, so two same-named albums by different album artists count once in `albumCount` and twice in `albums`.
 
@@ -73,7 +73,7 @@ Signature: `fb.library.getStats(): Promise<LibraryGetStatsResponse>`
 
 Returns aggregate statistics such as `totalTracks`, `totalAlbums`, `totalArtists`, `totalDuration`, and `totalSize`.
 
-> `totalArtists` counts credited artists — a track tagged with several artists contributes to each of them — so it matches the entry count of `getArtists()`.
+> `totalArtists` counts credited artists — a track tagged with several artists contributes to each of them — so it matches the entry count of `getArtists()` before `limit` is applied.
 
 ```javascript
 const stats = await fb.library.getStats();
@@ -85,7 +85,7 @@ console.log(`${stats.totalTracks} tracks, ${stats.totalDuration} seconds`);
 
 Signature: `fb.library.getGenres(): Promise<LibraryGetGenresResponse>`
 
-Returns `{ success, genres: [{ name, trackCount }] }`.
+Returns `{ success, genres: [{ name, trackCount }] }` or `LIBRARY_DISABLED` if the library is disabled.
 
 > Every value of a multi-value `genre` gets its own entry, and `trackCount` is a participation count: a track tagged with several genres is counted under each of them.
 
@@ -190,7 +190,7 @@ if (r.success === false) throw new Error(r.error);
 if (r.found) console.log(r.title, r.artist);
 ```
 
-> The flat result carries `artists` alongside `artist`, with the same meaning as on `getAll()` rows: `artists.join(', ')` is exactly `artist`. It has no `albumArtist` / `composer`, so `artists` is the only array key it gains.
+> Only subsong 0 is looked up. `path` does not accept a `|subsong:N` suffix. On a match, `artists.join(', ')` equals `artist` and `genres.join(', ')` equals `genre`.
 
 ## getChanges(params?)
 
@@ -210,7 +210,7 @@ const changed = r.resync ? [] : r.changed;
 
 Signature: `fb.library.getTracks(handles: string[], fields?: string[]): Promise<LibraryGetTracksResponse>`
 
-Returns library track rows for up to 5000 handles in the given order. Handles not in the library (or when disabled) are reported in `missing`. Optional `fields` restricts returned keys, as in `query()`. Each handle is resolved on the main thread, so use this for small sets of changed rows; to rebuild the whole copy, page through `search()` as described in [Keeping a local copy](../api/library.md#keeping-a-local-copy).
+Returns library track rows for up to 5000 handles in the given order. Handles not in the library (or when disabled) are reported in `missing`. Optional `fields` restricts returned keys, as in `query()`. The host checks the library first and resolves unmatched paths in the background. To rebuild the whole copy, page through `search()` as described in [Keeping a local copy](../api/library.md#keeping-a-local-copy).
 
 ```javascript
 const page = fb.unwrap(await fb.library.search('ALL', 5, { fields: ['handle'] }));
@@ -252,7 +252,7 @@ for (const root of roots) {
 | `absolutePath` | `string` | Canonical local absolute path |
 | `trackCount` | `number` | Tracks below this root |
 
-Only items that resolve to stable local absolute paths contribute roots. Protocol-backed items such as `http://`, `file-relative://`, and `unpack://` contribute to `skippedTracks`. The first call builds the index; later calls may use the cache, which is invalidated by library changes or `invalidateCache()`.
+Only items that resolve to stable local absolute paths contribute roots. The host first resolves native paths, including resolvable `file-relative://` paths. `unpack://` entries can join an existing root by longest matching prefix. Entries that cannot be placed count toward `skippedTracks`. The first call builds the index; later calls may use the cache, which is invalidated by library changes or `invalidateCache()`.
 
 ## browseTree(params)
 
@@ -394,7 +394,7 @@ const moreYears = await fb.library.enumerateFieldValues('date', { limit: 50 });
 
 Signature: `fb.library.query(query: string, sort?: string | LibrarySortKey[], limit?: number, fields?: string[]): Promise<LibraryQueryResponse>`
 
-Runs a foobar2000 query and sorts matches before applying `limit`. With `limit` set to 0, `tracks` is empty and `total` still counts every match.
+Runs a foobar2000 query and sorts matches before applying `limit`. `query()` and `createList()` reject a `SORT BY` clause with `INVALID_PARAMS`. Pass sorting separately. With `limit` set to 0, `tracks` is empty and `total` still counts every match.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -427,7 +427,7 @@ When `fields` is specified, each returned row contains only the requested keys, 
 
 `index`, `handle`, `title`, `artist`, `artists`, `album`, `albumId`, `albumArtist`, `albumArtists`, `genre`, `genres`, `date`, `trackNumber`, `discNumber`, `duration`, `path`, `absolutePath`, `fileSize`, `bitrate`, `sampleRate`, `channels`, `codec`, `subsong`, `rating`
 
-> Multi-value tags in `artist` / `albumArtist` / `genre` / `composer` (only the fields this API actually returns) are joined with `, ` in their original order, without de-duplication.
+> Multi-value tags in `artist` / `albumArtist` / `genre` are joined with `, ` in their original order, without de-duplication.
 
 > You can request `artists`, `albumArtists` and `genres` independently of their display strings. For example, `fields: ["genres"]` returns only the genre array. If you also request `genre`, `genres.join(", ")` equals `genre`. A missing tag or unreadable metadata gives `[]` for the requested array.
 
@@ -464,10 +464,10 @@ For an 80,000-row result set the single-key projection measured 45.1 MB down to 
 
 **The host's main thread is occupied in proportion to the response size.** Rows are built on a worker thread; the cost is in handing the finished response to the page, measured at 15–27 ms per MiB. Controlling how many bytes one call returns is the only effective lever, and there are two: projection (`fields`, roughly 4.6× less payload going from full-field to `['absolutePath']`) and paging (`offset` / `limit`, which scales occupancy with the rows in that page).
 
-**Supported access pattern**: up to about 20,000 rows per call after paging and/or projection, which keeps a single call's main-thread occupancy under 100 ms. Past that, page it.
+**Paging**: `query()` returns all matches at once. Use `search()` for pages in library order or `getListTracks()` to page through a list. Choose the page size according to the fields returned.
 
 ::: warning 32-bit (x86) hosts must avoid large result sets
-A 32-bit process has roughly 2–4 GB of user address space, and a whole-library full-field response is resident in several forms at once while it is parsed. Estimated instantaneous peaks: 80,000 rows ≈ 178 MB full-field / ≈ 39 MB projected to `['absolutePath']`; 165,306 rows ≈ 367 MB / ≈ 80 MB. Those stack on the host's existing usage, and `search()` doubles them again. On a 32-bit host, project or page when a query can match tens of thousands of rows; do not issue a full-field request for a whole library. A 64-bit host has no such limit, but the main-thread occupancy applies equally.
+A 32-bit process has roughly 2–4 GB of user address space, and a whole-library full-field response is resident in several forms at once while it is parsed. Estimated instantaneous peaks: 80,000 rows ≈ 178 MB full-field / ≈ 39 MB projected to `['absolutePath']`; 165,306 rows ≈ 367 MB / ≈ 80 MB. These estimates add to the host’s existing usage. `search()` returns one `tracks` array for the requested page. On a 32-bit host, project or page when a query can match tens of thousands of rows; do not issue a full-field request for a whole library. A 64-bit host has no such limit, but the main-thread occupancy applies equally.
 
 The peaks are analytic upper bounds from the parse model, not measured working sets — guidance, not a budget.
 :::
@@ -480,7 +480,7 @@ Signature: `fb.library.addToPlaylist(paths: string[], playlist?: PlaylistRef, op
 | --- | --- | --- | --- |
 | `paths` | `string[]` | Yes | Track paths to append, in this order; a `\|subsong:N` suffix selects a subsong |
 | `playlistIndex` | `number \| string` | No | Target playlist: numeric index or `guid` from `fb.playlist.getAll()`; omitted, the active playlist. Supplying a `guid` is recommended when targeting across asynchronous workflows to avoid race conditions with concurrent playlist insertions or deletions |
-| `options` | `InsertedRowOptions` | No | `clearSelection` clears the previous selection, `selectInserted` selects the new rows and `focusInserted` focuses the first new row, without activating the playlist or starting playback. `replace` removes the tracks the playlist held before, once the new ones are inserted; the lock must allow both adding and removing (requires version 2.4.0 or later of the component). Each defaults to `false` |
+| `options` | `InsertedRowOptions & { replace?: boolean }` | No | `clearSelection` clears the previous selection, `selectInserted` selects the new rows and `focusInserted` focuses the first new row, without activating the playlist or starting playback. `replace` removes the tracks the playlist held before, once the new ones are inserted; the lock must allow both adding and removing (requires version 2.4.0 or later of the component). Each defaults to `false` |
 
 Appends tracks to a playlist by file path. Target paths need not exist in the library, and missing files are still appended. `added` reports the number of tracks successfully added. A playlist that blocks adding tracks, or whose lock refuses them, fails with `LOCKED` without adding tracks; an out-of-range index fails with `INVALID_INDEX`, and an omitted `playlistIndex` with no active playlist fails with `NO_ACTIVE_ITEM`.
 
@@ -496,7 +496,7 @@ Experimental API; it may change in future releases.
 
 Creates a snapshot in the host and returns its `listId` and `total`. Pass a query string or a [library folder](../api/library.md#library-createlist). Both sources accept the same sort expression or key array as `query()`. By default, query results keep library order and folder tracks follow the order of `files` from `browseTree()`.
 
-The calling document loses its lists when it navigates. It can hold up to 16 lists. Creating another releases the least recently used one.
+The calling document loses its lists as soon as navigation starts, even if navigation is later cancelled. It can hold up to 16 lists. Creating another releases the least recently used one.
 
 To append a folder to the active playlist, pass the root `id` from `getRoots()` and the folder's `pathId` from `browseTree()`. Omit `pathId` for the root. Set `recursiveFiles: true` to include subfolders. With no `indices`, `addListToPlaylist()` appends the whole list without sending the tracks through the page.
 
@@ -533,7 +533,7 @@ Signature: `fb.library.getListTracks(listId: string, options?: Omit<LibraryGetLi
 
 Experimental API; it may change in future releases.
 
-Reads one page of a list from `createList()`. Rows have the shape of `search()` rows, and `index` is the position in the list. `options` takes `offset`, `limit` (default 100) and `fields`, as for `query()`. A `listId` the calling document does not hold fails with `NOT_FOUND`.
+Reads one page of a list from `createList()`. Rows have the shape of `search()` rows, and `index` is the position in the list. `options` takes `offset`, `limit` (default 100) and `fields`, as for `search()`. A `listId` the calling document does not hold fails with `NOT_FOUND`.
 
 ```javascript
 const { listId } = fb.unwrap(await fb.library.createList('genre HAS rock'));

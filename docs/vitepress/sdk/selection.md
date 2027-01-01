@@ -11,7 +11,7 @@ Signature: `fb.selection.get(opts?: SelectionGetParams): Promise<SelectionGetRes
 | `opts.offset` | `number` | No | Index of the first handle to return; defaults to `0` |
 | `opts.limit` | `number` | No | Maximum number of handles to return; `0` returns every handle from `offset` on. When omitted, the page is capped at 100 |
 
-Reads the current global selection as a page of handles. Returns `count` (the size of the whole selection, not of this page), `type` (where the selection comes from, such as `active_playlist_selection` or `media_library_viewer`), `handles`, the `offset` that applied, and `hasMore`. Handles are native paths with `|subsong:N` appended when the subsong is not `0`. `truncated: true` appears only when `limit` was omitted and the selection holds more than 100 tracks. The call only reads state.
+Reads the current global selection as a page of handles. Returns `count` (the size of the whole selection, not of this page), `type` (where the selection comes from, such as `active_playlist_selection` or `media_library_viewer`), `handles`, the requested `offset`, and `hasMore`. Handles are native paths with `|subsong:N` appended when the subsong is not `0`. `truncated: true` appears only when `limit` was omitted and the selection holds more than 100 tracks. The call only reads state.
 
 ```javascript
 const sel = await fb.selection.get({ offset: 0, limit: 50 });
@@ -51,7 +51,7 @@ Signature: `fb.selection.getViewingTrack(opts?: SelectionGetViewingTrackParams):
 | --- | --- | --- | --- |
 | `opts.includeTrackInfo` | `boolean` | No | Also return the full track row as `track`; defaults to `false` |
 
-Resolves the track a viewer should show: the source the viewer mode prefers first, the other source when that one has no track. The call always succeeds. `found` says whether either source had a track and `mode` gives the preference used. When a track is found, the response also carries `source` (`now_playing` or `selection`), `handle`, and `playlistIndex` / `itemIndex` when the track's playlist position is known.
+Resolves the track a viewer should show: the source the viewer mode prefers first, the other source when that one has no track. The call always succeeds. `found` says whether either source had a track and `mode` gives the preference used. When a track is found, the response also carries `source` (`now_playing` or `selection`), `handle`, and `playlistIndex`, `playlistGuid` and `itemIndex` when the playlist position is known. For a selection the host uses the first matching row of the active playlist.
 
 ```javascript
 const view = await fb.selection.getViewingTrack({ includeTrackInfo: true });
@@ -67,7 +67,7 @@ Signature: `fb.selection.set(handles: string[]): Promise<SelectionSetResponse>`
 | --- | --- | --- | --- |
 | `handles` | `string[]` | Yes | Tracks to select, as native paths with an optional `\|subsong:N` suffix; at least one |
 
-Replaces the global selection with the given tracks and returns `count`, the number of tracks handed to the selection. Handles are made from the strings without a lookup, so a path that does not exist is selected all the same; a suffix that is not a number is read as subsong `0`. When no string yields a handle, the call fails with `INVALID_PARAMS`.
+Replaces the global selection with the given tracks and returns `count`, the number of tracks handed to the selection. The host normalizes paths and creates handles without requiring the files to exist; a suffix that is not a number is read as subsong `0`. When no string yields a handle, the call fails with `INVALID_PARAMS`.
 
 The host holds the selection only for the duration of the call, and foobar2000 clears it once nothing holds it. The new selection therefore outlasts the call only while another holder exists, such as the calling panel's own while that panel has focus with `grabFocus` on.
 

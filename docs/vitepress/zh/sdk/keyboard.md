@@ -6,7 +6,7 @@
 
 签名：`fb.keyboard.getRegisteredHotkeys(): Promise<KeyboardGetRegisteredHotkeysResponse>`
 
-返回 `{ success, hotkeys }`。每个 `HotkeyInfo` 包含 `id`、`key`、`action` 与 `global`；热键条目另有 `windowId`，即注册它并接收按键事件的窗口。返回列表中热键排在前面，快捷键排在后面；快捷键条目的 `id` 为 `0`，`global` 为 `false`。快捷键条目将在 3.0 版本中随 `registerShortcut()` 一并移除。
+返回 `{ success, hotkeys }`。每个 `HotkeyInfo` 包含 `id`、`key`、`action` 与 `global`；宿主能识别注册窗口时，热键条目另带该窗口的 `windowId`。返回列表中热键排在前面，快捷键排在后面；快捷键条目的 `id` 为 `0`，`global` 为 `false`。快捷键条目将在 3.0 版本中随 `registerShortcut()` 一并移除。
 
 ```javascript
 const res = await fb.keyboard.getRegisteredHotkeys();
@@ -42,7 +42,7 @@ const result = await fb.keyboard.registerShortcut('Space', 'toggle');
 | `options.key` | `string` | 否 | 注册时用的按键组合 |
 | `options.id` | `number` | 否 | 注册时返回的数字 id |
 
-移除热键或快捷键。`id` 与 `key` 二者必选其一且互斥：指定 `id` 时根据 `registerHotkey()` 返回的数值注销热键；指定 `key` 时根据注册组合键字符串注销热键或快捷键。通过 `key` 注销快捷键的功能将在 3.0 版本中随 `registerShortcut()` 一并移除。
+移除热键或快捷键。`id` 与 `key` 二者必选其一且互斥：指定 `id` 时根据 `registerHotkey()` 返回的数值注销热键；`key` 须与注册时的字符串完全一致，区分大小写。优先注销匹配的热键，若无匹配的热键才移除快捷键。通过 `key` 注销快捷键的功能将在 3.0 版本中随 `registerShortcut()` 一并移除。
 
 ```javascript
 const result = await fb.keyboard.unregisterHotkey({
@@ -77,7 +77,7 @@ await fb.keyboard.setReservedKeys(['Ctrl+F', 'Ctrl+S'], { all: true });
 | `action` | `string` | 是 | 随 `keyboard:hotkey` 载荷报回的动作名 |
 | `options.global` | `boolean` | 否 | 记录在条目上，由 `getRegisteredHotkeys()` 报出；默认 `true` |
 
-`fb.keyboard.registerHotkey(key, action, options?)` 调用 `keyboard.registerHotkey` 注册全局热键。`options` 的类型是 `Omit<KeyboardRegisterHotkeyParams, 'key' | 'action'>`，可设置 `global`。注册成功时返回自增数字 `id`（从 `1` 开始）；后续可通过 `unregisterHotkey({ id })` 注销，该值亦对应 `getRegisteredHotkeys()` 中返回的 `HotkeyInfo.id`。
+`fb.keyboard.registerHotkey(key, action, options?)` 调用 `keyboard.registerHotkey` 注册全局热键。`options` 的类型是 `Omit<KeyboardRegisterHotkeyParams, 'key' | 'action'>`，可设置 `global`。注册成功时返回正整数 `id`（从 `1` 开始）；后续可通过 `unregisterHotkey({ id })` 注销，该值亦对应 `getRegisteredHotkeys()` 中返回的 `HotkeyInfo.id`。
 
 热键由组件独立消息窗口注册，无论 `global` 为何值均属于系统级全局热键。按键组合须包含 `Ctrl`、`Alt` 或 `Win`（独立媒体键除外）。系统保留键组合（如 `Ctrl+A/C/V/X/Y/Z`、`Ctrl+Shift+Z`、`Alt+F4`、`Alt+Tab`、`Alt+Space` 及 `Ctrl+Esc`）均被拒绝并返回 `INVALID_PARAMS`。若该组合已被本组件的某个窗口、其他程序或 foobar2000 的全局快捷键占用，调用返回 `OPERATION_FAILED`；被其他程序或 foobar2000 全局快捷键占用时，`details.win32Error` 包含对应的 Windows 错误码。
 

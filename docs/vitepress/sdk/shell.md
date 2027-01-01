@@ -28,7 +28,7 @@ await fb.shell.openWith('E:\\Music\\cover.jpg');
 
 Signature: `fb.shell.openExternal(url: string): Promise<ShellOpenExternalResponse>`
 
-Opens a URL in the default browser.
+Opens an `http://`, `https://` or `mailto:` URL with the system’s default handler. Other schemes return `INVALID_PARAMS`.
 
 ```javascript
 await fb.shell.openExternal('https://www.foobar2000.org');
@@ -62,7 +62,7 @@ Signature: `fb.shell.spawn(executable: string, options?: Omit<ShellSpawnParams, 
 Starts a process through the structured spawn API, recommended for services such as Node applications.
 
 ::: warning Security boundary
-Executables are not allowlisted; trust the theme author. Absolute executable paths and `cwd` values are validated, and paths outside the permitted boundary, including protected system directories, are rejected. An empty-string `cwd` is rejected by the SDK before invoking the host.
+Executables are not allowlisted; trust the theme author. Absolute executable paths and `cwd` values are validated, and paths outside the permitted boundary, including protected system directories, are rejected. An empty `cwd` inherits foobar2000’s working directory. A nonempty `cwd` consisting only of whitespace returns `INVALID_PARAMS` before the host is called.
 :::
 
 | Parameter | Type | Description |
@@ -73,7 +73,7 @@ Executables are not allowlisted; trust the theme author. Absolute executable pat
 | options.hidden | boolean | Hide the child window. Defaults to `true` |
 | options.waitForExitMs | number | Wait up to this many milliseconds for exit. Defaults to `0` (do not wait) |
 
-The response contains `processId` on success. If `waitForExitMs` is positive, it may also contain `exited` and, when the process exited in time, `exitCode`.
+Success returns `processId`. A positive `waitForExitMs` adds `exited`. A process that exits during the wait also returns `exitCode`. A nonzero exit code produces `OPERATION_FAILED` with all three fields.
 
 ```javascript
 const result = await fb.shell.spawn('E:\\FB2K\\Runtime\\node.exe', {

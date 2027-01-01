@@ -11,7 +11,7 @@ Signature: `fb.titleformat.eval(pattern: string, path?: string): Promise<Titlefo
 | pattern | string | Yes | Title Formatting pattern, such as `%artist% - %title%` |
 | path | string | No | Track path; a `\|subsong:N` suffix selects a subsong. Omit it to evaluate the playing track |
 
-Evaluates one pattern against one track and returns `{ path, pattern, result, infoAvailable }`, where `result` is the formatted text. Without `path` it evaluates the playing track; see "Evaluating the playing track" below. An invalid pattern fails with `INVALID_PARAMS`, and a path that cannot be opened fails with `INVALID_PATH`.
+Evaluates one pattern against one track and returns `{ path, pattern, result, infoAvailable }`, where `result` is the formatted text. Without `path` it evaluates the playing track; see "Evaluating the playing track" below. An invalid pattern fails with `INVALID_PARAMS`, and a path for which no track handle can be created fails with `INVALID_PATH`.
 
 ```javascript
 const r = await fb.titleformat.eval('%artist% - %title%', 'E:\\Music\\song.flac');
@@ -50,7 +50,7 @@ Signature: `fb.titleformat.evalFields(path: string, fields: TitleformatFieldMap)
 | path | string | Yes | Track path; a `\|subsong:N` suffix selects a subsong |
 | fields | Record<string, string> | Yes | Map from each output key to its Title Formatting pattern |
 
-Evaluates several named patterns against one track in a single pass. Each key of `fields` comes back as a top-level field of the response holding its formatted text, beside `path` and `infoAvailable`; there is no nested `values` object. See "What the flag does not cover" below for key names to avoid. A path that cannot be opened fails with `INVALID_PATH`.
+Evaluates several named patterns against one track in a single pass. Each key of `fields` comes back as a top-level field of the response holding its formatted text, beside `path` and `infoAvailable`; there is no nested `values` object. See "What the flag does not cover" below for key names to avoid. Failure to create a track handle returns `INVALID_PATH`.
 
 ```javascript
 const tags = await fb.titleformat.evalFields('E:\\Music\\song.flac', {
@@ -129,11 +129,11 @@ if (now.success) {
 
 ## Info Availability
 
-For list pages the host evaluates tracks on a worker thread using cached information only. Missing or incomplete information gives `infoAvailable: false`. When you pass a path to a local file that foobar2000 has not loaded, the host reads the file from disk. These reads run synchronously on the main thread and can pause the UI for large batches.
+For list pages the host evaluates tracks on a worker thread using cached information only. Missing or incomplete information gives `infoAvailable: false`. For paths, the host reads missing or incomplete local file information in the background. It skips unreachable shares and can still evaluate from cached or browse information. With neither, it evaluates using placeholders.
 
 | Value | Meaning |
 | --- | --- |
-| `true` | The host had the track's info, from foobar2000's cache or read from the file, so tag-derived output is trustworthy |
+| `true` | For paths, some file or browse information was available, possibly incomplete. For list pages, cached information was complete. Successful evaluations of the playing track always report `true` |
 | `false` | The host lacks complete track information. Tag-derived output such as `%bitrate%` or `%codec%` may be unreliable |
 | absent | The flag was never set. The exact cases differ per method — see "When the flag is absent" below |
 
@@ -158,8 +158,8 @@ for (const row of many.results) {
 
 The two single-track methods and the two batch methods behave differently, so do not assume a missing flag means the same thing everywhere.
 
-- `eval()` and `evalFields()` omit the flag on every failure envelope (`success: false`). `evalFields()` **also** omits it on a `success: true` envelope when `fields` contained no string-valued patterns, or when the merged pattern failed to compile — in both cases no evaluation ran.
-- `evalBatch()` and `evalFieldsBatch()` omit it only on rows with `success: false`; a successful row always carries it. Neither ever returns a successful row without the flag — a pattern that fails to compile fails the whole call with a top-level `success: false` and no `results` at all. `evalFieldsBatch()` additionally returns `results: []`, with no rows to carry a flag, when `fields` contains no string-valued patterns. (`evalBatch()` takes a single `pattern` and has no `fields` argument, so that second case cannot arise for it.)
+- `eval()` and `evalFields()` omit the flag on every failure envelope (`success: false`). `evalFields()` **also** omits it on a `success: true` envelope when `fields` was empty, or when the merged pattern failed to compile — in both cases no evaluation ran.
+- `evalBatch()` and `evalFieldsBatch()` omit it only on rows with `success: false`; a successful row always carries it. Neither ever returns a successful row without the flag — a pattern that fails to compile fails the whole call with a top-level `success: false` and no `results` at all. `evalFieldsBatch()` additionally returns `results: []`, with no rows to carry a flag, when `fields` is empty. (`evalBatch()` takes a single `pattern` and has no `fields` argument, so that second case cannot arise for it.)
 
 ### What the flag does not cover
 

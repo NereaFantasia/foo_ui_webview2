@@ -1,12 +1,12 @@
 # fb.library 媒体库
 
-> 枚举建议：全库曲目优先使用 `getCount()` + `getAll(start, count)` 分页遍历。 获取真实媒体库根目录请使用 `getRoots()`；浏览目录树使用 `browseTree()`；高层遍历使用 `enumerateTree()`。`browseDirectory()` / `enumerateDirectories()` 已弃用，仅保留为 legacy 目录投影视图。
+> 枚举建议：全库曲目优先使用 `getCount()` + `getAll(start, count)` 分页遍历，或使用 `enumerateTracks()`。 获取真实媒体库根目录请使用 `getRoots()`；浏览目录树使用 `browseTree()`；高层遍历使用 `enumerateTree()`。`browseDirectory()` / `enumerateDirectories()` 已弃用，仅保留为 legacy 目录投影视图。
 
 ## search(query, limit?)
 
 签名：`fb.library.search(query: string, limit?: number, options?: Omit<LibrarySearchParams, 'query' | 'limit'>): Promise<LibrarySearchResponse>`
 
-搜索媒体库。返回 `{tracks: [...], total, offset, limit, hasMore}`。
+按媒体库次序搜索，返回 `{tracks: [...], total, offset, limit, hasMore}`。接受但忽略 `SORT BY` 子句。查询为空或媒体库未启用时返回空页。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
@@ -33,27 +33,27 @@ const narrow = await fb.library.search('artist HAS Beatles', 500, {
 
 签名：`fb.library.getAlbums(limit?: number | LibraryGetAlbumsParams): Promise<LibraryGetAlbumsResponse>`
 
-获取所有专辑。
+分页获取专辑，默认最多返回 100 张。可传数量上限，或用 `LibraryGetAlbumsParams` 对象指定 `offset` 和 `limit`。
 
 ```javascript
 const albums = await fb.library.getAlbums(50);
-// [{album: "Abbey Road", artist: "The Beatles", count: 17}, ...]
+// { albums: [{ name, artist, trackCount, duration, ... }], total, offset, limit, hasMore }
 ```
 
 ## getArtists(limit?)
 
 签名：`fb.library.getArtists(limit?: number, options?: Omit<LibraryGetArtistsParams, 'limit'>): Promise<LibraryGetArtistsResponse>`
 
-获取所有艺术家。
+获取艺术家列表，默认最多返回 1000 行。媒体库未启用时返回 `LIBRARY_DISABLED`。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
 | limit | number | 最大返回数量。只截艺术家条目，不截每位的 `albums` |
 | options | `Omit<LibraryGetArtistsParams, 'limit'>?` | 其余原生参数：`sort`（`name` / `trackCount` / `albumCount`）与 `includeAlbums` |
 
-返回 `LibraryArtistsResponse`；`items` 的每一行是 `ArtistInfo`——`{ name, albumCount, trackCount, totalDuration }`，`options.includeAlbums` 为 `true` 时再多一个 `albums?: ArtistAlbumRef[]`（`{ name, artist }`）。
+返回 `LibraryArtistsResponse`；`items` 的每一行是 `ArtistInfo`——`{ name, albumCount, trackCount, totalDuration }`，`options.includeAlbums` 为 `true` 时再多一个 `albums?: ArtistAlbumRef[]`（`{ name, artist, albumId? }`）。
 
-> 每位参与艺术家各成一个条目，一首多艺术家曲目会计进其中每一位。`trackCount` 是参与曲目数，各条目相加会大于曲目总数；`albumCount` 与 `totalDuration` 同样按每位艺术家重复计入。
+> 每位参与艺术家各成一个条目，一首多艺术家曲目会计进其中每一位。`trackCount` 是参与曲目数，各条目相加可能大于曲目总数；`albumCount` 与 `totalDuration` 同样按每位艺术家重复计入。
 
 > 启用 `includeAlbums` 可在单次媒体库扫描中直接生成全库「艺术家 → 专辑」映射，无需对每位艺术家单独调用 `getArtistAlbums`。每个 `albums` 项的 `(name, artist)` 对应 `getAlbums` 的分组标识（`artist` 优先取专辑艺术家首值，缺省时取艺术家首值）；若无 `albumId`，通过该二元组与 `getAlbums` 结果对应，存在 `albumId` 时优先使用标识匹配。`albums` 元素按该标识去重并依 `name`、`artist` 排序；`albumCount` 仅按专辑名称去重，因此专辑艺术家不同的两张同名专辑在 `albumCount` 中计为 1，在 `albums` 中计为 2。
 
@@ -73,7 +73,7 @@ const albumsByArtist = new Map(items.map((a) => [a.name, a.albums]));
 
 获取媒体库统计信息。返回 `{totalTracks, totalDuration, totalSize, ...}`。
 
-> `totalArtists` 按参与艺术家计——一首多艺术家曲目会计进其中每一位——因此与 `getArtists()` 的条目数一致。
+> `totalArtists` 按参与艺术家计——一首多艺术家曲目会计进其中每一位——因此与 `getArtists()` 应用 `limit` 前的条目数一致。
 
 ```javascript
 const stats = await fb.library.getStats();
@@ -85,7 +85,7 @@ console.log(`${stats.totalTracks} 首，总时长 ${stats.totalDuration} 秒`);
 
 签名：`fb.library.getGenres(): Promise<LibraryGetGenresResponse>`
 
-获取流派列表。返回 `{genres: [{name, trackCount}]}`。
+获取流派列表。返回 `{genres: [{name, trackCount}]}`。媒体库未启用时返回 `LIBRARY_DISABLED`。
 
 > 多值 `genre` 的每个值各成一个条目，`trackCount` 是参与曲目数：一首标了多个流派的曲目会计进其中每一个。
 
@@ -188,7 +188,7 @@ if (r.success === false) throw new Error(r.error);
 if (r.found) console.log(r.title, r.artist);
 ```
 
-> 扁平结果里 `artists` 与 `artist` 并列，含义与 `getAll()` 的行一致：`artists.join(', ')` 恰好等于 `artist`。本方法不返回 `albumArtist` / `composer`，因此只多 `artists` 这一个数组键。
+> 只查子曲目 0，`path` 不接受 `|subsong:N` 后缀。找到曲目时，`artists.join(', ')` 等于 `artist`，`genres.join(', ')` 等于 `genre`。
 
 ## getChanges(params?)
 
@@ -208,7 +208,7 @@ const changed = r.resync ? [] : r.changed;
 
 签名：`fb.library.getTracks(handles: string[], fields?: string[]): Promise<LibraryGetTracksResponse>`
 
-按给定顺序获取最多 5000 个 handle 对应的媒体库曲目行。不存在或未启用时的 handle 放入 `missing`。可选参数 `fields` 用于限定返回字段，用法同 `query()`。本方法在主线程逐个解析 handle，适合取少量变化的行；整库重建用 `search()` 翻页，做法见[本地副本的增量同步](../api/library.md#keeping-a-local-copy)。
+按给定顺序获取最多 5000 个 handle 对应的媒体库曲目行。不存在或未启用时的 handle 放入 `missing`。可选参数 `fields` 用于限定返回字段，用法同 `query()`。宿主先查媒体库，未命中的路径在后台解析。整库重建用 `search()` 翻页，做法见[本地副本的增量同步](../api/library.md#keeping-a-local-copy)。
 
 ```javascript
 const page = fb.unwrap(await fb.library.search('ALL', 5, { fields: ['handle'] }));
@@ -250,7 +250,7 @@ for (const root of roots) {
 | absolutePath | string | 规范化本地绝对路径 |
 | trackCount | number | 该根下媒体库条目数 |
 
-> 仅可解析为稳定本地绝对路径的条目会进入根列表。`http://`、`file-relative://`、`unpack://` 等协议型条目会计入 `skippedTracks`。 首次调用同步构建索引，后续走缓存。媒体库变化或调用 `invalidateCache()` 时自动失效。
+> 仅可解析为稳定本地绝对路径的条目会进入根列表。宿主先解析本机路径，包括可解析的 `file-relative://` 路径。`unpack://` 条目可按最长匹配前缀归入已识别的根目录。无法归入目录的条目计入 `skippedTracks`。 首次调用同步构建索引，后续走缓存。媒体库变化或调用 `invalidateCache()` 时自动失效。
 
 ## browseTree(params)
 
@@ -392,7 +392,7 @@ const moreYears = await fb.library.enumerateFieldValues('date', { limit: 50 });
 
 签名：`fb.library.query(query: string, sort?: string | LibrarySortKey[], limit?: number, fields?: string[]): Promise<LibraryQueryResponse>`
 
-使用 foobar2000 查询语法搜索媒体库，先排序，再按 `limit` 截断。`limit` 为 0 时，`tracks` 为空数组，`total` 仍是全部匹配的曲目数。
+使用 foobar2000 查询语法搜索媒体库，先排序，再按 `limit` 截断。`query()` 与 `createList()` 会以 `INVALID_PARAMS` 拒绝 `SORT BY` 子句，请单独传入排序参数。`limit` 为 0 时，`tracks` 为空数组，`total` 仍是全部匹配的曲目数。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -425,7 +425,7 @@ SDK 将数组作为 [`sortKeys`](../api/library.md#library-query) 发送。每�
 
 `index`、`handle`、`title`、`artist`、`artists`、`album`、`albumId`、`albumArtist`、`albumArtists`、`genre`、`genres`、`date`、`trackNumber`、`discNumber`、`duration`、`path`、`absolutePath`、`fileSize`、`bitrate`、`sampleRate`、`channels`、`codec`、`subsong`、`rating`
 
-> `artist` / `albumArtist` / `genre` / `composer`（仅指该 API 实际返回的字段）的多值标签按 `, ` 原序拼接，不去重。
+> `artist` / `albumArtist` / `genre`的多值标签按 `, ` 原序拼接，不去重。
 
 > `artists`、`albumArtists` 和 `genres` 可与各自的拼接字符串分开请求。例如，`fields: ["genres"]` 只返回流派数组，同时请求 `genre` 时，`genres.join(", ")` 等于 `genre`。缺少对应标签或无法读取元数据时，请求的数组为 `[]`。
 
@@ -462,10 +462,10 @@ const bad = await fb.library.query('artist HAS Beatles', undefined, 100, [
 
 **宿主主线程被占用的时长与响应体量成正比。** 行是在 worker 线程上构建的，成本在于把成品响应交给页面，实测每 MiB 15–27ms。唯一有效的方向是控制单次返回的字节数，做法有两个：投影（`fields`，从全字段降到 `['absolutePath']` 后载荷约缩到 1/4.6）与分页（`offset` / `limit`，占用只与该页行数成正比）。
 
-**受支持的访问模式**：分页、投影任一或并用后，每次调用约 ≤2 万行，此时单次调用的主线程占用低于 100ms。超出这个量级请分页。
+**分页**：`query()` 一次返回全部匹配项。按媒体库顺序分页用 `search()`，读取列表的分页用 `getListTracks()`。根据返回的字段调整每页行数。
 
 ::: warning 32 位（x86）宿主须规避大结果集
-32 位进程的用户态地址空间约 2–4 GB，而一次全库全字段响应在解析期间会同时以多种形态驻留。估算瞬时峰值：8 万行全字段 ≈178 MB、投影到 `['absolutePath']` ≈39 MB；165,306 行 ≈367 MB / ≈80 MB。这些叠加在宿主既有占用之上，而 `search()` 会再翻一倍。在 32 位宿主上，查询可能命中上万行时请投影或分页，**不要**对全库发全字段请求。64 位宿主没有这个限制，但主线程占用同样存在。
+32 位进程的用户态地址空间约 2–4 GB，而一次全库全字段响应在解析期间会同时以多种形态驻留。估算瞬时峰值：8 万行全字段 ≈178 MB、投影到 `['absolutePath']` ≈39 MB；165,306 行 ≈367 MB / ≈80 MB。这些占用叠加在宿主既有占用之上。`search()` 只返回当前页的一份 `tracks` 数组。在 32 位宿主上，查询可能命中上万行时请投影或分页，**不要**对全库发全字段请求。64 位宿主没有这个限制，但主线程占用同样存在。
 
 峰值是按解析模型推算的上界，不是实测工作集——请当作使用指引，而不是预算。
 :::
@@ -478,7 +478,7 @@ const bad = await fb.library.query('artist HAS Beatles', undefined, 100, [
 | --- | --- | --- | --- |
 | paths | string[] | 是 | 要追加的曲目路径，按此顺序；`\|subsong:N` 后缀选子曲目 |
 | playlistIndex | number \| string | 否 | 目标播放列表：序号，或 `fb.playlist.getAll()` 给出的 `guid`；省略时使用活动播放列表。跨异步生命周期调用时建议传入 `guid`，以避免列表并发增删导致目标错位 |
-| options | InsertedRowOptions | 否 | `clearSelection` 清除原有选区，`selectInserted` 选中新插入的行，`focusInserted` 把焦点移到第一条新行，不激活播放列表，也不开始播放。`replace` 在插入新曲目后移除列表原有的曲目，锁须同时允许添加与删除（需要 2.4.0 或更高版本的组件）。均缺省为 `false` |
+| options | `InsertedRowOptions & { replace?: boolean }` | 否 | `clearSelection` 清除原有选区，`selectInserted` 选中新插入的行，`focusInserted` 把焦点移到第一条新行，不激活播放列表，也不开始播放。`replace` 在插入新曲目后移除列表原有的曲目，锁须同时允许添加与删除（需要 2.4.0 或更高版本的组件）。均缺省为 `false` |
 
 根据文件路径将曲目追加至指定播放列表。目标路径无需已收录于媒体库中，文件不存在时仍执行追加操作。响应里的 `added` 是添加的曲目数。列表拦下添加曲目或其锁拒绝加入时以 `LOCKED` 失败，不添加任何曲目；超出最后一个播放列表的序号以 `INVALID_INDEX` 失败，省略 `playlistIndex` 且没有活动播放列表时以 `NO_ACTIVE_ITEM` 失败。
 
@@ -494,7 +494,7 @@ await fb.library.addToPlaylist(['E:\\Music\\song.flac'], 0);
 
 按查询字符串或[媒体库目录](../api/library.md#library-createlist)在宿主中创建曲目列表快照，返回 `listId` 与 `total`。两种来源均接受与 `query()` 相同的排序表达式或键数组。默认情况下，查询结果保持媒体库次序，目录中的曲目按 `browseTree()` 返回的 `files` 次序排列。
 
-列表归发起调用的文档所有，文档导航时失去全部列表。每个文档至多持有 16 份，再创建时释放最久未用的一份。
+列表归发起调用的文档所有，文档开始导航时失去全部列表，即使随后取消导航也不会恢复。每个文档至多持有 16 份，再创建时释放最久未用的一份。
 
 要把整个目录追加到活动播放列表，传入 `getRoots()` 返回的根目录 `id` 和 `browseTree()` 返回的目录 `pathId`。省略 `pathId` 表示根目录。设置 `recursiveFiles: true` 可包含所有子目录。调用 `addListToPlaylist()` 时省略 `indices`，即可加入整份列表，无需先把曲目读回页面。
 
@@ -531,7 +531,7 @@ try {
 
 实验性 API，后续版本可能发生变化。
 
-分页读取 `createList()` 创建的列表。行的形状同 `search()`，`index` 为曲目在列表中的位置。`options` 接受 `offset`、`limit`（默认 100）与 `fields`，规则同 `query()`。调用方文档不持有该 `listId` 时以 `NOT_FOUND` 失败。
+分页读取 `createList()` 创建的列表。行的形状同 `search()`，`index` 为曲目在列表中的位置。`options` 接受 `offset`、`limit`（默认 100）与 `fields`，规则同 `search()`。调用方文档不持有该 `listId` 时以 `NOT_FOUND` 失败。
 
 ```javascript
 const { listId } = fb.unwrap(await fb.library.createList('genre HAS rock'));

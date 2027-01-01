@@ -16,9 +16,9 @@ const state = await fb.jitQueue.getState();
 
 签名：`fb.jitQueue.enqueueNext(opts: JitQueueEnqueueNextParams): Promise<JitQueueEnqueueNextResponse>`
 
-将下一项加入自适应播放队列，通常用来响应 `jitQueue:needNext`。`opts` 接受 `trackId`、`title` 和 `url`；URL 超过 2048 个字符时返回 `success: false`，错误码为 `INVALID_PARAMS`。除非有会话正在播放或正在等下一首，否则以 `NO_ACTIVE_ITEM` 拒绝。
+将下一项加入自适应播放队列，通常用来响应 `jitQueue:needNext`。`opts` 接受 `trackId`、`title` 和 `url`；URL 超过 2048 个 UTF-8 字节时返回 `success: false`，错误码为 `INVALID_PARAMS`。除非有会话正在播放或正在等下一首，否则以 `NO_ACTIVE_ITEM` 拒绝。
 
-返回值带传入的 `trackId` 和 `bufferSize`（之后缓冲里的曲目数）。曲目在调用返回之后才加入，所以加入失败只通过 `jitQueue:error` 告知。
+返回值带传入的 `trackId` 和 `bufferSize`（应答时影子播放列表中的行数）。曲目在调用返回之后才加入，所以加入失败只通过 `jitQueue:error` 告知。
 
 ```javascript
 await fb.jitQueue.enqueueNext({
@@ -32,9 +32,9 @@ await fb.jitQueue.enqueueNext({
 
 签名：`fb.jitQueue.playNow(opts: JitQueuePlayNowParams): Promise<JitQueuePlayNowResponse>`
 
-立即播放指定项目。参数同样包含 `trackId`、`title` 与 `url`，并采用 2048 字符的 URL 上限。
+开启新会话并安排播放指定项目。参数同样包含 `trackId`、`title` 与 `url`，并采用 2048 个 UTF-8 字节的 URL 上限。
 
-每次调用都开启新会话：清空缓冲并开始播放。宿主自己判断 `url` 的类型：`http(s)://` 是流，Windows 或 UNC 路径是本地文件。返回值带传入的 `trackId` 和 `shadowPlaylist`（影子播放列表的索引）。和 `enqueueNext()` 一样，曲目加入失败通过 `jitQueue:error` 告知。
+`playNow()` 和 `preloadBatch()` 会将播放顺序切换为默认，`stop()` 和 `clear()` 恢复保存的顺序。调用 `jitQueue` 的写入方法可能接管活动的 `jitSession`。宿主自己判断 `url` 的类型：`http(s)://` 是流，Windows 或 UNC 路径是本地文件。返回值带传入的 `trackId` 和 `shadowPlaylist`（影子播放列表的索引）。和 `enqueueNext()` 一样，曲目加入失败通过 `jitQueue:error` 告知。
 
 ```javascript
 await fb.jitQueue.playNow({
@@ -71,10 +71,10 @@ await fb.jitQueue.notifyEmpty();
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `urls` | `string[]` | 要插入的曲目 URL 或 `path\|subsong:N` |
-| `startIndex` | `number` | 可选，会话尚未在播放时从第几条起播；默认 `0` |
+| `startIndex` | `number` | 过滤后这批曲目的起播索引，默认 `0`。仅在 `Active` 状态下追加时不重新起播 |
 | `replace` | `boolean` | 是否替换现有的预载列表，`false` 为追加；默认 `true` |
 
-把一批曲目插入影子播放列表。每条 URL 最多 2048 字符，超长的条目跳过并计入 `invalidCount`，剩余最多 10000 条。
+把一批曲目插入影子播放列表。每条 URL 最多 2048 个 UTF-8 字节。超长条目跳过并计入 `invalidCount`，剩余条目须为 1–10000 条。追加时也会检查 `startIndex` 是否越界。
 
 返回值带 `tracksAdded` 和 `invalidCount`。`jitQueue:preloadComplete` 在调用返回之前发出；调用失败时不发。
 
@@ -102,7 +102,7 @@ const result = await fb.jitQueue.skip();
 
 签名：`fb.jitQueue.stop(opts?: JitQueueStopParams): Promise<JitQueueStopResponse>`
 
-停止 JIT 播放。`opts.clearBuffer` 决定是否同时清空缓冲，默认 `true`；要保留已缓冲的曲目就传 `{ clearBuffer: false }`。
+停止 foobar2000 播放，即使 JIT 队列处于空闲状态。`opts.clearBuffer` 决定是否同时清空缓冲，默认 `true`；要保留已缓冲的曲目就传 `{ clearBuffer: false }`。
 
 ```javascript
 await fb.jitQueue.stop();
@@ -114,7 +114,7 @@ await fb.jitQueue.stop({ clearBuffer: false });
 通过 `fb.on()` 订阅以下冒号格式事件：
 
 - `jitQueue:needNext` — `{ currentTrackId, reason }`
-- `jitQueue:trackChanged` — `{ trackId, title }`
+- `jitQueue:trackChanged` — `{ trackId, title }`。批量预载的行没有独立标识，沿用之前的值。由批量预载起播时两者均为空串。
 - `jitQueue:listExhausted` — `{ lastTrackId }`
 - `jitQueue:preloadComplete` — `{ count, startIndex, replace }`
 - `jitQueue:error` — `{ trackId, error, url? }` 或 `{ trackId, error, path? }`

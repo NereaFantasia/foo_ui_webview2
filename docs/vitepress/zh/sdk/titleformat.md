@@ -11,7 +11,7 @@
 | pattern | string | 是 | Title Formatting 表达式，如 `%artist% - %title%` |
 | path | string | 否 | 曲目路径；带 `\|subsong:N` 后缀时选子曲目。省略时对正在播放的曲目求值 |
 
-对单首曲目求值单个表达式，返回 `{ path, pattern, result, infoAvailable }`，`result` 是格式化后的文本。不传 `path` 时对正在播放的曲目求值，见下文「对正在播放的曲目求值」。表达式无效时以 `INVALID_PARAMS` 失败，路径打不开时以 `INVALID_PATH` 失败。
+对单首曲目求值单个表达式，返回 `{ path, pattern, result, infoAvailable }`，`result` 是格式化后的文本。不传 `path` 时对正在播放的曲目求值，见下文「对正在播放的曲目求值」。表达式无效时以 `INVALID_PARAMS` 失败，无法创建曲目句柄时以 `INVALID_PATH` 失败。
 
 ```javascript
 const r = await fb.titleformat.eval('%artist% - %title%', 'E:\\Music\\song.flac');
@@ -50,7 +50,7 @@ for (const row of batch.results) {
 | path | string | 是 | 曲目路径；带 `\|subsong:N` 后缀时选子曲目 |
 | fields | Record<string, string> | 是 | 输出键到 Title Formatting 表达式的映射 |
 
-对单首曲目一次求值多个具名表达式。`fields` 的每个键都作为响应的顶层字段返回，值是格式化后的文本，与 `path`、`infoAvailable` 并列；没有嵌套的 `values` 对象。哪些键名不要用，见下文「这个标志覆盖不到什么」。路径打不开时以 `INVALID_PATH` 失败。
+对单首曲目一次求值多个具名表达式。`fields` 的每个键都作为响应的顶层字段返回，值是格式化后的文本，与 `path`、`infoAvailable` 并列；没有嵌套的 `values` 对象。哪些键名不要用，见下文「这个标志覆盖不到什么」。无法创建曲目句柄时以 `INVALID_PATH` 失败。
 
 ```javascript
 const tags = await fb.titleformat.evalFields('E:\\Music\\song.flac', {
@@ -129,11 +129,11 @@ if (now.success) {
 
 ## Info 可用性信号
 
-按列表求值时，宿主在工作线程上只使用缓存的曲目信息。缓存信息缺失或不完整时，`infoAvailable` 为 `false`。按路径求值时，宿主会在主线程上从磁盘同步读取 foobar2000 尚未载入的本地文件。一次读取大量此类文件可能使界面暂时停顿。
+按列表求值时，宿主在工作线程上只使用缓存的曲目信息。缓存信息缺失或不完整时，`infoAvailable` 为 `false`。按路径求值时，宿主在后台补读缓存缺失或不完整的本地文件，跳过不可达的网络共享。读取失败时仍可用缓存或浏览信息求值，两者均无时使用占位信息。
 
 | 取值 | 含义 |
 | --- | --- |
-| `true` | 宿主拿到了该曲目的信息（来自 foobar2000 缓存或读自文件），标签类取值可信 |
+| `true` | 按路径求值时，有文件信息或浏览信息，可能不完整。按列表求值时，缓存信息完整。对正在播放的曲目直接求值成功时恒为 `true` |
 | `false` | 宿主未取得完整的曲目信息，`%bitrate%`、`%codec%` 等标签类取值可能不可靠 |
 | 缺省 | 该字段未被写入。具体情形逐方法不同 —— 见下方「什么时候没有这个字段」 |
 
@@ -158,8 +158,8 @@ for (const row of many.results) {
 
 两个单曲方法与两个批量方法的行为不同，不要假设「缺字段」在各处含义一致。
 
-- `eval()` 与 `evalFields()`：所有失败信封（`success: false`）都不带该字段。`evalFields()` **另外**在 `success: true` 的信封里也可能不带 —— 当 `fields` 里没有任何字符串类型的模式、或合并脚本编译失败时，因为根本没有求值发生。
-- `evalBatch()` 与 `evalFieldsBatch()`：只有 `success: false` 的条目不带，成功条目必然带。这两个方法**绝不会**返回「成功但没有该字段」的条目 —— 模式编译失败时整个调用以顶层 `success: false` 失败、连 `results` 都没有。`evalFieldsBatch()` 还多一种情形：`fields` 里没有字符串类型的模式时返回 `results: []`，根本没有条目可以携带该字段。（`evalBatch()` 收的是单个 `pattern`、没有 `fields` 参数，所以第二种情形对它不成立。）
+- `eval()` 与 `evalFields()`：所有失败信封（`success: false`）都不带该字段。`evalFields()` **另外**在 `success: true` 的信封里也可能不带 —— 当 `fields` 为空、或合并脚本编译失败时，因为根本没有求值发生。
+- `evalBatch()` 与 `evalFieldsBatch()`：只有 `success: false` 的条目不带，成功条目必然带。这两个方法**绝不会**返回「成功但没有该字段」的条目 —— 模式编译失败时整个调用以顶层 `success: false` 失败、连 `results` 都没有。`evalFieldsBatch()` 还多一种情形：`fields` 为空时返回 `results: []`，根本没有条目可以携带该字段。（`evalBatch()` 收的是单个 `pattern`、没有 `fields` 参数，所以第二种情形对它不成立。）
 
 ### 这个标志覆盖不到什么
 
