@@ -10,8 +10,9 @@
  *    `foo-webview-sdk`, so bundled themes need no global.
  * 2. `window.fb`, installed by `bridge.global.js` for `<script>`-tag themes.
  *
- * The lookup is deferred to the first `connectedCallback`, so the load order
- * of the bridge and component `<script>` tags does not matter.
+ * The lookup happens when a component connects. Registration upgrades elements
+ * already in the page at once, so load the bridge script before the component
+ * script.
  */
 
 /**

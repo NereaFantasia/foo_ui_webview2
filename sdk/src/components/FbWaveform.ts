@@ -173,6 +173,7 @@ export class FbWaveform extends FbBaseElement {
             this._currentPath = path;
 
             this.setAttribute('status', 'pending');
+            this.removeAttribute('error');
             this._waveform = null;
 
             const opts: FullWaveformOptions & { signal: AbortSignal } = {

@@ -45,7 +45,8 @@ export class FbShuffleButton extends FbBaseElement {
             const current = await fb.player.getOrder();
             if (current.success === false) return;
             const newOrder = SHUFFLE_ORDERS.has(current.order) ? 0 : 4;
-            await fb.player.setOrder(newOrder);
+            const result = await fb.player.setOrder(newOrder);
+            if (result.success === false) return;
             this._emit<FbShuffleToggleDetail>('fb-shuffle-toggle', {
                 active: newOrder !== 0,
                 order: newOrder,

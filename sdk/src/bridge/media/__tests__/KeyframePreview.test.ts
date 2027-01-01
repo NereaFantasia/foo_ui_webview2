@@ -112,6 +112,30 @@ describe('KeyframePreview', () => {
         expect(await second).toMatchObject({ time: 4 });
     });
 
+    it('cancels a pending read even when the next frame is cached', async () => {
+        const preview = new KeyframePreview('C:\\clip.mp4');
+        const cached = await preview.frameAt(0);
+        const pending = preview.frameAt(2);
+        const hit = preview.frameAt(1);
+
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+        expect(await hit).toEqual(cached);
+        expect(fetchMock.mock.calls[1][1].signal?.aborted).toBe(true);
+        expect(FakeDecoder.decoded).toEqual([10]);
+    });
+
+    it('drops a queued frame when a cache hit supersedes both outstanding calls', async () => {
+        const preview = new KeyframePreview('C:\\clip.mp4');
+        const cached = await preview.frameAt(0);
+        const results = await Promise.allSettled([preview.frameAt(2), preview.frameAt(4), preview.frameAt(1)]);
+        expect(results).toMatchObject([
+            { status: 'rejected', reason: { name: 'AbortError' } },
+            { status: 'rejected', reason: { name: 'AbortError' } },
+            { status: 'fulfilled', value: cached },
+        ]);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
     it('prefetches with software decoding and waits while a 2160p video plays', async () => {
         vi.useFakeTimers();
         const video = { paused: false, videoHeight: 2160 };

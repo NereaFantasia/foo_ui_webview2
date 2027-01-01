@@ -60,9 +60,11 @@
 #### 首选项
 - 用 [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) 选中高级首选项里的单选项时，同组原来的选项仍保持选中。现在将一项设为 `true` 会取消选中同组其他项。用 [`config.resetAdvancedConfig`](./api/config.md#config-resetadvancedconfig) 重置任一单选项，整组都恢复默认值。
 - 组件首选项页提示设置冲突或保存失败后，再次点击「应用」不再把没有改动过的项写回旧值。此前页面打开期间由主题修改的设置会因此丢失。
+- 用 [`webview.setTemplate`](./api/webview.md#webview-settemplate) 切换模板时，名称的大小写可以与文件夹不同，正在使用的模板仍不能在首选项中重命名或删除。此前大小写不同时，正在使用的模板可能被误删。
 
 #### 音频
 - 使用某些第三方重采样器时，给 [`audio.decodePcm`](./api/audio.md#audio-decodepcm) 指定 `sampleRate` 后，解码某些片段或整首曲目可能会报 `NOT_SUPPORTED`。现在无需调整区间起止位置来避开这个错误。
+- 页面重载时会取消旧页面未完成的 `audio.decodePcm` 任务。此前新页面的请求要等旧任务结束，来源较慢时可能长时间停在 `pending`。
 
 #### 文件
 - 在主题中移动或重命名文件或文件夹后，各播放列表中的相关曲目会在原位置指向新路径，无需重新添加即可播放。
@@ -70,6 +72,12 @@
 #### 媒体
 - [`artwork.getByPath`](./api/artwork.md#artwork-getbypath) 和 [`artwork.getForTrack`](./api/artwork.md#artwork-getfortrack) 现可通过 foobar2000 能解析的 `file-relative://` 路径读取封面。两个方法均原样返回 `path`。
 - 从 NAS 等响应较慢的位置播放高码率视频更流畅。[`media.getStreamUrl`](./api/media.md#media-getstreamurl) 的地址此前每次响应最多 2 MiB，如果来源每次响应耗时 0.6 秒，无论带宽多高，读取速度最多约 3.5 MB/s。现在连续读取较慢时，每次响应会逐步加大到 8 MiB。32 位 foobar2000 仍为 2 MiB。
+- 封面加载途中重载页面后，新页面会重新读取封面。此前同一张封面可能得到 `503` 响应而不显示。
+
+#### 菜单
+- 自绘菜单打开后立即切换到其他窗口时，菜单会随之关闭。此前切换发生在打开后 250 毫秒内时，菜单会留在屏幕上。
+- 菜单设置了 [`closeAnimationMs`](./sdk/menu.md#presentation-options) 时，`menu:dismiss` 的 `reason` 给出实际的关闭原因，此前为空字符串。
+- 原生托盘菜单中，禁用的子菜单显示为灰色且无法打开。自动填充的曲名和艺术家含有 `&` 时按原文显示。
 
 #### 窗口
 - foobar2000 启动后或主窗口从最小化恢复后，无需先点击页面，键盘输入和主题快捷键即可生效。此前 WebView2 启动较慢时，或窗口从最小化恢复后，页面可能收不到按键。感谢 [@digitalfrost84](https://github.com/digitalfrost84) 的修复。
@@ -81,6 +89,10 @@
 - 用 `<fb-library-tree>` 的 `addToPlaylist()` 添加曲目时，即使在查询期间切换播放列表，曲目也会加入调用时的活动列表。如果原列表已删除，则不添加曲目。
 - 拖动 [`<fb-playlist-tabs>`](./components/playlist.md#fb-playlist-tabs) 的标签时，即使其他窗口增删或重排了播放列表，移动和调整宽度也只影响原标签。原列表已删除时，操作取消。
 - 按下 [`<fb-resizable-header>`](./components/playlist.md#fb-resizable-header) 的列头后，即使主题更新了 `columns`，排序、移动和调整宽度仍作用于原列。原列已删除时，操作取消。
+- 宿主拒绝操作时，播放顺序、随机、重复、音量、进度条、评分和播放列表组件不再派发表示成功的事件，评分保持原值。
+- 换曲后，[`<fb-lyrics-panel>`](./components/media.md#fb-lyrics-panel) 的 `current-line` 立即恢复为 `-1`，没有当前曲目时清空上一首的歌词。弹窗关闭后，`<fb-popup-panel>` 移除 `window-id`。重新加载波形时，`<fb-waveform>` 清除上次的 `error`。
+- 指针移到已缓存的缩略图时，[`KeyframePreview`](./sdk/media.md) 取消尚未完成的上一次读取。
+- 使用 [SMP 兼容层](./reference/smp-compat.md)时，`fb.Volume = 0` 将音量设为最大。此前会变成静音。
 
 ## v2.4.0 (2026-12-25)
 

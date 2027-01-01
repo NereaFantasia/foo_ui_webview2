@@ -11,9 +11,9 @@ import type {
 } from '../../types/generated/responses.js';
 import type { ArtworkBatchItem } from '../../types/generated/schema-types.js';
 
-/** Optional artwork-retrieval flags shared across the `artwork.*` APIs. */
+/** Options accepted by {@link artwork.getForTrack}. */
 export interface ArtworkOptions {
-    /** Maximum dimension in pixels; the host downsamples larger images. */
+    /** Has no effect. For a scaled picture, use {@link artwork.getFb2kUrlByPath}. */
     maxSize?: number;
 }
 

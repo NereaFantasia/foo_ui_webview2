@@ -4,11 +4,11 @@ import type { CredentialCreateParams } from '../../types/generated/params.js';
 /**
  * `credential` — API keys, tokens and passwords saved for this page.
  *
- * Each template, development server and URL page has its own credentials,
- * encrypted for the current Windows user. A page reads the credentials saved
- * for it, and can send them anywhere: do not write them to logs or into prompts
- * for a language model. In Mock mode the console shows every call's parameters,
- * including credential values.
+ * Credentials are encrypted for the current Windows user. Each template has its
+ * own; development servers and URL pages share them by origin. A page reads the
+ * credentials saved for it, and can send them anywhere: do not write them to logs
+ * or into prompts for a language model. Without a host, calls return
+ * `NOT_SUPPORTED`.
  */
 export const credential = {
     /**

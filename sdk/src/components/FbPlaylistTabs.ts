@@ -291,7 +291,8 @@ export class FbPlaylistTabs extends FbBaseElement {
         this._listen(this._addBtn, 'click', () => {
             void (async () => {
                 try {
-                    await getFb().playlist.create();
+                    const result = await getFb().playlist.create();
+                    if (result.success === false) return;
                     this._emit<FbPlaylistAddDetail>('fb-playlist-add', {});
                 } catch {
                     /* fb-playlist-tabs create error — silent */

@@ -94,7 +94,8 @@ export class FbPlaybackOrder extends FbBaseElement {
         if (!this._select) return;
         try {
             const order = parseInt(this._select.value, 10);
-            await getFb().player.setOrder(order);
+            const result = await getFb().player.setOrder(order);
+            if (result.success === false) return;
             this._emit<FbOrderChangeDetail>('fb-order-change', {
                 order,
                 name: ORDER_NAMES[order] ?? 'unknown',
@@ -110,7 +111,8 @@ export class FbPlaybackOrder extends FbBaseElement {
             const current = await fb.player.getOrder();
             if (current.success === false) return;
             const newOrder = (current.order + 1) % ORDER_NAMES.length;
-            await fb.player.setOrder(newOrder);
+            const result = await fb.player.setOrder(newOrder);
+            if (result.success === false) return;
             this._emit<FbOrderChangeDetail>('fb-order-change', {
                 order: newOrder,
                 name: ORDER_NAMES[newOrder] ?? 'unknown',

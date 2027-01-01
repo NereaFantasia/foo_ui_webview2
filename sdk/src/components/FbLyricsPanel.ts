@@ -69,6 +69,9 @@ export class FbLyricsPanel extends FbBaseElement {
     private _rows: HTMLElement[] = [];
     private _currentIndex = -1;
     private _trackPath: string | null = null;
+    // Set between a track change and the end of the load it starts, while the
+    // rows still show the previous track.
+    private _trackChanging = false;
     private _debounceTimer: ReturnType<typeof setTimeout> | null = null;
     private _loadToken = 0;
     private _lastScrollAt = 0;
@@ -103,6 +106,9 @@ export class FbLyricsPanel extends FbBaseElement {
 
     protected override _subscribe(): void {
         this._sub('playback:trackChanged', () => {
+            this._trackChanging = true;
+            this._setRangeState(0, this._rows.length - 1, 'future');
+            this._resetCurrent();
             // Debounce for 350 ms to limit host requests during rapid skips.
             if (this._debounceTimer) clearTimeout(this._debounceTimer);
             this._debounceTimer = setTimeout(() => {
@@ -133,8 +139,15 @@ export class FbLyricsPanel extends FbBaseElement {
             if (loadToken !== this._loadToken) return;
 
             const path = current.success !== false ? trackKeyOf(current.track) : '';
-            if (!path || path === this._trackPath) return;
+            if (path && path === this._trackPath) {
+                this._trackChanging = false;
+                return;
+            }
             this._trackPath = path;
+            if (!path) {
+                this._clearLines('');
+                return;
+            }
 
             // The host accepts exactly these three values and rejects
             // anything else, so an unknown attribute value falls back to
@@ -153,7 +166,8 @@ export class FbLyricsPanel extends FbBaseElement {
                           .map((text, i) => ({ time: i, text }));
                 this._lines = rawLines;
                 this._renderLines();
-                this._currentIndex = -1;
+                this._resetCurrent();
+                this._trackChanging = false;
                 this._lastScrollAt = 0;
                 this.setAttribute('has-lyrics', '');
                 this._emit<FbLyricsLoadedDetail>('fb-lyrics-loaded', {
@@ -161,21 +175,26 @@ export class FbLyricsPanel extends FbBaseElement {
                     synced: !!result.synced,
                 });
             } else {
-                this._lines = [];
-                this._rows = [];
-                this._currentIndex = -1;
-                this._container.innerHTML =
-                    '<div part="line" class="empty">No lyrics</div>';
-                this.removeAttribute('has-lyrics');
+                this._clearLines('<div part="line" class="empty">No lyrics</div>');
             }
         } catch {
             if (loadToken !== this._loadToken) return;
-            this._lines = [];
-            this._rows = [];
-            this._currentIndex = -1;
-            this._container.innerHTML = '';
-            this.removeAttribute('has-lyrics');
+            this._clearLines('');
         }
+    }
+
+    private _clearLines(html: string): void {
+        this._lines = [];
+        this._rows = [];
+        this._resetCurrent();
+        this._trackChanging = false;
+        this._container.innerHTML = html;
+        this.removeAttribute('has-lyrics');
+    }
+
+    private _resetCurrent(): void {
+        this._currentIndex = -1;
+        this.setAttribute('current-line', '-1');
     }
 
     private _renderLines(): void {
@@ -241,7 +260,7 @@ export class FbLyricsPanel extends FbBaseElement {
     }
 
     private _updateCurrent(position: number): void {
-        if (this._lines.length === 0 || this._rows.length === 0) return;
+        if (this._trackChanging || this._lines.length === 0 || this._rows.length === 0) return;
 
         let newIndex = -1;
         for (let i = this._lines.length - 1; i >= 0; i--) {

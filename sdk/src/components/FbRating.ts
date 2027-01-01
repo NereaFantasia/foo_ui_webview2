@@ -116,11 +116,14 @@ export class FbRating extends FbBaseElement {
     }
 
     private async _setRating(value: number): Promise<void> {
+        // `max` can draw more stars than the host accepts as a rating.
+        if (value > 5) return;
         // Click-on-active-star → clear (rating === 0).
         let next = value;
         if (next === this._currentRating) next = 0;
         try {
-            await getFb().rating.set(this._currentPath, next);
+            const result = await getFb().rating.set(this._currentPath, next);
+            if (result.success === false) return;
             this._currentRating = next;
             this._updateStars();
             this._emit<FbRatingChangeDetail>('fb-rating-change', {

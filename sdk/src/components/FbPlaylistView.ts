@@ -389,7 +389,8 @@ export class FbPlaylistView extends FbBaseElement {
         try {
             const pl = await this._target();
             if (pl === null) return;
-            await getFb().playlist.removeTracks(pl, [...this._selection]);
+            const result = await getFb().playlist.removeTracks(pl, [...this._selection]);
+            if (result.success === false) return;
             this._selection.clear();
         } catch {
             /* fb-playlist-view deleteSelected error — silent */
@@ -400,7 +401,8 @@ export class FbPlaylistView extends FbBaseElement {
         try {
             const pl = await this._target();
             if (pl === null) return;
-            await getFb().playlist.playTrack(pl, index);
+            const result = await getFb().playlist.playTrack(pl, index);
+            if (result.success === false) return;
             this._emit<FbTrackPlayDetail>('fb-track-play', { index, playlistGuid: pl });
         } catch {
             /* fb-playlist-view playTrack error — silent */
@@ -593,7 +595,8 @@ export class FbPlaylistView extends FbBaseElement {
                 if (val === cell._ratingVal) val = 0;
                 void (async () => {
                     try {
-                        await getFb().rating.set(cell._trackPath || '', val);
+                        const result = await getFb().rating.set(cell._trackPath || '', val);
+                        if (result.success === false) return;
                         cell._ratingVal = val;
                         cell.querySelectorAll<HTMLElement>('[data-star]').forEach(
                             (s) => {

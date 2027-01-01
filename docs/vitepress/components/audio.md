@@ -12,7 +12,7 @@ Interactive star rating component. Activating the currently selected star clears
 
 | Attribute | Type | Default | Description |
 | --- | --- | --- | --- |
-| `max` | string | `'5'` | Number of stars displayed (observed). The host accepts ratings from 0 to 5. |
+| `max` | string | `'5'` | Number of stars displayed (observed). The host accepts ratings from 0 to 5, so clicking a higher star has no effect. |
 | `readonly` | boolean | false | Disables click, keyboard, and hover-preview interactions when present (observed) |
 | `value` | string | — | Read-only reflection of the current rating |
 

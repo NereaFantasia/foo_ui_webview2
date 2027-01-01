@@ -42,7 +42,8 @@ export class FbStopAfterCurrent extends FbBaseElement {
             const current = await fb.player.getStopAfterCurrent();
             if (current.success === false) return;
             const newVal = !current.enabled;
-            await fb.player.setStopAfterCurrent(newVal);
+            const result = await fb.player.setStopAfterCurrent(newVal);
+            if (result.success === false) return;
             this._emit<FbStopAfterCurrentToggleDetail>(
                 'fb-stop-after-current-toggle',
                 { active: newVal },

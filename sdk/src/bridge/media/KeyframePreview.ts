@@ -117,12 +117,13 @@ export class KeyframePreview {
         options.signal?.throwIfAborted();
         const index = this.indexAt(seconds);
         if (index < 0) return null;
-        const cached = this.touch(index);
-        if (cached) return { time: this.keyframes[index].time, url: cached };
         for (const previous of [this.hover, this.current]) {
             previous?.controller.abort();
             previous?.reject(aborted());
         }
+        this.hover = null;
+        const cached = this.touch(index);
+        if (cached) return { time: this.keyframes[index].time, url: cached };
         return new Promise<KeyframePreviewFrame>((resolve, reject) => {
             let settled = false;
             const task: HoverTask = {

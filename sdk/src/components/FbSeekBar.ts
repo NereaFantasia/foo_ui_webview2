@@ -181,7 +181,8 @@ export class FbSeekBar extends FbBaseElement {
         this._position = seconds;
         this._updateVisual();
         try {
-            await getFb().player.seek(seconds);
+            const result = await getFb().player.seek(seconds);
+            if (result.success === false) return;
             this._emit<FbSeekDetail>('fb-seek', { position: seconds });
         } catch {
             /* Keep the local position display on failure; do not emit `fb-seek`. */

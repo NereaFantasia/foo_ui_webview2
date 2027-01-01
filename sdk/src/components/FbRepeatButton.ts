@@ -55,7 +55,8 @@ export class FbRepeatButton extends FbBaseElement {
             if (current.order === 1) newOrder = 2; // playlist → track
             else if (current.order === 2) newOrder = 0; // track → off
             else newOrder = 1; // off / shuffle / random → playlist
-            await fb.player.setOrder(newOrder);
+            const result = await fb.player.setOrder(newOrder);
+            if (result.success === false) return;
             this._emit<FbRepeatChangeDetail>('fb-repeat-change', {
                 mode: this._orderToMode(newOrder),
                 order: newOrder,

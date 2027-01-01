@@ -64,6 +64,7 @@ export class FbPopupPanel extends FbBaseElement {
                 const closedId = this._windowId;
                 this._windowId = null;
                 this.removeAttribute('open');
+                this.removeAttribute('window-id');
                 if (closedId)
                     this._emit<FbPopupCloseDetail>('fb-popup-close', {
                         windowId: closedId,

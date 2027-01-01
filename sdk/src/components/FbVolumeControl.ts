@@ -199,7 +199,8 @@ export class FbVolumeControl extends FbBaseElement {
     private async _applyVolume(): Promise<void> {
         this._updateVisual();
         try {
-            await getFb().player.setVolume(this._volume);
+            const result = await getFb().player.setVolume(this._volume);
+            if (result.success === false) return;
             this._emit<FbVolumeChangeDetail>('fb-volume-change', {
                 volume: this._volume,
             });
@@ -210,7 +211,8 @@ export class FbVolumeControl extends FbBaseElement {
 
     private async _toggleMute(): Promise<void> {
         try {
-            await getFb().player.toggleMute();
+            const result = await getFb().player.toggleMute();
+            if (result.success === false) return;
             this._emit<FbMuteToggleDetail>('fb-mute-toggle', {});
         } catch {
             /* A rejected host call does not emit `fb-mute-toggle`. */

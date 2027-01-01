@@ -60,9 +60,11 @@
 #### Preferences
 - Selecting a radio entry in Advanced preferences with [`config.setAdvancedConfigValue`](./api/config.md#config-setadvancedconfigvalue) left the previous option in its group selected. Setting an entry to `true` now clears the others in the group. [`config.resetAdvancedConfig`](./api/config.md#config-resetadvancedconfig) on any radio entry restores the whole group to its defaults.
 - After the plugin's preference pages report a conflict or a failed save, choosing Apply again no longer writes old values back to settings you did not edit. Before, changes a theme made while the page was open could be lost this way.
+- The active template can no longer be renamed or deleted in Preferences when [`webview.setTemplate`](./api/webview.md#webview-settemplate) selected it with different letter case than its folder. Before, this could delete the template in use.
 
 #### Audio
 - With some third-party resamplers, [`audio.decodePcm`](./api/audio.md#audio-decodepcm) could fail with `NOT_SUPPORTED` for certain ranges or entire tracks when you specified `sampleRate`. You no longer need to adjust the range boundaries to avoid this error.
+- Reloading the page now cancels its unfinished `audio.decodePcm` tasks. Before, requests from the new page waited for the old tasks and could stay `pending` for a long time with a slow source.
 
 #### Files
 - When a theme moves or renames a file or folder, every playlist entry for the affected tracks now points to the new location. The tracks stay in place and play without being added again.
@@ -70,6 +72,12 @@
 #### Media
 - [`artwork.getByPath`](./api/artwork.md#artwork-getbypath) and [`artwork.getForTrack`](./api/artwork.md#artwork-getfortrack) now read covers from `file-relative://` paths that foobar2000 can resolve. Both return the original `path`.
 - High-bitrate videos play more smoothly from sources that respond slowly, such as a NAS. Each response of a [`media.getStreamUrl`](./api/media.md#media-getstreamurl) address was limited to 2 MiB, so a source that took 0.6 seconds per response delivered about 3.5 MB/s at most, whatever its bandwidth. Consecutive responses now grow to 8 MiB while the source is slow. 32-bit foobar2000 keeps the 2 MiB limit.
+- If the page reloads while covers are loading, the new page reads them again. Before, the same cover could get a `503` response and stay missing.
+
+#### Menus
+- A self-drawn menu now closes if you switch to another window right after opening it. Before, switching within 250 ms of opening left the menu on screen.
+- With [`closeAnimationMs`](./sdk/menu.md#presentation-options) set, `reason` in `menu:dismiss` now gives the actual close reason instead of an empty string.
+- In the native tray menu, disabled submenus are grayed out and cannot be opened. An `&` in an automatically supplied title or artist is shown as written.
 
 #### Windows
 - Keyboard input and theme shortcuts now work right after foobar2000 starts or the main window is restored from minimized, without clicking the page first. Before, the page could miss key presses when WebView2 was slow to start or after such a restore. Thanks to [@digitalfrost84](https://github.com/digitalfrost84) for the fix.
@@ -81,6 +89,10 @@
 - `addToPlaylist()` on `<fb-library-tree>` now adds tracks to the playlist that was active when the call started, even if you switch playlists during the lookup. If the original playlist was deleted, nothing is added.
 - Dragging or resizing a tab in [`<fb-playlist-tabs>`](./components/playlist.md#fb-playlist-tabs) no longer moves or resizes the wrong tab when another window adds, removes, or reorders playlists. Deleting the original playlist cancels the gesture.
 - If a theme updates `columns` while you press a column header in [`<fb-resizable-header>`](./components/playlist.md#fb-resizable-header), sorting, moving, and resizing still apply to the original column. Removing that column cancels the gesture.
+- When the host refuses an action, the playback order, shuffle, repeat, volume, seek bar, rating and playlist components no longer fire their success events, and the rating keeps its value.
+- After a track change, `current-line` on [`<fb-lyrics-panel>`](./components/media.md#fb-lyrics-panel) returns to `-1` right away, and the previous lyrics are cleared when there is no current track. `<fb-popup-panel>` removes `window-id` once its popup closes. `<fb-waveform>` clears the previous `error` when it loads again.
+- [`KeyframePreview`](./sdk/media.md) cancels the pending read when the pointer moves to a cached thumbnail.
+- With the [SMP compatibility layer](./reference/smp-compat.md), `fb.Volume = 0` now sets full volume. Before, it muted playback.
 
 ## v2.4.0 (2026-12-25)
 
