@@ -370,16 +370,17 @@ export class CdpClient {
             });
         }
 
-        const { data } = await this.client!.Page.captureScreenshot({
-            format: "png",
-        });
-
-        if (options?.fullPage) {
-            await this.client!.Emulation.clearDeviceMetricsOverride();
+        try {
+            const { data } = await this.client!.Page.captureScreenshot({
+                format: "png",
+            });
+            this.touch();
+            return data;
+        } finally {
+            if (options?.fullPage) {
+                await this.client!.Emulation.clearDeviceMetricsOverride();
+            }
         }
-
-        this.touch();
-        return data;
     }
 
     /**

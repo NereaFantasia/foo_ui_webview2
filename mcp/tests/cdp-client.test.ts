@@ -402,6 +402,17 @@ describe("CdpClient", () => {
             });
             expect(mockEmulationClearDeviceMetricsOverride).toHaveBeenCalled();
         });
+
+        it("全页截图失败后恢复视口，并抛出原来的错误", async () => {
+            mockPageGetLayoutMetrics.mockResolvedValue({
+                contentSize: { width: 1920, height: 5000 },
+            });
+            mockPageCaptureScreenshot.mockRejectedValueOnce(new Error("Capture failed"));
+
+            await expect(client.screenshot({ fullPage: true })).rejects.toThrow("Capture failed");
+
+            expect(mockEmulationClearDeviceMetricsOverride).toHaveBeenCalledOnce();
+        });
     });
 
     // ── getConsoleMessages() ────────────────
