@@ -47,8 +47,7 @@ struct Plan {
     }
 
     bool Finish(End why) {
-        End expected = End::Active;
-        return end.compare_exchange_strong(expected, why);
+        return TryFinish(end, why);
     }
 };
 

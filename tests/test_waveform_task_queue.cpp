@@ -1,4 +1,4 @@
-// test_waveform_task_queue.cpp - 整轨波形解码任务的合并、并发、取消与归属决策
+﻿// test_waveform_task_queue.cpp - 整轨波形解码任务的合并、并发、取消与归属决策
 // （docs/audio-visualization/SPEC.md D7、§4.5、§4.6、§10 A2.6 / A2.8）。
 //
 // 解码与发事件在宿主里；这里只断言队列给出的决策：启动哪个任务、中止哪个、
@@ -291,4 +291,28 @@ TEST(WaveformTaskQueue, WithOneSlotJobsRunStrictlyOneAfterAnother) {
     EXPECT_EQ(r.start, std::vector<std::uint64_t>{c.jobId});
     EXPECT_EQ(q.ActiveCount(), 1u);
     EXPECT_EQ(q.QueuedCount(), 0u);
+}
+
+TEST(WaveformTaskQueue, FailedHostRegistrationOnlyRollsBackTheNewWaiter) {
+    WaveformTaskQueue queue(1);
+    const auto first = queue.Submit("a", MakeWaiter("a1"));
+    const auto merged = queue.Submit("a", MakeWaiter("a2", kPageB));
+    queue.Rollback(merged, "a2");
+    EXPECT_EQ(queue.WaiterCount(first.jobId), 1u);
+    EXPECT_EQ(queue.ActiveCount(), 1u);
+    EXPECT_FALSE(queue.Cancel("a2", kPageB).cancelled);
+
+    const auto waiting = queue.Submit("b", MakeWaiter("b1"));
+    queue.Rollback(waiting, "b1");
+    EXPECT_EQ(queue.QueuedCount(), 0u);
+    EXPECT_FALSE(queue.HasJob(waiting.jobId));
+    EXPECT_EQ(TaskIds(queue.Finish(first.jobId, JobOutcome::Succeeded).notify), std::vector<std::string>{"a1"});
+
+    const auto failed = queue.Submit("b", MakeWaiter("b2"));
+    queue.Rollback(failed, "b2");
+    EXPECT_EQ(queue.ActiveCount(), 0u);
+    EXPECT_FALSE(queue.HasJob(failed.jobId));
+    const auto next = queue.Submit("b", MakeWaiter("b3"));
+    EXPECT_FALSE(next.merged);
+    EXPECT_EQ(next.start, std::vector<std::uint64_t>{next.jobId});
 }

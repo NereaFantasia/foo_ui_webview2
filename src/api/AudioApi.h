@@ -44,8 +44,11 @@ void CancelAllWaveformTasksForWindow(const std::string& windowId);
 void CancelAllPcmForWindow(const std::string& windowId);
 
 class SharedPcmBuffer;
+class WebViewHost;
 
 namespace fb2k_pcm {
+
+void InvalidateDocument(const WebViewHost& page) noexcept;
 
 // 与离线解码共用一个执行名额。主线程提交与取消，完成回调也在主线程运行。
 // 取消尚在队列中的任务时同步收尾，运行中的任务在工作线程停止访问缓冲后收尾

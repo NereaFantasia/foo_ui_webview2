@@ -9,6 +9,7 @@
 #include "webview/dnd/DndResolveNative.h"
 #include "api/ErrorEnvelope.h"
 #include "api/LibraryApi.h"
+#include "api/AudioApi.h"
 #include "webview/dnd/DndTrace.h"
 #include "window/WindowBehaviorTrace.h"
 #include <wrl/event.h>
@@ -81,6 +82,7 @@ void WebViewHost::RegisterMessageHandler() {
                     TraceNavigationRequest("nav.starting", parentHwnd_, args);
                 }
                 fb2k_dnd::InvalidateResolveDocument(parentHwnd_, *this);
+                fb2k_pcm::InvalidateDocument(*this);
                 artworkLifecycle_.OnNavigationStarting();
                 ClearMediaRequests();
                 library_lists::Lists().InvalidateHost(instanceSerial_);

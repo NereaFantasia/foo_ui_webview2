@@ -1,6 +1,7 @@
 ﻿#include "pch.h"
 #include "webview/WebViewHost.h"
 #include "api/LibraryApi.h"
+#include "api/AudioApi.h"
 #include "webview/dnd/DndResolveNative.h"
 #include "webview/WebViewEnvironment.h"
 #include "webview/ArtworkWorkerQueue.h"
@@ -26,6 +27,7 @@ using namespace Microsoft::WRL;
 WebViewHost::~WebViewHost() {
     try {
     fb2k_dnd::InvalidateResolveDocument(parentHwnd_, *this);
+    fb2k_pcm::InvalidateDocument(*this);
     LogLifecycle("host.destroy.begin");
     suspendState_->alive.store(false, std::memory_order_release);
     suspendState_->generation.fetch_add(1, std::memory_order_acq_rel);
@@ -167,6 +169,7 @@ void WebViewHost::CreateControllerWithEnvironment(ICoreWebView2Environment* env,
                     controller_->put_IsVisible(TRUE);
                     controller_->get_CoreWebView2(&webview_);
                     fb2k_dnd::InvalidateResolveDocument(parentHwnd_, *this);
+                    fb2k_pcm::InvalidateDocument(*this);
                     artworkLifecycle_.OnControllerCreated();
                     if (!artworkWorkerQueue_) {
                         artworkWorkerQueue_ =
@@ -235,6 +238,7 @@ void WebViewHost::CreateControllerWithEnvironment(ICoreWebView2Environment* env,
                 controller_->put_IsVisible(TRUE);
                 controller->get_CoreWebView2(&webview_);
                 fb2k_dnd::InvalidateResolveDocument(parentHwnd_, *this);
+                fb2k_pcm::InvalidateDocument(*this);
                 artworkLifecycle_.OnControllerCreated();
                 if (!artworkWorkerQueue_) {
                     artworkWorkerQueue_ =

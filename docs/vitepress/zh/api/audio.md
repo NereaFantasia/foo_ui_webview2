@@ -671,7 +671,7 @@ window.chrome.webview.addEventListener('sharedbufferreceived', (e) => {
 <!-- api-schema:begin audio.getSpliceState -->
 实验性 API，后续版本可能发生变化。
 
-查询当前窗口的过渡。同一来源的页面重载后可继续接收状态变化
+查询当前窗口的过渡快照。同一来源的页面重载后可继续接收状态变化。回跳后可能在下次查询前就从 `pending` 回到 `playing`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

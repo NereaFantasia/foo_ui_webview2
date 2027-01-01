@@ -135,7 +135,7 @@ Sent to the page that owns the subscription or task.
 <!-- api-schema:begin event:audio:spliceStateChanged -->
 Experimental event. It may change in future releases.
 
-The transition changed state. Only the submitting window receives updates, including after a same-origin reload.
+The transition changed state. Only the submitting window receives updates, including after a same-origin reload. Brief intermediate states can be coalesced between samples. After a backward seek, playback may resume without another `pending` event.
 
 Sent to the page that owns the subscription or task.
 

@@ -1,4 +1,4 @@
-// WaveformTaskQueue.h - bookkeeping for full-track waveform decode jobs
+﻿// WaveformTaskQueue.h - bookkeeping for full-track waveform decode jobs
 //
 /* No foobar2000 SDK or Win32 dependency. Requests for the same decode key are
  * merged into one job, each request keeping its own taskId; at most
@@ -75,6 +75,9 @@ public:
     // The taskId must be unique among live waiters; the host generates it.
     SubmitResult Submit(const std::string& decodeKey, Waiter waiter);
 
+    // Submit 返回后、交给工作线程前，宿主登记失败时撤销本次提交
+    void Rollback(const SubmitResult& submitted, const std::string& taskId) noexcept;
+
     struct CancelResult {
         bool cancelled = false;
         CancelVerdict verdict = CancelVerdict::Denied;
@@ -136,7 +139,7 @@ private:
     // `abort`) when decoding.
     void RemoveWaiter(std::uint64_t jobId, std::size_t index, std::vector<std::uint64_t>& abort,
                       std::vector<std::uint64_t>& discarded);
-    std::vector<std::uint64_t> Pump();
+    void Pump(std::vector<std::uint64_t>& start);
 
     std::size_t maxConcurrent_;
     std::uint64_t nextJobId_ = 1;

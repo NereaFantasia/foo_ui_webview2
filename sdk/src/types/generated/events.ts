@@ -195,7 +195,7 @@ export interface AudioSpectrumPayload {
 
 /**
  * Payload of the `audio:spliceStateChanged` event.
- * The transition changed state. Only the submitting window receives updates, including after a same-origin reload.
+ * The transition changed state. Only the submitting window receives updates, including after a same-origin reload. Brief intermediate states can be coalesced between samples. After a backward seek, playback may resume without another `pending` event.
  * @experimental
  */
 export interface AudioSpliceStateChangedPayload {

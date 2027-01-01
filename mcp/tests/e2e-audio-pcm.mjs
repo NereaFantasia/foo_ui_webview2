@@ -14,9 +14,8 @@
  * cross-page cases open a small popup of their own and close it again; they
  * are skipped when no popup page shows up.
  *
- * A-C7 (reload drops the result) and A-C8 (exit while decoding) change the
- * page document and the process, which would break the suites after this one,
- * so they are live-probe checks recorded in the spec rather than cases here.
+ * 重载只操作本套件创建的弹窗。退出时解码的检查留给独立实机探针，
+ * 避免关闭后续套件还要用的宿主
  *
  * The 16-bit WAV fixtures are written into FB2K_E2E_PCM_FIXTURE_DIR
  * (default E:\FB2K\e2e-fixtures\audio-pcm), outside the monitored library
@@ -1095,6 +1094,64 @@ async function checkHttpCancellation(bridge, recorder, collector, server, file) 
     }
 }
 
+async function checkHttpPopupReload(bridge, recorder, collector, server, file) {
+    const popup = await openPopup(bridge);
+    if (!popup) {
+        recorder.addCase("PC-75 弹窗重载，未出现可用的弹窗，跳过", true, { skipped: true }, { requires: "popup" });
+        return;
+    }
+    const subscriptionId = "reload-" + runId;
+    const shared = server.track(file, "slow");
+    const queued = server.track(file);
+    const alone = server.track(file, "slow");
+    async function reload() {
+        await popup.bridge.evaluateValue("window.__pcmLeaving = true");
+        await popup.client.Page.reload({ ignoreCache: true });
+        const deadline = Date.now() + 4000;
+        while (Date.now() < deadline) {
+            try {
+                if (await popup.bridge.evaluateValue("!window.__pcmLeaving && document.readyState === 'complete' && !!window.fb2k", false, 500)) return;
+            } catch { /* 导航期间执行上下文会被替换 */ }
+            await sleep(30);
+        }
+        throw new Error("PCM 弹窗重载超时");
+    }
+    let mine;
+    try {
+        await popup.bridge.invoke("audio.subscribeStream", { subscriptionId, interval: .02, bufferSeconds: 1 });
+        const first = await popup.bridge.invoke("audio.decodePcm", { path: shared.path });
+        const reading = await waitForDelayedGet(shared);
+        mine = await startDecode(bridge, { path: shared.path });
+        const second = await popup.bridge.invoke("audio.decodePcm", { path: queued.path });
+        const before = await debugState(bridge);
+        await reload();
+        const after = await debugState(bridge);
+        const obsolete = await popup.bridge.invoke("audio.cancelDecodePcm", { taskId: first.taskId });
+        const stillWaiting = shared.waiting;
+        const result = await finishDecode(bridge, collector, mine);
+        const single = await popup.bridge.invoke("audio.decodePcm", { path: alone.path });
+        const singleReading = await waitForDelayedGet(alone);
+        await reload();
+        const idle = (await waitIdle(bridge, 2000)).decode;
+        const subscribed = state => state.stream.subscriptions.some(s => s.subscriptionId === subscriptionId);
+        recorder.assertCase(
+            "PC-75 弹窗重载撤销本页等待者和流订阅，主窗口的同键解码仍能完成",
+            reading && first.status === "pending" && second.status === "pending" &&
+                before.decode.active === 1 && before.decode.queued === 1 && subscribed(before) &&
+                after.decode.active === 1 && after.decode.queued === 0 && !subscribed(after) &&
+                obsolete.cancelled === false && stillWaiting && queued.gets === 0 && isReady(result) &&
+                single.status === "pending" && singleReading && !alone.replied && isIdle(idle),
+            { before: before.decode, after: after.decode, obsolete, stillWaiting, gets: queued.gets,
+                ready: isReady(result), subscribed: subscribed(after), singleReading, replied: alone.replied, idle },
+            { ready: true, subscribed: false, obsolete: { cancelled: false }, gets: 0, idle: true },
+        );
+    } finally {
+        if (mine?.taskId) await bridge.invoke("audio.cancelDecodePcm", { taskId: mine.taskId });
+        await closeClient(popup.client);
+        await bridge.invoke("window.closePopup", { windowId: popup.popupId });
+    }
+}
+
 async function checkHttpPopupClose(bridge, recorder, collector, server, file) {
     const popup = await openPopup(bridge);
     if (!popup) {
@@ -1226,6 +1283,7 @@ async function runHttpCases(bridge, recorder, collector, fixtures) {
         }
         await checkHttpCancellation(bridge, recorder, collector, server, file);
         await checkHttpPopupClose(bridge, recorder, collector, server, file);
+        await checkHttpPopupReload(bridge, recorder, collector, server, file);
         await checkSdkProbe(bridge, recorder, server, files);
         const sub = server.track(file);
         const nonzero = await bridge.invoke("audio.decodePcm", { path: sub.path, cueIndex: 1 });

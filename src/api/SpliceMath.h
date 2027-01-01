@@ -63,6 +63,14 @@ enum class End {
     Chain, Position, EarlyEnd, Format
 };
 
+inline bool TryFinish(std::atomic<End>& end, End why) {
+    End expected = End::Active;
+    if (end.compare_exchange_strong(expected, why)) return true;
+    // 跳转后的输入可能先到 DSP，连续匹配不到旧参考。主线程发布终态前，
+    // 越过切入点的跳转通知能解释这次定位失败，其他终态仍以首次写入为准
+    return why == End::SeekPast && expected == End::Position && end.compare_exchange_strong(expected, why);
+}
+
 constexpr End SourceFormat(std::int64_t reportedRate, unsigned decodedRate, unsigned channels, unsigned bufferRate) {
     if (reportedRate != decodedRate) return End::UnsupportedSource;
     return MatchesFormat(decodedRate, channels, bufferRate) ? End::Active : End::Mismatch;

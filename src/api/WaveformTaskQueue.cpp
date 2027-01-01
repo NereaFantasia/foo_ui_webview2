@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include "api/WaveformTaskQueue.h"
 
 #include <algorithm>
@@ -25,12 +25,17 @@ WaveformTaskQueue::WaveformTaskQueue(std::size_t maxConcurrent)
 WaveformTaskQueue::SubmitResult WaveformTaskQueue::Submit(const std::string& decodeKey, Waiter waiter) {
     SubmitResult result;
     const std::string taskId = waiter.taskId;
-    auto open = openByKey_.find(decodeKey);
+    const auto open = openByKey_.find(decodeKey);
     if (open != openByKey_.end()) {
         result.jobId = open->second;
         result.merged = true;
-        jobs_[result.jobId].waiters.push_back(std::move(waiter));
-        jobByTask_[taskId] = result.jobId;
+        jobByTask_.emplace(taskId, result.jobId);
+        try {
+            jobs_.at(result.jobId).waiters.push_back(std::move(waiter));
+        } catch (...) {
+            jobByTask_.erase(taskId);
+            throw;
+        }
         return result;
     }
 
@@ -39,11 +44,29 @@ WaveformTaskQueue::SubmitResult WaveformTaskQueue::Submit(const std::string& dec
     job.key = decodeKey;
     job.waiters.push_back(std::move(waiter));
     jobs_.emplace(result.jobId, std::move(job));
-    openByKey_[decodeKey] = result.jobId;
-    jobByTask_[taskId] = result.jobId;
-    queued_.push_back(result.jobId);
-    result.start = Pump();
+    try {
+        openByKey_.emplace(decodeKey, result.jobId);
+        jobByTask_.emplace(taskId, result.jobId);
+        queued_.push_back(result.jobId);
+        Pump(result.start);
+    } catch (...) {
+        Rollback(result, taskId);
+        throw;
+    }
     return result;
+}
+
+void WaveformTaskQueue::Rollback(const SubmitResult& submitted, const std::string& taskId) noexcept {
+    auto it = jobs_.find(submitted.jobId);
+    if (it == jobs_.end()) return;
+    auto& job = it->second;
+    if (job.waiters.empty() || job.waiters.back().taskId != taskId) return;
+    jobByTask_.erase(taskId);
+    job.waiters.pop_back();
+    if (!job.waiters.empty()) return;
+    openByKey_.erase(job.key);
+    std::erase(queued_, submitted.jobId);
+    jobs_.erase(it);
 }
 
 WaveformTaskQueue::CancelResult WaveformTaskQueue::Cancel(const std::string& taskId,
@@ -71,6 +94,8 @@ WaveformTaskQueue::FinishResult WaveformTaskQueue::Finish(std::uint64_t jobId, J
     auto it = jobs_.find(jobId);
     if (it == jobs_.end() || it->second.state == JobState::Queued) return result;
 
+    // 先为下一批预留空间，分配失败时仍保留完整的任务和等待者
+    if (!closed_ && !queued_.empty()) result.start.reserve(std::min(maxConcurrent_, queued_.size()));
     Job job = std::move(it->second);
     jobs_.erase(it);
     auto open = openByKey_.find(job.key);
@@ -79,7 +104,7 @@ WaveformTaskQueue::FinishResult WaveformTaskQueue::Finish(std::uint64_t jobId, J
 
     result.writeCache = outcome == JobOutcome::Succeeded;
     result.notify = std::move(job.waiters);
-    result.start = Pump();
+    Pump(result.start);
     return result;
 }
 
@@ -168,10 +193,11 @@ void WaveformTaskQueue::RemoveWaiter(std::uint64_t jobId, std::size_t index,
     }
 }
 
-std::vector<std::uint64_t> WaveformTaskQueue::Pump() {
-    std::vector<std::uint64_t> start;
-    if (closed_) return start;
+void WaveformTaskQueue::Pump(std::vector<std::uint64_t>& start) {
+    if (closed_) return;
     std::size_t active = ActiveCount();
+    if (active >= maxConcurrent_) return;
+    start.reserve(std::min(maxConcurrent_ - active, queued_.size()));
     while (active < maxConcurrent_ && !queued_.empty()) {
         const std::uint64_t id = queued_.front();
         queued_.pop_front();
@@ -179,7 +205,6 @@ std::vector<std::uint64_t> WaveformTaskQueue::Pump() {
         start.push_back(id);
         ++active;
     }
-    return start;
 }
 
 }  // namespace fb2k_waveform

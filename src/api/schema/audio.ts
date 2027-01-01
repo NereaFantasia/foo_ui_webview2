@@ -162,7 +162,8 @@ export interface Api {
 
   /**
    * Read the transition in the calling window. A page from the same origin can resume observation after reloading.
-   * @zh 查询当前窗口的过渡。同一来源的页面重载后可继续接收状态变化
+   * This is a snapshot. A backward seek may return to `playing` before a query observes `pending`.
+   * @zh 查询当前窗口的过渡快照。同一来源的页面重载后可继续接收状态变化。回跳后可能在下次查询前就从 `pending` 回到 `playing`
    * @experimental
    */
   getSpliceState(params: GetSpliceStateParams): GetSpliceStateResult;
@@ -250,7 +251,9 @@ export interface Events {
 
   /**
    * The transition changed state. Only the submitting window receives updates, including after a same-origin reload.
-   * @zh 过渡状态发生变化。事件只发给提交过渡的窗口，同一来源的页面重载后仍可接收
+   * Brief intermediate states can be coalesced between samples. After a backward seek,
+   * playback may resume without another `pending` event.
+   * @zh 过渡状态变化时只通知提交过渡的窗口，同一来源的页面重载后仍可接收。两次采样之间的短暂状态可能合并，回跳后不一定再次收到 `pending` 事件
    * @delivery owner
    * @experimental
    */

@@ -10,6 +10,23 @@
 namespace {
 using namespace splice_pcm;
 
+TEST(Splice, SeekPastExplainsAnUnpublishedPositionFailureInEitherOrder) {
+    for (auto first : {End::Position, End::SeekPast}) {
+        std::atomic<End> end{End::Active};
+        ASSERT_TRUE(TryFinish(end, first));
+        TryFinish(end, first == End::Position ? End::SeekPast : End::Position);
+        EXPECT_EQ(end.load(), End::SeekPast);
+    }
+    for (auto first : {End::Cancelled, End::Chain, End::Finished, End::Stopped, End::NextChanged}) {
+        std::atomic<End> end{first};
+        EXPECT_FALSE(TryFinish(end, End::SeekPast));
+        EXPECT_EQ(end.load(), first);
+    }
+    std::atomic<End> lost{End::Position};
+    EXPECT_FALSE(TryFinish(lost, End::Stopped));
+    EXPECT_EQ(lost.load(), End::Position);
+}
+
 TEST(Splice, CancellationAndFirstReplacementAreMutuallyExclusive) {
     for (int i = 0; i < 64; ++i) {
         std::atomic<Phase> phase{Phase::Waiting};

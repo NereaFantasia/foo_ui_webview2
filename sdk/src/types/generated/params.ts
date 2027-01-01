@@ -389,7 +389,7 @@ export type AudioGetSpectrumDebugStateParams = Record<string, never>;
 
 /**
  * Parameters for `audio.getSpliceState`.
- * Read the transition in the calling window. A page from the same origin can resume observation after reloading.
+ * Read the transition in the calling window. A page from the same origin can resume observation after reloading. This is a snapshot. A backward seek may return to `playing` before a query observes `pending`.
  * @experimental
  */
 export interface AudioGetSpliceStateParams {

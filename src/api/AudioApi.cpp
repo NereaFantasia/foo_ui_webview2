@@ -24,6 +24,7 @@
 #include "core/WebViewContext.h"
 #include "utils/HostTime.h"
 #include "utils/SubsongUtils.h"
+#include "utils/StringUtils.h"
 #include "utils/VisWindowPlan.h"
 #include "utils/WaveformCacheKey.h"
 #include "webview/SharedPcmBuffer.h"
@@ -32,6 +33,7 @@
 #include <foobar2000/SDK/playback_control.h>
 #include <foobar2000/SDK/metadb.h>
 #include <foobar2000/SDK/playback_stream_capture.h>
+#include <wil/resource.h>
 #include <vector>
 #include <chrono>
 #include <cmath>
@@ -1944,7 +1946,7 @@ namespace {
             result.outcome = fb2k_waveform::JobOutcome::Aborted;
             return result;
         } catch (const std::exception& e) {
-            return fail(ApiErrorCode::DECODE_FAILED, e.what());
+            return fail(ApiErrorCode::DECODE_FAILED, StringUtils::SafeUtf8(e.what()).c_str());
         } catch (...) {
             return fail(ApiErrorCode::UNKNOWN_ERROR, "Unknown error during waveform generation");
         }
@@ -2360,7 +2362,7 @@ namespace {
         } catch (const exception_aborted&) {
             failure.outcome = fb2k_waveform::JobOutcome::Aborted;
         } catch (const std::exception& e) {
-            failure.error = e.what();
+            failure.error = StringUtils::SafeUtf8(e.what());
         } catch (...) {
             failure.error = "Failed to read remote track information";
         }
@@ -2518,7 +2520,7 @@ namespace {
             result.outcome = fb2k_waveform::JobOutcome::Aborted;
             return result;
         } catch (const std::exception& e) {
-            return fail(ApiErrorCode::DECODE_FAILED, e.what());
+            return fail(ApiErrorCode::DECODE_FAILED, StringUtils::SafeUtf8(e.what()));
         } catch (...) {
             return fail(ApiErrorCode::UNKNOWN_ERROR, "Unknown error during PCM decoding");
         }
@@ -2535,7 +2537,7 @@ namespace {
         std::function<void(abort_callback&)> work;
         fb2k_pcm::WorkComplete complete;
         PcmJobSpec spec;
-        // 按 taskId 记等过这个任务的全部请求，取消或丢弃的也留着，任务结束时一起清掉
+        // 同一解码可以有来自不同窗口、不同文档的等待者
         std::unordered_map<std::string, PcmWaiterDocument> documents;
         std::shared_ptr<abort_callback_impl> token;
         // 有 worker 在写时不能关，只在 worker 返回后的收尾里关（D6）
@@ -2547,6 +2549,7 @@ namespace {
         fb2k_waveform::WaveformTaskQueue queue{1};
         std::unordered_map<uint64_t, PcmJob> jobs;
         uint64_t nextTaskNumber = 0;
+        UINT_PTR deliveryTimer = 0;
         bool shuttingDown = false;
     };
 
@@ -2657,9 +2660,11 @@ namespace {
 
     // 被取消的等待者恰好收一次 CANCELLED（§4.4），要在它的任务记录被清掉之前发
     void EmitPcmCancelled(const fb2k_waveform::Waiter& waiter) {
-        for (const auto& [jobId, job] : GetPcmJobs().jobs) {
+        for (auto& [jobId, job] : GetPcmJobs().jobs) {
             if (!job.documents.contains(waiter.taskId)) continue;
-            if (const std::optional<PcmPage> page = ResolvePcmPage(job, waiter.taskId)) {
+            const auto page = ResolvePcmPage(job, waiter.taskId);
+            job.documents.erase(waiter.taskId);
+            if (page) {
                 EmitPcmFailed(*page->bridge, waiter, ApiErrorCode::CANCELLED, "Cancelled");
             }
             return;
@@ -2667,11 +2672,81 @@ namespace {
     }
 
     void OnPcmJobFinished(uint64_t jobId, const PcmDecodeResult& result);
+    void FinishPcmWork(uint64_t jobId, const std::exception_ptr& failure);
+    void StartPcmJobs(PcmJobs& state, const std::vector<uint64_t>& jobIds) noexcept;
+
+    // 队列只有一个执行名额。主线程投递本身也会分配内存，失败时只留下任务号，
+    // 由提交前已装好的定时器收尾，工作线程不访问任务表或释放共享缓冲
+    std::atomic<uint64_t> undeliveredPcmJob{0};
+
+    void FailPcmJob(uint64_t jobId, const std::exception_ptr& error) noexcept {
+        try {
+            auto& state = GetPcmJobs();
+            const auto it = state.jobs.find(jobId);
+            if (it == state.jobs.end()) return;
+            if (it->second.complete) {
+                FinishPcmWork(jobId, error ? error : std::make_exception_ptr(std::runtime_error("Could not post the PCM result")));
+                return;
+            }
+            PcmDecodeResult failed;
+            failed.code = ApiErrorCode::OPERATION_FAILED;
+            try {
+                if (error) std::rethrow_exception(error);
+                failed.error = "Could not post the PCM result";
+            } catch (const std::exception& e) {
+                failed.error = StringUtils::SafeUtf8(e.what());
+            } catch (...) {
+                failed.error = "PCM task failed";
+            }
+            OnPcmJobFinished(jobId, failed);
+        } catch (...) {
+            if (GetPcmJobs().jobs.contains(jobId)) undeliveredPcmJob.store(jobId);
+        }
+    }
+
+    void CALLBACK RecoverPcmDelivery(HWND, UINT, UINT_PTR timer, DWORD) noexcept {
+        try {
+            const auto& state = GetPcmJobs();
+            if (state.shuttingDown || state.deliveryTimer != timer) return;
+            if (const auto id = undeliveredPcmJob.exchange(0)) FailPcmJob(id, {});
+        } catch (...) {
+            // 尚未取得任务表时不消费待收尾的编号，下一次定时回调仍可接手
+        }
+    }
+
+    void MonitorPcmDelivery(PcmJobs& state) {
+        if (state.deliveryTimer) return;
+        state.deliveryTimer = SetTimer(nullptr, 0, 250, RecoverPcmDelivery);
+        if (!state.deliveryTimer) throw std::runtime_error("Cannot monitor PCM task delivery");
+    }
+
+    void StopPcmDeliveryMonitor(PcmJobs& state) noexcept {
+        if (state.deliveryTimer) KillTimer(nullptr, std::exchange(state.deliveryTimer, 0));
+    }
+
+    template<class F>
+    void PostPcmCompletion(uint64_t jobId, F complete) noexcept {
+        try {
+            fb2k::inMainThread([jobId, complete = std::move(complete)]() noexcept {
+                try {
+                    complete();
+                } catch (...) {
+                    FailPcmJob(jobId, std::current_exception());
+                }
+            });
+        } catch (...) {
+            undeliveredPcmJob.store(jobId);
+        }
+    }
+
+    void PostPcmFailure(uint64_t jobId, const std::exception_ptr& error) noexcept {
+        PostPcmCompletion(jobId, [jobId, error] { FailPcmJob(jobId, error); });
+    }
 
     // 全组件共用一个 WebView2 环境，取任何一个等待者页面上的都行
     ICoreWebView2Environment* FindPcmJobEnvironment(const PcmJob& job) {
         for (const auto& [taskId, document] : job.documents) {
-            if (WebViewHost* host = FindPcmPageHost(document.hwnd); host && host->GetEnvironment()) {
+            if (WebViewHost* host = FindPcmPageHost(document.hwnd); host && host->IsCurrentDocument(document.stamp)) {
                 return host->GetEnvironment();
             }
         }
@@ -2689,16 +2764,20 @@ namespace {
             PcmDecodeResult failed;
             failed.code = ApiErrorCode::OPERATION_FAILED;
             failed.error = "Buffer allocation failed";
-            fb2k::inMainThread([jobId, failed = std::move(failed)]() { OnPcmJobFinished(jobId, failed); });
+            PostPcmCompletion(jobId, [jobId, failed = std::move(failed)] { OnPcmJobFinished(jobId, failed); });
             return;
         }
         FB2K_console_print("[TaskLifecycle] audio.decodePcm status=decoding job=", std::to_string(jobId).c_str(),
                            " bytes=", std::to_string(job.buffer->Size()).c_str(),
                            " path=", job.spec.canonicalPath.c_str());
         fb2k::inCpuWorkerThread([jobId, spec = job.spec, token = job.token, data = job.buffer->Data(),
-                                 size = job.buffer->Size()]() {
-            PcmDecodeResult result = DecodePcm(spec, data, size, *token);
-            fb2k::inMainThread([jobId, result = std::move(result)]() { OnPcmJobFinished(jobId, result); });
+                                 size = job.buffer->Size()]() noexcept {
+            try {
+                auto result = DecodePcm(spec, data, size, *token);
+                PostPcmCompletion(jobId, [jobId, result = std::move(result)] { OnPcmJobFinished(jobId, result); });
+            } catch (...) {
+                PostPcmFailure(jobId, std::current_exception());
+            }
         });
     }
 
@@ -2730,52 +2809,56 @@ namespace {
         StartPcmDecode(jobId, job);
     }
 
-    void StartPcmJobs(const std::vector<uint64_t>& jobIds);
-
     void FinishPcmWork(uint64_t jobId, const std::exception_ptr& failure) {
         auto& state = GetPcmJobs();
-        auto node = state.jobs.extract(jobId);
-        if (node.empty() || state.shuttingDown) return;
+        if (state.shuttingDown) {
+            state.jobs.erase(jobId);
+            return;
+        }
+        if (!state.jobs.contains(jobId)) return;
         const auto outcome = failure ? fb2k_waveform::JobOutcome::Failed : fb2k_waveform::JobOutcome::Succeeded;
         const auto finished = state.queue.Finish(jobId, outcome);
+        auto node = state.jobs.extract(jobId);
+        const auto resume = wil::scope_exit([&] { StartPcmJobs(state, finished.start); });
         node.mapped().complete(failure, std::move(node.mapped().buffer));
-        StartPcmJobs(finished.start);
     }
 
-    void StartPcmJobs(const std::vector<uint64_t>& jobIds) {
-        auto& state = GetPcmJobs();
+    void StartPcmJobs(PcmJobs& state, const std::vector<uint64_t>& jobIds) noexcept {
+        if (state.shuttingDown) return;
+        if (state.jobs.empty()) StopPcmDeliveryMonitor(state);
         for (uint64_t jobId : jobIds) {
-            auto it = state.jobs.find(jobId);
-            if (it == state.jobs.end()) continue;
-            PcmJob& job = it->second;
-            if (job.work) {
-                try {
-                    job.token = std::make_shared<abort_callback_impl>();
-                    fb2k::inCpuWorkerThread([jobId, token = job.token, work = std::move(job.work)] {
+            try {
+                auto it = state.jobs.find(jobId);
+                if (it == state.jobs.end()) continue;
+                PcmJob& job = it->second;
+                job.token = std::make_shared<abort_callback_impl>();
+                if (job.work) {
+                    fb2k::inCpuWorkerThread([jobId, token = job.token, work = std::move(job.work)]() noexcept {
                         std::exception_ptr failure;
                         try {
                             work(*token);
                         } catch (...) {
                             failure = std::current_exception();
                         }
-                        fb2k::inMainThread([jobId, failure] { FinishPcmWork(jobId, failure); });
+                        PostPcmCompletion(jobId, [jobId, failure] { FinishPcmWork(jobId, failure); });
                     });
-                } catch (...) {
-                    // 派发失败也必须腾出名额。延后收尾，确保提交方已收到任务标识
-                    fb2k::inMainThread([jobId, failure = std::current_exception()] { FinishPcmWork(jobId, failure); });
+                } else if (job.spec.bufferBytes) {
+                    StartPcmDecode(jobId, job);
+                } else {
+                    fb2k::splitTask([jobId, path = job.spec.canonicalPath, end = job.spec.end,
+                                     gain = job.spec.remoteGain, token = job.token]() noexcept {
+                        try {
+                            auto result = ReadRemotePcmInfo(path, end, gain, *token);
+                            PostPcmCompletion(jobId, [jobId, result = std::move(result)] { OnPcmInfoRead(jobId, result); });
+                        } catch (...) {
+                            PostPcmFailure(jobId, std::current_exception());
+                        }
+                    });
                 }
-                continue;
+            } catch (...) {
+                // 先让提交方取得任务标识，再报告派工失败，避免连续失败时递归启动下一个任务
+                PostPcmFailure(jobId, std::current_exception());
             }
-            job.token = std::make_shared<abort_callback_impl>();
-            if (job.spec.bufferBytes) {
-                StartPcmDecode(jobId, job);
-                continue;
-            }
-            fb2k::splitTask([jobId, path = job.spec.canonicalPath, end = job.spec.end,
-                             gain = job.spec.remoteGain, token = job.token]() {
-                auto result = ReadRemotePcmInfo(path, end, gain, *token);
-                fb2k::inMainThread([jobId, result = std::move(result)]() { OnPcmInfoRead(jobId, result); });
-            });
         }
     }
 
@@ -2796,25 +2879,36 @@ namespace {
     // worker 返回后在主线程收尾：按队列的决策给每个等待者交付，关掉缓冲，再启动排队的任务
     void OnPcmJobFinished(uint64_t jobId, const PcmDecodeResult& result) {
         auto& state = GetPcmJobs();
-        auto it = state.jobs.find(jobId);
-        if (it == state.jobs.end()) return;
-        // 摘下节点而不是移动记录：记录在本函数内一直有效，出作用域时连同缓冲一起释放
-        auto node = state.jobs.extract(it);
-        PcmJob& job = node.mapped();
-        // 退出时等待者已全部丢弃、缓冲已 detach（D15），晚到的 worker 只释放自己的记录
-        if (state.shuttingDown) return;
-
-        const auto finished = state.queue.Finish(jobId, result.outcome);
-        FB2K_console_print("[TaskLifecycle] audio.decodePcm status=finished job=", std::to_string(jobId).c_str(),
-                           " outcome=", JobOutcomeName(result.outcome),
-                           " waiters=", std::to_string(finished.notify.size()).c_str());
-        // 等待者全部取消、而解码已越过最后一次中止检查时，notify 为空，结果随缓冲一起丢掉
-        for (const fb2k_waveform::Waiter& waiter : finished.notify) {
-            DeliverPcmResult(job, waiter, result);
+        if (state.shuttingDown) {
+            state.jobs.erase(jobId);
+            return;
         }
-        // 先关掉这一块再启动下一个任务，宿主侧同时最多一块解码缓冲（D9）
-        job.buffer.reset();
-        StartPcmJobs(finished.start);
+        if (!state.jobs.contains(jobId)) return;
+        const auto finished = state.queue.Finish(jobId, result.outcome);
+        auto node = state.jobs.extract(jobId);
+        auto& job = node.mapped();
+        const auto resume = wil::scope_exit([&] {
+            // 工作线程已经返回，先关掉这一块再启动下一项
+            job.buffer.reset();
+            StartPcmJobs(state, finished.start);
+        });
+        try {
+            FB2K_console_print("[TaskLifecycle] audio.decodePcm status=finished job=", std::to_string(jobId).c_str(),
+                               " outcome=", JobOutcomeName(result.outcome),
+                               " waiters=", std::to_string(finished.notify.size()).c_str());
+        } catch (...) {}
+        for (const auto& waiter : finished.notify) {
+            try {
+                DeliverPcmResult(job, waiter, result);
+            } catch (...) {
+                // 某个窗口在投递中失效，不影响其他窗口收到同一解码的结果
+                try {
+                    if (const auto page = ResolvePcmPage(job, waiter.taskId)) {
+                        EmitPcmFailed(*page->bridge, waiter, ApiErrorCode::OPERATION_FAILED, "PCM delivery failed");
+                    }
+                } catch (...) {}
+            }
+        }
     }
 
     // PCM 各方法在请求时就能判定的失败：记一笔失败日志，details 原样放进失败信封
@@ -2941,23 +3035,30 @@ namespace {
                                config.m_preamp_with_rg, config.m_preamp_without_rg,
                                playbackOrder ? json(*playbackOrder) : json(), hasInfo ? json(spec.gainScale) : json()});
             }
-            const auto submitted = state.queue.Submit(key.dump(), std::move(waiter));
-            PcmJob& job = state.jobs[submitted.jobId];
-            if (!submitted.merged) {
-                job.spec = std::move(spec);
-            }
-            job.documents[taskId] = PcmWaiterDocument{caller.callerHwnd, host->CaptureDocument()};
-
-            FB2K_console_print("[TaskLifecycle] audio.decodePcm status=pending taskId=", taskId.c_str(),
-                               " job=", std::to_string(submitted.jobId).c_str(),
-                               submitted.merged ? " merged=true" : " merged=false", " path=", canonicalPath.c_str());
-            StartPcmJobs(submitted.start);
             audio::DecodePcmResult result;
             result.taskId = taskId;
             result.status = "pending";
+            const auto submitted = state.queue.Submit(key.dump(), std::move(waiter));
+            try {
+                auto& job = state.jobs[submitted.jobId];
+                if (!submitted.merged) job.spec = std::move(spec);
+                job.documents.emplace(taskId, PcmWaiterDocument{caller.callerHwnd, host->CaptureDocument()});
+                FB2K_console_print("[TaskLifecycle] audio.decodePcm status=pending taskId=", taskId.c_str(),
+                                   " job=", std::to_string(submitted.jobId).c_str(),
+                                   submitted.merged ? " merged=true" : " merged=false", " path=", canonicalPath.c_str());
+                MonitorPcmDelivery(state);
+            } catch (...) {
+                if (!submitted.merged) state.jobs.erase(submitted.jobId);
+                else state.jobs.at(submitted.jobId).documents.erase(taskId);
+                state.queue.Rollback(submitted, taskId);
+                throw;
+            }
+            StartPcmJobs(state, submitted.start);
             return result;
         } catch (const std::exception& e) {
-            return reject(ApiErrorCode::OPERATION_FAILED, e.what());
+            return reject(ApiErrorCode::OPERATION_FAILED, StringUtils::SafeUtf8(e.what()).c_str());
+        } catch (...) {
+            return reject(ApiErrorCode::OPERATION_FAILED, "PCM submission failed");
         }
     }
 
@@ -2974,6 +3075,10 @@ namespace {
             result.cancelled = false;
             return result;
         }
+        const auto cleanup = wil::scope_exit([&] {
+            AbortPcmJobs(cancelled.abort);
+            ForgetPcmJobs(cancelled.discarded);
+        });
         if (cancelled.verdict == fb2k_waveform::CancelVerdict::Unattributed) {
             FB2K_console_print("[TaskLifecycle] audio.cancelDecodePcm taskId=", p.taskId.c_str(),
                                " accepted without ownership check: the request carried no caller identity");
@@ -2981,8 +3086,6 @@ namespace {
         FB2K_console_print("[TaskLifecycle] audio.decodePcm status=cancelled taskId=", p.taskId.c_str());
 
         EmitPcmCancelled(cancelled.waiter);
-        AbortPcmJobs(cancelled.abort);
-        ForgetPcmJobs(cancelled.discarded);
         result.cancelled = true;
         return result;
     }
@@ -3084,8 +3187,10 @@ namespace {
     void SchedulePcmStreamRegistrationSync() {
         auto& state = GetPcmStreams();
         if (state.syncScheduled) return;
+        fb2k::inMainThread([]() noexcept {
+            try { SyncPcmStreamRegistration(); } catch (...) {}
+        });
         state.syncScheduled = true;
-        fb2k::inMainThread([]() { SyncPcmStreamRegistration(); });
     }
 
     // 结束一个订阅并从表里摘掉。不发事件：§4.5 只在换代时发，其余结束原因调用方自己知道或页面已不在
@@ -3303,16 +3408,17 @@ namespace {
         return result;
     }
 
-    // 弹窗关闭：该窗口的订阅直接结束，不发事件。可能从任何主线程调用点进来，注册变更延后做
-    void EndPcmStreamsForWindow(const std::string& windowId) {
+    // 关闭窗口和切换文档都不发送结束事件，回调注册在当前派发结束后更新
+    template<class Matches>
+    void EndPcmStreamsFor(Matches matches, const char* reason) {
         auto& state = GetPcmStreams();
         bool endedAny = false;
         for (size_t i = 0; i < state.subscriptions.size();) {
-            if (state.subscriptions[i]->owner.windowId != windowId) {
+            if (!matches(*state.subscriptions[i])) {
                 ++i;
                 continue;
             }
-            EndPcmStream(i, "window-closed");
+            EndPcmStream(i, reason);
             endedAny = true;
         }
         if (endedAny) SchedulePcmStreamRegistrationSync();
@@ -3397,6 +3503,7 @@ namespace {
             try {
                 auto& state = GetPcmJobs();
                 state.shuttingDown = true;
+                StopPcmDeliveryMonitor(state);
                 const auto dropped = state.queue.DropAll();
                 AbortPcmJobs(dropped.abort);
                 ForgetPcmJobs(dropped.discarded);
@@ -3432,14 +3539,13 @@ std::string fb2k_pcm::QueueWork(std::unique_ptr<SharedPcmBuffer> buffer, std::fu
         job.buffer = std::move(buffer);
         job.work = std::move(work);
         job.complete = std::move(complete);
-        StartPcmJobs(submitted.start);
+        MonitorPcmDelivery(state);
     } catch (...) {
         state.jobs.erase(submitted.jobId);
-        state.queue.Cancel(id, {});
-        const auto finished = state.queue.Finish(submitted.jobId, fb2k_waveform::JobOutcome::Failed);
-        StartPcmJobs(finished.start);
+        state.queue.Rollback(submitted, id);
         throw;
     }
+    StartPcmJobs(state, submitted.start);
     return id;
 }
 
@@ -3448,6 +3554,31 @@ void fb2k_pcm::CancelWork(const std::string& taskId) {
     const auto cancelled = state.queue.Cancel(taskId, {});
     AbortPcmJobs(cancelled.abort);
     for (auto id : cancelled.discarded) FinishPcmWork(id, std::make_exception_ptr(exception_aborted{}));
+}
+
+void fb2k_pcm::InvalidateDocument(const WebViewHost& page) noexcept {
+    // 在宿主推进文档代次之前调用。已发布的拼接允许同源新页面接手，上传不能跨文档
+    splice_pcm::InvalidateDocument(page);
+    try {
+        auto& state = GetPcmJobs();
+        for (auto it = state.jobs.begin(); it != state.jobs.end();) {
+            const auto current = it++;
+            auto& job = current->second;
+            bool discard = false;
+            std::erase_if(job.documents, [&](const auto& entry) {
+                const auto& [task, document] = entry;
+                if (!page.IsCurrentDocument(document.stamp)) return false;
+                const auto removed = state.queue.Cancel(task, {reinterpret_cast<std::uintptr_t>(document.hwnd), {}});
+                AbortPcmJobs(removed.abort);
+                if (!removed.discarded.empty()) discard = true;
+                return true;
+            });
+            if (discard) state.jobs.erase(current);
+        }
+    } catch (...) {}
+    try {
+        EndPcmStreamsFor([&](const auto& sub) { return page.IsCurrentDocument(sub.stamp); }, "navigation");
+    } catch (...) {}
 }
 
 //=============================================================================
@@ -3478,7 +3609,7 @@ void CancelAllWaveformTasksForWindow(const std::string& windowId) {
 //=============================================================================
 void CancelAllPcmForWindow(const std::string& windowId) {
     try {
-        EndPcmStreamsForWindow(windowId);
+        EndPcmStreamsFor([&](const auto& sub) { return sub.owner.windowId == windowId; }, "window-closed");
     } catch (...) {
     }
     try {

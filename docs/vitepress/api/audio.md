@@ -122,7 +122,7 @@ Prepare a transition from the playing track to its known successor. Both tracks 
 <!-- api-schema:begin audio.getSpliceState -->
 Experimental API; it may change in future releases.
 
-Read the transition in the calling window. A page from the same origin can resume observation after reloading.
+Read the transition in the calling window. A page from the same origin can resume observation after reloading. This is a snapshot. A backward seek may return to `playing` before a query observes `pending`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

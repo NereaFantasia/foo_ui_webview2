@@ -54,13 +54,16 @@ function wav(labels, hz = rate, channels = 2) {
     return data;
 }
 
+// 30 秒双声道连同余量约 45 MiB，两种位宽都能排队。整段解码另测超限
+const queuedDecode = () => ({ path: join(dir, "resample.wav"), sampleRate: 192000, end: 30 });
+
 function makeFixtures(dir) {
     for (const [file, track] of Object.entries({ a: 1, b: 2, c: 3, silent: 0, missing: 2, change: 2 })) {
         writeFileSync(join(dir, file + ".wav"), wav([track]));
     }
     writeFileSync(join(dir, "other-rate.wav"), wav([2], 44100));
     writeFileSync(join(dir, "mono.wav"), wav([2], rate, 1));
-    writeFileSync(join(dir, "resample.wav"), wav(Array(20).fill(1), 8000));
+    writeFileSync(join(dir, "resample.wav"), wav(Array(30).fill(1), 8000));
     writeFileSync(join(dir, "long.wav"), wav(Array(16).fill(1)));
     writeFileSync(join(dir, "disc.wav"), wav([1, 2, 3]));
     writeFileSync(join(dir, "disc.cue"), [
@@ -163,7 +166,7 @@ function installCapture(key, sample, hz) {
         store.buffer = event.getBuffer();
         store.header = new Uint32Array(store.buffer, 0, 16);
     });
-    store.compare = (parts, maxMissing) => {
+    store.compare = (parts, maxMissing, afterSeek) => {
         if (!store.header) return null;
         const h = store.header, before = Atomics.load(h, 7);
         if (before & 1) return null;
@@ -173,7 +176,15 @@ function installCapture(key, sample, hz) {
         if (frames + maxMissing < need) return null;
         const data = new Float32Array(store.buffer, 64);
         const seam = Math.round(.006 * hz);
-        let offset = 0, first;
+        // 回跳前的尾帧数不固定，按夹具中的帧号找回跳后的起点
+        let begin = 0;
+        if (afterSeek) {
+            const marker = sample(parts[0].label, parts[0].start, 0);
+            begin = frames - 1;
+            while (begin >= 0 && data[2 * begin] !== marker) --begin;
+            if (begin < 0 || frames - begin < need) return null;
+        }
+        let offset = begin, first;
         for (const part of parts) {
             for (let i = 0; i < part.frames && offset + i < frames; ++i) {
                 for (let ch = 0; ch < 2; ++ch) {
@@ -199,7 +210,7 @@ function installCapture(key, sample, hz) {
             offset += part.frames;
         }
         if (Atomics.load(h, 7) !== before) return null;
-        return { checked: Math.min(need, frames), captured: frames, expected: need, first, firstSample: data[0] };
+        return { checked: Math.min(need, frames - begin), captured: frames, expected: need, first, firstSample: data[2 * begin] };
     };
     store.release = () => {
         if (store.buffer) chrome.webview.releaseBuffer(store.buffer);
@@ -265,8 +276,8 @@ async function endCapture() {
     streamId = undefined;
 }
 
-async function compare(parts, maxMissing = 0) {
-    const summary = await until(() => page(`return s.compare(${JSON.stringify(parts)}, ${maxMissing})`, capture), async () => {
+async function compare(parts, maxMissing = 0, afterSeek = false) {
+    const summary = await until(() => page(`return s.compare(${JSON.stringify(parts)}, ${maxMissing}, ${afterSeek})`, capture), async () => {
         const expected = parts.reduce((sum, part) => sum + part.frames, 0);
         const captured = await page("return s.header?.[8] ?? 0", capture);
         const { stream } = await invoke("audio.getPcmDebugState");
@@ -644,6 +655,17 @@ async function rejections() {
     });
 }
 
+async function checkBackwardSeek(id, leave, enter, frames) {
+    await startCapture();
+    await invoke("playback.setPosition", { position: .25 });
+    // DSP 预读可让第二次等待短于一次状态采样，直接核对切入前、整段过渡和接回后的样本
+    await waitState(id, "finished");
+    const clip = mix(1, leave, 9, frames);
+    clip.mix.enter = Math.round(enter * rate);
+    clip.mix.total = frames;
+    return compare([original(1, .25, leave - .25), clip, original(2, enter, .2)], 0, true);
+}
+
 async function runtimeCases() {
     await select();
     for (const [reason, action] of [
@@ -856,12 +878,9 @@ async function runtimeCases() {
         await play();
         const id = await submit();
         await waitState(id, "playing");
-        await invoke("playback.setPosition", { position: .25 });
-        await waitState(id, "pending");
-        await waitState(id, "playing");
-        await waitState(id, "finished");
+        const checked = await checkBackwardSeek(id, 2, 1.5, rate * 2);
         await verifyStopped();
-        return page("return s.events.filter(e => e.id === " + JSON.stringify(id) + ").map(e => e.state)");
+        return checked;
     });
 
     await test("预读完 100 毫秒的短片段后，界面仍为 A 时回跳可重新切入", async () => {
@@ -874,10 +893,7 @@ async function runtimeCases() {
                 const pos = await invoke("playback.getPosition");
                 return pos.path === rows[0].path && pos.position >= 2.73;
             }, "A 接近切入点");
-            await invoke("playback.setPosition", { position: .25 });
-            await waitState(id, "pending");
-            await waitState(id, "playing");
-            await waitState(id, "finished");
+            return await checkBackwardSeek(id, 3, .06, 4800);
         } finally {
             await verifyStopped();
             await invoke("config.setOutputBuffer", { milliseconds: 500 });
@@ -941,10 +957,22 @@ async function preparationCases() {
         });
     }
 
+    await test("整段离线解码超过当前位宽的上限时拒绝且不占用队列", async () => {
+        const { path, sampleRate } = queuedDecode();
+        const { is64bit } = await invoke("config.getVersionInfo");
+        const denied = await raw("audio.decodePcm", { path, sampleRate });
+        assert.equal(denied.code, "INVALID_PARAMS");
+        assert.equal(denied.details.limitBytes, (is64bit ? 256 : 64) * 1024 * 1024);
+        assert.ok(denied.details.estimatedBytes > denied.details.limitBytes);
+        const { decode } = await invoke("audio.getPcmDebugState");
+        assert.deepEqual(decode, { active: 0, queued: 0, openBufferBytes: 0 });
+        return denied.details;
+    });
+
     await test("离线解码排在过渡之后，先收到提交应答，两项都能独立取消", async () => {
         await play();
         const id = await upload({ frames: 8388608, label: 0 });
-        const decode = { path: join(dir, "resample.wav"), sampleRate: 192000 };
+        const decode = queuedDecode();
         const pending = await page(`
             s.reply = null;
             void fb2k.invoke("audio.commitSplice", ${JSON.stringify({ id, ...timing(0, 3, 90) })}).then(r => s.reply = r);
@@ -1064,7 +1092,7 @@ async function boundaries() {
     await test("共享解码队列中的提交可在工作线程接手前取消", async () => {
         await play();
         const id = await upload();
-        const decode = await invoke("audio.decodePcm", { path: join(dir, "resample.wav"), sampleRate: 192000 });
+        const decode = await invoke("audio.decodePcm", queuedDecode());
         try {
             const pending = await page("s.reply = null; void fb2k.invoke('audio.commitSplice'," +
                 JSON.stringify({ id, ...timing() }) + ").then(r => s.reply = r); " +

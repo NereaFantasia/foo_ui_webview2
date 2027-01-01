@@ -9,6 +9,7 @@
 #include "core/QueueManager.h"
 #include "core/WebViewContext.h"
 #include "utils/GuidUtils.h"
+#include "utils/StringUtils.h"
 #include "webview/SharedPcmBuffer.h"
 #include "webview/WebViewHost.h"
 #include <foobar2000/SDK/cfg_var.h>
@@ -112,7 +113,7 @@ Failure CurrentFailure() {
     } catch (const exception_aborted&) {
         return {End::Cancelled, "The transition was cancelled."};
     } catch (const std::exception& error) {
-        return {End::PrepareFailed, std::string("Cannot prepare the transition. ") + error.what()};
+        return {End::PrepareFailed, std::string("Cannot prepare the transition. ") + StringUtils::SafeUtf8(error.what())};
     } catch (...) {
         return {End::PrepareFailed, "Cannot prepare the transition. Check the tracks and playback DSP chain."};
     }
@@ -745,6 +746,15 @@ public:
 initquit_factory_t<Lifecycle> lifecycle;
 
 }  // namespace
+
+void InvalidateDocument(const WebViewHost& page) noexcept {
+    try {
+        if (auto u = host.upload; u && page.IsCurrentDocument(u->owner.stamp)) {
+            Interrupt(u, Describe(End::Cancelled));
+            MonitorTimer();
+        }
+    } catch (...) {}
+}
 
 void Shutdown() noexcept {
     // 在 PCM 队列关停前撤回计划和排队项。仍在运行的工作线程由队列中止并保留缓冲视图
