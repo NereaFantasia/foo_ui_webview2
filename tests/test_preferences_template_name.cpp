@@ -1,4 +1,4 @@
-// test_preferences_template_name.cpp - 模板起名校验的纯逻辑覆盖
+﻿// test_preferences_template_name.cpp - 模板起名校验的纯逻辑覆盖
 //
 // 直接链接生产头 prefs_template::*，不在测试内重写被测逻辑。
 // 断言依据是 docs/preferences/DESIGN.md 第 6 节：名字为空、含非法字符、
@@ -140,4 +140,10 @@ TEST(PreferencesTemplateNameCheck, TrimThenCheckIsTheDialogPath) {
     EXPECT_EQ(CheckName(Trim("  day  "), kExisting), NameError::None);
     EXPECT_EQ(CheckName(Trim("  night  "), kExisting), NameError::Duplicate);
     EXPECT_EQ(CheckName(Trim("   "), kExisting), NameError::Empty);
+}
+
+TEST(PreferencesTemplateNameCompare, StoresTheDirectorySpellingAndDoesNotInventMissingNames) {
+    EXPECT_EQ(DirectorySpelling(kExisting, "STUDIO-mix_2"), "Studio-Mix_2");
+    EXPECT_EQ(DirectorySpelling(kExisting, "NIGHT"), "night");
+    EXPECT_EQ(DirectorySpelling(kExisting, "Nightly"), "Nightly");
 }

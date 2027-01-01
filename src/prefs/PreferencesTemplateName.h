@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // ============================================
 // PreferencesTemplateName.h - 模板起名对话框的纯校验逻辑
@@ -48,6 +48,12 @@ inline bool EqualsIgnoreCase(const std::string& a, const std::string& b) {
         if (ca != cb) return false;
     }
     return true;
+}
+
+inline std::string DirectorySpelling(const std::vector<std::string>& names, const std::string& wanted) {
+    const auto found = std::find_if(names.begin(), names.end(),
+        [&](const auto& name) { return EqualsIgnoreCase(name, wanted); });
+    return found == names.end() ? wanted : *found;
 }
 
 inline bool ContainsIgnoreCase(const std::vector<std::string>& names, const std::string& wanted) {

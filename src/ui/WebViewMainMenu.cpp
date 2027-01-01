@@ -10,6 +10,7 @@
 #include "ui/UserInterface.h"
 #include "window/MainWindow.h"
 #include "prefs/PreferencesPage.h"
+#include "prefs/PreferencesTemplateName.h"
 #include "prefs/ThemeInstallPrompt.h"
 #include "core/WebViewContext.h"
 #include "utils/GuidUtils.h"
@@ -102,7 +103,7 @@ mainmenu_node::ptr BuildTemplateMenu() {
     std::vector<mainmenu_node::ptr> items;
     for (const std::string& name : webview_prefs::GetTemplateList()) {
         if (!webview_prefs::TemplateIsUsable(name)) continue;
-        items.emplace_back(fb2k::service_new<TemplateChoice>(name, TemplateCommandGuid(name), name == active));
+        items.emplace_back(fb2k::service_new<TemplateChoice>(name, TemplateCommandGuid(name), prefs_template::EqualsIgnoreCase(name, active)));
     }
     return fb2k::service_new<ChoiceGroup>(TRU("Template", "模板"), std::move(items));
 }

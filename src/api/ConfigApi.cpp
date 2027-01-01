@@ -811,8 +811,9 @@ static json* GetConfigCache() {
             }
         } else {
             // 新存储为空时，检查旧 cfg_string 是否有数据可迁移
-            const char* legacyStr = cfg_portable_config.get();
-            if (legacyStr && legacyStr[0] && strcmp(legacyStr, "{}") != 0) {
+            const auto stored = cfg_portable_config.get();
+            const char* legacyStr = stored.c_str();
+            if (legacyStr[0] && strcmp(legacyStr, "{}") != 0) {
                 // 旧数据解析不成对象时按空处理，与迁移前相同：cfg_string 从不被写入，原文仍在。
                 json legacy = json::parse(legacyStr, nullptr, false);
                 if (legacy.is_object()) {

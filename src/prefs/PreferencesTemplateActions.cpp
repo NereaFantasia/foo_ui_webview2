@@ -74,7 +74,7 @@ std::wstring Utf8ToWide(const std::string& text) {
 void WebViewPreferencesInstance::OnTemplateSelectionChanged(HWND hwnd) {
     // 选中项只进草稿；持久化与导航都等 Apply。
     const std::string newTemplate = SelectedTemplateName(hwnd);
-    if (newTemplate.empty() || newTemplate == draft().GetString(overview::Template)) return;
+    if (newTemplate.empty() || prefs_template::EqualsIgnoreCase(newTemplate, draft().GetString(overview::Template))) return;
     draft().SetString(overview::Template, newTemplate);
     RefreshTemplateFolderText();
     UpdateState();
@@ -130,26 +130,29 @@ void WebViewPreferencesInstance::OnRenameTemplate(HWND hwnd) {
         return;
     }
     
-    // 已提交的活动模板不能改名：配置里还指着旧名字，改了就等于把当前主界面指向一个不存在的目录。
-    // 同时对照当前配置，本页打开期间被别处切换的活动模板也算。
-    if (oldName == initial().GetString(overview::Template) ||
-        oldName == prefs_store::Read(prefs_store::Section::Overview).GetString(overview::Template)) {
-        message_dialog::Notify(hwnd,
-            TR("This template is the active one. Switch to another template and apply first, then rename it.",
-               "这是当前活动模板。请先切换到其他模板并应用，再重命名。"), message_dialog::Icon::Information);
-        return;
-    }
-    
-    // 已加载面板显式引用的模板也不能改名：面板配置里存的是名字，改了它就找不到目录。
-    if (const size_t panels = CountLoadedPanelsUsingTemplate(oldName); panels > 0) {
-        std::wstring message = std::to_wstring(panels);
-        message += TR(" loaded panel(s) use this template explicitly. Change their template in the panel "
-                      "settings first, then rename it.",
-                      " 个已加载的面板显式使用此模板。请先在面板设置里改用其他模板，再重命名。");
-        message_dialog::Notify(hwnd, message, message_dialog::Icon::Information);
-        return;
-    }
-    
+    const auto inUse = [&] {
+        // 对话框打开期间其他窗口仍可切换模板，初始选择和最新配置都要保护
+        if (prefs_template::EqualsIgnoreCase(oldName, initial().GetString(overview::Template)) ||
+            prefs_template::EqualsIgnoreCase(oldName, prefs_store::Read(prefs_store::Section::Overview).GetString(overview::Template))) {
+            message_dialog::Notify(hwnd,
+                TR("This template is the active one. Switch to another template and apply first, then rename it.",
+                   "这是当前活动模板。请先切换到其他模板并应用，再重命名。"), message_dialog::Icon::Information);
+            return true;
+        }
+
+        // 面板按名称保存引用，改名后将找不到目录
+        if (const size_t panels = CountLoadedPanelsUsingTemplate(oldName); panels > 0) {
+            std::wstring message = std::to_wstring(panels);
+            message += TR(" loaded panel(s) use this template explicitly. Change their template in the panel "
+                          "settings first, then rename it.",
+                          " 个已加载的面板显式使用此模板。请先在面板设置里改用其他模板，再重命名。");
+            message_dialog::Notify(hwnd, message, message_dialog::Icon::Information);
+            return true;
+        }
+        return false;
+    };
+    if (inUse()) return;
+
     TemplateNamePrompt prompt;
     prompt.title = TR("Rename Template", "重命名模板");
     prompt.actionLabel = TR("Rename", "重命名");
@@ -161,7 +164,7 @@ void WebViewPreferencesInstance::OnRenameTemplate(HWND hwnd) {
                      "文件夹会立即重命名，首选项页的取消不会撤销此操作。未加载布局中的面板仍指向旧名称，不会被更新。");
     prompt.value = Utf8ToWide(oldName);
     prompt.existing = GetTemplateList();  // 含旧名本身：改回旧名或只改大小写都按重名拒绝
-    if (!PromptTemplateName(hwnd, prompt) || !get_wnd()) return;
+    if (!PromptTemplateName(hwnd, prompt) || !get_wnd() || inUse()) return;
     
     const std::string& newName = prompt.accepted;
     if (!RenameTemplate(oldName, newName)) {
@@ -177,7 +180,7 @@ void WebViewPreferencesInstance::OnRenameTemplate(HWND hwnd) {
     }
     
     // 草稿里若选的是旧名，跟着改成新名；其余字段的未提交编辑不变。
-    if (draft().GetString(overview::Template) == oldName) draft().SetString(overview::Template, newName);
+    if (prefs_template::EqualsIgnoreCase(draft().GetString(overview::Template), oldName)) draft().SetString(overview::Template, newName);
     RefreshTemplateList(hwnd);
     UpdateState();
     console::printf("[WebView2 UI] Renamed template: %s -> %s", oldName.c_str(), newName.c_str());
@@ -195,27 +198,29 @@ void WebViewPreferencesInstance::OnDeleteTemplate(HWND hwnd) {
         return;
     }
     
-    // 列表可以删空：页面会显示“default（不存在）”并拒绝 Apply，不为此保留最后一个。
-    // 已提交的活动模板不能删：用户须先切换并应用，不能靠“先改配置再删除”绕过保护。
-    // 同时对照当前配置，本页打开期间被别处切换的活动模板也算。
-    if (templateName == initial().GetString(overview::Template) ||
-        templateName == prefs_store::Read(prefs_store::Section::Overview).GetString(overview::Template)) {
-        message_dialog::Notify(hwnd,
-            TR("This template is the active one. Switch to another template and apply first, then delete it.",
-               "这是当前活动模板。请先切换到其他模板并应用，再删除。"), message_dialog::Icon::Information);
-        return;
-    }
-    
-    // 已加载面板显式引用的模板不能删；未加载布局里的引用查不到，只在确认文案里说明。
-    if (const size_t panels = CountLoadedPanelsUsingTemplate(templateName); panels > 0) {
-        std::wstring message = std::to_wstring(panels);
-        message += TR(" loaded panel(s) use this template explicitly. Change their template in the panel "
-                      "settings first, then delete it.",
-                      " 个已加载的面板显式使用此模板。请先在面板设置里改用其他模板，再删除。");
-        message_dialog::Notify(hwnd, message, message_dialog::Icon::Information);
-        return;
-    }
-    
+    const auto inUse = [&] {
+        // 草稿切换还没应用，不能据此放行对原活动模板的删除
+        if (prefs_template::EqualsIgnoreCase(templateName, initial().GetString(overview::Template)) ||
+            prefs_template::EqualsIgnoreCase(templateName, prefs_store::Read(prefs_store::Section::Overview).GetString(overview::Template))) {
+            message_dialog::Notify(hwnd,
+                TR("This template is the active one. Switch to another template and apply first, then delete it.",
+                   "这是当前活动模板。请先切换到其他模板并应用，再删除。"), message_dialog::Icon::Information);
+            return true;
+        }
+
+        // 只能核对已加载的面板，未加载布局的风险在确认对话框中说明
+        if (const size_t panels = CountLoadedPanelsUsingTemplate(templateName); panels > 0) {
+            std::wstring message = std::to_wstring(panels);
+            message += TR(" loaded panel(s) use this template explicitly. Change their template in the panel "
+                          "settings first, then delete it.",
+                          " 个已加载的面板显式使用此模板。请先在面板设置里改用其他模板，再删除。");
+            message_dialog::Notify(hwnd, message, message_dialog::Icon::Information);
+            return true;
+        }
+        return false;
+    };
+    if (inUse()) return;
+
     // 删除确认默认选中取消；外层首选项页的 Cancel 无法撤销已经执行的文件操作。
     std::wstring question = TR("Delete template \"", "删除模板 “");
     question += Utf8ToWide(templateName);
@@ -232,12 +237,12 @@ void WebViewPreferencesInstance::OnDeleteTemplate(HWND hwnd) {
         "未加载布局中的面板可能仍引用此模板，重开时可能显示其他可用模板或模板缺失提示。");
     confirmation.buttons = {{IDYES, TR("Delete", "删除")}, {IDCANCEL, TR("Cancel", "取消")}};
     confirmation.defaultButton = IDCANCEL;
-    if (message_dialog::Show(confirmation) != IDYES || !get_wnd())
+    if (message_dialog::Show(confirmation) != IDYES || !get_wnd() || inUse())
         return;
     
     if (DeleteTemplate(templateName)) {
         // 删的是草稿选择项时，草稿回到已提交的活动模板；其他字段的未提交编辑不变。
-        if (draft().GetString(overview::Template) == templateName) {
+        if (prefs_template::EqualsIgnoreCase(draft().GetString(overview::Template), templateName)) {
             draft().SetString(overview::Template, initial().GetString(overview::Template));
         }
         RefreshTemplateList(hwnd);

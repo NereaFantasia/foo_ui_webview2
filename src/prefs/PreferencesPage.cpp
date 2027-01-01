@@ -7,6 +7,7 @@
 #include "prefs/PreferencesPage.h"
 #include "prefs/PreferencesPageInternal.h"
 #include "prefs/PreferencesFields.h"
+#include "prefs/PreferencesTemplateName.h"
 #include "prefs/PreferencesZoom.h"
 #include "prefs/PreferencesCdpPort.h"
 #include "webview/HostShortcutRelay.h"
@@ -170,7 +171,8 @@ void SetActiveTemplateName(const std::string& name) {
             return;
         }
     }
-    cfg_active_template.set(name.c_str());
+    // Windows 能按其他大小写打开同一目录，写回时与枚举结果保持相同拼写
+    cfg_active_template.set(prefs_template::DirectorySpelling(GetTemplateList(), name).c_str());
 }
 
 // ============================================
@@ -265,6 +267,11 @@ bool CreateTemplate(const std::string& name) {
     return !indexFile.fail();
 }
 
+static bool IsActiveTemplate(const std::string& name) {
+    const auto stored = GetStoredTemplateName();
+    return prefs_template::EqualsIgnoreCase(name, stored.empty() ? "default" : stored);
+}
+
 bool RenameTemplate(const std::string& oldName, const std::string& newName) {
     if (oldName.empty() || newName.empty() || !TemplateExists(oldName) || TemplateExists(newName)) {
         return false;
@@ -284,8 +291,8 @@ bool RenameTemplate(const std::string& oldName, const std::string& newName) {
     std::wstring newDir = baseDir + L"\\" + 
         pfc::stringcvt::string_wide_from_utf8(newName.c_str()).get_ptr();
     
-    // 只改目录，不碰 cfg_active_template：活动模板的改名在页面层已被拒绝，
-    // 这里若替调用方改写配置，就等于绕过那条保护。
+    // 对话框打开期间，页面仍可能通过 webview.setTemplate 切换活动模板
+    if (IsActiveTemplate(oldName)) return false;
     std::error_code ec;
     fs::rename(oldDir, newDir, ec);
     if (ec) return false;
@@ -300,8 +307,7 @@ bool DeleteTemplate(const std::string& name) {
     }
     
     // 不允许删除当前活动模板
-    const char* currentTemplate = cfg_active_template.get();
-    if (currentTemplate && strcmp(currentTemplate, name.c_str()) == 0) {
+    if (IsActiveTemplate(name)) {
         return false;
     }
     
@@ -635,6 +641,7 @@ void ReloadFrontendsForTemplateChange() {
 bool SwitchActiveTemplate(const std::string& name) {
     if (!TemplateIsUsable(name)) return false;
     SetActiveTemplateName(name);
+    if (!prefs_template::EqualsIgnoreCase(GetStoredTemplateName(), name)) return false;
     // 发起切换的页面也会被重新加载：先让它的应答发出，再导航
     fb2k::inMainThread([] { ReloadFrontendsForTemplateChange(); });
     return true;
@@ -686,7 +693,7 @@ void WebViewPreferencesInstance::SyncControlsFromDraft() {
         const int count = static_cast<int>(SendMessageW(hComboTemplate, CB_GETCOUNT, 0, 0));
         int found = -1;
         for (int i = 0; i < count; i++) {
-            if (itemText(i) == wanted) {
+            if (CompareStringOrdinal(itemText(i).c_str(), -1, wanted.c_str(), -1, TRUE) == CSTR_EQUAL) {
                 found = i;
                 break;
             }

@@ -3,6 +3,7 @@
 
 #include "prefs/PreferencesFields.h"
 #include "prefs/PreferencesPage.h"
+#include "prefs/PreferencesTemplateName.h"
 #include "settings/SecurityConfig.h"
 #include "utils/I18n.h"
 #include "webview/HostShortcutRelay.h"
@@ -80,7 +81,7 @@ bool WriteOverview(size_t field, const Snapshot& value) {
         // 非法名称会被静默拒绝，读回时不能把空存储值替换成默认模板名
         const auto& name = value.GetString(field);
         config::SetActiveTemplateName(name);
-        return config::GetStoredTemplateName() == name;
+        return prefs_template::EqualsIgnoreCase(config::GetStoredTemplateName(), name);
     }
     case overview::Backdrop: {
         const int effect = value.GetInt(field);

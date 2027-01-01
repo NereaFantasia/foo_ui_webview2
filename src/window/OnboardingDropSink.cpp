@@ -6,6 +6,7 @@
 #include "core/HttpFetch.h"
 #include "core/TemplateInstaller.h"
 #include "prefs/PreferencesPage.h"
+#include "prefs/PreferencesTemplateName.h"
 #include "utils/GuidUtils.h"
 #include "version.h"
 #include "window/MainWindow.h"
@@ -216,7 +217,7 @@ void OnboardingDropSink::Finish(std::string errorCode, const std::string& name) 
     if (errorCode.empty()) {
         // 写入失败时目录留在磁盘上，页面提示到首选项里选用
         webview_prefs::SetActiveTemplateName(name);
-        if (webview_prefs::GetActiveTemplateName() != pfc::stringcvt::string_wide_from_utf8(name.c_str()).get_ptr()) {
+        if (!prefs_template::EqualsIgnoreCase(webview_prefs::GetStoredTemplateName(), name)) {
             errorCode = CodeOf(InstallError::ActivateFailed);
         }
     }
