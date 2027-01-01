@@ -34,12 +34,16 @@ interface LibraryTrackChild {
     absolutePath?: string;
     album?: string;
     genre?: string;
+    genres?: string[];
     handle?: string;
     subsong?: number;
 }
 
 /** The name `library.getArtistAlbums` gives the tracks that have no `album` tag. */
 const UNKNOWN_ALBUM = '(Unknown Album)';
+
+// Each page reruns the library query, even when none of the candidates match exactly.
+const MAX_GENRE_PAGES = 32;
 
 const HEADER_LABELS: Record<LibraryView, string> = {
     artist: 'All Artists',
@@ -421,22 +425,31 @@ export class FbLibraryTree extends FbBaseElement {
     /**
      * Tracks that have `genre` as one of their genre values.
      *
-     * The query only narrows the candidates; each row's own `genre` decides. In
-     * foobar2000 queries `*` and `?` are wildcards, a double quote cannot be
-     * escaped, and a lowercase letter also matches the uppercase one.
+     * The query only narrows the candidates. In foobar2000 queries `*` and `?`
+     * are wildcards, a double quote cannot be escaped, and a lowercase letter
+     * also matches the uppercase one.
      */
-    private async _genreTracks(genre: string, limit: number): Promise<LibraryTrackChild[]> {
+    private async _genreTracks(genre: string, limit: number, generation?: number): Promise<LibraryTrackChild[]> {
         const query = `genre IS "${genre.replace(/"/g, '?')}"`;
-        const result = (await getFb().library.search(query, limit)) as
-            | {
-                  items?: LibraryTrackChild[];
-                  tracks?: LibraryTrackChild[];
-              }
-            | null;
-        // A row joins the values of a multi-value tag with `, `.
-        return (result?.items || result?.tracks || []).filter((t) =>
-            `, ${t.genre ?? ''}, `.includes(`, ${genre}, `),
-        );
+        const { library } = getFb();
+        const matches: LibraryTrackChild[] = [];
+        let offset = 0;
+        for (let page = 0; page < MAX_GENRE_PAGES; page++) {
+            const result = await library.search(query, limit, { offset });
+            if (generation !== undefined && generation !== this._generation) return [];
+            if (!result || result.success === false) return [];
+            const { items, tracks }: { items?: LibraryTrackChild[]; tracks?: LibraryTrackChild[] } = result;
+            const rows = items ?? tracks ?? [];
+            for (const track of rows) {
+                // A comma can belong to a tag. Only use the joined text when the host omits genres.
+                const belongs = track.genres?.includes(genre) ?? `, ${track.genre ?? ''}, `.includes(`, ${genre}, `);
+                if (belongs) matches.push(track);
+                if (matches.length === limit) return matches;
+            }
+            offset += rows.length;
+            if (!rows.length || !result.hasMore || offset >= result.total) break;
+        }
+        return matches;
     }
 
     private async _loadChildren(
@@ -489,7 +502,7 @@ export class FbLibraryTree extends FbBaseElement {
                     )
                     .join('');
             } else if (view === 'genre') {
-                const tracks = await this._genreTracks(key, 500);
+                const tracks = await this._genreTracks(key, 500, gen);
                 html = tracks
                     .map(
                         (t) =>
@@ -530,7 +543,8 @@ export class FbLibraryTree extends FbBaseElement {
     }
 
     /**
-     * Programmatically add a row's tracks to the active playlist.
+     * Add a row's tracks to the playlist active when the action starts.
+     * If that playlist is removed during lookup, no tracks are added.
      * Themes typically wire this into the right-click context menu;
      * exposed publicly so callers don't have to re-implement the same
      * fan-out logic.
@@ -551,6 +565,10 @@ export class FbLibraryTree extends FbBaseElement {
     ): Promise<void> {
         const fb = getFb();
         try {
+            const view = this._view;
+            const active = await fb.playlist.getActive();
+            if (active.success === false || !active.found || !active.guid) return;
+            const guid = active.guid;
             let paths: string[] = [];
             if (type === 'track') {
                 paths = [key];
@@ -577,7 +595,7 @@ export class FbLibraryTree extends FbBaseElement {
                     .map(trackKeyOf)
                     .filter(Boolean);
             } else if (type === 'group') {
-                if (this._view === 'artist') {
+                if (view === 'artist') {
                     const result = (await fb.library.getArtistTracks(
                         key,
                     )) as
@@ -589,9 +607,9 @@ export class FbLibraryTree extends FbBaseElement {
                     paths = (result?.items || result?.tracks || [])
                         .map(trackKeyOf)
                         .filter(Boolean);
-                } else if (this._view === 'genre') {
+                } else if (view === 'genre') {
                     paths = (await this._genreTracks(key, 5000)).map(trackKeyOf).filter(Boolean);
-                } else if (this._view === 'album') {
+                } else if (view === 'album') {
                     const result = (await fb.library.getAlbumTracks(
                         key,
                         artist ?? '',
@@ -608,7 +626,7 @@ export class FbLibraryTree extends FbBaseElement {
                 }
             }
             if (paths.length > 0) {
-                const result = await fb.library.addToPlaylist(paths);
+                const result = await fb.library.addToPlaylist(paths, guid);
                 // Nothing was added when the call failed, a locked playlist included.
                 if (result.success === false) return;
                 this._emit<FbLibraryAddedDetail>('fb-library-added', {

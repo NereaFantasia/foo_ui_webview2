@@ -16,19 +16,18 @@ interface PlaylistRow {
 }
 
 interface DragState {
-    tabEl: HTMLElement;
+    guid: string;
     startX: number;
     startY: number;
-    index: number;
     started: boolean;
     pointerId: number;
 }
 
 interface ResizeState {
     tabEl: HTMLElement;
+    guid: string;
     startX: number;
     startWidth: number;
-    index: number;
     pointerId: number;
 }
 
@@ -165,8 +164,8 @@ export class FbPlaylistTabs extends FbBaseElement {
                 '[part=tab]',
             );
             if (!tab) return;
-            const index = parseInt(tab.dataset.index || '-1', 10);
-            if (isNaN(index)) return;
+            const guid = tab.dataset.guid;
+            if (!guid) return;
 
             const rect = tab.getBoundingClientRect();
             const isResizeEdge =
@@ -177,17 +176,16 @@ export class FbPlaylistTabs extends FbBaseElement {
                 tab.setPointerCapture(e.pointerId);
                 this._resizeState = {
                     tabEl: tab,
+                    guid,
                     startX: e.clientX,
                     startWidth: rect.width,
-                    index,
                     pointerId: e.pointerId,
                 };
             } else {
                 this._dragState = {
-                    tabEl: tab,
+                    guid,
                     startX: e.clientX,
                     startY: e.clientY,
-                    index,
                     started: false,
                     pointerId: e.pointerId,
                 };
@@ -225,7 +223,8 @@ export class FbPlaylistTabs extends FbBaseElement {
                 this._dragState.started = true;
                 this._dragged = true;
                 this.setAttribute('dragging', '');
-                this._dragState.tabEl.setPointerCapture(e.pointerId);
+                // A playlist refresh replaces every tab, but keeps the strip itself.
+                this._container.setPointerCapture(e.pointerId);
             }
             this._updateDropPosition(e.clientX);
         });
@@ -236,8 +235,8 @@ export class FbPlaylistTabs extends FbBaseElement {
                 this._resizeState &&
                 e.pointerId === this._resizeState.pointerId
             ) {
-                const { tabEl, index } = this._resizeState;
-                const name = this._playlists[index]?.name;
+                const { tabEl, guid } = this._resizeState;
+                const name = this._playlists.find((pl) => pl.guid === guid)?.name;
                 if (name) {
                     this._tabWidths[name] = tabEl.getBoundingClientRect().width;
                     this._saveTabWidths();
@@ -257,9 +256,11 @@ export class FbPlaylistTabs extends FbBaseElement {
             this._dropIndicator.style.display = 'none';
             if (!ds.started) return;
 
+            const fromIndex = this._playlists.findIndex((pl) => pl.guid === ds.guid);
+            if (fromIndex < 0) return;
             const dropIdx = this._calcDropIndex(e.clientX);
-            if (dropIdx === -1 || dropIdx === ds.index) return;
-            void this._reorderPlaylists(ds.index, dropIdx);
+            if (dropIdx === -1 || dropIdx === fromIndex) return;
+            void this._reorderPlaylists(fromIndex, dropIdx);
         });
 
         this._listen<PointerEvent>(this._container, 'pointercancel', () => {
@@ -465,7 +466,21 @@ export class FbPlaylistTabs extends FbBaseElement {
             if (result.success === false || query !== this._loadQuery) return;
             this._playlists = result.playlists;
             this._activeIndex = this._playlists.findIndex((p) => p.isActive);
+            const resize = this._resizeState;
+            if (resize && resize.tabEl.hasPointerCapture(resize.pointerId)) {
+                this._container.setPointerCapture(resize.pointerId);
+            }
             this._rebuildTabs();
+            if (resize) {
+                const index = this._playlists.findIndex((pl) => pl.guid === resize.guid);
+                const tab = this._$$<HTMLElement>('[part=tab]')[index];
+                if (tab) {
+                    tab.style.width = resize.tabEl.style.width;
+                    resize.tabEl = tab;
+                } else {
+                    this._resizeState = null;
+                }
+            }
         } catch {
             /* fb-playlist-tabs loadPlaylists error — silent */
         }

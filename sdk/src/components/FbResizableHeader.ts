@@ -163,12 +163,25 @@ export class FbResizableHeader extends FbBaseElement {
     }
 
     private _parseColumns(): void {
+        const previous = this._cols;
         try {
             const attr = this.getAttribute('columns');
             this._cols = attr ? (JSON.parse(attr) as ColumnDescriptor[]) : [];
         } catch {
             this._cols = [];
         }
+        // A theme can replace the columns during a press. Keep both ends of
+        // the gesture on the same column IDs, or cancel if either is gone.
+        const currentIndex = (index: number): number => {
+            const col = previous[index];
+            return col ? this._cols.findIndex((c) => c.id === col.id && !c.fixed) : -1;
+        };
+        this._clickIdx = currentIndex(this._clickIdx);
+        if (this._drag.active) {
+            this._drag.colIdx = currentIndex(this._drag.colIdx);
+            this._drag.dropTarget = currentIndex(this._drag.dropTarget);
+        }
+        if (this._rz.active) this._rz.colIdx = currentIndex(this._rz.colIdx);
         this._widthsResolved = false;
         this._colWidths = [];
     }
@@ -291,6 +304,8 @@ export class FbResizableHeader extends FbBaseElement {
         document.body.style.userSelect = 'none';
 
         const onMove = (ev: PointerEvent): void => {
+            if (this._rz.colIdx < 0) return;
+            this._resolveWidths();
             const delta = ev.clientX - this._rz.startX;
             const newW = Math.max(50, this._rz.startW + delta);
             this._colWidths[this._rz.colIdx] = newW;
@@ -320,6 +335,7 @@ export class FbResizableHeader extends FbBaseElement {
         this._clickIdx = idx;
 
         const onMove = (ev: PointerEvent): void => {
+            if (d.colIdx < 0) return;
             const dx = Math.abs(ev.clientX - d.startX);
             const dy = Math.abs(ev.clientY - d.startY);
 
@@ -376,7 +392,7 @@ export class FbResizableHeader extends FbBaseElement {
             this.removeAttribute('reordering');
             d.active = false;
             d.isDragging = false;
-            if (!release) return;
+            if (!release || fromIdx < 0) return;
 
             if (wasDragging && dropTarget >= 0 && fromIdx !== dropTarget) {
                 let toIdx = dropTarget;

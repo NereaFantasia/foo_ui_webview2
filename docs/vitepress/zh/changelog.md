@@ -77,7 +77,10 @@
 
 #### SDK 与组件
 - 在线曲目起播等待或缓冲时，[`PlaybackClock`](./sdk/player.md#playbackclock) 会停在宿主报告的位置，进度条和逐词歌词不再反复回跳。[`MediaElementFollower`](./sdk/media.md#跟随播放) 会让视频停在当前帧，待音频恢复播放后自动跟随。
-- `<fb-library-tree>` 的流派视图完整列出该流派的曲目，不混入其他流派。此前流派名含 `"` 时列不出曲目；流派名含 `*` 或 `?`，或与另一流派只有大小写不同时，可能混入其他流派的曲目。把整个流派加入播放列表时同样如此。
+- 在 [`<fb-library-tree>`](./components/library.md#fb-library-tree) 中展开流派或把整个流派加入播放列表时，组件会按完整的流派名匹配曲目。此前名称含 `"` 时列不出曲目。名称含 `*` 或 `?`、两个流派名只有大小写不同，都可能导致其他流派的曲目混入。
+- 用 `<fb-library-tree>` 的 `addToPlaylist()` 添加曲目时，即使在查询期间切换播放列表，曲目也会加入调用时的活动列表。如果原列表已删除，则不添加曲目。
+- 拖动 [`<fb-playlist-tabs>`](./components/playlist.md#fb-playlist-tabs) 的标签时，即使其他窗口增删或重排了播放列表，移动和调整宽度也只影响原标签。原列表已删除时，操作取消。
+- 按下 [`<fb-resizable-header>`](./components/playlist.md#fb-resizable-header) 的列头后，即使主题更新了 `columns`，排序、移动和调整宽度仍作用于原列。原列已删除时，操作取消。
 
 ## v2.4.0 (2026-12-25)
 

@@ -77,7 +77,10 @@
 
 #### SDK and components
 - While an online track is loading or buffering, [`PlaybackClock`](./sdk/player.md#playbackclock) holds the reported position so progress bars and word-timed lyrics no longer jump back repeatedly. [`MediaElementFollower`](./sdk/media.md#following-playback) holds the current video frame and resumes when playback advances.
-- The genre view of `<fb-library-tree>` lists only the tracks of the genre itself, and all of them. A genre whose name contains `"` showed no tracks. One whose name contains `*` or `?`, or matches another genre except for case, could include tracks of other genres. Adding a whole genre to a playlist was affected in the same way.
+- [`<fb-library-tree>`](./components/library.md#fb-library-tree) now matches the full genre name when you expand a genre or add it to a playlist. Previously, a name containing `"` showed no tracks. Names containing `*` or `?`, or differing only in case, could include tracks from other genres.
+- `addToPlaylist()` on `<fb-library-tree>` now adds tracks to the playlist that was active when the call started, even if you switch playlists during the lookup. If the original playlist was deleted, nothing is added.
+- Dragging or resizing a tab in [`<fb-playlist-tabs>`](./components/playlist.md#fb-playlist-tabs) no longer moves or resizes the wrong tab when another window adds, removes, or reorders playlists. Deleting the original playlist cancels the gesture.
+- If a theme updates `columns` while you press a column header in [`<fb-resizable-header>`](./components/playlist.md#fb-resizable-header), sorting, moving, and resizing still apply to the original column. Removing that column cancels the gesture.
 
 ## v2.4.0 (2026-12-25)
 

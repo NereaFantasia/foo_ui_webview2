@@ -4,10 +4,40 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { _resetFbCacheForTests } from '../runtime.js';
-import { FakeElement } from './playlistViewHarness.js';
+import { FakeElement, guidOf } from './playlistViewHarness.js';
 
 const mouse = (type: string, clientX: number, button = 0) =>
     Object.assign(new Event(type), { pointerId: 1, clientX, clientY: 0, button });
+
+async function pressColumn(resize = false) {
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { body: { style: {} } }));
+    vi.stubGlobal('ResizeObserver', class { observe() {} });
+    const { FbResizableHeader } = await import('../FbResizableHeader.js');
+    const header = Object.assign(new EventTarget(), {
+        style: {},
+        closest: (selector: string) => selector === (resize ? '[part=resize-handle]' : '[part~=cell]')
+            ? { dataset: { index: '1' } } : null,
+        getBoundingClientRect: () => ({ left: 0 }),
+    });
+    const emit = vi.fn();
+    const component = new FbResizableHeader();
+    Object.assign(component, {
+        _domReady: true, _headerEl: header, _ghostEl: { style: {} }, _dropEl: { style: {} }, _emit: emit,
+        _$$: () => component.columnIds.map((col, index) => ({
+            dataset: { col }, offsetWidth: 100,
+            getBoundingClientRect: () => ({ left: index * 100, right: (index + 1) * 100, width: 100 }),
+            getAttribute: () => null, setAttribute() {}, removeAttribute() {}, querySelector: () => null,
+        })),
+    });
+    const replace = (ids: string[]) => {
+        component.setAttribute('columns', JSON.stringify(ids.map(id => ({ id }))));
+        component.attributeChangedCallback('columns');
+    };
+    replace(['a', 'b', 'c']);
+    (component as unknown as { _setupEvents(): void })._setupEvents();
+    header.dispatchEvent(mouse('pointerdown', resize ? 198 : 140));
+    return { component, replace, emit, header };
+}
 
 describe('press release', () => {
     const seek = vi.fn(async () => ({ success: true }));
@@ -25,6 +55,39 @@ describe('press release', () => {
     afterEach(() => {
         _resetFbCacheForTests();
         vi.unstubAllGlobals();
+    });
+
+    it('reorders the pressed column against its drop target after the theme updates columns', async () => {
+        const { component, replace, emit } = await pressColumn();
+        document.dispatchEvent(mouse('pointermove', 280));
+        replace(['d', 'a', 'b', 'c']);
+        document.dispatchEvent(mouse('pointerup', 380));
+        expect(component.columnIds).toEqual(['d', 'a', 'c', 'b']);
+        expect(emit).toHaveBeenCalledWith('fb-column-reorder', {
+            fromIndex: 2, toIndex: 3, columns: component.columnIds,
+        });
+    });
+
+    it('resizes the pressed column after a new column is inserted', async () => {
+        const { replace, emit } = await pressColumn(true);
+        replace(['d', 'a', 'b', 'c']);
+        document.dispatchEvent(mouse('pointermove', 218));
+        document.dispatchEvent(mouse('pointerup', 218));
+        expect(emit).toHaveBeenCalledWith('fb-column-resize', {
+            column: 'b', width: 120, gridTemplate: '100px 100px 120px 100px',
+        });
+    });
+
+    it.each(['resize', 'sort', 'reorder'])('cancels %s when the pressed column disappears', async action => {
+        const { component, replace, emit, header } = await pressColumn(action === 'resize');
+        replace(['a', 'c']);
+        if (action !== 'sort') document.dispatchEvent(mouse('pointermove', 10));
+        document.dispatchEvent(mouse('pointerup', 10));
+        header.dispatchEvent(mouse('click', 10));
+        expect(component.columnIds).toEqual(['a', 'c']);
+        expect(emit).not.toHaveBeenCalled();
+        expect(component.getAttribute('resizing')).toBeNull();
+        expect(component.getAttribute('reordering')).toBeNull();
     });
 
     it.each([
@@ -64,12 +127,12 @@ describe('press release', () => {
     ])('activates a playlist tab after %s: from %i to %i', async (_, from, to, activates) => {
         const { defaultComponents } = await import('../register.js');
         const tab = {
-            dataset: { index: '0' },
+            dataset: { index: '0', guid: guidOf(0) },
             style: {},
             getBoundingClientRect: () => ({ left: 0, right: 100, width: 100 }),
             setPointerCapture: () => undefined,
         };
-        const container = Object.assign(new EventTarget(), { closest: () => tab });
+        const container = Object.assign(new EventTarget(), { closest: () => tab, setPointerCapture: vi.fn() });
         const activate = vi.fn();
         const tabs = Object.assign(new defaultComponents['fb-playlist-tabs'](), {
             _container: container,
