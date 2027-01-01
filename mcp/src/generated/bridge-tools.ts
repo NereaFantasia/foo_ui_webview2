@@ -401,7 +401,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
     },
     {
         "name": "fb2k_playlist_read",
-        "description": "Read playlists: the list of playlists (index, guid, name, track count, whether active, playing, locked or an autoplaylist), a page of one playlist's tracks or the rows picked by number, the rows whose tracks match a query, its selection and focus, its lock and autoplaylist details, and the columns the playlist view offers. Changes nothing.\n\nPass one of these as `action`, with the parameters it lists; `?` marks an optional one.\n- playlist.getAll: Get names, track counts, and active/playing status of all playlists\n- playlist.getActive: Get details of the currently active playlist\n- playlist.getPlaying: Get currently playing playlist details\n- playlist.getTracks(playlist?, playlistGuid?, start?, count?, formats?, fields?): Get tracks from a playlist (supports pagination)\n- playlist.getTracksAt(rows, playlist?, playlistGuid?, formats?, fields?): Get tracks of a playlist by row number, such as the rows playlist.getMatchingRows returns\n- playlist.getMatchingRows(query, playlist?, playlistGuid?): Get the row numbers of a playlist whose tracks match a foobar2000 query (e.g. artist HAS beatles)\n- playlist.getSelectedTracks(playlist?, playlistGuid?): Get info of all selected tracks in a playlist\n- playlist.getSelection(playlist?, playlistGuid?): Get indices of selected tracks in a playlist\n- playlist.getFocusedTrack(playlist?, playlistGuid?): Get focused track index in a playlist\n- playlist.getLockInfo(playlist?, playlistGuid?): Get playlist lock information\n- playlist.getAutoplaylistInfo(playlist?, playlistGuid?): Get autoplaylist details (flags, source, etc.)\n- playlist.getAutoplaylistConfig(playlist?, playlistGuid?): Read query, sorting and revision for an autoplaylist managed by this component\n- playlist.getAvailableColumns: Get available DUI playlist column definitions (ID, name, format, sort pattern)",
+        "description": "Read playlists: the list of playlists (index, guid, name, track count, whether active, playing, locked or an autoplaylist), a page of one playlist's tracks or the rows picked by number, the rows whose tracks match a query, its selection and focus, its lock and autoplaylist details, and the columns the playlist view offers. Changes nothing.\n\nPass one of these as `action`, with the parameters it lists; `?` marks an optional one.\n- playlist.getAll: Get names, track counts, and active/playing status of all playlists\n- playlist.getActive: Get details of the currently active playlist\n- playlist.getPlaying: Get currently playing playlist details\n- playlist.getTracks(playlist?, playlistGuid?, start?, count?, formats?, fields?): Get tracks from a playlist (supports pagination)\n- playlist.getTracksAt(rows, playlist?, playlistGuid?, formats?, fields?): Get tracks of a playlist by row number, such as the rows playlist.getMatchingRows returns\n- playlist.getMatchingRows(query, playlist?, playlistGuid?): Get the row numbers of a playlist whose tracks match a foobar2000 query (e.g. artist HAS beatles)\n- playlist.getSelectedTracks(playlist?, playlistGuid?): Get info of all selected tracks in a playlist\n- playlist.getSelection(playlist?, playlistGuid?): Get indices of selected tracks in a playlist\n- playlist.getFocusedTrack(playlist?, playlistGuid?): Get focused track index in a playlist\n- playlist.getLockInfo(playlist?, playlistGuid?): Get playlist lock information\n- playlist.getAutoplaylistInfo(playlist?, playlistGuid?): Get autoplaylist details (flags, source, etc.)\n- playlist.getAutoplaylistConfig(playlist?, playlistGuid?): Read query, sorting and revision for an autoplaylist managed by this component\n- playlist.getAutoplaylistQuery(playlist?, playlistGuid?): Read the query and sort text of a built-in autoplaylist, as playlist.setAutoplaylistQuery expects them\n- playlist.getAvailableColumns: Get available DUI playlist column definitions (ID, name, format, sort pattern)",
         "annotations": {
             "readOnlyHint": true,
             "openWorldHint": false
@@ -425,6 +425,7 @@ export const bridgeTools: readonly ToolDefinition[] = [
                         "playlist.getLockInfo",
                         "playlist.getAutoplaylistInfo",
                         "playlist.getAutoplaylistConfig",
+                        "playlist.getAutoplaylistQuery",
                         "playlist.getAvailableColumns"
                     ]
                 },
@@ -670,6 +671,20 @@ export const bridgeTools: readonly ToolDefinition[] = [
                 }
             },
             "playlist.getAutoplaylistConfig": {
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "playlist": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "playlistGuid": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "playlist.getAutoplaylistQuery": {
                 "inputSchema": {
                     "type": "object",
                     "properties": {

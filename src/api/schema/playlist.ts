@@ -211,6 +211,7 @@ export interface Api {
    * whose configuration cannot be decoded return `null` for both, with `note` saying which;
    * `getAutoplaylistConfig` reads the managed ones.
    * @zh 描述播放列表的自动列表状态（不含编辑器能力字段），并读出由 foobar2000 内置 query/sort 客户端驱动的列表的查询与排序。读取不打开界面、不改动列表，每次调用都反映客户端的当前状态。其他提供者（第三方、本组件托管、仅有锁）的列表，以及配置无法解码的列表，`query` 与 `sort` 都是 `null`，`note` 说明原因；托管列表用 `getAutoplaylistConfig` 读取。
+   * @effect read
    */
   getAutoplaylistQuery(params: GetAutoplaylistQueryParams): GetAutoplaylistQueryResult;
 

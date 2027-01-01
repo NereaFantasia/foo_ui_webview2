@@ -13,9 +13,12 @@ needs that version of the host; earlier versions reject it.
 ### Added
 
 - `playlist.setAutoplaylistQuery` in `fb2k_playlist_manage` edits the query,
-  sort and keep-sorted setting of a built-in autoplaylist. `expectedQuery` and
-  `expectedSort` must match the current text; otherwise nothing changes and the
-  call fails with `STALE_TARGET`, with the current rules in `details.current`.
+  sort and keep-sorted setting of a built-in autoplaylist. Pass the `query` and
+  `sort` from `playlist.getAutoplaylistQuery` as `expectedQuery` and
+  `expectedSort`. If either differs from the current text, nothing changes and
+  the call fails with `STALE_TARGET`.
+- `playlist.getAutoplaylistQuery` in `fb2k_playlist_read` reads the query and
+  sort text of a built-in autoplaylist.
 
 ### Changed
 

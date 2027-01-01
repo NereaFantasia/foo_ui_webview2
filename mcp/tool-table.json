@@ -168,6 +168,9 @@
         "playlist.getAutoplaylistConfig": {
           "description": "Read query, sorting and revision for an autoplaylist managed by this component"
         },
+        "playlist.getAutoplaylistQuery": {
+          "description": "Read the query and sort text of a built-in autoplaylist, as playlist.setAutoplaylistQuery expects them"
+        },
         "playlist.getAvailableColumns": {
           "description": "Get available DUI playlist column definitions (ID, name, format, sort pattern)"
         }

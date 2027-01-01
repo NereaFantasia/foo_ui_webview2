@@ -59,9 +59,9 @@ describe("工具面", () => {
         ]);
     });
 
-    it("共 94 个 action，每个宿主方法只属于一个工具", () => {
+    it("共 95 个 action，每个宿主方法只属于一个工具", () => {
         const all = bridgeTools.flatMap((t) => Object.keys(t.actions));
-        expect(all).toHaveLength(94);
+        expect(all).toHaveLength(95);
         expect(new Set(all).size).toBe(all.length);
     });
 
@@ -78,6 +78,7 @@ describe("工具面", () => {
     it("内置自动播放列表的更新须带查询与排序原文，省略的修改项不填默认值", () => {
         const method = "playlist.setAutoplaylistQuery";
         expect(tool("fb2k_playlist_manage").actions).toHaveProperty(method);
+        expect(tool("fb2k_playlist_read").actions).toHaveProperty("playlist.getAutoplaylistQuery");
         expect(action(method).required).toEqual(["expectedQuery", "expectedSort"]);
         expect(keys(method)).toEqual(expect.arrayContaining(["playlist", "playlistGuid"]));
         for (const key of ["query", "sort", "keepSorted"]) {
@@ -96,7 +97,6 @@ describe("工具面", () => {
             "playlist.getTrackCount",
             "playlist.isLocked",
             "playlist.isAutoplaylist",
-            "playlist.getAutoplaylistQuery",
             "queue.getCount",
             "metadata.readByPath",
             "metadata.removeTag",

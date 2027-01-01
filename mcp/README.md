@@ -149,7 +149,7 @@ method, as compact JSON. `artwork.getCurrent` and `artwork.getForTrack` are the 
 cover comes back as an image, with the other fields as JSON.
 
 <!-- mcp-tools:begin -->
-**10 bridge tools** covering 94 host methods, grouped by namespace and by what they change; the page tools follow below. Each tool takes an `action`, the host method to call, and that method's parameters beside it. A parameter marked `?` is optional; types, ranges and defaults are in each tool's input schema.
+**10 bridge tools** covering 95 host methods, grouped by namespace and by what they change; the page tools follow below. Each tool takes an `action`, the host method to call, and that method's parameters beside it. A parameter marked `?` is optional; types, ranges and defaults are in each tool's input schema.
 
 ### `fb2k_playback_read`
 
@@ -198,7 +198,7 @@ Control playback: start, pause, stop, skip, seek, set or step the volume, mute, 
 
 ### `fb2k_playlist_read`
 
-read-only · 13 actions
+read-only · 14 actions
 
 Read playlists: the list of playlists (index, guid, name, track count, whether active, playing, locked or an autoplaylist), a page of one playlist's tracks or the rows picked by number, the rows whose tracks match a query, its selection and focus, its lock and autoplaylist details, and the columns the playlist view offers. Changes nothing.
 
@@ -216,6 +216,7 @@ Read playlists: the list of playlists (index, guid, name, track count, whether a
 | `playlist.getLockInfo` | `playlist?`, `playlistGuid?` | Report whether a playlist carries a lock, such as an autoplaylist's, and which operations the lock blocks. |
 | `playlist.getAutoplaylistInfo` | `playlist?`, `playlistGuid?` | Describe a playlist's autoplaylist status and native editor availability without opening UI. |
 | `playlist.getAutoplaylistConfig` | `playlist?`, `playlistGuid?` | Read the configuration of an autoplaylist managed by this component. |
+| `playlist.getAutoplaylistQuery` | `playlist?`, `playlistGuid?` | Describe a playlist's autoplaylist status without editor capability fields, and read the query and sort of a list driven by foobar2000's built-in query/sort client. |
 | `playlist.getAvailableColumns` | — | List the playlist columns that foobar2000 and the installed components define for the Default UI playlist view. |
 
 ### `fb2k_playlist_manage`

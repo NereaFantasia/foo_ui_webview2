@@ -143,7 +143,7 @@ npm start
 工具的注解对其中每个 action 都成立，所以只读工具不会改动任何东西。调用到达 foobar2000 之前，服务器按所选方法自己的声明检查参数；方法会拒绝的情况以工具错误返回，说明问题并列出该方法接受的参数。返回值就是该方法经 `fb2k.invoke()` 返回的内容，以紧凑 JSON 给出。`artwork.getCurrent` 与 `artwork.getForTrack` 例外：封面以图片返回，其余字段仍是 JSON。
 
 <!-- mcp-tools:begin -->
-**10 个 Bridge 工具**，覆盖 94 个宿主方法，按命名空间与是否改动东西分组；页面工具见下文。每个工具接收 `action`（要调用的宿主方法），该方法的参数与它并列传入。带 `?` 的参数可以省略；参数的类型、取值范围与默认值见各工具的输入 schema。
+**10 个 Bridge 工具**，覆盖 95 个宿主方法，按命名空间与是否改动东西分组；页面工具见下文。每个工具接收 `action`（要调用的宿主方法），该方法的参数与它并列传入。带 `?` 的参数可以省略；参数的类型、取值范围与默认值见各工具的输入 schema。
 
 ### `fb2k_playback_read`
 
@@ -192,7 +192,7 @@ npm start
 
 ### `fb2k_playlist_read`
 
-只读 · 13 个 action
+只读 · 14 个 action
 
 读取播放列表：播放列表清单（每项带索引、guid、名称、曲目数，以及是否活动、正在播放、带锁或自动播放列表），某个播放列表的一页曲目或按行号挑出的行、曲目符合查询的行、选中项与焦点，锁与自动播放列表的详情，以及播放列表视图可用的列。不改动任何东西。
 
@@ -210,6 +210,7 @@ npm start
 | `playlist.getLockInfo` | `playlist?`, `playlistGuid?` | 报告一个播放列表是否带锁，以及锁拦截哪些操作。 |
 | `playlist.getAutoplaylistInfo` | `playlist?`, `playlistGuid?` | 读取自动播放列表状态和原生编辑器的可用性，不打开界面。 |
 | `playlist.getAutoplaylistConfig` | `playlist?`, `playlistGuid?` | 读取由本组件托管的自动播放列表配置。 |
+| `playlist.getAutoplaylistQuery` | `playlist?`, `playlistGuid?` | 描述播放列表的自动列表状态（不含编辑器能力字段），并读出由 foobar2000 内置 query/sort 客户端驱动的列表的查询与排序。 |
 | `playlist.getAvailableColumns` | — | 列出 foobar2000 与已装组件为默认界面播放列表视图定义的列。 |
 
 ### `fb2k_playlist_manage`
