@@ -127,6 +127,7 @@ export class PlaybackClock {
     private currentState: PlaybackClockState = 'stopped';
     private currentDuration = 0;
     private anchor: Anchor;
+    private wallOffset: number | undefined;
     // Host time of the newest update applied; older ones arriving late are dropped.
     private newestHostTime = Number.NEGATIVE_INFINITY;
     private seekGuardUntil = Number.NEGATIVE_INFINITY;
@@ -281,9 +282,9 @@ export class PlaybackClock {
             if (state.state !== this.currentState) this.anchor.sample = undefined;
             this.currentState = state.state;
         }
-        if (position && this.isNewest(position.hostTime)) {
+        const at = position && this.readAt(position.hostTime, 'snapshot');
+        if (position && at !== null) {
             this.currentDuration = position.duration;
-            const at = this.readAt(position.hostTime, true) ?? this.monotonicNow();
             const same = this.anchor.sample?.position === position.position && Number.isFinite(position.hostTime);
             this.place(position.position, at, same ? this.anchor.sample : undefined);
         }
@@ -311,8 +312,8 @@ export class PlaybackClock {
     }
 
     private onTick(payload: PlaybackTimeHighResPayload): void {
-        const at = this.readAt(payload.hostTime, false);
-        if (at === null || !this.isNewest(payload.hostTime)) return;
+        const at = this.readAt(payload.hostTime, 'tick');
+        if (at === null) return;
         const estimate = this.position(at);
         const error = payload.position - estimate;
         const disagrees = Math.abs(error) > this.resyncThreshold;
@@ -333,17 +334,16 @@ export class PlaybackClock {
     }
 
     private onSeeked(payload: PlaybackSeekedPayload): void {
-        const at = this.readAt(payload.hostTime, true) ?? this.monotonicNow();
-        this.isNewest(payload.hostTime);
-        this.seekGuardUntil = (typeof payload.hostTime === 'number' ? payload.hostTime : this.now()) + SEEK_GUARD_MS;
-        this.place(payload.position, at);
+        const at = this.readAt(payload.hostTime, 'transition');
+        const seekTime = at !== null && Number.isFinite(payload.hostTime) ? payload.hostTime : this.now();
+        this.seekGuardUntil = seekTime + SEEK_GUARD_MS;
+        this.place(payload.position, at ?? this.monotonicNow());
         this.emit('seek');
     }
 
     private onStateChanged(payload: PlaybackStateChangedPayload): void {
         this.stateGeneration += 1;
-        const at = this.readAt(payload.hostTime, true) ?? this.monotonicNow();
-        this.isNewest(payload.hostTime);
+        const at = this.readAt(payload.hostTime, 'transition') ?? this.monotonicNow();
         this.currentState = payload.state;
         this.currentDuration = payload.state === 'stopped' ? 0 : payload.duration;
         this.place(payload.state === 'stopped' ? 0 : payload.position, at);
@@ -363,26 +363,30 @@ export class PlaybackClock {
         this.emit('track');
     }
 
-    /**
-     * Monotonic time the host read a position at, from its `hostTime`. `null`
-     * when the update is older than allowed or the system time moved in
-     * between, unless `lenient`, which counts such an update as read on
-     * arrival. Updates without `hostTime` always count as read on arrival.
-     */
-    private readAt(hostTime: unknown, lenient: boolean): number | null {
-        const arrivedAt = this.monotonicNow();
-        if (typeof hostTime !== 'number' || !Number.isFinite(hostTime)) return arrivedAt;
-        const delay = this.now() - hostTime;
-        if (delay < -CLOCK_TOLERANCE_MS || delay > this.maxDelay) return lenient ? arrivedAt : null;
-        return arrivedAt - Math.max(0, delay);
+    /** Move all host timestamps together so a rollback preserves elapsed buffering and seek time. */
+    private updateWallOffset(offset: number): void {
+        if (this.wallOffset !== undefined && offset < this.wallOffset - CLOCK_TOLERANCE_MS) {
+            const shift = offset - this.wallOffset;
+            this.newestHostTime += shift;
+            this.seekGuardUntil += shift;
+            if (this.anchor.sample) this.anchor.sample.since += shift;
+        }
+        // Sleep can advance the wall clock while the monotonic clock is paused.
+        this.wallOffset = offset;
     }
 
-    /** Whether `hostTime` is not older than the newest applied update; records it when so. */
-    private isNewest(hostTime: unknown): boolean {
-        if (typeof hostTime !== 'number' || !Number.isFinite(hostTime)) return true;
-        if (hostTime < this.newestHostTime) return false;
-        this.newestHostTime = hostTime;
-        return true;
+    /** Map a host reading to monotonic time. A late transition still changes transport state. */
+    private readAt(hostTime: unknown, source: 'tick' | 'snapshot' | 'transition'): number | null {
+        const arrivedAt = this.monotonicNow();
+        if (typeof hostTime !== 'number' || !Number.isFinite(hostTime)) return arrivedAt;
+        const wall = this.now();
+        this.updateWallOffset(wall - arrivedAt);
+        const delay = wall - hostTime;
+        // A reply sent before a rollback must not put the ordering cutoff back in the future.
+        if (delay < -CLOCK_TOLERANCE_MS || (source === 'tick' && delay > this.maxDelay)) return null;
+        if (source !== 'transition' && hostTime < this.newestHostTime) return null;
+        this.newestHostTime = Math.max(this.newestHostTime, hostTime);
+        return delay > this.maxDelay ? arrivedAt : arrivedAt - Math.max(0, delay);
     }
 
     private place(position: number, at: number, sample?: Anchor['sample']): void {

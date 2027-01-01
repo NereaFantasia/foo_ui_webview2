@@ -118,7 +118,8 @@ async function realClockFollower(overrides: Record<string, unknown> = {}, before
         handlers.set(event, listeners);
         return () => { listeners.delete(handler); };
     });
-    const actualClock = new PlaybackClock({ now: () => 1000, monotonicNow: () => 0 });
+    const time = { wall: 1000, mono: 0 };
+    const actualClock = new PlaybackClock({ now: () => time.wall, monotonicNow: () => time.mono });
     realClocks.push(actualClock);
     await actualClock.ready;
     beforeFollower?.();
@@ -130,7 +131,7 @@ async function realClockFollower(overrides: Record<string, unknown> = {}, before
     const emit = (event: string, payload: unknown) => {
         for (const handler of handlers.get(event) ?? []) handler(payload);
     };
-    return { follower, actualClock, answers, emit };
+    return { follower, actualClock, answers, emit, time };
 }
 
 function recordWrites(key: 'currentTime' | 'playbackRate') {
@@ -508,6 +509,18 @@ describe('MediaElementFollower', () => {
         expect(element.play).toHaveBeenCalledTimes(2);
         expect(seeks).toEqual([10.2]);
         expect(element.playbackRate).toBe(1);
+    });
+
+    it('resumes the video when audio recovers after the wall clock moves back', async () => {
+        const { time, emit, actualClock } = await stalledFollower();
+        expect(element.paused).toBe(true);
+        time.wall -= 500;
+        time.mono += 100;
+        emit('playback:timeHighRes', { position: 10.2, hostTime: time.wall });
+        await vi.advanceTimersByTimeAsync(500);
+        expect(actualClock.stalled).toBe(false);
+        expect(element.paused).toBe(false);
+        expect(element.currentTime).toBeCloseTo(10.2);
     });
 
     it('keeps the frame and rate when a visibility refresh confirms the stall', async () => {

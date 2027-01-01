@@ -195,6 +195,79 @@ describe('PlaybackClock', () => {
         expect(changes.map((change) => change.reason)).toEqual(['start', 'resync', 'resync']);
     });
 
+    it.each(['tick', 'resync'])('recovers a stalled clock on the first changed %s after a wall clock rollback', async (source) => {
+        const host = makeHost();
+        const { clock } = await start(host);
+        holdPosition(host, 10);
+        expect(clock.stalled).toBe(true);
+        host.clock.wall -= 60_000;
+        host.advance(100);
+        if (source === 'tick') {
+            tick(host, 10);
+            expect(clock.stalled).toBe(true);
+            host.advance(100);
+            tick(host, 10.1, 20);
+        } else {
+            host.answers['playback.getPosition'] = {
+                success: true, position: 10.1, duration: 90, hostTime: host.clock.wall - 20,
+            };
+            await clock.resync({ rejectOnFailure: true });
+        }
+        expect(clock.stalled).toBe(false);
+        expect(clock.position()).toBeCloseTo(10.12, 6);
+        host.advance(100);
+        expect(clock.position()).toBeCloseTo(10.22, 6);
+    });
+
+    it('keeps only the remaining seek guard across a rollback', async () => {
+        const host = makeHost();
+        const { clock } = await start(host);
+        host.emit('playback:seeked', { position: 60, hostTime: host.clock.wall });
+        host.clock.wall -= 60_000;
+        host.advance(100);
+        tick(host, 10);
+        expect(clock.position()).toBeCloseTo(60.1, 6);
+        host.advance(200);
+        tick(host, 70);
+        expect(clock.position()).toBe(70);
+    });
+
+    it('accepts a wake reading after sleep and detects a later rollback against the new clock offset', async () => {
+        const host = makeHost();
+        const { clock } = await start(host);
+        holdPosition(host, 10);
+        host.clock.wall += 3_600_000;
+        host.advance(100);
+        tick(host, 15);
+        expect(clock.position()).toBe(15);
+        tick(host, 30, 3_600_000);
+        tick(host, 30, 50);
+        expect(clock.position()).toBe(15);
+        host.clock.wall -= 60_000;
+        host.advance(100);
+        tick(host, 20);
+        expect(clock.position()).toBe(20);
+    });
+
+    it('rejects late ticks and a pre-rollback read without blocking fresh ticks', async () => {
+        const host = makeHost();
+        const { clock } = await start(host);
+        holdPosition(host, 10);
+        const oldTime = host.clock.wall;
+        host.answers['playback.getPosition'] = { success: true, position: 90, duration: 100, hostTime: oldTime };
+        const pending = clock.resync();
+        host.clock.wall -= 60_000;
+        host.advance(100);
+        tick(host, 12);
+        await pending;
+        host.emit('playback:timeHighRes', { position: 90, hostTime: oldTime });
+        tick(host, 80, 50);
+        expect(clock.position()).toBe(12);
+        host.advance(100);
+        tick(host, 15);
+        expect(clock.position()).toBe(15);
+    });
+
     it.each(['paused', 'stopped', 'seek', 'track'])('clears a stall on %s even at the same position', async (action) => {
         const host = makeHost();
         const { clock } = await start(host);
