@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // MediaReadQueue.h - runs the media reads of deferred API handlers off the main thread.
 // Include only after pch.h (depends on foobar2000 SDK types).
 
@@ -52,19 +52,18 @@ private:
     static constexpr size_t kNormal = 0;
     static constexpr size_t kSlow = 1;
 
-    void Push(Item item, size_t lane) {
-        {
-            std::lock_guard lock(mutex_);
-            lanes_[lane].queue.push_back(std::move(item));
-            if (lanes_[lane].running) return;
-            lanes_[lane].running = true;
-        }
+    void Push(Item&& item, size_t index) {
+        std::lock_guard lock(mutex_);
+        auto& lane = lanes_[index];
+        lane.queue.push_back(std::move(item));
+        if (lane.running) return;
+        // 线程池异步接单。错过派工时把本项还给调用者，不能留下没人处理的队首
         try {
-            fb2k::inCpuWorkerThread([this, lane] { Drain(lane); });
+            fb2k::inCpuWorkerThread([this, index] { Drain(index); });
+            lane.running = true;
         } catch (...) {
-            // The item stays queued and runs with the next Add.
-            std::lock_guard lock(mutex_);
-            lanes_[lane].running = false;
+            item = std::move(lane.queue.back());
+            lane.queue.pop_back();
             throw;
         }
     }
@@ -81,16 +80,14 @@ private:
                 item = std::move(lanes_[lane].queue.front());
                 lanes_[lane].queue.pop_front();
             }
-            // The probe may touch a dead volume, which is why it runs here and not where
-            // the call arrives on the main thread.
-            if (lane == kNormal && std::ranges::any_of(item.paths, slow_media_path::IsSlow)) {
-                item.paths.clear();
-                try {
+            try {
+                if (lane == kNormal && std::ranges::any_of(item.paths, slow_media_path::IsSlow)) {
+                    item.paths.clear();
                     Push(std::move(item), kSlow);
-                } catch (...) {
-                    // Same as in Add: the item stays queued for the next slow read.
+                    continue;
                 }
-                continue;
+            } catch (...) {
+                // 探测和分流只影响并发，失败时由当前工作线程完成原请求及其错误应答
             }
             try {
                 item.work();

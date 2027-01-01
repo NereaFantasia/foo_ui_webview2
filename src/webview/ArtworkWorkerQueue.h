@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // ArtworkWorkerQueue — safe async artwork extraction off the UI thread.
 //
 // Bounded queue + single-flight + cancel-aware abort.
@@ -18,30 +18,17 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
+#include <wil/resource.h>
 
+#include "webview/ArtworkPending.h"
 #include "api/ArtworkApi.h"
 #include "utils/ImageUtils.h"
 #include "utils/SlowMediaPath.h"
 
 namespace artwork_worker {
 
-// Result produced by the worker; owner thread builds the WebView2 response.
-struct ArtworkResult {
-    int statusCode = 500;
-    std::vector<uint8_t> bytes;  // non-empty only on 200
-    std::string mime;
-    std::string etag;
-    bool is304 = false;
-    bool isNegative = false;  // 404 from extractor → write L1N
-    std::string negCacheKey;
-    std::string cacheKey;  // for L1 write-back on 200
-    std::string fingerprint;  // source fingerprint captured with the request; stored on L1 write-back
-};
-
-using CompletionFn = std::function<void(ArtworkResult)>;
 struct WorkItem;
 enum class Access { Allowed, Denied, Unavailable };
 using AuthorizeFn = Access (*)(const WorkItem&, abort_callback&);
@@ -68,7 +55,7 @@ struct WorkItem {
     std::shared_ptr<abort_callback_impl> abort;
     AuthorizeFn authorize = nullptr;
     PrepareFn prepare;
-    CompletionFn complete;
+    uint64_t requestId = 0;
 };
 
 class ArtworkWorkerQueue {
@@ -94,97 +81,55 @@ public:
         }
     }
 
-    // Returns false if queue is full (caller should respond 503).
-    // Call from owner thread only.
-    bool Submit(WorkItem item) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (!running_) {
+    // 在窗口线程登记，队列和慢通道里都不携带完成闭包
+    bool Submit(WorkItem item, CompletionFn complete) {
+        std::lock_guard lock(mutex_);
+        if (!running_) return false;
+        if (pending_->Join(item.flightKey, item.navGen, item.hostGen, complete)) return true;
+        if (lanes_[kNormal].queue.size() + lanes_[kSlow].queue.size() >= kMaxQueueDepth) return false;
+
+        pending_->Add(item.requestId, std::move(item.flightKey), item.navGen, item.hostGen, std::move(complete));
+        try {
+            PushLocked(kNormal, std::move(item));
+            return true;
+        } catch (...) {
+            pending_->Rollback();
             return false;
         }
-
-        // single-flight: same flightKey already in-flight / queued → add follower
-        if (!item.flightKey.empty()) {
-            auto fit = singleFlight_.find(item.flightKey);
-            if (fit != singleFlight_.end()) {
-                fit->second.push_back(std::move(item.complete));
-                return true;  // follower does not count against depth
-            }
-        }
-
-        if (lanes_[kNormal].queue.size() + lanes_[kSlow].queue.size() >= kMaxQueueDepth) {
-            return false;
-        }
-
-        if (!item.flightKey.empty()) {
-            singleFlight_[item.flightKey] = {};  // register leader
-        }
-        lanes_[kNormal].queue.push_back(std::move(item));
-        PumpLocked(kNormal);
-        return true;
     }
 
-    // Cancel queued items that are stale (generation changed).
-    // Aborts the item so Execute() returns 503; completion still runs via Dispatch.
     void CancelStale(uint64_t currentNavGen, uint64_t currentHostGen) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        for (Lane& lane : lanes_) {
-            for (auto& item : lane.queue) {
-                if (item.navGen != currentNavGen || item.hostGen != currentHostGen) {
-                    if (item.abort) {
-                        item.abort->abort();
-                    }
-                }
-            }
-            if (lane.inFlightAbort) {
-                if (lane.inFlightNavGen != currentNavGen || lane.inFlightHostGen != currentHostGen) {
+        {
+            std::lock_guard lock(mutex_);
+            for (Lane& lane : lanes_) {
+                std::erase_if(lane.queue, [&](const WorkItem& item) {
+                    if (item.navGen == currentNavGen && item.hostGen == currentHostGen) return false;
+                    if (item.abort) item.abort->abort();
+                    return true;
+                });
+                if (lane.inFlightAbort &&
+                    (lane.inFlightNavGen != currentNavGen || lane.inFlightHostGen != currentHostGen)) {
                     lane.inFlightAbort->abort();
                 }
             }
         }
+        const auto pending = pending_;
+        pending->CancelStale(currentNavGen, currentHostGen);
     }
 
-    // Drain all outstanding work (on host close).
-    // Every queued completion is invoked with 503 so deferrals never hang.
     void DrainAll() {
-        std::vector<CompletionFn> toComplete;
         {
-            std::lock_guard<std::mutex> lock(mutex_);
+            std::lock_guard lock(mutex_);
             for (Lane& lane : lanes_) {
                 for (auto& item : lane.queue) {
-                    if (item.abort) {
-                        item.abort->abort();
-                    }
-                    if (item.complete) {
-                        toComplete.push_back(std::move(item.complete));
-                    }
-                    // Leader was registered in singleFlight_; drop it so Dispatch
-                    // for an already-popped in-flight leader does not re-complete
-                    // followers twice after we complete them here.
-                    if (!item.flightKey.empty()) {
-                        singleFlight_.erase(item.flightKey);
-                    }
+                    if (item.abort) item.abort->abort();
                 }
                 lane.queue.clear();
-                if (lane.inFlightAbort) {
-                    lane.inFlightAbort->abort();
-                }
+                if (lane.inFlightAbort) lane.inFlightAbort->abort();
             }
-
-            for (auto& entry : singleFlight_) {
-                for (auto& fn : entry.second) {
-                    if (fn) {
-                        toComplete.push_back(std::move(fn));
-                    }
-                }
-            }
-            singleFlight_.clear();
         }
-
-        ArtworkResult cancelled;
-        cancelled.statusCode = 503;
-        for (auto& fn : toComplete) {
-            PostCompletion(std::move(fn), cancelled);
-        }
+        const auto pending = pending_;
+        pending->DrainAll();
     }
 
 private:
@@ -199,46 +144,47 @@ private:
     static constexpr size_t kNormal = 0;
     static constexpr size_t kSlow = 1;
 
-    // Must hold mutex_.
-    void PumpLocked(size_t laneIndex) {
-        Lane& lane = lanes_[laneIndex];
-        if (!running_ || lane.busy || lane.queue.empty()) {
-            return;
+    // 在同一临界区入队并派工，确保失败时没有后续请求依赖这次派工
+    void PushLocked(size_t index, WorkItem&& item) {
+        auto& lane = lanes_[index];
+        lane.queue.push_back(std::move(item));
+        if (lane.busy) return;
+        try {
+            fb2k::inCpuWorkerThread([this, index] { Drain(index); });
+            lane.busy = true;
+        } catch (...) {
+            lane.queue.pop_back();
+            throw;
         }
+    }
 
-        WorkItem item = std::move(lane.queue.front());
-        lane.queue.pop_front();
-        lane.busy = true;
-        lane.inFlightAbort = item.abort;
-        lane.inFlightNavGen = item.navGen;
-        lane.inFlightHostGen = item.hostGen;
-
-        // Run extraction on foobar2000 CPU worker — raw std::thread causes uBugCheck.
-        fb2k::inCpuWorkerThread([this, laneIndex, item = std::move(item)]() mutable {
-            // The probe may touch a dead volume, which is why it runs here and not
-            // in Submit on the main thread. Once the queue stops, the slow lane no
-            // longer starts work, so the item runs here and still completes its deferral.
-            if (laneIndex == kNormal &&
-                slow_media_path::IsSlow(item.nativePath.empty() ? item.pathUtf8 : item.nativePath)) {
-                std::lock_guard<std::mutex> lock(mutex_);
-                if (running_) {
-                    lanes_[kSlow].queue.push_back(std::move(item));
-                    FinishLocked(kNormal);
-                    PumpLocked(kSlow);
-                    PumpLocked(kNormal);
-                    return;
+    void Drain(size_t index) noexcept {
+        auto& lane = lanes_[index];
+        std::unique_lock lock(mutex_);
+        const auto finish = wil::scope_exit([&] { FinishLocked(index); });
+        while (running_ && !lane.queue.empty()) {
+            WorkItem item = std::move(lane.queue.front());
+            lane.queue.pop_front();
+            lane.inFlightAbort = item.abort;
+            lane.inFlightNavGen = item.navGen;
+            lane.inFlightHostGen = item.hostGen;
+            lock.unlock();
+            const auto id = item.requestId;
+            try {
+                if (index == kNormal && slow_media_path::IsSlow(
+                        item.nativePath.empty() ? item.pathUtf8 : item.nativePath)) {
+                    std::lock_guard guard(mutex_);
+                    if (running_ && (!item.abort || !item.abort->is_aborting())) {
+                        PushLocked(kSlow, std::move(item));
+                    }
+                } else {
+                    Dispatch(id, std::make_shared<const ArtworkResult>(Execute(item)));
                 }
+            } catch (...) {
+                Dispatch(id, {});
             }
-
-            ArtworkResult result = Execute(item);
-            Dispatch(item, std::move(result));
-
-            {
-                std::lock_guard<std::mutex> lock(mutex_);
-                FinishLocked(laneIndex);
-                PumpLocked(laneIndex);
-            }
-        });
+            lock.lock();
+        }
     }
 
     // Must hold mutex_.
@@ -335,14 +281,14 @@ private:
                     outMime);
 
                 if (!resized.empty()) {
-                    result.bytes = std::move(resized);
+                    result.bytes = std::make_shared<const std::vector<uint8_t>>(std::move(resized));
                     result.mime = outMime ? outMime : "image/jpeg";
                 } else {
-                    result.bytes = std::move(artwork.bytes);
+                    result.bytes = std::make_shared<const std::vector<uint8_t>>(std::move(artwork.bytes));
                     result.mime = artwork.mimeType;
                 }
             } else {
-                result.bytes = std::move(artwork.bytes);
+                result.bytes = std::make_shared<const std::vector<uint8_t>>(std::move(artwork.bytes));
                 result.mime = artwork.mimeType;
             }
             result.statusCode = 200;
@@ -359,38 +305,22 @@ private:
         return result;
     }
 
-    void Dispatch(const WorkItem& leader, ArtworkResult result) {
-        std::vector<CompletionFn> followers;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            if (!leader.flightKey.empty()) {
-                auto fit = singleFlight_.find(leader.flightKey);
-                if (fit != singleFlight_.end()) {
-                    followers = std::move(fit->second);
-                    singleFlight_.erase(fit);
-                }
-            }
-        }
-
-        PostCompletion(leader.complete, result);
-        for (auto& fn : followers) {
-            PostCompletion(std::move(fn), result);
-        }
-    }
-
-    static void PostCompletion(CompletionFn fn, ArtworkResult r) {
-        if (!fn) {
-            return;
-        }
+    void Dispatch(uint64_t id, std::shared_ptr<const ArtworkResult> result) noexcept {
+        std::weak_ptr<ArtworkPending> owner = pending_;
         try {
-            fb2k::inMainThread([fn = std::move(fn), r = std::move(r)]() mutable {
-                if (fn) {
-                    fn(std::move(r));
+            fb2k::inMainThread([owner, id, result = std::move(result)] {
+                if (auto pending = owner.lock()) {
+                    if (result) pending->Complete(id, *result);
+                    else pending->Complete(id, ArtworkResult{});
                 }
             });
         } catch (...) {
-            // Host teardown may reject main-thread posts; still complete deferral.
-            fn(std::move(r));
+            // 投递失败时只重投请求号。宿主已停止接收回调时由导航或关闭路径统一收尾
+            try {
+                fb2k::inMainThread([owner, id] {
+                    if (auto pending = owner.lock()) pending->Complete(id, ArtworkResult{});
+                });
+            } catch (...) {}
         }
     }
 
@@ -399,7 +329,7 @@ private:
     Lane lanes_[2];
     bool running_ = true;
 
-    std::unordered_map<std::string, std::vector<CompletionFn>> singleFlight_;
+    const std::shared_ptr<ArtworkPending> pending_ = std::make_shared<ArtworkPending>();
 };
 
 }  // namespace artwork_worker

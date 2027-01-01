@@ -818,6 +818,9 @@
     <ClInclude Include="src\webview\ArtworkRequestInstrumentation.h">
       <Filter>src\webview</Filter>
     </ClInclude>
+    <ClInclude Include="src\webview\ArtworkPending.h">
+      <Filter>src\webview</Filter>
+    </ClInclude>
     <ClInclude Include="src\webview\ArtworkWorkerQueue.h">
       <Filter>src\webview</Filter>
     </ClInclude>

@@ -213,6 +213,7 @@
     <ClCompile Include="test_media_container_path.cpp" />
     <ClCompile Include="test_media_read_path.cpp" />
     <ClCompile Include="test_slow_media_path.cpp" />
+    <ClCompile Include="test_media_worker_queues.cpp" />
     <ClCompile Include="test_menu_handle_list_dedup.cpp" />
     <ClCompile Include="test_media_membership_index.cpp" />
     <ClCompile Include="test_path_canonical_cache.cpp" />
@@ -327,6 +328,7 @@
     <ClInclude Include="..\src\window\MenuResourceLimits.h" />
     <ClInclude Include="..\src\window\MenuTokenTable.h" />
     <ClInclude Include="..\src\webview\WebViewCrashPolicy.h" />
+    <ClInclude Include="..\src\webview\ArtworkPending.h" />
     <ClInclude Include="..\src\webview\ScaledArtworkCache.h" />
     <ClInclude Include="..\src\window\WindowGeometryMath.h" />
     <ClInclude Include="..\src\window\MaximizeButtonRegion.h" />

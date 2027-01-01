@@ -1,6 +1,7 @@
-#include "pch.h"
+﻿#include "pch.h"
 
 #include "../src/webview/ArtworkRequestLifecycle.h"
+#include "../src/webview/ArtworkPending.h"
 
 #include <atomic>
 #include <thread>
@@ -247,4 +248,41 @@ TEST(ArtworkRequestLifecycle, StaleDuplicateCompletionRaceHasOneTerminalWinner) 
     EXPECT_EQ(
         lifecycle.GetTerminalReason(request->requestId),
         TerminalReason::NavigationSuperseded);
+}
+TEST(ArtworkPending, LateCompletionCannotTakeFollowersFromAnotherDocument) {
+    artwork_worker::ArtworkPending pending;
+    std::vector<int> codes;
+    const auto collect = [&](const auto& result) { codes.push_back(result.statusCode); };
+    pending.Add(1, "cover", 1, 5, collect);
+    artwork_worker::CompletionFn follower = collect;
+    ASSERT_TRUE(pending.Join("cover", 1, 5, follower));
+    artwork_worker::CompletionFn next = collect;
+    EXPECT_FALSE(pending.Join("cover", 2, 5, next));
+    EXPECT_FALSE(pending.Join("cover", 1, 6, next));
+    pending.CancelStale(2, 5);
+    pending.Add(3, "cover", 2, 5, std::move(next));
+    artwork_worker::ArtworkResult ok;
+    ok.statusCode = 200;
+    pending.Complete(1, ok);
+    EXPECT_EQ(codes, std::vector<int>({503, 503}));
+    pending.Complete(3, ok);
+    pending.DrainAll();
+    EXPECT_EQ(codes, std::vector<int>({503, 503, 200}));
+}
+
+TEST(ArtworkPending, ClosingDrainsEveryFollowerEvenWhenOneCallbackThrowsOrReenters) {
+    artwork_worker::ArtworkPending pending;
+    std::vector<int> codes;
+    const auto collect = [&](const auto& result) { codes.push_back(result.statusCode); };
+    pending.Add(1, "first", 1, 1, [&](const auto&) {
+        pending.Add(4, "new", 2, 1, collect);
+        throw std::bad_alloc();
+    });
+    artwork_worker::CompletionFn follower = collect;
+    ASSERT_TRUE(pending.Join("first", 1, 1, follower));
+    pending.Add(3, "queued", 1, 1, collect);
+    pending.DrainAll();
+    EXPECT_EQ(codes, std::vector<int>({503, 503}));
+    pending.DrainAll();
+    EXPECT_EQ(codes, std::vector<int>({503, 503, 503}));
 }

@@ -183,7 +183,7 @@ static std::optional<artwork_worker::ArtworkResult> PrepareArtworkOnWorker(
         if (const auto hit = s_scaledArtworkCache.Get(
                 lookup.cacheKey, lookup.fingerprint, std::chrono::steady_clock::now())) {
             answered.statusCode = 200;
-            answered.bytes = *hit->bytes;
+            answered.bytes = hit->bytes;
             answered.mime = hit->mimeType;
             return answered;
         }
@@ -207,17 +207,16 @@ static bool TryRespondFromScaledCache(
         cacheKey, sourceFingerprint, std::chrono::steady_clock::now());
     if (!hit) return false;
     const std::vector<uint8_t>& hitBytes = *hit->bytes;
-    IStream* cacheStream = SHCreateMemStream(
-        hitBytes.data(), static_cast<UINT>(hitBytes.size()));
+    wil::com_ptr<IStream> cacheStream;
+    cacheStream.attach(SHCreateMemStream(hitBytes.data(), static_cast<UINT>(hitBytes.size())));
     if (!cacheStream) return false;
     const std::wstring headers = ArtworkOkHeaders(hit->mimeType, etag);
     wil::com_ptr<ICoreWebView2WebResourceResponse> response;
     if (SUCCEEDED(environment->CreateWebResourceResponse(
-            cacheStream, 200, L"OK", headers.c_str(), &response))) {
+            cacheStream.get(), 200, L"OK", headers.c_str(), &response))) {
         args->put_Response(response.get());
         LOG("Scaled artwork cache hit: ", hitBytes.size(), " bytes");
     }
-    cacheStream->Release();
     return true;
 }
 
@@ -355,6 +354,13 @@ void WebViewHost::SetupCustomProtocol() {
                 // MediaRead may probe a network share, so defer it along with extraction.
                 wil::com_ptr<ICoreWebView2Deferral> deferral;
                 if (SUCCEEDED(args->GetDeferral(&deferral)) && deferral) {
+                    bool accepted = false;
+                    const auto rollback = wil::scope_exit([&] {
+                        if (!accepted) {
+                            artworkLifecycle_.Complete(*lifecycleCapture);
+                            deferral->Complete();
+                        }
+                    });
                     instrumentation.SetPermissionResult("deferred");
                     // Capture everything needed for owner-thread completion.
                     // artworkHostAlive_ guards against WebViewHost destruction.
@@ -394,42 +400,29 @@ void WebViewHost::SetupCustomProtocol() {
                     workItem.abort           = std::make_shared<abort_callback_impl>();
                     workItem.authorize       = AuthorizeArtworkOnWorker;
                     workItem.prepare         = PrepareArtworkOnWorker;
-                    // Capture deferral by copy (wil::com_ptr is refcounted). Do NOT move it:
-                    // Submit(std::move(workItem)) always takes ownership of the WorkItem, even when
-                    // it returns false for queue-full; the outer deferral must remain usable for 503.
-                    workItem.complete = [
+                    workItem.requestId       = capture.requestId;
+                    auto complete = [
                         aliveFlag, envCapture, argsCapture = std::move(argsCapture),
                         deferral, lifecycle, capture
-                    ](artwork_worker::ArtworkResult result) mutable {
-                        // Runs on fb2k main thread (== WebView owner thread).
-                        if (!aliveFlag->load(std::memory_order_acquire)) {
-                            if (deferral) deferral->Complete();
-                            return;
-                        }
-                        const auto completionStatus = lifecycle->Complete(capture);
-                        if (completionStatus != artwork_request::CompletionResult::Accepted) {
-                            if (deferral) deferral->Complete();
-                            return;
-                        }
+                    ](const artwork_worker::ArtworkResult& result) {
+                        const auto finish = wil::scope_exit([&] { deferral->Complete(); });
+                        if (!aliveFlag->load(std::memory_order_acquire)) return;
+                        if (lifecycle->Complete(capture) != artwork_request::CompletionResult::Accepted) return;
 
                         wil::com_ptr<ICoreWebView2WebResourceResponse> response;
-                        if (result.statusCode == 200 && !result.bytes.empty()) {
-                            // One shared buffer feeds both the cache entry and the response stream.
-                            auto sharedBytes = std::make_shared<const std::vector<uint8_t>>(
-                                std::move(result.bytes));
+                        if (result.statusCode == 200 && result.bytes && !result.bytes->empty()) {
+                            const auto& sharedBytes = result.bytes;
                             if (!result.cacheKey.empty()) {
                                 s_scaledArtworkCache.Put(
                                     result.cacheKey, sharedBytes, result.mime, result.fingerprint,
                                     std::chrono::steady_clock::now());
                             }
-                            IStream* stream = SHCreateMemStream(
-                                sharedBytes->data(),
-                                static_cast<UINT>(sharedBytes->size()));
+                            wil::com_ptr<IStream> stream;
+                            stream.attach(SHCreateMemStream(sharedBytes->data(), static_cast<UINT>(sharedBytes->size())));
                             if (stream) {
                                 const std::wstring h = ArtworkOkHeaders(result.mime, result.etag);
                                 envCapture->CreateWebResourceResponse(
-                                    stream, 200, L"OK", h.c_str(), &response);
-                                stream->Release();
+                                    stream.get(), 200, L"OK", h.c_str(), &response);
                             }
                         } else if (result.statusCode == 304 || result.is304) {
                             const std::wstring h304 = ArtworkNotModifiedHeaders(result.etag);
@@ -461,20 +454,18 @@ void WebViewHost::SetupCustomProtocol() {
                         if (response && argsCapture) {
                             argsCapture->put_Response(response.get());
                         }
-                        if (deferral) deferral->Complete();
                         LOG("[ArtworkWorker] async complete: status=", result.statusCode);
                     };
 
                     if (artworkWorkerQueue_ &&
-                        artworkWorkerQueue_->Submit(std::move(workItem))) {
+                        artworkWorkerQueue_->Submit(std::move(workItem), std::move(complete))) {
+                        accepted = true;
                         instrumentation.RecordExtractor();
                         instrumentation.Complete("async", "worker-queued");
-                        return S_OK;  // deferral will be completed by worker
+                        return S_OK;
                     }
 
                     // Queue full / worker unavailable — respond 503 and complete deferral.
-                    // workItem (and its completion lambda) was destroyed inside Submit; use the
-                    // outer refcounted deferral / args / lifecycle still on this stack.
                     wil::com_ptr<ICoreWebView2WebResourceResponse> response503;
                     if (SUCCEEDED(environment_->CreateWebResourceResponse(
                             nullptr, 503, L"Service Unavailable",
@@ -483,8 +474,6 @@ void WebViewHost::SetupCustomProtocol() {
                         args->put_Response(response503.get());
                     }
                     instrumentation.Complete("rejected", "worker-queue-full");
-                    artworkLifecycle_.Complete(*lifecycleCapture);
-                    if (deferral) deferral->Complete();
                     return S_OK;
                 }
 
@@ -616,21 +605,17 @@ void WebViewHost::SetupCustomProtocol() {
                 }
                 
                 // Build 200 response with artwork data
-                IStream* stream = SHCreateMemStream(
-                    finalData,
-                    static_cast<UINT>(finalSize)
-                );
+                wil::com_ptr<IStream> stream;
+                stream.attach(SHCreateMemStream(finalData, static_cast<UINT>(finalSize)));
                 if (stream) {
                     const std::wstring headers = ArtworkOkHeaders(finalMimeType, etag);
 
                     wil::com_ptr<ICoreWebView2WebResourceResponse> response;
                     if (SUCCEEDED(environment_->CreateWebResourceResponse(
-                            stream, 200, L"OK", headers.c_str(), &response))) {
+                            stream.get(), 200, L"OK", headers.c_str(), &response))) {
                         args->put_Response(response.get());
                         LOG("Artwork response sent: ", finalSize, " bytes, type: ", finalMimeType.c_str());
                     }
-                    
-                    stream->Release();
                 }
 
                 instrumentation.Complete("success", "response-created");
