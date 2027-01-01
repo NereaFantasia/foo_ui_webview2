@@ -558,8 +558,8 @@ export function buildPlman(
     };
 
     plman.FlushPlaybackQueue = async (): Promise<boolean> => {
-        await _invoke('queue.clear', {});
-        return true;
+        const res = successOf(await _invoke('queue.clear', {}));
+        return !!res?.success;
     };
 
     // === Extension methods ===

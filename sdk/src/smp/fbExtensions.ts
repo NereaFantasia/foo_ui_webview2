@@ -145,7 +145,8 @@ export function attachFbExtensions(
     // ─── Volume helpers ─────────────────────────────────────────────
 
     function _setVolumeDb(db: number): Promise<BaseResponse> {
-        const nextDb = clamp(Number(db) || -100, -100, 0);
+        const level = Number(db);
+        const nextDb = Number.isNaN(level) ? -100 : clamp(level, -100, 0);
         const oldDb = cache.volumeDb;
         cache.volumeDb = nextDb;
         return _invoke('playback.setVolume', {

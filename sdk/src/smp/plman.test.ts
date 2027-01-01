@@ -65,6 +65,24 @@ describe('plman playlist creation', () => {
     });
 });
 
+describe('plman.FlushPlaybackQueue', () => {
+    it.each([true, false])('returns the queue.clear success flag (%s)', async (success) => {
+        const { fb, invoke } = makeFb(() => success
+            ? { success: true, clearedCount: 2 }
+            : { success: false, code: 'OPERATION_FAILED', error: 'Queue unavailable' });
+        const plman = buildPlman(fb, createInitialCache(), () => undefined);
+
+        expect(await plman.FlushPlaybackQueue()).toBe(success);
+        expect(invoke.mock.calls).toEqual([['queue.clear', {}]]);
+    });
+
+    it('propagates a rejected queue.clear call', async () => {
+        const { fb } = makeFb(() => { throw new Error('Host unavailable'); });
+        const plman = buildPlman(fb, createInitialCache(), () => undefined);
+        await expect(plman.FlushPlaybackQueue()).rejects.toThrow('Host unavailable');
+    });
+});
+
 describe('plman.AddItemToPlaybackQueue', () => {
     it('queues a subsong with its suffix and a plain file as its path', async () => {
         const { fb, invoke } = makeFb();

@@ -24,6 +24,7 @@ interface InvokeCall {
 }
 
 interface FbExtSurface {
+    Volume: number;
     ClearPlaylist: () => Promise<boolean>;
     GetFocusItem: () => Promise<FbMetadbHandle | null>;
     GetQueryItems: (
@@ -79,6 +80,22 @@ function setup(
 function callsTo(calls: InvokeCall[], method: string): InvokeCall[] {
     return calls.filter((c) => c.method === method);
 }
+
+describe('fb.Volume', () => {
+    it.each([
+        [0, 0, 100],
+        [-20, -20, 10],
+        [-100, -100, 0],
+        [-120, -100, 0],
+        [5, 0, 100],
+        [NaN, -100, 0],
+    ])('converts %s dB to the host percentage and caches the clamped dB value', (db, cached, volume) => {
+        const { ext, calls } = setup(() => ({ success: true }));
+        ext.Volume = db;
+        expect(calls).toEqual([{ method: 'playback.setVolume', params: { volume } }]);
+        expect(ext.Volume).toBe(cached);
+    });
+});
 
 // The cache may lag behind the host's active playlist, so these name no
 // playlist on the first call and the host reads the active one as it arrives.
