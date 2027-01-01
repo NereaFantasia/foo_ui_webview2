@@ -2646,7 +2646,7 @@ export interface DspGetChainSuccess {
     success: true;
     /** The chain in processing order. */
     dsps: DspChainEntry[];
-    /** Name of the selected preset; `null` when the chain matches no preset, as after any edit through `addDsp`, `removeDsp`, `moveDsp` or `setChain`. */
+    /** Name of the selected preset; `null` when the chain matches no preset, as after any edit through `addDsp`, `removeDsp`, `moveDsp` or `setChain`. The processor the host adds for `audio.commitSplice` is not counted as an edit. */
     activePreset: string | null;
     /** Index of the selected preset in `dsp.getPresets`; `-1` when none is selected. */
     activePresetIndex: number;

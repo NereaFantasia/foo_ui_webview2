@@ -24,6 +24,7 @@ const recorder = createRecorder();
 const started = Date.now();
 const nullDevice = "{5243F9AD-C84F-4723-8194-0788FC021BCC}";
 const crossfade = "{AD158637-3B75-4749-A285-50362DCAF461}";
+const equalizer = "{82AEF845-DCC3-4DA5-9D80-E9A972B2140D}";
 const name = "WebView2 UI transitions";
 const root = resolve(process.env.FB2K_E2E_PCM_FIXTURE_DIR || tmpdir());
 const profile = process.env.FB2K_LIVE_DIR && join(process.env.FB2K_LIVE_DIR, "profile", "config.fb2k-dsp");
@@ -1145,6 +1146,44 @@ async function boundaries() {
             return { gains, comparedBytes: bytes?.length };
         } finally {
             await invoke("dsp.setEqualizer", { enabled: false });
+        }
+    });
+
+    await test("过渡 DSP 在链里时仍报告用户选中的预设，用户改链后报告没有选中", async () => {
+        const { presets } = await invoke("dsp.getPresets");
+        // 接口不能新建预设。实例的 profile/dsp-presets 里没有文件时无从验证
+        if (!presets.length) return { skipped: "实例里没有 DSP 预设" };
+        const expectSelected = async (preset) => {
+            const [chain, active, list] = [await invoke("dsp.getChain"),
+                await invoke("config.getActiveDspPreset"), await invoke("dsp.getPresets")];
+            assert.deepEqual([chain.activePreset, chain.activePresetIndex], [preset?.name ?? null, preset?.index ?? -1]);
+            assert.deepEqual([active.name, active.index, active.isActive], [preset?.name ?? null, preset?.index ?? null, !!preset]);
+            assert.equal(list.selectedIndex, preset?.index ?? -1);
+            assert.deepEqual(list.presets.filter(p => p.active).map(p => p.index), preset ? [preset.index] : []);
+        };
+        const preset = presets[0];
+        try {
+            await play();
+            await waitState(await submit(), "playing");
+            await expectSelected(null);
+            await stop();
+            await invoke("dsp.applyPreset", { index: preset.index });
+            await play();
+            assert.equal((await resources()).inChain, true);
+            await expectSelected(preset);
+            await waitState(await submit(), "finished");
+            await expectSelected(preset);
+            const { position } = await invoke("dsp.addDsp", { guid: equalizer });
+            await expectSelected(null);
+            await invoke("dsp.removeDsp", { index: position });
+            await expectSelected(preset);
+            await stop();
+            assert.equal((await resources()).inChain, false);
+            await expectSelected(preset);
+            return { preset: preset.name };
+        } finally {
+            await stop();
+            await invoke("dsp.setChain", { dsps: [] });
         }
     });
 

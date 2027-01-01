@@ -9,6 +9,7 @@
 #include <foobar2000/SDK/dsp.h>
 #include <foobar2000/SDK/dsp_manager.h>
 #include "api/EqualizerPreset.h"
+#include "api/SplicePlan.h"
 #include "utils/GuidUtils.h"
 
 namespace {
@@ -203,8 +204,8 @@ namespace {
 
             try {
                 auto dsp_mgr_v2 = dsp_config_manager_v2::get();
-                size_t selected = dsp_mgr_v2->get_selected_preset();
-                if (selected != pfc::infinite_size && selected < dsp_mgr_v2->get_preset_count()) {
+                const size_t selected = SelectedDspPreset();
+                if (selected != pfc::infinite_size) {
                     pfc::string8 presetName;
                     dsp_mgr_v2->get_preset_name(selected, presetName);
                     result.activePreset = std::string(presetName.get_ptr());
@@ -228,7 +229,7 @@ namespace {
             auto dsp_mgr_v2 = dsp_config_manager_v2::get();
 
             size_t count = dsp_mgr_v2->get_preset_count();
-            size_t selected = dsp_mgr_v2->get_selected_preset();
+            const size_t selected = SelectedDspPreset();
 
             dsp::GetPresetsResult result;
             for (size_t i = 0; i < count; i++) {
@@ -241,11 +242,10 @@ namespace {
                 result.presets.push_back(std::move(entry));
             }
 
-            // `get_selected_preset` reports pfc::infinite_size when nothing is
-            // selected. That value is not representable as a JS number, so it is
+            // pfc::infinite_size is not representable as a JS number, so it is
             // normalized to -1 instead of overflowing into an unusable float.
             result.count = static_cast<std::int64_t>(count);
-            result.selectedIndex = (selected == pfc::infinite_size || selected >= count)
+            result.selectedIndex = selected == pfc::infinite_size
                 ? -1
                 : static_cast<std::int64_t>(selected);
             return result;
@@ -629,6 +629,23 @@ namespace {
 //==========================================================================
 // Register DSP API
 //==========================================================================
+size_t SelectedDspPreset() {
+    auto manager = dsp_config_manager_v2::get();
+    const size_t count = manager->get_preset_count();
+    if (const size_t selected = manager->get_selected_preset(); selected < count) return selected;
+
+    // 核心按整条链的内容判断选中的预设。过渡 DSP 在链里时，去掉它再比对
+    dsp_chain_config_impl chain;
+    manager->get_core_settings(chain);
+    if (!chain.disable_dsp(splice_pcm::DspId)) return pfc::infinite_size;
+    for (size_t i = 0; i < count; i++) {
+        dsp_chain_config_impl preset;
+        manager->get_preset_data(i, preset);
+        if (preset == chain) return i;
+    }
+    return pfc::infinite_size;
+}
+
 void RegisterDspApi() {
     api::RegisterApi("dsp.getChain", DspGetChain);
     api::RegisterApi("dsp.getPresets", DspGetPresets);

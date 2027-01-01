@@ -22,7 +22,7 @@
 | `dsps[].index` | `integer` | 在 DSP 链中的索引位置 |
 | `dsps[].guid` | `string` | 效果器处理器的 GUID 标识符（格式形如 `{...}`） |
 | `dsps[].name` | `string` | 效果器处理器的显示名称 |
-| `activePreset` | `string \| null` | 当前匹配的预设名称；当活动链未匹配任何预设（如经由 `addDsp`、`removeDsp`、`moveDsp` 或 `setChain` 修改后）时为 `null` |
+| `activePreset` | `string \| null` | 当前匹配的预设名称；当活动链未匹配任何预设（如经由 `addDsp`、`removeDsp`、`moveDsp` 或 `setChain` 修改后）时为 `null`。宿主为 `audio.commitSplice` 加入的处理器不算修改 |
 | `activePresetIndex` | `integer` | 选中预设在 `dsp.getPresets` 预设列表中的序号；未选中任何预设时为 `-1` |
 
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。

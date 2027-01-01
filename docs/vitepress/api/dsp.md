@@ -101,7 +101,7 @@ This method takes no parameters.
 | `dsps[].index` | `integer` | Position in the chain. |
 | `dsps[].guid` | `string` | GUID of the processor, rendered as `{...}`. |
 | `dsps[].name` | `string` | Display name of the processor. |
-| `activePreset` | `string \| null` | Name of the selected preset; `null` when the chain matches no preset, as after any edit through `addDsp`, `removeDsp`, `moveDsp` or `setChain`. |
+| `activePreset` | `string \| null` | Name of the selected preset; `null` when the chain matches no preset, as after any edit through `addDsp`, `removeDsp`, `moveDsp` or `setChain`. The processor the host adds for `audio.commitSplice` is not counted as an edit. |
 | `activePresetIndex` | `integer` | Index of the selected preset in `dsp.getPresets`; `-1` when none is selected. |
 
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.

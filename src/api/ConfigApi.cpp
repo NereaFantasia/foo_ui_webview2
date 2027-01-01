@@ -4,6 +4,7 @@
 
 #include "pch.h"
 #include "api/ConfigApi.h"
+#include "api/DspApi.h"
 #include "api/BridgeCore.h"
 #include "api/TypedApi.h"
 #include "api/generated/ConfigSchema.h"
@@ -656,16 +657,15 @@ namespace {
         return result;
     }
 
-    // Get active DSP preset. A selection outside the preset list reads as nothing selected, the
-    // same check dsp.getChain makes.
+    // Get active DSP preset, by the same rule as dsp.getChain.
     api::Result<cfg::GetActiveDspPresetResult> GetActiveDspPreset(const cfg::GetActiveDspPresetParams& /*params*/) {
         cfg::GetActiveDspPresetResult result;  // index / name null, isActive false
 
         try {
             auto dsp = dsp_config_manager_v2::get();
-            t_size active = dsp->get_selected_preset();
+            const t_size active = SelectedDspPreset();
 
-            if (active != pfc::infinite_size && active < dsp->get_preset_count()) {
+            if (active != pfc::infinite_size) {
                 pfc::string8 name;
                 dsp->get_preset_name(active, name);
                 result.index = static_cast<std::int64_t>(active);

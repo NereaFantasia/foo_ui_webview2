@@ -121,8 +121,9 @@ interface GetChainResult {
   dsps: DspChainEntry[];
   /**
    * Name of the selected preset; `null` when the chain matches no preset, as after any edit
-   * through `addDsp`, `removeDsp`, `moveDsp` or `setChain`.
-   * @zh 当前匹配的预设名称；当活动链未匹配任何预设（如经由 `addDsp`、`removeDsp`、`moveDsp` 或 `setChain` 修改后）时为 `null`
+   * through `addDsp`, `removeDsp`, `moveDsp` or `setChain`. The processor the host adds for
+   * `audio.commitSplice` is not counted as an edit.
+   * @zh 当前匹配的预设名称；当活动链未匹配任何预设（如经由 `addDsp`、`removeDsp`、`moveDsp` 或 `setChain` 修改后）时为 `null`。宿主为 `audio.commitSplice` 加入的处理器不算修改
    */
   activePreset: string | null;
   /**
