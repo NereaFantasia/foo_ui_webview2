@@ -201,6 +201,8 @@ private:
 
     bool ArmWatchdog();
     void KillWatchdog();
+    void KillBlurTimer();
+    static void CALLBACK BlurTimerProc(HWND hwnd, UINT msg, UINT_PTR idEvent, DWORD elapsed);
     static void CALLBACK WatchdogTimerProc(HWND hwnd, UINT msg, UINT_PTR idEvent, DWORD elapsed);
 
     // ContentSized 测量回报兜底 timer：临时尺寸显示后启，超时未收 menu.__ready 即 Hide。
@@ -218,7 +220,7 @@ private:
     // 两段式 Hide 的同步收尾（立即路径 / close-timer 收尾共用）：置 visible_=false、closing_=false、
     // 杀 timer、捕获并复位 sink、SW_HIDE、分发 menu:dismiss。务必在 SW_HIDE 前置
     // visible_=false 且 closing_=false（SW_HIDE 同步触发 WM_KILLFOCUS→dismiss→重入 Hide，靠 !visible_ 早退）。
-    void FinalizeHide(const std::string& reason);
+    void FinalizeHide(std::string reason);
     // Show 取消挂起关闭复用：绕过 animate 判定直接强制立即收尾（淡出期 visible_&&closing_，
     // 新 Hide("replaced") 会被 if(closing_) return 挡掉，故 Show 不能依赖 Hide("replaced")）。
     void ForceHideImmediate();
@@ -296,6 +298,8 @@ private:
     window_activation::Reference previousForegroundReference_;
     window_activation::Return focusReturn_;
     UINT_PTR watchdogTimerId_ = 0, measureTimerId_ = 0, closeTimerId_ = 0;
+    UINT_PTR blurTimerId_ = 0;
+    int blurShowSeq_ = 0;
     UINT_PTR nextTimerId_ = 0xFB0000;
     bool suppressSubmenuDismiss_ = false;
     bool openingSubmenu_ = false;

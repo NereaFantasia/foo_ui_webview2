@@ -368,9 +368,6 @@ void MenuOverlayHost::Hide(const std::string& reason) {
             << " sinceShowMs=" << (GetTickCount64() - showTick_);
         WindowChromeTrace::EmitAuxiliaryLine(oss.str());
     }
-    if (reason == "blur" && visible_ && (GetTickCount64() - showTick_) < 250) {
-        return;
-    }
     if (!visible_) {
         return;
     }
@@ -379,6 +376,18 @@ void MenuOverlayHost::Hide(const std::string& reason) {
         // 由 close-timer → FinalizeHide 收尾（防淡出期重复触发 / 重入）。
         return;
     }
+
+    // 同步失活时前台可能仍是原窗口，防抖期满后再判断焦点是否真的离开了菜单
+    constexpr ULONGLONG grace = 250;
+    const auto elapsed = GetTickCount64() - showTick_;
+    if (reason == "blur" && elapsed < grace && overlayHwnd_ && IsWindow(overlayHwnd_)) {
+        if (blurTimerId_) return;
+        blurShowSeq_ = showSeq_;
+        blurTimerId_ = SetTimer(overlayHwnd_, ++nextTimerId_, static_cast<UINT>(grace - elapsed),
+                                &MenuOverlayHost::BlurTimerProc);
+        if (blurTimerId_) return;
+    }
+    KillBlurTimer();
 
     // The root can fade, but the independent DWM-backed submenu must never
     // remain visible or interactive during that fade. Clear its pending/open
@@ -428,7 +437,7 @@ void MenuOverlayHost::OnDismissRequested(HWND caller, const std::string& reason)
     Hide(reason);
 }
 
-void MenuOverlayHost::FinalizeHide(const std::string& reason) {
+void MenuOverlayHost::FinalizeHide(std::string reason) {
     // 两段式 Hide 的同步收尾（立即路径 / close-timer 收尾共用）。
     // 先捕获并复位状态（务必在 ShowWindow 之前）：ShowWindow(SW_HIDE) 会同步触发
     // WM_KILLFOCUS → dismiss 回调 → 重入 Hide。若状态后置清理，重入会先清掉 ownerMode_，
@@ -470,6 +479,7 @@ void MenuOverlayHost::FinalizeHide(const std::string& reason) {
     caller_ = {};
 
     KillWatchdog();
+    KillBlurTimer();
     KillMeasureTimer();
     KillCloseTimer();
     if (overlay_) {
@@ -495,14 +505,14 @@ void MenuOverlayHost::FinalizeHide(const std::string& reason) {
         CollapseWebViewSurface(overlay_.get(), overlayHwnd_);
     }
 
+    console::printf("[MenuOverlayHost] FinalizeHide id=%s reason=%s owner=%d",
+                    closedId.c_str(), reason.c_str(), (int)wasOwnerMode);
     if (!wasOwnerMode) {
         api::menu::DismissPayload payload;
         payload.menuId = closedId;
-        payload.reason = reason;
+        payload.reason = std::move(reason);
         api::emit::ToCaller<api::menu::events::Dismiss>(caller.windowId, caller.hwnd, payload);
     }
-    console::printf("[MenuOverlayHost] FinalizeHide id=%s reason=%s owner=%d",
-                    closedId.c_str(), reason.c_str(), (int)wasOwnerMode);
 }
 
 void MenuOverlayHost::ForceHideImmediate() {
@@ -887,6 +897,7 @@ bool MenuOverlayHost::HasFirstLevelSubmenu() const {
 
 void MenuOverlayHost::Shutdown() {
     KillWatchdog();
+    KillBlurTimer();
     KillMeasureTimer();
     KillCloseTimer();
     visible_ = false;
@@ -1329,6 +1340,19 @@ void CALLBACK MenuOverlayHost::WatchdogTimerProc(HWND hwnd, UINT /*msg*/, UINT_P
         return;
     }
     MenuOverlayHost::GetInstance().Hide("timeout");
+}
+
+void MenuOverlayHost::KillBlurTimer() {
+    if (blurTimerId_ && overlayHwnd_) KillTimer(overlayHwnd_, blurTimerId_);
+    blurTimerId_ = 0;
+}
+
+void CALLBACK MenuOverlayHost::BlurTimerProc(HWND hwnd, UINT, UINT_PTR idEvent, DWORD) {
+    auto& self = GetInstance();
+    if (!idEvent || hwnd != self.overlayHwnd_ || idEvent != self.blurTimerId_) return;
+    self.KillBlurTimer();
+    if (self.blurShowSeq_ != self.showSeq_ || !self.visible_ || self.closing_) return;
+    if (!self.IsMenuSurfaceWindow(GetForegroundWindow())) self.Hide("blur");
 }
 
 void MenuOverlayHost::ArmMeasureTimer() {

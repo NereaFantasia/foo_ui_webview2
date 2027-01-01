@@ -6,6 +6,7 @@
 #include "window/TaskbarTrayContracts.h"
 #include "utils/I18n.h"
 #include <string>
+#include <string_view>
 #include <vector>
 #include <map>
 #include <utility>
@@ -110,6 +111,21 @@ struct TrayMenuItem {
     menu_action::Builtin builtinAction = menu_action::Builtin::None;
     int builtinArg = 0;
 };
+
+inline UINT NativeTraySubmenuFlags(const TrayMenuItem& item) {
+    return MF_POPUP | (item.enabled ? 0u : MF_GRAYED);
+}
+
+// Win32 把 & 当作助记符前缀、制表符当作快捷键分隔符。只转义宿主填入的曲目信息
+inline std::string NativeTrayTrackText(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (const char ch : text) {
+        if (ch == '&') out += '&';
+        out += (ch == '\t' || ch == '\r' || ch == '\n') ? ' ' : ch;
+    }
+    return out;
+}
 
 // Single action authority for the native command map and the WebView token
 // transport. Effective-zone composition may stamp the exact `_sys_show` /

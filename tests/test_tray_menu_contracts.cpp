@@ -1,4 +1,4 @@
-// test_tray_menu_contracts.cpp - Tray menu resource limits, zone storage and flattening,
+﻿// test_tray_menu_contracts.cpp - Tray menu resource limits, zone storage and flattening,
 // visibility normalization, sliders and declared playback actions
 #include "pch.h"
 #include <Windows.h>
@@ -1177,4 +1177,19 @@ TEST(TaskbarTrayContractsTest, VolumeScaleMapsPositionAndDecibels) {
             EXPECT_EQ(TrayVolumePositionFromDb(TrayVolumeDbFromPosition(p, scale), scale), p);
         }
     }
+}
+
+TEST(TaskbarTrayContractsTest, NativeSubmenusFollowTheEnabledStateOfTheParent) {
+    TrayMenuItem parent;
+    parent.type = "submenu";
+    parent.submenu.push_back(MakePlainItem("child"));
+    EXPECT_EQ(NativeTraySubmenuFlags(parent), static_cast<UINT>(MF_POPUP));
+    parent.enabled = false;
+    EXPECT_EQ(NativeTraySubmenuFlags(parent), static_cast<UINT>(MF_POPUP | MF_GRAYED));
+}
+
+TEST(TaskbarTrayContractsTest, NativeTrackFieldsDoNotIntroduceMnemonicsOrShortcutColumns) {
+    EXPECT_EQ(NativeTrayTrackText("AC&DC\tLive"), "AC&&DC Live");
+    EXPECT_EQ(NativeTrayTrackText("甲&&乙\r\n乐队"), "甲&&&&乙  乐队");
+    EXPECT_EQ(NativeTrayTrackText(""), "");
 }

@@ -130,8 +130,9 @@ void AutoFillNowPlaying(std::vector<TrayMenuItem>& items, const TrayMenuConfig& 
             if (fields & TrayHostSnapshot::Text) {
                 std::string title, artist;
                 if (FormatCurrentTitleArtist(title, artist)) {
-                    if (fields & TrayHostSnapshot::Title) it.title = title;
-                    if (fields & TrayHostSnapshot::Subtitle) it.subtitle = artist;
+                    const bool native = config.render == TrayMenuRender::Native;
+                    if (fields & TrayHostSnapshot::Title) it.title = native ? NativeTrayTrackText(title) : title;
+                    if (fields & TrayHostSnapshot::Subtitle) it.subtitle = native ? NativeTrayTrackText(artist) : artist;
                 }
             }
             if (includeCover && (fields & TrayHostSnapshot::Cover)) {
@@ -508,8 +509,7 @@ HMENU TrayIcon::BuildMenu(const std::vector<TrayMenuItem>& items, int& cmdId) {
             int clearId = cmdId++;
             m_menuValueMap[clearId] = { ResolveTrayMenuItemAction(item), 0 };
             AppendMenuW(hSub, MF_STRING, clearId, TR("Clear", "清除"));
-            UINT pflags = MF_POPUP;
-            if (!item.enabled) pflags |= MF_GRAYED;
+            const UINT pflags = NativeTraySubmenuFlags(item);
             std::string plabel = !item.label.empty() ? item.label : TRU("Rating", "评分");
             AppendMenuW(hMenu, pflags, reinterpret_cast<UINT_PTR>(hSub),
                 Utf8ToWide(plabel).c_str());
@@ -533,8 +533,7 @@ HMENU TrayIcon::BuildMenu(const std::vector<TrayMenuItem>& items, int& cmdId) {
                     AppendMenuW(hSub, flags, id, std::to_wstring(val).c_str());
                 }
             }
-            UINT pflags = MF_POPUP;
-            if (!item.enabled) pflags |= MF_GRAYED;
+            const UINT pflags = NativeTraySubmenuFlags(item);
             std::string plabel = !item.label.empty() ? item.label : TRU("Volume", "音量");
             AppendMenuW(hMenu, pflags, reinterpret_cast<UINT_PTR>(hSub),
                 Utf8ToWide(plabel).c_str());
@@ -550,7 +549,7 @@ HMENU TrayIcon::BuildMenu(const std::vector<TrayMenuItem>& items, int& cmdId) {
                 m_menuIdMap[id] = ResolveTrayMenuItemAction(item);
                 AppendMenuW(hMenu, flags, id, Utf8ToWide(item.label).c_str());
             } else {
-                AppendMenuW(hMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(hSub),
+                AppendMenuW(hMenu, NativeTraySubmenuFlags(item), reinterpret_cast<UINT_PTR>(hSub),
                     Utf8ToWide(item.label).c_str());
             }
         } else {
