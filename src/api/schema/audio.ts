@@ -146,10 +146,11 @@ export interface Api {
 
   /**
    * Prepare a transition from the playing track to its known successor. Local and online tracks
-   * can be combined in any order. Both must have a known duration, support seeking and match the
-   * uploaded format. If either decoded sample rate differs from the track information, as with DSD,
+   * can be combined in any order. Both must be stereo, have a known duration, support seeking and
+   * match the sample rate of the upload. Set `allowRateChange` to accept a next track at another
+   * rate. If either decoded sample rate differs from the track information, as with DSD,
    * `details.reason` is `unsupported-source`.
-   * @zh 异步准备当前曲目与确定的下一首之间的过渡。本地与在线曲目可以混排。两首曲目都须时长已知、可跳转且格式与上传片段一致。任一曲目的解码采样率与曲目信息不符时（如 DSD），`details.reason` 为 `unsupported-source`
+   * @zh 异步准备当前曲目与确定的下一首之间的过渡。本地与在线曲目可以混排。两首曲目都须为双声道、时长已知、可跳转，且采样率与上传片段一致。下一首的采样率不同时，须设置 `allowRateChange`。任一曲目的解码采样率与曲目信息不符时（如 DSD），`details.reason` 为 `unsupported-source`
    * @experimental
    */
   commitSplice(params: CommitSpliceParams): CommitSpliceResult;
@@ -1463,8 +1464,9 @@ interface BeginSpliceParams {
    */
   channels: Int;
   /**
-   * Sample rate of the decoded PCM from both tracks, in Hz.
-   * @zh 两首曲目解码后的 PCM 采样率，单位为 Hz
+   * Sample rate of the decoded PCM from the playing track, in Hz. The next track must use the same
+   * rate unless `audio.commitSplice` sets `allowRateChange`.
+   * @zh 当前曲目解码后的 PCM 采样率，单位为 Hz。下一首须与它相同，除非 `audio.commitSplice` 设置了 `allowRateChange`
    * @minimum 3000
    * @maximum 768000
    */
@@ -1536,6 +1538,14 @@ interface CommitSpliceParams {
    * @minimum 0
    */
   switchAt?: number;
+  /**
+   * Accept a next track whose sample rate differs from the upload. It resumes at its own rate after
+   * the mix. This requires foobar2000's Default output in shared mode. Other outputs pause when the
+   * rate changes, so the commit fails with `format-mismatch`.
+   * @zh 接受采样率与上传片段不同的下一首，片段结束后按它自己的采样率播放。只适用于 foobar2000 的“默认”输出（共享模式）。其他输出更换采样率时会停顿，提交以 `format-mismatch` 失败
+   * @default false
+   */
+  allowRateChange?: boolean;
 }
 
 type SpliceReason =

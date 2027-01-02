@@ -394,9 +394,10 @@ async function playMix(buffer: AudioBuffer, aHandle: string, bHandle: string) {
 }
 ```
 
-- `buffer` 须为双声道，采样率在 3000–768000 Hz 之间且与两首曲目解码后的采样率相同，最多 64 MiB。两端各留约 6 毫秒做渐变，`switchAt` 须在两段渐变之间。
+- `buffer` 须为双声道，采样率在 3000–768000 Hz 之间且与 A 解码后的采样率相同，最多 64 MiB。B 的采样率也须相同，除非 `allowRateChange` 为 `true`。两端各留约 6 毫秒做渐变，`switchAt` 须在两段渐变之间。
 - `from.path` 和 `to.path` 分别传正在播放的曲目和确定的下一首。本地与在线曲目可以混排。两首曲目都须支持跳转，且时长已知。用 `track.handle` 可保留 CUE 子曲目编号。
 - `leaveAt + switchAt` 不能超过 A 的时长，`enterAt` 不能小于片段在 `switchAt` 之后的时长，且须早于 B 的结尾。
+- 设置 `allowRateChange: true` 后，B 的采样率可以与片段不同。用 [`decodePcm`](#decodepcm-path-options) 取 B 的开头时传入 `sampleRate: buffer.sampleRate`，`enterAt` 仍按 B 的秒数计算。片段结束后，B 按自己的采样率播放。此选项只适用于 foobar2000 的“默认”输出（共享模式）。独占输出更换采样率时会停顿，提交以 `format-mismatch` 失败，歌曲照常播放。
 - 混音可以变速，过渡期间界面显示的曲内位置仍按正常速度前进。
 - `signal` 接受 `AbortSignal`。中止信号可取消上传、准备或等待切入的过渡。切入之后，片段继续播放。
 
@@ -435,7 +436,7 @@ if (current) {
 | `reason` | 什么时候出现 | 主题可以怎么做 |
 | --- | --- | --- |
 | `invalid-params` | 参数缺失、时间或样本无效，或片段长度超限 | 按消息核对字段和范围，检查秒数、双声道设置和样本值 |
-| `format-mismatch` | 曲目的实际采样率或声道数与片段不同 | 用原采样率渲染。两首格式不同时跳过 |
+| `format-mismatch` | 曲目不是双声道，或实际采样率与片段不同。设置了 `allowRateChange` 时，表示 B 的采样率不同，而输出不是共享模式的“默认” | 用 A 的采样率渲染。只有 B 的采样率不同时，可设置 `allowRateChange`。其他情况跳过过渡 |
 | `unsupported-source` | 路径协议无法识别、时长未知、无法跳转，或解码采样率与曲目信息不符（如 DSD） | 跳过过渡，照常逐首播放 |
 | `source-mismatch` | A 已经换了或子曲目不对 | 重新读取正在播放的曲目，使用它的 `handle` |
 | `next-mismatch` | B 不是下一首，或无法确定下一首，例如队列为空且启用了“播放跟随光标” | 检查播放顺序和“播完当前后停止”设置。关闭“播放跟随光标”，或先将 B 排到队首 |

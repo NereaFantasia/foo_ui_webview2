@@ -365,8 +365,9 @@ void Tick(bool timer = false) {
         auto pc = playback_control::get();
         if (p.instance) host.liveEdit.release();
         if (p.end == End::Active && pc->is_playing()) {
-            const auto pos = At(pc->playback_get_position(), p.rate).value_or(-1);
-            if (host.attempt == p.attempt) {
+            const bool stillFrom = host.attempt == p.attempt;
+            const auto pos = At(pc->playback_get_position(), stillFrom ? p.rate : p.nextRate).value_or(-1);
+            if (stillFrom) {
                 if (pos >= p.leave) p.AbortWaiting(End::Position);
                 CheckNext(p, pc->get_stop_after_current());
             }
@@ -556,8 +557,10 @@ void Commit(const audio::CommitSpliceParams& params, const CallerContext& caller
         const bool locate = !AtHead(u->chain) || !positioned || positioned != dspInstances.load() ||
                             decodedTrack != p.from.get_ptr() || decodedRate != p.rate;
         p.position = pc->playback_get_position();
-        Preparation request{params, GetPlaybackGainSettings().config,
-                            output_manager::get()->getCoreConfig().m_buffer_length, locate};
+        // 只有共享模式的“默认”输出实测不停顿。独占输出会重新打开设备，其他输出组件没有测过
+        const auto output = output_manager::get()->getCoreConfig();
+        const bool gapless = output.m_output == output_id_default || output.m_output == output_id_null;
+        Preparation request{params, GetPlaybackGainSettings().config, output.m_buffer_length, locate, gapless};
 
         u->leave = PendingCut(params.from.leaveAt, p.rate, p.from->get_length());
         u->plan = plan;

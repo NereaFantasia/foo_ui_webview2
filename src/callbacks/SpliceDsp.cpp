@@ -100,8 +100,9 @@ private:
             if (p.phase != Phase::Waiting && p.phase != Phase::Closed) p.phase = Phase::Waiting;
         }
         const auto current = get_cur_file();
-        const bool matches = MatchesFormat(chunk->get_srate(), chunk->get_channels(), p.rate);
         const Phase phase = p.phase.load();
+        const bool matches = MatchesFormat(chunk->get_srate(), chunk->get_channels(),
+                                           phase == Phase::To ? p.nextRate : p.rate);
 
         if (phase == Phase::Draining || phase == Phase::Closed) return true;
         const bool isB = current == p.to;
@@ -166,7 +167,7 @@ private:
                 Fade(p);
             } else {
                 // 核心在换曲标记后就读取延迟。B 的首块可能一次跨过已播的开头，届时延迟已经归零
-                latency_ = -static_cast<double>(p.StartOfB()) / p.rate;
+                latency_ = -static_cast<double>(p.StartOfB()) / p.nextRate;
             }
         } else if (p.phase == Phase::To && !end && last) {
             Fade(p);
@@ -181,15 +182,17 @@ private:
                                 : Pace(p.total - segment_, p.enter - start, consumed, p.StartOfB() - start);
         Replace(p, chunk, head, count, head + consumed);
         // 片段已播过 B 的开头时，整块可无输出，延迟仍按消耗的原声推进
-        const auto source = from ? p.leave + segment_ : p.enter - (p.total - segment_);
-        latency_ = static_cast<double>(start + consumed - source) / p.rate;
+        latency_ = from ? static_cast<double>(start + consumed - p.leave - segment_) / p.rate
+                        : static_cast<double>(start + consumed - p.enter) / p.nextRate +
+                          static_cast<double>(p.total - segment_) / p.rate;
         return chunk.get_sample_count() != 0;
     }
 
-    // A 的剩余原声足以覆盖换曲前的片段，B 只需跳过已播的开头。两段都能在原块内替换。
-    // 写入量另按被替换的帧数封顶，防止越过块尾
+    // A 的剩余原声足以覆盖换曲前的片段，B 只需跳过已播的开头。采样率相同时，两段都能在原块内替换。
+    // 写入量另按被替换的帧数封顶，防止越过块尾。采样率不同时，片段单独成块，排在 B 的原声之前
     void Replace(Plan& p, audio_chunk& chunk, Frame head, Frame count, Frame tail) {
-        count = std::min(count, tail - head);
+        const Frame apart = p.phase == Phase::To && p.nextRate != p.rate ? count : 0;
+        count = apart ? 0 : std::min(count, tail - head);
         const auto rest = static_cast<Frame>(chunk.get_sample_count()) - tail;
         auto* data = chunk.get_data();
         if (rest && head + count != tail) {
@@ -198,6 +201,8 @@ private:
         std::copy_n(p.samples.data() + 2 * segment_, static_cast<size_t>(count) * 2, data + 2 * head);
         segment_ += count;
         chunk.set_sample_count(static_cast<size_t>(head + count + rest));
+        Insert(p, p.samples.data() + 2 * segment_, apart);
+        segment_ += apart;
     }
 
     void Insert(const Plan& p, const float* samples, Frame count) {

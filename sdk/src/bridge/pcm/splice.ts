@@ -106,7 +106,7 @@ function seconds(field: string, value: number): number {
 
 function timing(buffer: AudioBuffer, options: SpliceOptions): Omit<AudioCommitSpliceParams, 'id'> {
     if (!options || typeof options !== 'object') invalid('options', options, 'an object with from and to');
-    const { from, to, switchAt, signal } = options;
+    const { from, to, switchAt, allowRateChange, signal } = options;
     if (signal !== undefined && (typeof AbortSignal === 'undefined' || !(signal instanceof AbortSignal))) {
         invalid('signal', signal, 'an AbortSignal from an AbortController');
     }
@@ -134,6 +134,7 @@ function timing(buffer: AudioBuffer, options: SpliceOptions): Omit<AudioCommitSp
             enterAt: seconds('to.enterAt', to.enterAt),
         },
         switchAt,
+        allowRateChange,
     };
 }
 
@@ -259,7 +260,7 @@ async function observe(commit?: AudioCommitSpliceParams, signal?: AbortSignal): 
 }
 
 /**
- * Upload a stereo mix for two seekable tracks at the buffer's sample rate.
+ * Upload a stereo mix for two seekable tracks at the sample rate of the playing track.
  * @experimental
  */
 export async function createSplice(buffer: AudioBuffer, options: SpliceOptions): Promise<Splice> {

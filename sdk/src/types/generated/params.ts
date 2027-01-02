@@ -202,7 +202,7 @@ export interface AudioBeginSpliceParams {
     frames: number;
     /** The buffer must have two channels. */
     channels: number;
-    /** Sample rate of the decoded PCM from both tracks, in Hz. */
+    /** Sample rate of the decoded PCM from the playing track, in Hz. The next track must use the same rate unless `audio.commitSplice` sets `allowRateChange`. */
     sampleRate: number;
 }
 
@@ -237,7 +237,7 @@ export interface AudioCancelSpliceParams {
 
 /**
  * Parameters for `audio.commitSplice`.
- * Prepare a transition from the playing track to its known successor. Local and online tracks can be combined in any order. Both must have a known duration, support seeking and match the uploaded format. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
+ * Prepare a transition from the playing track to its known successor. Local and online tracks can be combined in any order. Both must be stereo, have a known duration, support seeking and match the sample rate of the upload. Set `allowRateChange` to accept a next track at another rate. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
  * @experimental
  */
 export interface AudioCommitSpliceParams {
@@ -249,6 +249,11 @@ export interface AudioCommitSpliceParams {
     to: SpliceTo;
     /** Time in the segment, in seconds, when the player switches tracks. Defaults to the midpoint. */
     switchAt?: number;
+    /**
+     * Accept a next track whose sample rate differs from the upload. It resumes at its own rate after the mix. This requires foobar2000's Default output in shared mode. Other outputs pause when the rate changes, so the commit fails with `format-mismatch`.
+     * @default false
+     */
+    allowRateChange?: boolean;
 }
 
 /**

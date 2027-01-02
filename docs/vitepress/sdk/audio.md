@@ -396,9 +396,10 @@ async function playMix(buffer: AudioBuffer, aHandle: string, bHandle: string) {
 }
 ```
 
-- `buffer` must be stereo, match the decoded sample rate of both tracks (3000–768000 Hz) and fit in 64 MiB. Allow about 6 ms at each end for a short fade. Place `switchAt` between the two fades.
+- `buffer` must be stereo, match the decoded sample rate of A (3000–768000 Hz) and fit in 64 MiB. B must use the same rate unless `allowRateChange` is `true`. Allow about 6 ms at each end for a short fade. Place `switchAt` between the two fades.
 - Pass the playing track as `from.path` and its known successor as `to.path`. Either track can be local or online. Both must have a known duration and support seeking. Use `track.handle` to preserve the subsong index for cue sheets.
 - Keep `leaveAt + switchAt` within A's duration and set `enterAt` to at least the duration of the mix after `switchAt`, but before the end of B.
+- Set `allowRateChange: true` to mix into a track at another sample rate. Decode the start of B with [`decodePcm`](#decodepcm-path-options) and `sampleRate: buffer.sampleRate`, and keep `enterAt` in seconds of B. After the mix, B plays at its own rate. This works only with foobar2000's Default output in shared mode. Exclusive output pauses when the rate changes, so submission fails with `format-mismatch` and the tracks play normally.
 - You can change the tempo in the mix, but the displayed track position advances at normal speed.
 - Pass an `AbortSignal` as `signal` to cancel the upload, preparation or wait for the cut. Once the player enters the mix, it keeps playing.
 
@@ -437,7 +438,7 @@ Experimental API. Import `SpliceError` from `foo-webview-sdk` or use `fb.SpliceE
 | `reason` | When it occurs | What the theme can do |
 | --- | --- | --- |
 | `invalid-params` | A parameter is missing, a time or sample is invalid, or the mix is too short or too large | Check the field and range in the message, including times in seconds, stereo settings and sample values |
-| `format-mismatch` | A track decodes to a different sample rate or channel count than the mix | Render at the original sample rate. Skip pairs with different formats |
+| `format-mismatch` | A track is not stereo or decodes at a different sample rate from the mix. With `allowRateChange`, B's rate differs and the output is not Default in shared mode | Render at A's sample rate. For a different rate in B, set `allowRateChange`. Otherwise skip the pair |
 | `unsupported-source` | The protocol is unrecognized, the duration is unknown, seeking is unavailable or the decoded sample rate differs from the reported rate (as with DSD) | Skip the transition and let the tracks play normally |
 | `source-mismatch` | A changed or the subsong is wrong | Read the playing track again and use its `handle` |
 | `next-mismatch` | B is not next or the player cannot determine the next track, for example when Playback Follows Cursor is on and the queue is empty | Check the playback order and Stop after current. Turn off Playback Follows Cursor or put B first in the queue |

@@ -182,7 +182,7 @@ function installUploadStore(key, sample) {
 
 // 每次采集短于环形缓冲的容量。读取前后两次序号须相同且为偶数，确保样本来自同一次写入。
 function installCapture(key, sample, hz) {
-    const store = window[key] = {};
+    const store = window[key] = { sample };
     chrome.webview.addEventListener("sharedbufferreceived", event => {
         const meta = event.additionalData;
         if (meta?.purpose !== "audio.subscribeStream" || meta.subscriptionId !== store.id) return;
@@ -580,6 +580,70 @@ async function transitions() {
         const result = await compare([original(1, 0, 2), mix(1, 2), original(2, 1.5, .25)]);
         await verifyStopped();
         return result;
+    });
+    await test("采样率 48 → 44.1 → 48 kHz 连续过渡两次，片段沿用前一首的采样率，接回后逐帧等于原声", async () => {
+        await select(["a.wav", "other-rate.wav", "c.wav"]);
+        await page(`
+            s.takes = [];
+            s.take = () => ({ hz: s.header[4], data: new Float32Array(s.buffer, 64, 2 * s.header[8]).slice() });
+            s.beforeChange = () => s.takes.push(s.take());
+        `, capture);
+        await startCapture();
+        await play();
+        const first = await submit({ ...timing(0, 2, .75), allowRateChange: true }, { frames: rate });
+        const startB = await until(async () => {
+            const pos = await invoke("playback.getPosition");
+            return pos.path === rows[1].path && pos;
+        }, "界面切到 B");
+        assert.ok(startB.position >= .25 && startB.position < .55, JSON.stringify(startB));
+        await waitState(first, "finished");
+        const back = await invoke("playback.getPosition");
+        assert.ok(back.position >= .75 && back.position < 1.15, JSON.stringify(back));
+        const second = await submit({ ...timing(1, 3, .75), allowRateChange: true }, { frames: 44100, sampleRate: 44100, label: 10 });
+        await waitState(second, "finished");
+        await until(() => page(`return s.header?.[4] === ${rate} && s.takes.length === 2 && s.header[8] >= ${rate / 4}`, capture), "采集到 C");
+        // 片段末尾 6 毫秒与转换过采样率的原声渐变，左声道是斜坡，转换前后都按时间线性变化
+        const checked = await page(`
+            const takes = [...s.takes, s.take()], results = [];
+            const plan = ${JSON.stringify([
+                { hz: rate, parts: [[1, 0, rate * 2], [9, 0, rate, { a: 1, leave: rate * 2, b: 2, enter: 33075, next: 44100 }]] },
+                { hz: 44100, parts: [[2, 33075, 99225], [10, 0, 44100, { a: 2, leave: 132300, b: 3, enter: rate * .75, next: rate }]] },
+                { hz: rate, parts: [[3, rate * .75, rate / 4]] },
+            ])};
+            for (const [i, { hz, parts }] of plan.entries()) {
+                const take = takes[i], need = parts.reduce((sum, part) => sum + part[2], 0), seam = Math.round(.006 * hz);
+                const out = { hz: take.hz, frames: take.data.length / 2, need, worst: 0 };
+                let offset = 0;
+                for (const [label, start, frames, mix] of parts) {
+                    for (let f = 0; f < frames; ++f) for (let ch = 0; ch < 2; ++ch) {
+                        const actual = take.data[2 * (offset + f) + ch];
+                        let expected = sample(label, start + f, ch);
+                        if (mix && f < seam) {
+                            const x = f / (seam - 1);
+                            expected = Math.fround(expected * x + sample(mix.a, mix.leave + f, ch) * (1 - x));
+                        } else if (mix && f >= frames - seam) {
+                            if (ch) continue;
+                            const x = 1 - (f - frames + seam) / (seam - 1);
+                            expected = expected * x + sample(mix.b, mix.enter - (frames - f) * mix.next / hz, ch) * (1 - x);
+                            out.worst = Math.max(out.worst, Math.abs(actual - expected));
+                            continue;
+                        }
+                        if (actual !== expected) out.first ??= { label, f, ch, actual, expected };
+                    }
+                    offset += frames;
+                }
+                results.push(out);
+            }
+            return results;
+        `.replaceAll("sample(", "s.sample("), capture);
+        for (const [i, take] of checked.entries()) {
+            assert.equal(take.first, undefined, JSON.stringify(checked));
+            assert.ok(take.worst < 1e-5, JSON.stringify(checked));
+            if (i < 2) assert.equal(take.frames, take.need, JSON.stringify(checked));
+        }
+        await endCapture();
+        await verifyStopped();
+        return { positions: [startB.position, back.position], checked };
     });
 }
 
@@ -1790,5 +1854,5 @@ try {
     await cleanup();
 }
 const durationMs = Date.now() - started;
-recorder.assertCase("运行时间不超过 3 分钟", durationMs <= 180000, durationMs, 180000);
+recorder.assertCase("运行时间不超过 3.5 分钟", durationMs <= 210000, durationMs, 210000);
 process.exit(report({ recorder, fatalError, blocked: Boolean(fatalError?.blocked), extra: { durationMs } }));

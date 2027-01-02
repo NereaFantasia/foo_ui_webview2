@@ -48,7 +48,7 @@ Request a writable buffer for interleaved stereo float32 PCM. The `sharedbufferr
 | --- | --- | --- | --- |
 | `frames` | `integer` | Yes | Number of stereo frames, up to 64 MiB of samples. Between `1` and `8388608` inclusive. |
 | `channels` | `integer` | Yes | The buffer must have two channels. Between `2` and `2` inclusive. |
-| `sampleRate` | `integer` | Yes | Sample rate of the decoded PCM from both tracks, in Hz. Between `3000` and `768000` inclusive. |
+| `sampleRate` | `integer` | Yes | Sample rate of the decoded PCM from the playing track, in Hz. The next track must use the same rate unless `audio.commitSplice` sets `allowRateChange`. Between `3000` and `768000` inclusive. |
 
 **Returns**
 
@@ -90,7 +90,7 @@ Cancel an upload or pending transition. Once the DSP starts replacing samples, p
 <!-- api-schema:begin audio.commitSplice -->
 Experimental API; it may change in future releases.
 
-Prepare a transition from the playing track to its known successor. Local and online tracks can be combined in any order. Both must have a known duration, support seeking and match the uploaded format. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
+Prepare a transition from the playing track to its known successor. Local and online tracks can be combined in any order. Both must be stereo, have a known duration, support seeking and match the sample rate of the upload. Set `allowRateChange` to accept a next track at another rate. If either decoded sample rate differs from the track information, as with DSD, `details.reason` is `unsupported-source`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -102,6 +102,7 @@ Prepare a transition from the playing track to its known successor. Local and on
 | `to.path` | `string` | Yes | The next track. Use `track.handle` to include the subsong index for a cue sheet. Must not be empty. |
 | `to.enterAt` | `number` | Yes | Position in seconds where the next track resumes. Allow at least the duration of the mix after `switchAt`. At least `0`. |
 | `switchAt` | `number` | No | Time in the segment, in seconds, when the player switches tracks. Defaults to the midpoint. At least `0`. |
+| `allowRateChange` | `boolean` | No | Accept a next track whose sample rate differs from the upload. It resumes at its own rate after the mix. This requires foobar2000's Default output in shared mode. Other outputs pause when the rate changes, so the commit fails with `format-mismatch`. Default: `false`. |
 
 **Returns**
 

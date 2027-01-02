@@ -22,6 +22,7 @@ Frame Seconds(double seconds, const std::string& field, unsigned rate, Frame max
 }
 
 // 解码器只接收从播放实例和下一项取得的句柄。两个接缝与定位参考共用提交时的增益设置
+// rate 为 0 时采用曲目自己的采样率
 class TrackReader {
 public:
     TrackReader(const metadb_handle_ptr& track, const char* field, unsigned rate,
@@ -42,6 +43,7 @@ public:
         const auto index = track->get_subsong_index();
         file_info_impl info;
         decoder_->get_info(index, info, abort_);
+        if (!rate_) rate_ = static_cast<unsigned>(reportedRate_);
         length = At(info.get_length(), rate_).value_or(0);
         if (!length) throw Failure{End::UnsupportedSource, std::format("{}.path has no known duration.", field_)};
         scale_ = gain.query_scale(info);
@@ -69,6 +71,8 @@ public:
         if (frames) throw Failure{End::PrepareFailed, std::format("{}.path ended {} frames early.", field_, frames)};
         return samples;
     }
+
+    unsigned Rate() const { return rate_; }
 
     Frame length = 0;
 
@@ -128,21 +132,38 @@ private:
 
 void SetTiming(Plan& p, const api::audio::CommitSpliceParams& options, Frame lengthB) {
     p.leave = Seconds(options.from.leaveAt, "from.leaveAt", p.rate, p.length - 1);
-    p.enter = Seconds(options.to.enterAt, "to.enterAt", p.rate, lengthB - 1);
+    p.enter = Seconds(options.to.enterAt, "to.enterAt", p.nextRate, lengthB - 1);
     p.mark = options.switchAt ? Seconds(*options.switchAt, "switchAt", p.rate, p.total - p.seam, p.seam)
                              : (p.total + 1) / 2;
     if (p.leave + p.mark > p.length) {
         throw Failure{End::Invalid, std::format("from.leaveAt + switchAt is {:.6f} s. Expected at most {:.6f} s.",
             static_cast<double>(p.leave + p.mark) / p.rate, static_cast<double>(p.length) / p.rate)};
     }
-    if (p.enter < p.total - p.mark) {
+    if (p.StartOfB() < 0) {
         throw Failure{End::Invalid, std::format("to.enterAt is {} s. Expected at least {:.6f} s.",
             options.to.enterAt, static_cast<double>(p.total - p.mark) / p.rate)};
     }
 }
 
+// 接回点之前的 B 原声，转换成片段的采样率，只用于片段末尾的渐变
+std::vector<audio_sample> ReadBeforeReturn(const Plan& p, TrackReader& b) {
+    if (p.nextRate == p.rate) return b.Read(p.enter - p.seam, p.seam);
+    const auto margin = static_cast<Frame>(SincReach(p.nextRate, p.rate)) + 1;
+    const auto first = std::max<Frame>(0, p.enter - Rescale(p.seam, p.rate, p.nextRate) - margin);
+    const auto source = b.Read(first, std::min(b.length, p.enter + margin) - first);
+    std::vector<audio_sample> converted;
+    converted.reserve(static_cast<size_t>(p.seam) * 2);
+    for (Frame i = -p.seam; i < 0; ++i) {
+        const auto position = static_cast<double>(p.enter - first) + static_cast<double>(i) * p.nextRate / p.rate;
+        for (size_t ch = 0; ch < 2; ++ch) {
+            converted.push_back(static_cast<audio_sample>(SampleAt(source, position, ch, p.nextRate, p.rate)));
+        }
+    }
+    return converted;
+}
+
 bool Blend(Plan& p, TrackReader& track, bool start) {
-    const auto original = track.Read(start ? p.leave : p.enter - p.seam, p.seam);
+    const auto original = start ? track.Read(p.leave, p.seam) : ReadBeforeReturn(p, track);
     const auto offset = start ? size_t{0} : static_cast<size_t>(p.total - p.seam) * 2;
     const auto frames = static_cast<size_t>(p.seam);
     double error = 0, energy = 0;
@@ -227,7 +248,12 @@ void Prepare(Plan& p, const Preparation& request, const UploadView& view, abort_
     abort.check();
     CopySamples(p, view, abort);
     TrackReader a(p.from, "from", p.rate, request.gain, abort);
-    TrackReader b(p.to, "to", p.rate, request.gain, abort);
+    TrackReader b(p.to, "to", request.options.allowRateChange ? 0 : p.rate, request.gain, abort);
+    p.nextRate = b.Rate();
+    if (p.nextRate != p.rate && !request.gapless) {
+        throw Failure{End::Mismatch, std::format("to.path is {} Hz and from.path is {} Hz. allowRateChange requires the "
+            "Default output in shared mode, because other outputs pause when the rate changes.", p.nextRate, p.rate)};
+    }
     p.length = a.length;
     SetTiming(p, request.options, b.length);
     if (request.locate) {

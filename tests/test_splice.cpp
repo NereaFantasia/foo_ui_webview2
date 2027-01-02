@@ -205,6 +205,49 @@ TEST(Splice, SecondsUseNearestFrameAndRejectBadValues) {
     EXPECT_FALSE(At(1e300, 44100));
 }
 
+TEST(Splice, ConvertingTheReturnJoinKeepsTimeLevelAndDropsWhatTheSegmentCannotHold) {
+    const auto tone = [](unsigned rate, double hz) {
+        std::vector<float> stereo;
+        for (int i = 0; i < 4000; ++i) {
+            const double phase = 2 * 3.14159265358979323846 * hz * i / rate;
+            stereo.push_back(static_cast<float>(.5 * std::sin(phase)));
+            stereo.push_back(static_cast<float>(.5 * std::cos(phase)));
+        }
+        return stereo;
+    };
+    for (const auto& [from, to] : {std::pair{48000u, 44100u}, {44100u, 48000u}, {96000u, 44100u}, {44100u, 96000u}}) {
+        const auto source = tone(from, 1000);
+        for (int i = 0; i < 300; ++i) {
+            const double position = 1000.25 + static_cast<double>(i) * from / to;
+            const double phase = 2 * 3.14159265358979323846 * 1000 * position / from;
+            ASSERT_NEAR(SampleAt(source, position, 0, from, to), .5 * std::sin(phase), 1e-4);
+            ASSERT_NEAR(SampleAt(source, position, 1, from, to), .5 * std::cos(phase), 1e-4);
+        }
+    }
+    const auto high = tone(96000, 30000);
+    for (int i = 0; i < 300; ++i) EXPECT_LT(std::abs(SampleAt(high, 1000 + i * 96.0 / 44.1, 0, 96000, 44100)), 1e-3);
+    EXPECT_EQ(Rescale(132300, 44100, 44100), 132300);
+    EXPECT_EQ(Rescale(44100, 44100, 48000), 48000);
+    EXPECT_EQ(Rescale(1, 96000, 44100), 0);
+}
+
+TEST(Splice, EveryMixedFrameLeavesBeforeTheReturnAtAnyPairOfRates) {
+    for (const auto& [rate, next] : {std::pair{44100u, 48000u}, {48000u, 44100u}, {96000u, 44100u}, {44100u, 192000u}}) {
+        for (const Frame block : {1, 441, 4096, 262144}) {
+            const Frame total = 2 * rate, mark = rate, enter = 3 * Frame{next} / 2;
+            const Frame begin = enter - Rescale(total - mark, rate, next);
+            Frame segment = mark;
+            for (Frame start = 0; start < enter; start += block) {
+                const auto count = std::min(block, enter - start);
+                segment += Pace(total - segment, enter - start, count, begin - start);
+                // B 在换曲点之前的内容已由片段播过，消耗它时不输出
+                if (start + count <= begin) ASSERT_EQ(segment, mark);
+            }
+            EXPECT_EQ(segment, total);
+        }
+    }
+}
+
 TEST(Splice, NeitherSideNeedsMoreFramesThanTheInputChunkHolds) {
     for (const Frame block : {1, 15, 257, 441, 1024, 4096, 24000, 47104, 262144}) {
         for (const Frame length : {48000, 72000, 178913}) {
@@ -367,6 +410,10 @@ TEST(Splice, ParserChecksCutAndReturnAndRejectsExtraKeys) {
     ASSERT_TRUE(FromJson(request, parsed, error)) << error;
     EXPECT_DOUBLE_EQ(parsed.from.leaveAt, 2);
     EXPECT_DOUBLE_EQ(parsed.to.enterAt, 1);
+    EXPECT_FALSE(parsed.allowRateChange);
+    request["allowRateChange"] = true;
+    ASSERT_TRUE(FromJson(request, parsed, error)) << error;
+    EXPECT_TRUE(parsed.allowRateChange);
     request["from"]["leaveAt"] = "3";
     EXPECT_FALSE(FromJson(request, parsed, error));
     EXPECT_EQ(error, "from.leaveAt must be a number");

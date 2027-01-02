@@ -91,9 +91,13 @@ describe('audio.createSplice', () => {
         host.rendered.planes[0].set([1, 2, 3]);
         host.rendered.planes[1].set([4, 5, 6]);
         const controller = new AbortController();
-        const splice = await audio.createSplice(host.pcm, { ...options, switchAt: 0.6, signal: controller.signal });
+        const splice = await audio.createSplice(host.pcm, {
+            ...options, switchAt: 0.6, allowRateChange: true, signal: controller.signal,
+        });
         expect(host.invoke).toHaveBeenCalledWith('audio.beginSplice', { channels: 2, sampleRate: 8000, frames: 8000 });
-        expect(host.invoke).toHaveBeenCalledWith('audio.commitSplice', { id: '12', ...options, switchAt: 0.6 });
+        expect(host.invoke).toHaveBeenCalledWith('audio.commitSplice', {
+            id: '12', ...options, switchAt: 0.6, allowRateChange: true,
+        });
         expect(host.webview.releaseBuffer).toHaveBeenCalledOnce();
         expect([...new Float32Array(host.webview.releaseBuffer.mock.calls[0][0], 0, 6)]).toEqual([1, 4, 2, 5, 3, 6]);
         host.emit({ ...aborted, id: 'another' });

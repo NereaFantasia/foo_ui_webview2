@@ -597,7 +597,7 @@ window.chrome.webview.addEventListener('sharedbufferreceived', (e) => {
 | --- | --- | --- | --- |
 | `frames` | `integer` | 是 | 双声道帧数，样本总量上限为 64 MiB。取值 `1` 到 `8388608`（含端点）。 |
 | `channels` | `integer` | 是 | 声道数须为 2。取值 `2` 到 `2`（含端点）。 |
-| `sampleRate` | `integer` | 是 | 两首曲目解码后的 PCM 采样率，单位为 Hz。取值 `3000` 到 `768000`（含端点）。 |
+| `sampleRate` | `integer` | 是 | 当前曲目解码后的 PCM 采样率，单位为 Hz。下一首须与它相同，除非 `audio.commitSplice` 设置了 `allowRateChange`。取值 `3000` 到 `768000`（含端点）。 |
 
 **返回值**
 
@@ -639,7 +639,7 @@ window.chrome.webview.addEventListener('sharedbufferreceived', (e) => {
 <!-- api-schema:begin audio.commitSplice -->
 实验性 API，后续版本可能发生变化。
 
-异步准备当前曲目与确定的下一首之间的过渡。本地与在线曲目可以混排。两首曲目都须时长已知、可跳转且格式与上传片段一致。任一曲目的解码采样率与曲目信息不符时（如 DSD），`details.reason` 为 `unsupported-source`
+异步准备当前曲目与确定的下一首之间的过渡。本地与在线曲目可以混排。两首曲目都须为双声道、时长已知、可跳转，且采样率与上传片段一致。下一首的采样率不同时，须设置 `allowRateChange`。任一曲目的解码采样率与曲目信息不符时（如 DSD），`details.reason` 为 `unsupported-source`
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -651,6 +651,7 @@ window.chrome.webview.addEventListener('sharedbufferreceived', (e) => {
 | `to.path` | `string` | 是 | 下一首曲目。CUE 子曲目须传入带序号的 `track.handle`。不能为空。 |
 | `to.enterAt` | `number` | 是 | 片段结束后，从下一首的第几秒接回原声。`enterAt` 不能小于片段在 `switchAt` 之后的时长。不小于 `0`。 |
 | `switchAt` | `number` | 否 | 播放器从片段的第几秒起显示下一首，默认取片段中点。不小于 `0`。 |
+| `allowRateChange` | `boolean` | 否 | 接受采样率与上传片段不同的下一首，片段结束后按它自己的采样率播放。只适用于 foobar2000 的“默认”输出（共享模式）。其他输出更换采样率时会停顿，提交以 `format-mismatch` 失败。默认 `false`。 |
 
 **返回值**
 

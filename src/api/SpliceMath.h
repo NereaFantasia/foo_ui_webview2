@@ -26,6 +26,31 @@ inline std::optional<Frame> At(double seconds, unsigned rate) {
     return std::llround(value);
 }
 
+inline Frame Rescale(Frame frames, unsigned from, unsigned to) {
+    return std::llround(static_cast<double>(frames) * to / from);
+}
+
+// 采样率转换的滤波器半宽，以源帧计。目标采样率较低时按比例加宽，滤除它无法表示的频率
+constexpr double SincLobes = 32;
+inline double SincReach(unsigned from, unsigned to) { return SincLobes * std::max(1.0, static_cast<double>(from) / to); }
+
+// 求两个源帧之间的样本值。position 以源帧计，源数据之外按静音处理
+template<class Sample>
+double SampleAt(const std::vector<Sample>& stereo, double position, size_t channel, unsigned from, unsigned to) {
+    constexpr double Pi = 3.14159265358979323846;
+    const double reach = SincReach(from, to), cutoff = SincLobes / reach;
+    const auto last = static_cast<Frame>(stereo.size() / 2);
+    double sum = 0, total = 0;
+    for (auto i = static_cast<Frame>(std::ceil(position - reach)); static_cast<double>(i) <= position + reach; ++i) {
+        const double x = static_cast<double>(i) - position;
+        const double sinc = x == 0 ? 1 : std::sin(Pi * cutoff * x) / (Pi * cutoff * x);
+        const double weight = sinc * (1 + std::cos(Pi * x / reach));
+        total += weight;
+        if (i >= 0 && i < last) sum += weight * stereo[2 * static_cast<size_t>(i) + channel];
+    }
+    return sum / total;
+}
+
 // 游标始终指向下一帧原声。flush 和主线程的跳转通知可能先后到达，
 // 两者之间已经放行的输入仍计入新位置
 class InputPosition {

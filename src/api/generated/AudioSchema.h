@@ -1054,18 +1054,20 @@ struct CommitSpliceParams {
     SpliceFrom from{};
     SpliceTo to{};
     std::optional<double> switchAt{};
+    bool allowRateChange = false;
 };
 
 inline bool FromJson(const json& j, CommitSpliceParams& out, std::string& error, const std::string& where) {
     api::params::Reader r(j, error, where);
     return r.IsObject()
-        && r.OnlyKeys({"id", "from", "to", "switchAt"})
+        && r.OnlyKeys({"id", "from", "to", "switchAt", "allowRateChange"})
         && r.Required("id", out.id)
         && r.MinLength("id", out.id, 1)
         && r.Required("from", out.from)
         && r.Required("to", out.to)
         && r.Optional("switchAt", out.switchAt)
-        && r.Range("switchAt", out.switchAt, std::optional<double>(0.0), std::nullopt);
+        && r.Range("switchAt", out.switchAt, std::optional<double>(0.0), std::nullopt)
+        && r.Optional("allowRateChange", out.allowRateChange);
 }
 
 struct CancelSpliceResult {

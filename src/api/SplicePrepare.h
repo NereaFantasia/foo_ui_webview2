@@ -18,6 +18,8 @@ struct Preparation {
     t_replaygain_config gain;
     double bufferSeconds;
     bool locate;
+    // 更换采样率时输出不停顿
+    bool gapless;
 };
 
 // 独立的文件映射视图保留到主线程关闭 WebView2 缓冲之后，最后一份映射由后台释放

@@ -265,7 +265,8 @@ export const API_PARAM_SHAPES: { readonly [M in keyof ApiParamsMap]: ParamShape 
                     "enterAt"
                 ]
             },
-            "switchAt": null
+            "switchAt": null,
+            "allowRateChange": null
         },
         "required": [
             "id",

@@ -516,8 +516,9 @@ export const audio = {
 
     /**
      * Schedule a rendered stereo transition to the next track.
-     * Either track can be local or online. Both must have a known duration,
-     * support seeking and match the buffer's sample rate and channel count.
+     * Either track can be local or online. Both must be stereo, have a known
+     * duration, support seeking and match the buffer's sample rate. Set
+     * `allowRateChange` to accept a next track at another rate.
      * Submit early and wait for `splice.finished` before scheduling another transition.
      * @experimental
      */

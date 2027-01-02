@@ -17,7 +17,8 @@ struct Plan {
     metadb_handle_ptr from, to;
     GUID nextPlaylist{};
     size_t nextRow = SIZE_MAX;
-    unsigned rate = 0;
+    // enter 以 B 的采样率 nextRate 计，其余帧数都以 A 与片段的采样率 rate 计
+    unsigned rate = 0, nextRate = 0;
     Frame length = 0, leave = 0, enter = 0, mark = 0, total = 0, seam = 0;
     std::vector<GUID> chain;
     Frame referenceStart = 0;
@@ -39,7 +40,7 @@ struct Plan {
     Reservation<metadb_handle_ptr, GUID> reservation;
     bool pastReturn = false;
 
-    Frame StartOfB() const { return enter - (total - mark); }
+    Frame StartOfB() const { return enter - Rescale(total - mark, rate, nextRate); }
 
     bool AbortWaiting(End why) {
         if (end != End::Active || !LeaveWaiting(phase, Phase::Closed)) return false;
