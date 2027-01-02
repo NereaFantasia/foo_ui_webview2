@@ -1474,7 +1474,7 @@ export interface PortConnectedPayload {
 
 /**
  * Payload of the `port:disconnected` event.
- * A port closed: `port.disconnect` closed it, or the page that opened it started a top-level navigation or went away with its WebView (popup closed, panel removed, WebView rebuilt), which closes all of that page's ports. Every window receives it; a page that closes by navigating receives its own ports' events only if they arrive before it unloads.
+ * A port closed: `port.disconnect` closed it, or the page that opened it was replaced by another page or went away with its WebView (popup closed, panel removed, WebView rebuilt), which closes all of that page's ports. Every window receives it, except that the window whose page was replaced does not receive the events of the old page's ports.
  */
 export interface PortDisconnectedPayload {
     /** Id of the port that closed. */

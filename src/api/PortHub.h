@@ -65,8 +65,8 @@ public:
     void CleanupWindowPorts(const std::string& windowId);
 
     // Close every port the page behind this handle opened, announcing each with
-    // port:disconnected. Called when the page starts a top-level navigation and
-    // when its WebView goes away.
+    // port:disconnected to the other windows. Called when a new document replaces
+    // the page and when its WebView goes away.
     void CleanupPagePorts(HWND page);
 
     // ========================================================================

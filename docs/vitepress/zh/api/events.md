@@ -1547,7 +1547,7 @@ foobar2000 报告它的默认播放列表格式变了。
 ### port:disconnected
 
 <!-- api-schema:begin event:port:disconnected -->
-端口断开连接广播事件（由 port.disconnect 显式关闭、页面导航或宿主 WebView 销毁触发，向当前所有窗口广播派发）
+端口断开连接广播事件（由 port.disconnect 显式关闭、页面被新页面取代或宿主 WebView 销毁触发，向当前所有窗口广播派发；页面被取代的窗口不会收到旧页面端口的事件）
 
 发给所有窗口。
 

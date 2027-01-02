@@ -92,9 +92,6 @@ void WebViewHost::RegisterMessageHandler() {
                         artworkLifecycle_.NavigationGeneration(),
                         artworkLifecycle_.HostGeneration());
                 }
-                if (navigationStartingCallback_) {
-                    navigationStartingCallback_();
-                }
                 return S_OK;
             }
         ).Get(),

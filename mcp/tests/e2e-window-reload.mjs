@@ -10,6 +10,9 @@
  * only oracle that tells them apart is a sentinel written into the page before
  * each call: it must survive refreshWebView and vanish after reload.
  *
+ * Before the reload, the page navigates to an address that answers 204, which leaves it in
+ * place: its hotkey and port must survive that, and go away with the reload.
+ *
  * reload destroys every listener and buffer the other suites leave in the page,
  * which is why this script must be the last entry in run-e2e.mjs.
  *
@@ -19,6 +22,8 @@
  *
  * Usage: node mcp/tests/e2e-window-reload.mjs
  */
+
+import { createServer } from "node:http";
 
 import CDP from "chrome-remote-interface";
 
@@ -97,6 +102,15 @@ async function waitForReloadedPage(bridge, { budgetMs, pollMs = 50 }) {
     };
 }
 
+const HOTKEY = "Ctrl+Alt+Shift+F11";
+
+/** What the page behind this bridge still holds of the hotkey and port the suite registers. */
+async function pageRegistrations(bridge) {
+    const { hotkeys } = await bridge.invoke("keyboard.getRegisteredHotkeys", {});
+    const { ports } = await bridge.invoke("port.getPorts", { name: sentinelValue });
+    return { hotkey: hotkeys.some((entry) => entry.key === HOTKEY), ports: ports.length };
+}
+
 const recorder = createRecorder();
 let client;
 let bridge;
@@ -149,6 +163,30 @@ try {
         },
     );
 
+    // A navigation that leaves the page in place keeps what the page registered.
+    await invoke("keyboard.registerHotkey", { key: HOTKEY, action: "e2e-window-reload" });
+    await invoke("port.connect", { name: sentinelValue });
+    const requests = [];
+    const noContent = createServer((request, response) => {
+        requests.push(request.url);
+        response.writeHead(204).end();
+    });
+    await new Promise((resolve) => noContent.listen(0, "127.0.0.1", resolve));
+    await evaluateValue(`location.href = "http://127.0.0.1:${noContent.address().port}/"; true`, false, 2000);
+    const answerDeadline = Date.now() + 5000;
+    while (requests.length === 0 && Date.now() < answerDeadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    noContent.close();
+    const kept = { ...await pageRegistrations(bridge), sentinel: await evaluateValue(SENTINEL_READ, false, 2000) };
+    recorder.assertCase(
+        "WR-05 a navigation answered with 204 leaves the page, its hotkey and its port in place",
+        requests.length > 0 && kept.sentinel === sentinelValue && kept.hotkey && kept.ports === 1,
+        { ...kept, requests: requests.length },
+        { sentinel: sentinelValue, hotkey: true, ports: 1 },
+    );
+
     // reload: the sentinel must vanish and window.fb2k must come back. Skipped
     // when the JIT queue is mid-stream, because the hand-off in flight is lost.
     const jitStreaming = jitBefore?.isActive === true;
@@ -194,6 +232,14 @@ try {
             { sameTargetId: true },
         );
 
+        const released = await pageRegistrations(bridge);
+        recorder.assertCase(
+            "WR-06 the reload releases the hotkey and closes the port of the previous page",
+            !released.hotkey && released.ports === 0,
+            released,
+            { hotkey: false, ports: 0 },
+        );
+
         const afterReloadId = await invokeRaw("window.getCurrentWindowId", {});
         const playbackAfter = await invokeRaw("playback.getState", {});
         recorder.assertCase(
@@ -219,6 +265,12 @@ try {
         await bridge
             .evaluateValue("delete window.__wsSentinel; true", false, 1000)
             .catch(() => undefined);
+        // Only held here when the reload was skipped or a case threw
+        await bridge.invokeRaw("keyboard.unregisterHotkey", { key: HOTKEY }).catch(() => undefined);
+        const open = await bridge.invokeRaw("port.getPorts", { name: sentinelValue }).catch(() => undefined);
+        for (const { portId } of open?.value?.ports ?? []) {
+            await bridge.invokeRaw("port.disconnect", { portId }).catch(() => undefined);
+        }
     }
     await closeClient(client);
 }

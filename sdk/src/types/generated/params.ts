@@ -4698,7 +4698,7 @@ export interface PlaylistUnlockParams {
 
 /**
  * Parameters for `port.connect`.
- * Open a port on a named channel for the calling window and announce it with `port:connected`. Any number of ports, from one window or several, can share a channel. A port belongs to the page that opened it and stays open until `port.disconnect`, until that page starts a top-level navigation (a reload or another address; same-document navigation such as a hash change does not count, and a navigation that ends in a download still does), or until its WebView goes away: the popup closes, the panel is removed, or the WebView is rebuilt or crashes beyond recovery. Each of these closes the port with `port:disconnected` before the next page can open ports.
+ * Open a port on a named channel for the calling window and announce it with `port:connected`. Any number of ports, from one window or several, can share a channel. A port belongs to the page that opened it and stays open until `port.disconnect`, until another page replaces it (a reload counts; a hash change, or a navigation that leaves the page in place such as a download, does not), or until its WebView goes away: the popup closes, the panel is removed, or the WebView is rebuilt or crashes beyond recovery. Each of these closes the port with `port:disconnected` before the next page can open ports.
  */
 export interface PortConnectParams {
     /** Channel name; ports with the same name exchange messages. */
@@ -6321,7 +6321,7 @@ export interface WindowSetDevServerConfigParams {
 
 /**
  * Parameters for `window.setDragRegions`.
- * Set draggable rectangles for the calling window (main window or popup), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio` (window DPI, text scaling, and zoom). Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. They are removed when the window loads a new page or reloads. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
+ * Set draggable rectangles for the calling window (main window or popup), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio` (window DPI, text scaling, and zoom). Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. They are removed when the window loads a new page or reloads. In a popup whose page also uses CSS `app-region: drag`, only the CSS applies within the title bar height. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
  */
 export interface WindowSetDragRegionsParams {
     /** The drag rectangles; omitted, none. */

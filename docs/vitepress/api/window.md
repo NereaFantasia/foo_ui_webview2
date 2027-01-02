@@ -1385,7 +1385,7 @@ await fb2k.invoke('window.setDevServerConfig', {
 ### window.setDragRegions
 
 <!-- api-schema:begin window.setDragRegions -->
-Set draggable rectangles for the calling window (main window or popup), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio` (window DPI, text scaling, and zoom). Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. They are removed when the window loads a new page or reloads. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
+Set draggable rectangles for the calling window (main window or popup), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio` (window DPI, text scaling, and zoom). Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. They are removed when the window loads a new page or reloads. In a popup whose page also uses CSS `app-region: drag`, only the CSS applies within the title bar height. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

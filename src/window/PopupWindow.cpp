@@ -1340,11 +1340,15 @@ LRESULT PopupWindow::OnNcHitTest(LPARAM lParam) {
 bool PopupWindow::IsDragPoint(POINT pt) {
     const int regionKind = webView_->GetNonClientRegionAtPoint(pt);
     if (regionKind == 1) return true;  // CSS app-region: drag
+    if (IsPointInNoDragRegion(pt.x, pt.y)) return false;
     const bool inTitlebarHeight = pt.y < titlebarHeight_;
-    if ((regionKind == 0 && inTitlebarHeight) || IsPointInNoDragRegion(pt.x, pt.y)) return false;
-    if (IsPointInDragRegion(pt.x, pt.y)) return true;
+    if (IsPointInDragRegion(pt.x, pt.y)) {
+        // 页面同时用 CSS 划了拖动区时，标题栏高度以内只按 CSS 判定：查询结果不区分 no-drag 与
+        // 未声明，登记的矩形会盖住用 no-drag 排除的按钮
+        return regionKind != 0 || !inTitlebarHeight || !webView_->HasCssDragRegion();
+    }
     std::lock_guard<std::mutex> lock(regionsMutex_);
-    return dragRegions_.empty() && inTitlebarHeight;
+    return regionKind != 0 && dragRegions_.empty() && inTitlebarHeight;
 }
 
 // frame=false 拖拽区域鼠标拦截

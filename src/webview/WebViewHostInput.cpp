@@ -557,6 +557,15 @@ int WebViewHost::GetNonClientRegionAtPoint(POINT clientPt) {
     }
 }
 
+bool WebViewHost::HasCssDragRegion() {
+    const auto controller4 = compositionController_.try_query<ICoreWebView2CompositionController4>();
+    wil::com_ptr<ICoreWebView2RegionRectCollectionView> rects;
+    UINT32 count = 0;
+    return controller4 &&
+           SUCCEEDED(controller4->QueryNonClientRegion(COREWEBVIEW2_NON_CLIENT_REGION_KIND_CAPTION, &rects)) &&
+           rects && SUCCEEDED(rects->get_Count(&count)) && count > 0;
+}
+
 // Drag-drop forwarding entry points for Visual Hosting.
 // The QI result is cached on both outcomes: a runtime that lacks the interface
 // would otherwise be re-queried on every DragOver, of which a single drag

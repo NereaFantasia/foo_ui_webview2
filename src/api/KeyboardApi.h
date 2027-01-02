@@ -11,8 +11,8 @@ void RegisterKeyboardApi();
 // WM_HOTKEY of the component's hotkey window: emits keyboard:hotkey to the registering window.
 void ProcessHotkeyMessage(int id);
 
-// Releases every hotkey and reserved key the page in this panel window registered. Called when the
-// page starts a top-level navigation, when the window is destroyed and when its WebView process dies.
+// Releases every hotkey and reserved key the page in this panel window registered. Called when a new
+// document replaces the page, when the window is destroyed and when its WebView process dies.
 // Main thread.
 void CleanupPageKeyboard(HWND page);
 

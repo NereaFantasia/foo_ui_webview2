@@ -284,10 +284,6 @@ void WebViewHost::SetNavigationCompletedCallback(NavigationCompletedCallback cal
     navigationCompletedCallback_ = std::move(callback);
 }
 
-void WebViewHost::SetNavigationStartingCallback(NavigationStartingCallback callback) {
-    navigationStartingCallback_ = std::move(callback);
-}
-
 void WebViewHost::SetDocumentReplacedCallback(DocumentReplacedCallback callback) {
     documentReplacedCallback_ = std::move(callback);
 }

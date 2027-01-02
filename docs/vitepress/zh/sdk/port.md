@@ -12,7 +12,7 @@
 
 为调用窗口在指定频道上打开通信端口，并广播 `port:connected` 事件。响应包含新建端口的 `portId`、频道名 `name` 以及所属窗口标识 `windowId`。同一频道支持由单个或多个窗口建立任意数量的端口。
 
-端口生命周期绑定至所属页面。显式调用 `disconnect()`、页面触发顶层导航（页面重载或地址跳转，URL 锚点变化除外）、或所属 WebView 销毁（弹出窗口关闭、面板移除、WebView 实例重建）时，端口自动关闭并广播 `port:disconnected` 事件。
+端口生命周期绑定至所属页面。显式调用 `disconnect()`、页面被新页面取代（包括重新加载；URL 锚点变化、以及下载等不离开当前页面的导航除外）、或所属 WebView 销毁（弹出窗口关闭、面板移除、WebView 实例重建）时，端口自动关闭并广播 `port:disconnected` 事件。
 
 ```javascript
 const res = await fb.port.connect('transport');
@@ -103,7 +103,7 @@ await fb.port.disconnect(res.portId);
 | `port:disconnected` | 所有窗口 | `{ portId, name, windowId }` |
 | `port:message` | 打开接收端口的窗口 | `{ portId, sourcePortId, sourceWindowId, message }` |
 
-因页面导航而触发关闭的端口，其 `port:disconnected` 事件仅在页面卸载（unload）完成前到达时可被该页面接收。
+页面被新页面取代时，其端口的 `port:disconnected` 只发给其他窗口。
 
 ```javascript
 const offMessage = fb.port.onMessage((data) => console.log(data));

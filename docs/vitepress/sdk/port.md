@@ -12,7 +12,7 @@ Signature: `fb.port.connect(name: string): Promise<PortConnectResponse>`
 
 Opens a port on the named channel for the calling window and announces it with `port:connected`. The response carries the new `portId`, the channel `name`, and the `windowId` the port belongs to. Any number of ports from one or multiple windows can share a channel.
 
-A port's lifecycle is bound to the page that created it. The port remains active until explicitly closed via `disconnect()`, until the page initiates top-level navigation (page reload or URL redirection; hash-only changes do not trigger closure), or until its host WebView is destroyed (popup window closure, panel removal, or WebView re-creation). Any of these conditions automatically closes the port and emits a `port:disconnected` event.
+A port's lifecycle is bound to the page that created it. The port remains active until explicitly closed via `disconnect()`, until another page replaces it (a reload counts; hash-only changes and navigations that leave the page in place, such as downloads, do not), or until its host WebView is destroyed (popup window closure, panel removal, or WebView re-creation). Any of these conditions automatically closes the port and emits a `port:disconnected` event.
 
 ```javascript
 const res = await fb.port.connect('transport');
@@ -103,7 +103,7 @@ await fb.port.disconnect(res.portId);
 | `port:disconnected` | Every window | `{ portId, name, windowId }` |
 | `port:message` | The window that opened the receiving port | `{ portId, sourcePortId, sourceWindowId, message }` |
 
-When a port is closed due to page navigation, `port:disconnected` events can only be processed by the originating page if delivered before document unload completes.
+When another page replaces the page that opened a port, only the other windows receive `port:disconnected`.
 
 ```javascript
 const offMessage = fb.port.onMessage((data) => console.log(data));

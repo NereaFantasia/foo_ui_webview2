@@ -330,9 +330,10 @@ export interface Api {
    * Rectangles use page CSS pixels and are scaled by `devicePixelRatio` (window DPI, text scaling,
    * and zoom). Update these rectangles whenever `devicePixelRatio` changes. Rectangles without
    * positive width and height are ignored. They are removed when the window loads a new page or
-   * reloads. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor
-   * a popup.
-   * @zh 设置调用方窗口（主窗口或 popup）的可拖动矩形，替换已有区域。矩形使用页面 CSS 像素，由宿主按 `devicePixelRatio`（综合窗口 DPI、文本缩放与页面缩放）换算为物理像素。`devicePixelRatio` 变化时须重新设置。忽略宽高不为正的矩形。窗口加载新页面或重新加载时自动清除。在面板模式下失败；调用方非主窗口且非 popup 时以 `NOT_FOUND` 失败。
+   * reloads. In a popup whose page also uses CSS `app-region: drag`, only the CSS applies within
+   * the title bar height. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the
+   * main window nor a popup.
+   * @zh 设置调用方窗口（主窗口或 popup）的可拖动矩形，替换已有区域。矩形使用页面 CSS 像素，由宿主按 `devicePixelRatio`（综合窗口 DPI、文本缩放与页面缩放）换算为物理像素。`devicePixelRatio` 变化时须重新设置。忽略宽高不为正的矩形。窗口加载新页面或重新加载时自动清除。popup 的页面同时使用 CSS `app-region: drag` 时，标题栏高度以内只按 CSS 判定。在面板模式下失败；调用方非主窗口且非 popup 时以 `NOT_FOUND` 失败。
    */
   setDragRegions(params: SetDragRegionsParams): SetDragRegionsResult;
 

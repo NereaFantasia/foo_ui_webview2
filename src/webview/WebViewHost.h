@@ -120,11 +120,6 @@ public:
     // 只在导航完成回调里读才有意义。
     bool LastNavigationSuperseded() const { return lastNavigationSuperseded_; }
 
-    // 顶层导航开始（重载或跳到别的地址）时调用，在新文档存在之前、UI 线程上。
-    // 同文档导航（锚点、history.pushState）与 iframe 导航不触发。
-    using NavigationStartingCallback = std::function<void()>;
-    void SetNavigationStartingCallback(NavigationStartingCallback callback);
-
     // 新文档取代当前顶层页面（含重载）时在 UI 线程调用，此时新文档的脚本尚未运行。
     // 中途取消的导航（如应答 204）保留当前页面，不触发；同文档导航与 iframe 导航也不触发
     using DocumentReplacedCallback = std::function<void()>;
@@ -391,6 +386,8 @@ public:
     // 查询指定点的 CSS app-region 类型
     // 返回值: 0 = 无/客户区, 1 = drag区域, 2 = 不在WebView内
     int GetNonClientRegionAtPoint(POINT clientPt);
+    // 当前页面是否用 CSS app-region: drag 划了拖动区
+    bool HasCssDragRegion();
 
 private:
     // controller 就绪时把偏好里的默认缩放（非 100% 时）应用到这个 WebView。
@@ -493,7 +490,6 @@ private:
     // 记下失败并写一条带环境信息的 lifecycle 日志。
     void RecordInitFailure(const char* event, const char* stage, HRESULT hr);
     UINT64 latestNavigationId_ = 0;  // 最近一次 NavigationStarting 的导航 ID
-    NavigationStartingCallback navigationStartingCallback_;
     DocumentReplacedCallback documentReplacedCallback_;
     ProcessFailedCallback processFailedCallback_;
     EventRegistrationToken gotFocusToken_ = {};

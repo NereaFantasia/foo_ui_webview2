@@ -88,7 +88,8 @@
 - After a theme restores the main window from the tray with [`window.focus`](./api/window.md#window-focus), the page now goes to the background the next time the window is hidden. Before, it kept running as if visible and kept using the CPU and GPU.
 - Title bar buttons such as the menu now respond to clicks after you switch themes. Before, drag areas that the previous theme set with [`window.setDragRegions`](./api/window.md#window-setdragregions) stayed on the new page, so clicking a button dragged the window, even after a reload. A popup no longer keeps its old drag areas after a reload either.
 - The mouse pointer shows again when you switch themes or reload the page after a theme hid it with [`cursor.setHidden`](./api/cursor.md#cursor-sethidden).
-- When a navigation is canceled and the page stays, the maximize button set with [`window.setMaximizeButtonRegion`](./api/window.md#window-setmaximizebuttonregion) still shows Snap layouts.
+- When an action such as clicking a download link does not leave the current page, the page keeps its [global hotkeys](./api/keyboard.md#keyboard-registerhotkey), reserved keys, open ports, `http.fetch` requests in progress, file access granted through dialogs and child windows, and its maximize button still shows Snap layouts. Before, these were cleared as soon as the navigation started.
+- Drag areas that a popup page sets with [`window.setDragRegions`](./api/window.md#window-setdragregions) now work at the top of the window too. Before, the part within the title bar height had no effect.
 
 #### SDK and components
 - While an online track is loading or buffering, [`PlaybackClock`](./sdk/player.md#playbackclock) holds the reported position so progress bars and word-timed lyrics no longer jump back repeatedly. [`MediaElementFollower`](./sdk/media.md#following-playback) holds the current video frame and resumes when playback advances.

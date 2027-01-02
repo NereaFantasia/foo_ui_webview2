@@ -82,10 +82,10 @@ bool WebViewPanel::InitializeWebView(HWND hwnd, WebViewPanelMode mode) {
         HandleNavigationCompleted(success);
     });
 
-    // 页面开始顶层导航时，旧页面打开的端口、注册的全局热键与保留键随它关闭，发起的 http.fetch
-    // 随之取消，对话框授予的路径权限随之撤销。回调在新文档存在之前、UI 线程上运行，新页面的消息
-    // 同样在 UI 线程上分发且只能晚于它，所以新页面重新打开的端口、热键、请求与授权不会被清掉。
-    webView_->SetNavigationStartingCallback([this, myGeneration, weakAlive]() {
+    // 旧页面被取代时，它打开的端口、注册的全局热键与保留键随它关闭，发起的 http.fetch
+    // 随之取消，对话框授予的路径权限随之撤销。回调时新文档的脚本尚未运行，新页面的消息
+    // 在同一线程上分发且只能晚于它，所以新页面重新打开的端口、热键、请求与授权不会被清掉。
+    webView_->SetDocumentReplacedCallback([this, myGeneration, weakAlive]() {
         if (weakAlive.expired()) return;
         if (myGeneration != webViewGeneration_) return;
         PortHub::Instance().CleanupPagePorts(hwnd_);
@@ -94,11 +94,6 @@ bool WebViewPanel::InitializeWebView(HWND hwnd, WebViewPanelMode mode) {
         PathSecurity::Instance().RevokeGrants(hwnd_);
         // 子窗口的内容属于旧文档，随它一起关闭
         PopupWindow::CloseChildWindowsOf(hwnd_);
-    });
-
-    webView_->SetDocumentReplacedCallback([this, myGeneration, weakAlive]() {
-        if (weakAlive.expired()) return;
-        if (myGeneration != webViewGeneration_) return;
         OnTopLevelDocumentReplaced();
     });
 
@@ -185,7 +180,6 @@ void WebViewPanel::DestroyWebView() {
         // 在销毁窗口前先断开宿主回调，避免启动隐藏阶段的延迟消息回灌到已关闭窗口。
         webView_->SetMessageHandler({});
         webView_->SetNavigationCompletedCallback({});
-        webView_->SetNavigationStartingCallback({});
         webView_->SetDocumentReplacedCallback({});
         webView_->SetFocusChangedCallback({});
         webView_->SetProcessFailedCallback({});

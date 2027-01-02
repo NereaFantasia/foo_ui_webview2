@@ -4,13 +4,12 @@ export interface Api {
   /**
    * Open a port on a named channel for the calling window and announce it with `port:connected`.
    * Any number of ports, from one window or several, can share a channel. A port belongs to the
-   * page that opened it and stays open until `port.disconnect`, until that page starts a top-level
-   * navigation (a reload or another address; same-document navigation such as a hash change does
-   * not count, and a navigation that ends in a download still does), or until its WebView goes
-   * away: the popup closes, the panel is removed, or the WebView is rebuilt or crashes beyond
-   * recovery. Each of these closes
-   * the port with `port:disconnected` before the next page can open ports.
-   * @zh 为调用窗口在指定的命名频道上创建并打开通信端口（向所有窗口广播 port:connected 事件；同一频道允许多个窗口的端口共存；端口生命周期绑定至打开它的页面上下文，持续生效直至显式调用 port.disconnect、页面发生顶层导航或宿主 WebView 销毁重构；端口关闭时自动广播 port:disconnected 事件并在后续新页面打开端口前完成清理）
+   * page that opened it and stays open until `port.disconnect`, until another page replaces it (a
+   * reload counts; a hash change, or a navigation that leaves the page in place such as a download,
+   * does not), or until its WebView goes away: the popup closes, the panel is removed, or the
+   * WebView is rebuilt or crashes beyond recovery. Each of these closes the port with
+   * `port:disconnected` before the next page can open ports.
+   * @zh 为调用窗口在指定的命名频道上创建并打开通信端口（向所有窗口广播 port:connected 事件；同一频道允许多个窗口的端口共存；端口生命周期绑定至打开它的页面上下文，持续生效直至显式调用 port.disconnect、页面被新页面取代（包括重新加载；锚点变化、以及下载等不离开当前页面的导航不算）或宿主 WebView 销毁重构；端口关闭时自动广播 port:disconnected 事件并在后续新页面打开端口前完成清理）
    */
   connect(params: ConnectParams): ConnectResult;
 
@@ -55,11 +54,11 @@ export interface Events {
   connected: ConnectedPayload;
 
   /**
-   * A port closed: `port.disconnect` closed it, or the page that opened it started a top-level
-   * navigation or went away with its WebView (popup closed, panel removed, WebView rebuilt), which
-   * closes all of that page's ports. Every window receives it; a page that closes by navigating
-   * receives its own ports' events only if they arrive before it unloads.
-   * @zh 端口断开连接广播事件（由 port.disconnect 显式关闭、页面导航或宿主 WebView 销毁触发，向当前所有窗口广播派发）
+   * A port closed: `port.disconnect` closed it, or the page that opened it was replaced by another
+   * page or went away with its WebView (popup closed, panel removed, WebView rebuilt), which
+   * closes all of that page's ports. Every window receives it, except that the window whose page
+   * was replaced does not receive the events of the old page's ports.
+   * @zh 端口断开连接广播事件（由 port.disconnect 显式关闭、页面被新页面取代或宿主 WebView 销毁触发，向当前所有窗口广播派发；页面被取代的窗口不会收到旧页面端口的事件）
    * @delivery broadcast
    */
   disconnected: DisconnectedPayload;

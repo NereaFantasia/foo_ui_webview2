@@ -46,12 +46,12 @@ void PortHub::CleanupExpiredStates() {
 }
 
 static void AnnounceDisconnected(const std::string& portId, const std::string& name,
-                                 const std::string& windowId) {
+                                 const std::string& windowId, HWND excludedPage = nullptr) {
     api::port::DisconnectedPayload payload;
     payload.portId = portId;
     payload.name = name;
     payload.windowId = windowId;
-    api::emit::Broadcast<api::port::events::Disconnected>(payload);
+    api::emit::BroadcastExcept<api::port::events::Disconnected>(payload, excludedPage);
 }
 
 static api::port::MessagePayload MessageTo(const std::string& targetPortId, const std::string& sourcePortId,
@@ -212,7 +212,7 @@ void PortHub::CleanupPagePorts(HWND page) {
     std::lock_guard<std::mutex> lock(m_mutex);
 
     for (const auto& port : m_ports.RemovePage(page)) {
-        AnnounceDisconnected(port.portId, port.name, port.windowId);
+        AnnounceDisconnected(port.portId, port.name, port.windowId, page);
     }
 }
 
