@@ -45,10 +45,10 @@ TEST(ArtworkRequestLifecycle, NavigationStartingAdvancesAndCompletedDoesNot) {
     ArtworkRequestLifecycle lifecycle;
     EXPECT_EQ(lifecycle.OnControllerCreated(), 1u);
 
-    EXPECT_EQ(lifecycle.OnNavigationStarting(), 1u);
+    EXPECT_EQ(lifecycle.OnDocumentReplaced(), 1u);
     EXPECT_EQ(lifecycle.OnNavigationCompleted(), 1u);
     EXPECT_EQ(lifecycle.OnNavigationCompleted(), 1u);
-    EXPECT_EQ(lifecycle.OnNavigationStarting(), 2u);
+    EXPECT_EQ(lifecycle.OnDocumentReplaced(), 2u);
     EXPECT_EQ(lifecycle.NavigationGeneration(), 2u);
 }
 
@@ -66,8 +66,8 @@ TEST(ArtworkRequestLifecycle, ControllerTransitionsAdvanceHostGeneration) {
 TEST(ArtworkRequestLifecycle, RequestCapturesBothGenerations) {
     ArtworkRequestLifecycle lifecycle;
     lifecycle.OnControllerCreated();
-    lifecycle.OnNavigationStarting();
-    lifecycle.OnNavigationStarting();
+    lifecycle.OnDocumentReplaced();
+    lifecycle.OnDocumentReplaced();
 
     const auto request = lifecycle.CaptureRequest();
     ASSERT_TRUE(request.has_value());
@@ -84,7 +84,7 @@ TEST(ArtworkRequestLifecycle, NavigationMismatchRejectsCompletion) {
     const auto request = lifecycle.CaptureRequest();
     ASSERT_TRUE(request.has_value());
 
-    lifecycle.OnNavigationStarting();
+    lifecycle.OnDocumentReplaced();
 
     EXPECT_FALSE(lifecycle.CanCallbackAccessHost(*request));
     EXPECT_EQ(lifecycle.Complete(*request), CompletionResult::Stale);
@@ -170,7 +170,7 @@ TEST(ArtworkRequestLifecycle, CloseRemovesTokensAndRejectsCallbacksAndMailboxCom
     EXPECT_EQ(lifecycle.GetTerminalReason(request->requestId), TerminalReason::HostClosed);
     EXPECT_FALSE(lifecycle.CaptureRequest().has_value());
     EXPECT_FALSE(lifecycle.RecordTokenAdd(TokenKind::WebResourceRequested, true));
-    EXPECT_EQ(lifecycle.OnNavigationStarting(), 0u);
+    EXPECT_EQ(lifecycle.OnDocumentReplaced(), 0u);
 }
 
 TEST(ArtworkRequestLifecycle, DuplicateCompletionRaceHasOneTerminalWinner) {
@@ -215,7 +215,7 @@ TEST(ArtworkRequestLifecycle, StaleDuplicateCompletionRaceHasOneTerminalWinner) 
     lifecycle.OnControllerCreated();
     const auto request = lifecycle.CaptureRequest();
     ASSERT_TRUE(request.has_value());
-    lifecycle.OnNavigationStarting();
+    lifecycle.OnDocumentReplaced();
 
     constexpr int kThreadCount = 16;
     std::atomic<bool> start = false;

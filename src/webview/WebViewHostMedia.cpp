@@ -246,7 +246,7 @@ void QueueRead(const std::shared_ptr<MediaRouteState>& state, ICoreWebView2Envir
 }
 
 void WebViewHost::ClearMediaRequests(bool removeHandler) {
-    // 导航开始即撤销，包括后来被取消的导航。迟到的 worker 结果找不到 pending 项便会丢弃。
+    // 迟到的 worker 结果找不到 pending 项便会丢弃。
     media::Tokens().InvalidateHost(instanceSerial_);
     if (mediaRoute_) {
         auto pending = std::move(mediaRoute_->pending);

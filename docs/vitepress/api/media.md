@@ -7,7 +7,7 @@ The experimental `media` namespace provides methods to access local media bytes 
 <!-- api-schema:begin media.getStreamUrl -->
 Experimental API; it may change in future releases.
 
-Issue a URL for a local media file, usable by the calling document until navigation, file modification or eviction. Use crossorigin="anonymous" on media elements. Requires a trusted HTTP(S) document and WebView2 ICoreWebView2_22; older runtimes return NOT_SUPPORTED. GET supports one byte range. A range with an end returns at most 2 MiB; one without an end can return up to 8 MiB when it continues a slow previous response. GET without Range rejects files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body. Only native local paths, UNC, foobar2000 file:// paths and file-relative:// are accepted. A subsong suffix selects the container, not a chapter timeline. Network and archive protocols fail with INVALID_PARAMS; denied files with PERMISSION_DENIED; missing files with NOT_FOUND. File IO or resource limits fail with OPERATION_FAILED.
+Issue a URL for a local media file, usable by the calling document until another document replaces it, the file changes or the URL is evicted. Use crossorigin="anonymous" on media elements. Requires a trusted HTTP(S) document and WebView2 ICoreWebView2_22; older runtimes return NOT_SUPPORTED. GET supports one byte range. A range with an end returns at most 2 MiB; one without an end can return up to 8 MiB when it continues a slow previous response. GET without Range rejects files larger than 2 MiB with HTTP 416. HEAD returns metadata without a body. Only native local paths, UNC, foobar2000 file:// paths and file-relative:// are accepted. A subsong suffix selects the container, not a chapter timeline. Network and archive protocols fail with INVALID_PARAMS; denied files with PERMISSION_DENIED; missing files with NOT_FOUND. File IO or resource limits fail with OPERATION_FAILED.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@ Issue a URL for a local media file, usable by the calling document until navigat
 `success` is `true` on success. On failure the response is `{ success: false, error, code }`; see [Error codes](../reference/errors.md) for `code`.
 <!-- api-schema:end -->
 
-Use the URL only within the document that requested it. Reloading, navigation (including a cancelled navigation), closing the window, or modifying the target file invalidates the URL. Up to 64 URLs are retained per document; issuing more evicts the least recently used. URLs contain an opaque random token rather than a file path and have no fixed time-to-live.
+Use the URL only within the document that requested it. Reloading, moving to another page, closing the window, or modifying the target file invalidates the URL. Up to 64 URLs are retained per document; issuing more evicts the least recently used. URLs contain an opaque random token rather than a file path and have no fixed time-to-live.
 
 The page must use a trusted HTTP(S) origin. Set `crossOrigin = 'anonymous'` **before** assigning `src`. Opaque origins such as `about:blank` and `file:` cannot identify the requesting origin for CORS and cannot request a media stream URL. This restriction does not affect their eligibility for other bridge calls.
 

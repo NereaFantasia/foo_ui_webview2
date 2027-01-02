@@ -89,6 +89,7 @@
 - 切换主题后，标题栏上的菜单等按钮可以正常点击。此前，上一个主题用 [`window.setDragRegions`](./api/window.md#window-setdragregions) 设置的拖动区会留到新页面，点击按钮变成拖动窗口，重新加载也不能恢复。popup 重新加载后同样不再沿用旧的拖动区。
 - 主题用 [`cursor.setHidden`](./api/cursor.md#cursor-sethidden) 隐藏鼠标指针后，切换主题或重新加载页面会恢复显示。
 - 点击下载链接等操作没有离开当前页面时，页面注册的[全局热键](./api/keyboard.md#keyboard-registerhotkey)、保留按键、打开的端口、进行中的 `http.fetch` 请求、对话框授予的文件访问权限和子窗口继续有效，最大化按钮也仍能弹出贴靠布局。此前，这些内容在导航开始时就被清除。
+- 同样的情况下，尚未返回的调用会照常返回结果，加载中的封面与本地媒体、[`library.createList`](./api/library.md#library-createlist) 创建的列表以及 PCM 订阅也继续有效。此前，这些调用的 Promise 会一直等待。
 - popup 页面用 [`window.setDragRegions`](./api/window.md#window-setdragregions) 设置的拖动区在窗口顶部也能拖动。此前，标题栏高度以内的部分不起作用。
 
 #### SDK 与组件

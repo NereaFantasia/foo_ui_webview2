@@ -181,7 +181,7 @@ const withFiles = await fb2k.invoke('library.browseTree', {
 <!-- api-schema:begin library.createList -->
 Experimental API; it may change in future releases.
 
-Keep tracks from a query or a library folder in the host and return the list's `listId`. Supply exactly one of `query` and `directory`. Supplying both or neither fails with `INVALID_PARAMS`. Read the list with `library.getListTracks` and add it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host. The list is a snapshot: later library changes do not alter it. It belongs to the calling document, which loses all its lists when it starts navigating, even if that navigation is then cancelled. A document holds at most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
+Keep tracks from a query or a library folder in the host and return the list's `listId`. Supply exactly one of `query` and `directory`. Supplying both or neither fails with `INVALID_PARAMS`. Read the list with `library.getListTracks` and add it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host. The list is a snapshot: later library changes do not alter it. It belongs to the calling document, which loses all its lists when another document replaces it. A document holds at most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

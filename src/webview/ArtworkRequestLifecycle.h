@@ -44,7 +44,7 @@ struct TokenRegistrationState {
 
 class ArtworkRequestLifecycle {
 public:
-    std::uint64_t OnNavigationStarting() {
+    std::uint64_t OnDocumentReplaced() {
         std::scoped_lock lock(mutex_);
         if (!CanAccessHostLocked()) {
             return navigationGeneration_;

@@ -227,7 +227,7 @@ public:
 
     // ============================================
     // 异步结果投递前的文档校验（docs/audio-pcm/SPEC.md D5）
-    // 请求时记下文档戳，结果回到主线程时再比一次：页面导航、WebView 重建或
+    // 请求时记下文档戳，结果回到主线程时再比一次：新文档取代了页面、WebView 重建或
     // host 换了一个，都说明发起请求的文档已经不在了。
     // ============================================
 
@@ -483,7 +483,7 @@ private:
     FocusChangedCallback focusChangedCallback_;
     NavigationCompletedCallback navigationCompletedCallback_;
     bool lastNavigationSuperseded_ = false;
-    // 最近一次开始的导航已成功完成，当前文档里有引导脚本；导航开始时清除。F5 据此决定交不交给页面
+    // 当前文档已成功载入，里面有引导脚本；新文档取代它时清除。F5 据此决定交不交给页面
     bool currentDocumentLoaded_ = false;
     InitFailure lastInitFailure_;
 

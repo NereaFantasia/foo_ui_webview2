@@ -496,7 +496,7 @@ Experimental API; it may change in future releases.
 
 Creates a snapshot in the host and returns its `listId` and `total`. Pass a query string or a [library folder](../api/library.md#library-createlist). Both sources accept the same sort expression or key array as `query()`. By default, query results keep library order and folder tracks follow the order of `files` from `browseTree()`.
 
-The calling document loses its lists as soon as navigation starts, even if navigation is later cancelled. It can hold up to 16 lists. Creating another releases the least recently used one.
+The calling document loses its lists when another document replaces it, including on reload. It can hold up to 16 lists. Creating another releases the least recently used one.
 
 To append a folder to the active playlist, pass the root `id` from `getRoots()` and the folder's `pathId` from `browseTree()`. Omit `pathId` for the root. Set `recursiveFiles: true` to include subfolders. With no `indices`, `addListToPlaylist()` appends the whole list without sending the tracks through the page.
 

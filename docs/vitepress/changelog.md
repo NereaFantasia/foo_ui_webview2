@@ -89,6 +89,7 @@
 - Title bar buttons such as the menu now respond to clicks after you switch themes. Before, drag areas that the previous theme set with [`window.setDragRegions`](./api/window.md#window-setdragregions) stayed on the new page, so clicking a button dragged the window, even after a reload. A popup no longer keeps its old drag areas after a reload either.
 - The mouse pointer shows again when you switch themes or reload the page after a theme hid it with [`cursor.setHidden`](./api/cursor.md#cursor-sethidden).
 - When an action such as clicking a download link does not leave the current page, the page keeps its [global hotkeys](./api/keyboard.md#keyboard-registerhotkey), reserved keys, open ports, `http.fetch` requests in progress, file access granted through dialogs and child windows, and its maximize button still shows Snap layouts. Before, these were cleared as soon as the navigation started.
+- In the same situation, calls still waiting for a result now complete, and covers and local media being loaded, lists from [`library.createList`](./api/library.md#library-createlist) and PCM subscriptions stay valid. Before, the promises of those calls never settled.
 - Drag areas that a popup page sets with [`window.setDragRegions`](./api/window.md#window-setdragregions) now work at the top of the window too. Before, the part within the title bar height had no effect.
 
 #### SDK and components

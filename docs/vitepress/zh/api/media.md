@@ -7,7 +7,7 @@
 <!-- api-schema:begin media.getStreamUrl -->
 实验性 API，后续版本可能发生变化。
 
-签发供调用方文档使用的本地媒体流地址（导航、文件修改或令牌淘汰后自动失效；要求可信 HTTP(S) 文档环境与 WebView2 ICoreWebView2_22 运行时接口，旧版运行时返回 NOT_SUPPORTED；媒体标签须设置 crossorigin="anonymous"；GET 支持单段 Range 请求，指定结束位置时每次最多返回 2 MiB，未指定结束位置且接续较慢的上一段时最多返回 8 MiB，超过 2 MiB 的文件在无 Range 时返回 HTTP 416，HEAD 仅返回元数据头；仅接受本地盘符、UNC、foobar2000 file:// 与 file-relative:// 路径，子曲目后缀定位容器而非时间轴；网络与归档协议返回 INVALID_PARAMS，权限拒绝返回 PERMISSION_DENIED，文件不存在返回 NOT_FOUND，IO 或资源限制错误返回 OPERATION_FAILED）
+签发供调用方文档使用的本地媒体流地址（文档被新文档取代、文件修改或令牌淘汰后自动失效；要求可信 HTTP(S) 文档环境与 WebView2 ICoreWebView2_22 运行时接口，旧版运行时返回 NOT_SUPPORTED；媒体标签须设置 crossorigin="anonymous"；GET 支持单段 Range 请求，指定结束位置时每次最多返回 2 MiB，未指定结束位置且接续较慢的上一段时最多返回 8 MiB，超过 2 MiB 的文件在无 Range 时返回 HTTP 416，HEAD 仅返回元数据头；仅接受本地盘符、UNC、foobar2000 file:// 与 file-relative:// 路径，子曲目后缀定位容器而非时间轴；网络与归档协议返回 INVALID_PARAMS，权限拒绝返回 PERMISSION_DENIED，文件不存在返回 NOT_FOUND，IO 或资源限制错误返回 OPERATION_FAILED）
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@
 成功时 `success` 为 `true`；失败时返回 `{ success: false, error, code }`，`code` 见[错误码](../reference/errors.md)。
 <!-- api-schema:end -->
 
-地址只供签发时的文档使用。刷新、导航（包括被取消的导航）、关闭窗口或文件改变都会使它失效。每个文档保留最多 64 个地址，超出后淘汰最久未使用的地址，不设置固定有效秒数。地址只包含随机令牌，不包含文件路径。
+地址只供签发时的文档使用。重新加载、转到其他页面、关闭窗口或文件改变都会使它失效。每个文档保留最多 64 个地址，超出后淘汰最久未使用的地址，不设置固定有效秒数。地址只包含随机令牌，不包含文件路径。
 
 页面须来自可信的 HTTP(S) 来源，且必须先设置 `crossOrigin = 'anonymous'`，再设置 `src`。`about:blank`、`file:` 等不透明来源无法在 CORS 请求中标识签发页面，因此不能签发媒体地址；其他 Bridge 调用仍沿用原来的来源名单。
 

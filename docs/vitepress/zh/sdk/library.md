@@ -494,7 +494,7 @@ await fb.library.addToPlaylist(['E:\\Music\\song.flac'], 0);
 
 按查询字符串或[媒体库目录](../api/library.md#library-createlist)在宿主中创建曲目列表快照，返回 `listId` 与 `total`。两种来源均接受与 `query()` 相同的排序表达式或键数组。默认情况下，查询结果保持媒体库次序，目录中的曲目按 `browseTree()` 返回的 `files` 次序排列。
 
-列表归发起调用的文档所有，文档开始导航时失去全部列表，即使随后取消导航也不会恢复。每个文档至多持有 16 份，再创建时释放最久未用的一份。
+列表归发起调用的文档所有，文档被新文档取代（包括重新加载）时失去全部列表。每个文档至多持有 16 份，再创建时释放最久未用的一份。
 
 要把整个目录追加到活动播放列表，传入 `getRoots()` 返回的根目录 `id` 和 `browseTree()` 返回的目录 `pathId`。省略 `pathId` 表示根目录。设置 `recursiveFiles: true` 可包含所有子目录。调用 `addListToPlaylist()` 时省略 `indices`，即可加入整份列表，无需先把曲目读回页面。
 

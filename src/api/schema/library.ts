@@ -243,10 +243,9 @@ export interface Api {
    * `INVALID_PARAMS`. Read the list with `library.getListTracks` and add
    * it to a playlist with `library.addListToPlaylist`, so paths never travel back to the host.
    * The list is a snapshot: later library changes do not alter it. It belongs to the calling
-   * document, which loses all its lists when it starts navigating, even if that navigation is
-   * then cancelled. A document holds at most 16 lists; creating another releases the one used
-   * least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
-   * @zh 按查询或媒体库目录创建由宿主持有的曲目列表，返回 `listId`。`query` 和 `directory` 必须且只能传入一个，否则返回 `INVALID_PARAMS`。用 `library.getListTracks` 读取列表，用 `library.addListToPlaylist` 把它加入播放列表，路径无需再传回宿主。列表是创建时的快照，之后媒体库的变化不改变它。列表归发起调用的文档所有。文档开始导航时失去全部列表，导航随后被取消也是如此。每个文档至多持有 16 份列表，再创建时释放最久未用的一份。媒体库未启用时以 `LIBRARY_DISABLED` 失败
+   * document, which loses all its lists when another document replaces it. A document holds at
+   * most 16 lists; creating another releases the one used least recently. Fails with `LIBRARY_DISABLED` when the library is disabled.
+   * @zh 按查询或媒体库目录创建由宿主持有的曲目列表，返回 `listId`。`query` 和 `directory` 必须且只能传入一个，否则返回 `INVALID_PARAMS`。用 `library.getListTracks` 读取列表，用 `library.addListToPlaylist` 把它加入播放列表，路径无需再传回宿主。列表是创建时的快照，之后媒体库的变化不改变它。列表归发起调用的文档所有。文档被新文档取代（包括重新加载）时失去全部列表。每个文档至多持有 16 份列表，再创建时释放最久未用的一份。媒体库未启用时以 `LIBRARY_DISABLED` 失败
    * @experimental
    * @effect write
    */

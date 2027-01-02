@@ -11,7 +11,9 @@
  * each call: it must survive refreshWebView and vanish after reload.
  *
  * Before the reload, the page navigates to an address that answers 204, which leaves it in
- * place: its hotkey and port must survive that, and go away with the reload.
+ * place: its hotkey and port must survive that, and go away with the reload. A call still
+ * waiting for its result at that moment must complete; that part needs the preference that
+ * allows local network access.
  *
  * reload destroys every listener and buffer the other suites leave in the page,
  * which is why this script must be the last entry in run-e2e.mjs.
@@ -167,17 +169,35 @@ try {
     await invoke("keyboard.registerHotkey", { key: HOTKEY, action: "e2e-window-reload" });
     await invoke("port.connect", { name: sentinelValue });
     const requests = [];
-    const noContent = createServer((request, response) => {
+    let answerHeld = () => undefined;
+    const held = new Promise((resolve) => { answerHeld = resolve; });
+    const noContent = createServer(async (request, response) => {
+        if (request.url === "/held") {
+            await held;
+            response.end("held");
+            return;
+        }
         requests.push(request.url);
         response.writeHead(204).end();
     });
     await new Promise((resolve) => noContent.listen(0, "127.0.0.1", resolve));
-    await evaluateValue(`location.href = "http://127.0.0.1:${noContent.address().port}/"; true`, false, 2000);
+    const base = `http://127.0.0.1:${noContent.address().port}`;
+    await evaluateValue(
+        `window.__wsHeld = "pending"; fb2k.invoke("http.get", { url: "${base}/held", async: false })
+            .then((answer) => { window.__wsHeld = answer.body ?? answer.code; }, (error) => { window.__wsHeld = String(error?.code ?? error); }); true`,
+        false, 2000,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const heldBefore = await evaluateValue("window.__wsHeld", false, 2000);
+    await evaluateValue(`location.href = "${base}/"; true`, false, 2000);
     const answerDeadline = Date.now() + 5000;
     while (requests.length === 0 && Date.now() < answerDeadline) {
         await new Promise((resolve) => setTimeout(resolve, 50));
     }
     await new Promise((resolve) => setTimeout(resolve, 300));
+    answerHeld();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const heldAfter = await evaluateValue("window.__wsHeld", false, 2000);
     noContent.close();
     const kept = { ...await pageRegistrations(bridge), sentinel: await evaluateValue(SENTINEL_READ, false, 2000) };
     recorder.assertCase(
@@ -185,6 +205,12 @@ try {
         requests.length > 0 && kept.sentinel === sentinelValue && kept.hotkey && kept.ports === 1,
         { ...kept, requests: requests.length },
         { sentinel: sentinelValue, hotkey: true, ports: 1 },
+    );
+    recorder.assertCase(
+        "WR-07 a call waiting for its result during that navigation still completes",
+        heldBefore !== "pending" || heldAfter === "held",
+        { heldBefore, heldAfter },
+        heldBefore === "pending" ? { heldAfter: "held" } : { skipped: true, reason: "local network access is not allowed" },
     );
 
     // reload: the sentinel must vanish and window.fb2k must come back. Skipped

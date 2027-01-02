@@ -76,21 +76,9 @@ void WebViewHost::RegisterMessageHandler() {
                 if (UINT64 id = 0; args && SUCCEEDED(args->get_NavigationId(&id))) {
                     latestNavigationId_ = id;
                 }
-                currentDocumentLoaded_ = false;
                 // 记录导航请求；文件 drop 是否触发导航，由拖放取证日志判断。
                 if (fb2k_dnd::DndTraceEnabled() && args) {
                     TraceNavigationRequest("nav.starting", parentHwnd_, args);
-                }
-                fb2k_dnd::InvalidateResolveDocument(parentHwnd_, *this);
-                fb2k_pcm::InvalidateDocument(*this);
-                artworkLifecycle_.OnNavigationStarting();
-                ClearMediaRequests();
-                library_lists::Lists().InvalidateHost(instanceSerial_);
-                // Abort queued/in-flight work that captured the previous generation.
-                if (artworkWorkerQueue_) {
-                    artworkWorkerQueue_->CancelStale(
-                        artworkLifecycle_.NavigationGeneration(),
-                        artworkLifecycle_.HostGeneration());
                 }
                 return S_OK;
             }
@@ -107,6 +95,20 @@ void WebViewHost::RegisterMessageHandler() {
         Callback<ICoreWebView2ContentLoadingEventHandler>(
             [this, state = suspendState_](ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*) -> HRESULT {
                 if (!state->alive.load(std::memory_order_acquire)) return S_OK;
+                // 文档在这里更替，不在 NavigationStarting：导航取消时旧页面还在，它未返回的调用、
+                // 加载中的图片与媒体、持有的列表都要继续有效。按代次撤销的两项排在推进代次之前
+                fb2k_dnd::InvalidateResolveDocument(parentHwnd_, *this);
+                fb2k_pcm::InvalidateDocument(*this);
+                artworkLifecycle_.OnDocumentReplaced();
+                ClearMediaRequests();
+                library_lists::Lists().InvalidateHost(instanceSerial_);
+                // Abort queued/in-flight work that captured the previous generation.
+                if (artworkWorkerQueue_) {
+                    artworkWorkerQueue_->CancelStale(
+                        artworkLifecycle_.NavigationGeneration(),
+                        artworkLifecycle_.HostGeneration());
+                }
+                currentDocumentLoaded_ = false;
                 SetCursorHidden(false);
                 if (documentReplacedCallback_) documentReplacedCallback_();
                 return S_OK;
@@ -127,7 +129,8 @@ void WebViewHost::RegisterMessageHandler() {
                 UINT64 completedId = 0;
                 args->get_NavigationId(&completedId);
                 lastNavigationSuperseded_ = !success && completedId != latestNavigationId_;
-                currentDocumentLoaded_ = success && completedId == latestNavigationId_;
+                // 取消的导航也以失败告终，不能改动仍在显示的页面的状态
+                if (success) currentDocumentLoaded_ = true;
                 if (success) {
                     LOG("Navigation completed successfully");
                 } else {
