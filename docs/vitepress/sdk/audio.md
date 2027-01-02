@@ -445,7 +445,7 @@ Experimental API. Import `SpliceError` from `foo-webview-sdk` or use `fb.SpliceE
 | `too-late` | Playback reached the cut or decoding passed it at submission, while queued or during preparation | Submit when A starts or choose a later cut |
 | `busy` | An upload or transition is already in progress | Find this window's transition with `getSplice()` and wait for it to end |
 | `jit-active` | A JIT session is active at submission or during preparation | Wait for the session to end |
-| `incompatible-chain` | Another DSP such as Crossfader also needs track boundaries | Skip the mix or ask the listener to disable that DSP first |
+| `incompatible-chain` | Crossfader or another DSP that requires track boundaries conflicts with the mix | Skip the mix or ask the listener to disable the DSP named in the message. foobar2000's built-in Skip Silence can stay enabled |
 | `unsupported` | The page or WebView2 runtime cannot use shared buffers | Open the theme in the player and check the WebView2 version |
 | `prepare-failed` | Upload, file access, memory allocation or DSP insertion failed | Check the file and DSP settings as directed by the message. Shorten the mix if needed |
 | `cancelled` | Cancellation succeeded or the page closed during preparation | Clear the pending indicator and wait for another request |

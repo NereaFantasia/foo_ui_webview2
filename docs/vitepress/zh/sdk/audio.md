@@ -443,7 +443,7 @@ if (current) {
 | `too-late` | 提交、排队或准备期间，播放已到达切入点或解码已越过切入点 | 在 A 开始播放时提交，或选择更晚的切入点 |
 | `busy` | 已有上传或过渡 | 用 `getSplice()` 查看本窗口的过渡，等它结束 |
 | `jit-active` | 提交时或准备期间已有 JIT 会话 | 等会话结束后再安排过渡 |
-| `incompatible-chain` | 交叉淡化等 DSP 也要在换曲时处理音频 | 保留该 DSP 并跳过混音，或请用户先关闭它 |
+| `incompatible-chain` | 交叉淡化（Crossfader）等要求换曲标记的 DSP 与过渡冲突 | 跳过混音，或请用户关闭消息中指明的 DSP。foobar2000 自带的“跳过静音区域”可以保持启用 |
 | `unsupported` | 当前页面或 WebView2 运行时不支持共享缓冲 | 在播放器内打开主题并检查 WebView2 版本 |
 | `prepare-failed` | 上传、读取曲目、分配内存或插入 DSP 失败 | 按消息检查文件和 DSP 设置，必要时缩短片段 |
 | `cancelled` | 取消成功，或准备期间原页面已关闭 | 清除等待状态，等下一次请求 |

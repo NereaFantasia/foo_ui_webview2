@@ -2,7 +2,7 @@
 
 Fade out the end of one song as the next song fades in. The example makes a four-second transition for each suitable pair in a playlist. If track A lasts three minutes, you start hearing B at 176 seconds. Four seconds later the player returns to B's original audio without repeating its opening.
 
-This feature is experimental. For a standard crossfade, enable Crossfader in foobar2000's DSP Manager. Use the code below to choose how the two tracks blend. Enabling both at once causes `incompatible-chain` when you submit the mix.
+This feature is experimental. For a standard crossfade, enable Crossfader in foobar2000's DSP Manager. To control the mix with the code below, turn off Crossfader first. Otherwise the player rejects the mix with `incompatible-chain`. You can leave foobar2000's built-in Skip Silence enabled. It can shorten long stretches of silence within the mix.
 
 ## Try three tracks {#try-it}
 
