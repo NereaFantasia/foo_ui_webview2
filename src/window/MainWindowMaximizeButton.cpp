@@ -16,12 +16,6 @@ void MainWindow::SetMaximizeButtonRegion(
     maximizeButtonRegion_ = region;
 }
 
-// 矩形属于报告它的那个页面。新页面不再报告时，旧矩形会一直把那块区域当作最大化键，
-// 吞掉新页面在那里的点击，所以换页即作废，由新页面重新报告。
-void MainWindow::OnTopLevelNavigationStarting() {
-    SetMaximizeButtonRegion(std::nullopt);
-}
-
 bool MainWindow::IsPointInMaximizeButton(int clientX, int clientY) const {
     {
         std::lock_guard<std::mutex> lock(regionsMutex_);

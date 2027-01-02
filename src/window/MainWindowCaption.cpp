@@ -115,6 +115,18 @@ void MainWindow::ClearNoDragRegions() {
     noDragRegions_.clear();
 }
 
+// 这些矩形属于登记它们的页面，留到新页面会吞掉它在那里的点击，所以由新页面重新登记
+void MainWindow::OnTopLevelDocumentReplaced() {
+    SetMaximizeButtonRegion(std::nullopt);
+    ClearDragRegions();
+    ClearNoDragRegions();
+
+    if (sizeConstraintsOrigin_ != GetFrontendOrigin()) {
+        sizeConstraintsOrigin_ = GetFrontendOrigin();
+        ResetSizeConstraints();
+    }
+}
+
 int MainWindow::GetCaptionButtonWidth() const {
     return captionButtonWidth_;
 }
@@ -178,6 +190,13 @@ void MainWindow::SetMaxSizeDip(int widthDip, int heightDip) {
     maxHeightDip_ = heightDip >= 0 ? heightDip : 0;
 
     RevalidateSizeAgainstConstraints();
+}
+
+void MainWindow::ResetSizeConstraints() {
+    SetResizable(true);
+    aspectRatio_ = 0;
+    SetMaxSizeDip(0, 0);
+    SetMinSizeDip(defaultMinWidthDip_, defaultMinHeightDip_);
 }
 
 void MainWindow::RevalidateSizeAgainstConstraints() {

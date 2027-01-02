@@ -24,7 +24,7 @@
 ### cursor.setHidden
 
 <!-- api-schema:begin cursor.setHidden -->
-隐藏或恢复调用窗口客户区的光标（仅在实际改变状态时向该窗口派发 cursor:hiddenChanged 事件；重复请求相同状态时返回 changed: false；各窗口独立维护光标状态）
+隐藏或恢复调用窗口客户区的光标（仅在实际改变状态时向该窗口派发 cursor:hiddenChanged 事件；重复请求相同状态时返回 changed: false；各窗口独立维护光标状态）。窗口加载新页面或重新加载时，光标恢复显示
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

@@ -34,7 +34,7 @@ const result = await fb2k.invoke('cursor.isHidden');
 ### cursor.setHidden
 
 <!-- api-schema:begin cursor.setHidden -->
-Hide or restore the client-area cursor of the calling window. Only a call that changes the state announces `cursor:hiddenChanged` to that window; repeating the same value reports `changed: false`. Each window keeps its own state.
+Hide or restore the client-area cursor of the calling window. Only a call that changes the state announces `cursor:hiddenChanged` to that window; repeating the same value reports `changed: false`. Each window keeps its own state. The cursor shows again when the window loads a new page or reloads.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

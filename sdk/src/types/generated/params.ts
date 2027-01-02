@@ -914,7 +914,7 @@ export type CursorIsHiddenParams = Record<string, never>;
 
 /**
  * Parameters for `cursor.setHidden`.
- * Hide or restore the client-area cursor of the calling window. Only a call that changes the state announces `cursor:hiddenChanged` to that window; repeating the same value reports `changed: false`. Each window keeps its own state.
+ * Hide or restore the client-area cursor of the calling window. Only a call that changes the state announces `cursor:hiddenChanged` to that window; repeating the same value reports `changed: false`. Each window keeps its own state. The cursor shows again when the window loads a new page or reloads.
  */
 export interface CursorSetHiddenParams {
     /** `true` hides the cursor, `false` restores it. */
@@ -6192,7 +6192,7 @@ export interface WindowSetAlwaysOnTopParams {
 
 /**
  * Parameters for `window.setAspectRatio`.
- * Keep a window's client area at a width-to-height ratio while the user resizes it by the frame or through `window.startResize`; `0` removes the lock. The minimum and maximum size take precedence over the ratio. Setting the ratio leaves the current size as it is, and programmatic resizing, maximizing, snapping and fullscreen ignore it. Fails in panel mode without `windowId`, and with `INVALID_PARAMS` when the ratio is negative.
+ * Keep a window's client area at a width-to-height ratio while the user resizes it by the frame or through `window.startResize`; `0` removes the lock. The minimum and maximum size take precedence over the ratio. Setting the ratio leaves the current size as it is, and programmatic resizing, maximizing, snapping and fullscreen ignore it. The main window drops the lock when it switches to another template; reloading the same template keeps it. Fails in panel mode without `windowId`, and with `INVALID_PARAMS` when the ratio is negative.
  */
 export interface WindowSetAspectRatioParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -6321,7 +6321,7 @@ export interface WindowSetDevServerConfigParams {
 
 /**
  * Parameters for `window.setDragRegions`.
- * Set draggable rectangles for the calling window (main window or popup), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio` (window DPI, text scaling, and zoom). Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
+ * Set draggable rectangles for the calling window (main window or popup), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio` (window DPI, text scaling, and zoom). Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. They are removed when the window loads a new page or reloads. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
  */
 export interface WindowSetDragRegionsParams {
     /** The drag rectangles; omitted, none. */
@@ -6367,7 +6367,7 @@ export interface WindowSetMaximizeButtonRegionParams {
 
 /**
  * Parameters for `window.setMaxSize`.
- * Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px (`0` exactly). A window larger than the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. Fails in panel mode without `windowId`.
+ * Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px (`0` exactly). A window larger than the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. The main window drops the bound when it switches to another template; reloading the same template keeps it. Fails in panel mode without `windowId`.
  */
 export interface WindowSetMaxSizeParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -6428,7 +6428,7 @@ export interface WindowSetMicaEffectParams {
 
 /**
  * Parameters for `window.setMinSize`.
- * Set a window's minimum size; fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px. A window smaller than the new minimum grows at once, unless it is maximized, fullscreen or minimized (a minimized window grows when restored). Fails in panel mode without `windowId`.
+ * Set a window's minimum size; fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px. A window smaller than the new minimum grows at once, unless it is maximized, fullscreen or minimized (a minimized window grows when restored). The main window returns to its default minimum when it switches to another template; reloading the same template keeps the value. Fails in panel mode without `windowId`.
  */
 export interface WindowSetMinSizeParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */
@@ -6447,7 +6447,7 @@ export interface WindowSetMinSizeParams {
 
 /**
  * Parameters for `window.setNoDragRegions`.
- * Set non-draggable exclusion rectangles (such as buttons inside a drag area), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio`. Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
+ * Set non-draggable exclusion rectangles (such as buttons inside a drag area), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio`. Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. They are removed when the window loads a new page or reloads. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
  */
 export interface WindowSetNoDragRegionsParams {
     /** The no-drag rectangles; omitted, none. */
@@ -6486,7 +6486,7 @@ export interface WindowSetPositionParams {
 
 /**
  * Parameters for `window.setResizable`.
- * Set whether the user can resize a window by its frame. Setting the value the window already has succeeds. Fails in panel mode without `windowId`, and with `OPERATION_FAILED` when Windows refuses the new style; that failure carries `windowId`.
+ * Set whether the user can resize a window by its frame. Setting the value the window already has succeeds. The main window becomes resizable again when it switches to another template; reloading the same template keeps the value. Fails in panel mode without `windowId`, and with `OPERATION_FAILED` when Windows refuses the new style; that failure carries `windowId`.
  */
 export interface WindowSetResizableParams {
     /** Target window: `main` or a popup id; omitted or empty, the calling window. There is no fallback to the main window: a caller that is not one of the plugin's windows fails with `NOT_FOUND`, and a DUI/CUI panel with `PANEL_MODE_UNSUPPORTED`. */

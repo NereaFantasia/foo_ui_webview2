@@ -81,8 +81,10 @@ void MainWindow::SeedDefaultConstraintsFromInitialDpi() {
 
     const int initialDpi = window_dpi_probe::GetDpiForScreenRect(probeX, probeY, probeW, probeH);
 
-    minWidthDip_ = window_geometry::PhysicalToDip(kDefaultMinWidthPhysical, initialDpi);
-    minHeightDip_ = window_geometry::PhysicalToDip(kDefaultMinHeightPhysical, initialDpi);
+    defaultMinWidthDip_ = window_geometry::PhysicalToDip(kDefaultMinWidthPhysical, initialDpi);
+    defaultMinHeightDip_ = window_geometry::PhysicalToDip(kDefaultMinHeightPhysical, initialDpi);
+    minWidthDip_ = defaultMinWidthDip_;
+    minHeightDip_ = defaultMinHeightDip_;
 
     LOG("SeedDefaultConstraintsFromInitialDpi: dpi=", initialDpi,
         " min=", minWidthDip_, "x", minHeightDip_, " DIP",

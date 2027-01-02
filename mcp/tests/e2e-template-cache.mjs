@@ -5,7 +5,9 @@
  * browser may keep a script, style or image for a time that grows with the age of the file.
  * The suite writes two templates with files at the same paths and a modification time far in
  * the past, then checks where each file came from after webview.setTemplate in both
- * directions, and after window.reload with the files replaced in place.
+ * directions, and after window.reload with the files replaced in place. It also checks which
+ * window state each page change clears: the hidden cursor always, the size limits only when the
+ * template changes.
  *
  * It writes to the templates folder reported by the host, so it must run on the computer that
  * runs foobar2000. It is skipped when the main window does not show the active template, for
@@ -114,6 +116,37 @@ try {
             await loadedAfter("webview.setTemplate", { name: b }), "b", 5);
         check("TC-03 switching back loads the files of the first template",
             await loadedAfter("webview.setTemplate", { name: a }), "a", 3);
+
+        const windowState = async () => {
+            const min = await invoke("window.getMinSize", {});
+            const max = await invoke("window.getMaxSize", {});
+            return {
+                min: [min.width, min.height],
+                max: [max.width, max.height],
+                resizable: (await invoke("window.isResizable", {})).resizable,
+                cursorHidden: (await invoke("cursor.isHidden", {})).hidden,
+            };
+        };
+        const same = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
+        const defaults = await windowState();
+        await invoke("window.setMinSize", { width: 480, height: 360 });
+        await invoke("window.setMaxSize", { width: 3000, height: 2000 });
+        await invoke("window.setResizable", { resizable: false });
+        await invoke("cursor.setHidden", { hidden: true });
+        const limited = await windowState();
+        recorder.assertCase("TC-05 the page changes the window state",
+            limited.cursorHidden && !limited.resizable && !same(limited.min, defaults.min), limited, defaults);
+        await loadedAfter("window.reload", {});
+        const reloaded = await windowState();
+        recorder.assertCase("TC-06 a reload shows the cursor and keeps the size limits",
+            same(reloaded, { ...limited, cursorHidden: false }), reloaded, limited);
+        await invoke("cursor.setHidden", { hidden: true });
+        await loadedAfter("webview.setTemplate", { name: b });
+        const switched = await windowState();
+        recorder.assertCase("TC-07 another template starts with the default window state",
+            same(switched, defaults), switched, defaults);
+        await loadedAfter("webview.setTemplate", { name: a });
+
         writeTemplate(templatesDirectory, a, "updated", 7);
         check("TC-04 window.reload loads files replaced in place",
             await loadedAfter("window.reload", {}), "updated", 7);

@@ -104,6 +104,20 @@ void WebViewHost::RegisterMessageHandler() {
         artwork_request::TokenKind::NavigationStarting,
         SUCCEEDED(navigationStartingHr));
 
+    // 处理函数随 webview_ 释放；宿主先析构时经 alive 退出
+    EventRegistrationToken contentLoadingToken{};
+    webview_->add_ContentLoading(
+        Callback<ICoreWebView2ContentLoadingEventHandler>(
+            [this, state = suspendState_](ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*) -> HRESULT {
+                if (!state->alive.load(std::memory_order_acquire)) return S_OK;
+                SetCursorHidden(false);
+                if (documentReplacedCallback_) documentReplacedCallback_();
+                return S_OK;
+            }
+        ).Get(),
+        &contentLoadingToken
+    );
+
     const HRESULT navigationCompletedHr = webview_->add_NavigationCompleted(
         Callback<ICoreWebView2NavigationCompletedEventHandler>(
             [this](ICoreWebView2* /*sender*/, ICoreWebView2NavigationCompletedEventArgs* args) {

@@ -94,7 +94,12 @@ bool WebViewPanel::InitializeWebView(HWND hwnd, WebViewPanelMode mode) {
         PathSecurity::Instance().RevokeGrants(hwnd_);
         // 子窗口的内容属于旧文档，随它一起关闭
         PopupWindow::CloseChildWindowsOf(hwnd_);
-        OnTopLevelNavigationStarting();
+    });
+
+    webView_->SetDocumentReplacedCallback([this, myGeneration, weakAlive]() {
+        if (weakAlive.expired()) return;
+        if (myGeneration != webViewGeneration_) return;
+        OnTopLevelDocumentReplaced();
     });
 
     webView_->SetContentOnly(HostsOpenerContent());
@@ -181,6 +186,7 @@ void WebViewPanel::DestroyWebView() {
         webView_->SetMessageHandler({});
         webView_->SetNavigationCompletedCallback({});
         webView_->SetNavigationStartingCallback({});
+        webView_->SetDocumentReplacedCallback({});
         webView_->SetFocusChangedCallback({});
         webView_->SetProcessFailedCallback({});
         webView_->SetNewWindowRequestedHandler({});

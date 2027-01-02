@@ -1125,7 +1125,7 @@ await fb2k.invoke('window.setAlwaysOnTop', { enabled: true });
 ### window.setAspectRatio
 
 <!-- api-schema:begin window.setAspectRatio -->
-Keep a window's client area at a width-to-height ratio while the user resizes it by the frame or through `window.startResize`; `0` removes the lock. The minimum and maximum size take precedence over the ratio. Setting the ratio leaves the current size as it is, and programmatic resizing, maximizing, snapping and fullscreen ignore it. Fails in panel mode without `windowId`, and with `INVALID_PARAMS` when the ratio is negative.
+Keep a window's client area at a width-to-height ratio while the user resizes it by the frame or through `window.startResize`; `0` removes the lock. The minimum and maximum size take precedence over the ratio. Setting the ratio leaves the current size as it is, and programmatic resizing, maximizing, snapping and fullscreen ignore it. The main window drops the lock when it switches to another template; reloading the same template keeps it. Fails in panel mode without `windowId`, and with `INVALID_PARAMS` when the ratio is negative.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1385,7 +1385,7 @@ await fb2k.invoke('window.setDevServerConfig', {
 ### window.setDragRegions
 
 <!-- api-schema:begin window.setDragRegions -->
-Set draggable rectangles for the calling window (main window or popup), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio` (window DPI, text scaling, and zoom). Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
+Set draggable rectangles for the calling window (main window or popup), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio` (window DPI, text scaling, and zoom). Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. They are removed when the window loads a new page or reloads. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1500,7 +1500,7 @@ window.addEventListener('resize', report);
 ### window.setMaxSize
 
 <!-- api-schema:begin window.setMaxSize -->
-Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px (`0` exactly). A window larger than the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. Fails in panel mode without `windowId`.
+Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px (`0` exactly). A window larger than the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. The main window drops the bound when it switches to another template; reloading the same template keeps it. Fails in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1582,7 +1582,7 @@ await fb2k.invoke('window.setMicaEffect', { enabled: true });
 ### window.setMinSize
 
 <!-- api-schema:begin window.setMinSize -->
-Set a window's minimum size; fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px. A window smaller than the new minimum grows at once, unless it is maximized, fullscreen or minimized (a minimized window grows when restored). Fails in panel mode without `windowId`.
+Set a window's minimum size; fractions are dropped. The host keeps it in DIPs of the target window, so it reads back within 1 px. A window smaller than the new minimum grows at once, unless it is maximized, fullscreen or minimized (a minimized window grows when restored). The main window returns to its default minimum when it switches to another template; reloading the same template keeps the value. Fails in panel mode without `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1608,7 +1608,7 @@ await fb2k.invoke('window.setMinSize', { width: 480, height: 320 });
 ### window.setNoDragRegions
 
 <!-- api-schema:begin window.setNoDragRegions -->
-Set non-draggable exclusion rectangles (such as buttons inside a drag area), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio`. Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
+Set non-draggable exclusion rectangles (such as buttons inside a drag area), replacing earlier ones. Rectangles use page CSS pixels and are scaled by `devicePixelRatio`. Update these rectangles whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored. They are removed when the window loads a new page or reloads. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1705,7 +1705,7 @@ await fb2k.invoke('window.setPosition', { x: 100, y: 100 });
 ### window.setResizable
 
 <!-- api-schema:begin window.setResizable -->
-Set whether the user can resize a window by its frame. Setting the value the window already has succeeds. Fails in panel mode without `windowId`, and with `OPERATION_FAILED` when Windows refuses the new style; that failure carries `windowId`.
+Set whether the user can resize a window by its frame. Setting the value the window already has succeeds. The main window becomes resizable again when it switches to another template; reloading the same template keeps the value. Fails in panel mode without `windowId`, and with `OPERATION_FAILED` when Windows refuses the new style; that failure carries `windowId`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

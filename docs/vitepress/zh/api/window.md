@@ -374,7 +374,7 @@ titlebar.addEventListener('mousedown', async () => {
 ## window.setDragRegions
 
 <!-- api-schema:begin window.setDragRegions -->
-设置调用方窗口（主窗口或 popup）的可拖动矩形，替换已有区域。矩形使用页面 CSS 像素，由宿主按 `devicePixelRatio`（综合窗口 DPI、文本缩放与页面缩放）换算为物理像素。`devicePixelRatio` 变化时须重新设置。忽略宽高不为正的矩形。在面板模式下失败；调用方非主窗口且非 popup 时以 `NOT_FOUND` 失败。
+设置调用方窗口（主窗口或 popup）的可拖动矩形，替换已有区域。矩形使用页面 CSS 像素，由宿主按 `devicePixelRatio`（综合窗口 DPI、文本缩放与页面缩放）换算为物理像素。`devicePixelRatio` 变化时须重新设置。忽略宽高不为正的矩形。窗口加载新页面或重新加载时自动清除。在面板模式下失败；调用方非主窗口且非 popup 时以 `NOT_FOUND` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1410,7 +1410,7 @@ await fb2k.invoke('window.setAlwaysOnTop', { enabled: true });
 ### window.setAspectRatio
 
 <!-- api-schema:begin window.setAspectRatio -->
-用户拖动边框或经 `window.startResize` 调整窗口大小时，让客户区保持给定的宽高比；`0` 取消锁定。最小、最大尺寸优先于宽高比。设置时窗口当前的大小不变；程序改尺寸、最大化、贴靠与全屏不受宽高比约束。面板模式下不传 `windowId` 时失败；比例为负数时以 `INVALID_PARAMS` 失败。
+用户拖动边框或经 `window.startResize` 调整窗口大小时，让客户区保持给定的宽高比；`0` 取消锁定。最小、最大尺寸优先于宽高比。设置时窗口当前的大小不变；程序改尺寸、最大化、贴靠与全屏不受宽高比约束。主窗口换用其他模板时取消锁定，重新加载同一模板时保留。面板模式下不传 `windowId` 时失败；比例为负数时以 `INVALID_PARAMS` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1678,7 +1678,7 @@ window.addEventListener('resize', report);
 ### window.setMaxSize
 
 <!-- api-schema:begin window.setMaxSize -->
-设置窗口的最大尺寸；`0` 表示不设上限，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px（`0` 读回仍是 `0`）。窗口比新的上限大时立即缩小；最大化、全屏、最小化时不动。面板模式下不传 `windowId` 时失败。
+设置窗口的最大尺寸；`0` 表示不设上限，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px（`0` 读回仍是 `0`）。窗口比新的上限大时立即缩小；最大化、全屏、最小化时不动。主窗口换用其他模板时取消上限，重新加载同一模板时保留。面板模式下不传 `windowId` 时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1763,7 +1763,7 @@ await fb2k.invoke('window.setMicaEffect', { enabled: true });
 ### window.setMinSize
 
 <!-- api-schema:begin window.setMinSize -->
-设置窗口的最小尺寸，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px。窗口比新的下限小时立即长大；最大化、全屏时不动，最小化的窗口在还原时再长大。面板模式下不传 `windowId` 时失败。
+设置窗口的最小尺寸，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px。窗口比新的下限小时立即长大；最大化、全屏时不动，最小化的窗口在还原时再长大。主窗口换用其他模板时恢复默认的最小尺寸，重新加载同一模板时保留。面板模式下不传 `windowId` 时失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1790,7 +1790,7 @@ await fb2k.invoke('window.setMinSize', { width: 480, height: 320 });
 ### window.setNoDragRegions
 
 <!-- api-schema:begin window.setNoDragRegions -->
-设置不可拖动的排除矩形（如拖拽区内部的按钮），替换已有区域。矩形使用页面 CSS 像素，由宿主按 `devicePixelRatio` 换算。`devicePixelRatio` 变化时须重新设置。忽略宽高不为正的矩形。在面板模式下失败；调用方非主窗口且非 popup 时以 `NOT_FOUND` 失败。
+设置不可拖动的排除矩形（如拖拽区内部的按钮），替换已有区域。矩形使用页面 CSS 像素，由宿主按 `devicePixelRatio` 换算。`devicePixelRatio` 变化时须重新设置。忽略宽高不为正的矩形。窗口加载新页面或重新加载时自动清除。在面板模式下失败；调用方非主窗口且非 popup 时以 `NOT_FOUND` 失败。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1841,7 +1841,7 @@ await fb2k.invoke('window.setPosition', { x: 100, y: 100 });
 ### window.setResizable
 
 <!-- api-schema:begin window.setResizable -->
-设置用户能否拖动边框调整窗口大小。设为窗口已有的值照常成功。面板模式下不传 `windowId` 时失败；Windows 拒绝新样式时以 `OPERATION_FAILED` 失败，失败里带 `windowId`。
+设置用户能否拖动边框调整窗口大小。设为窗口已有的值照常成功。主窗口换用其他模板时恢复为可调整，重新加载同一模板时保留。面板模式下不传 `windowId` 时失败；Windows 拒绝新样式时以 `OPERATION_FAILED` 失败，失败里带 `windowId`。
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

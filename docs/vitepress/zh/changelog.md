@@ -47,6 +47,9 @@
 #### 元数据
 - **曲目行包含 `metadata.setBrowseInfo` 设置的字段**：播放、播放列表、队列与选择的方法和事件返回的曲目行，以及 `metadb:changed` 里的标题，在文件标签缺少某个字段时使用它们，与 foobar2000 自己的视图一致。此前没有标签的流在这些行里标题为空。foobar2000 从网络播放列表文件读到的标题同样包含在内。`library.*` 方法与 `metadata.read` 仍然只返回文件自身的标签。
 
+#### 窗口
+- **切换模板时，主窗口恢复默认的尺寸限制。** [`window.setMinSize`](./api/window.md#window-setminsize)、`setMaxSize`、`setAspectRatio` 和 `setResizable` 的设置只在同一模板内保留，包括重新加载。此前，上一个主题的限制会留给新主题。
+
 ### 修复
 
 #### 媒体库
@@ -83,6 +86,9 @@
 #### 窗口
 - foobar2000 启动后或主窗口从最小化恢复后，无需先点击页面，键盘输入和主题快捷键即可生效。此前 WebView2 启动较慢时，或窗口从最小化恢复后，页面可能收不到按键。感谢 [@digitalfrost84](https://github.com/digitalfrost84) 的修复。
 - 主题用 [`window.focus`](./api/window.md#window-focus) 把主窗口从托盘恢复后，再次隐藏时页面会照常进入后台。此前页面仍按可见状态运行，继续占用处理器和显卡。
+- 切换主题后，标题栏上的菜单等按钮可以正常点击。此前，上一个主题用 [`window.setDragRegions`](./api/window.md#window-setdragregions) 设置的拖动区会留到新页面，点击按钮变成拖动窗口，重新加载也不能恢复。popup 重新加载后同样不再沿用旧的拖动区。
+- 主题用 [`cursor.setHidden`](./api/cursor.md#cursor-sethidden) 隐藏鼠标指针后，切换主题或重新加载页面会恢复显示。
+- 导航中途取消、页面保持不变时，用 [`window.setMaximizeButtonRegion`](./api/window.md#window-setmaximizebuttonregion) 登记的最大化按钮仍能弹出贴靠布局。
 
 #### SDK 与组件
 - 在线曲目起播等待或缓冲时，[`PlaybackClock`](./sdk/player.md#playbackclock) 会停在宿主报告的位置，进度条和逐词歌词不再反复回跳。[`MediaElementFollower`](./sdk/media.md#跟随播放) 会让视频停在当前帧，待音频恢复播放后自动跟随。

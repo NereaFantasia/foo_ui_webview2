@@ -124,6 +124,8 @@ public:
         std::string templateName;
         // kind 为 DevServer 或 Url 时：提交导航的地址
         std::wstring url;
+
+        bool operator==(const FrontendOrigin&) const = default;
     };
     const FrontendOrigin& GetFrontendOrigin() const { return frontendOrigin_; }
 
@@ -149,10 +151,10 @@ protected:
     virtual void OnNavigationCompleted(bool success);
 
     /**
-     * 页面开始顶层导航（含重载），旧文档即将离开时在 UI 线程调用。同文档导航
-     * （锚点、history.pushState）不触发。子类用它丢掉只属于旧页面的登记。
+     * 新文档取代当前顶层页面（含重载）时在 UI 线程调用，时机见 WebViewHost::SetDocumentReplacedCallback。
+     * 子类用它丢掉只属于旧页面的登记。
      */
-    virtual void OnTopLevelNavigationStarting() {}
+    virtual void OnTopLevelDocumentReplaced() {}
     
     /**
      * 页面 ready handshake 信号（Standalone 窗口重写用于启动可见性收敛）

@@ -125,6 +125,11 @@ public:
     using NavigationStartingCallback = std::function<void()>;
     void SetNavigationStartingCallback(NavigationStartingCallback callback);
 
+    // 新文档取代当前顶层页面（含重载）时在 UI 线程调用，此时新文档的脚本尚未运行。
+    // 中途取消的导航（如应答 204）保留当前页面，不触发；同文档导航与 iframe 导航也不触发
+    using DocumentReplacedCallback = std::function<void()>;
+    void SetDocumentReplacedCallback(DocumentReplacedCallback callback);
+
     // WebView2 进程崩溃回调（Visual Hosting 模式下进程崩溃只剩空窗口的诊断/恢复入口）
     // recovered=true 表示 WebViewHost 已自行尝试恢复（如渲染进程崩溃后 Reload）；
     // recovered=false 表示宿主进程级失效，需要上层重建窗口/WebView。
@@ -489,6 +494,7 @@ private:
     void RecordInitFailure(const char* event, const char* stage, HRESULT hr);
     UINT64 latestNavigationId_ = 0;  // 最近一次 NavigationStarting 的导航 ID
     NavigationStartingCallback navigationStartingCallback_;
+    DocumentReplacedCallback documentReplacedCallback_;
     ProcessFailedCallback processFailedCallback_;
     EventRegistrationToken gotFocusToken_ = {};
     EventRegistrationToken lostFocusToken_ = {};

@@ -47,6 +47,9 @@
 #### Metadata
 - **Track rows include the fields set by `metadata.setBrowseInfo`**: rows returned by playback, playlist, queue and selection methods and events, and the titles in `metadb:changed`, use them for fields the file's tags leave empty, as foobar2000's own views do. Before, a stream without tags had an empty title in these rows. Titles that foobar2000 takes from internet playlists are included as well. `library.*` methods and `metadata.read` still report the files' own tags only.
 
+#### Windows
+- **The main window returns to its default size limits when you switch templates.** Values from [`window.setMinSize`](./api/window.md#window-setminsize), `setMaxSize`, `setAspectRatio` and `setResizable` now last only within one template, including reloads. Before, the limits of the previous theme carried over to the new one.
+
 ### Fixed
 
 #### Media library
@@ -83,6 +86,9 @@
 #### Windows
 - Keyboard input and theme shortcuts now work right after foobar2000 starts or the main window is restored from minimized, without clicking the page first. Before, the page could miss key presses when WebView2 was slow to start or after such a restore. Thanks to [@digitalfrost84](https://github.com/digitalfrost84) for the fix.
 - After a theme restores the main window from the tray with [`window.focus`](./api/window.md#window-focus), the page now goes to the background the next time the window is hidden. Before, it kept running as if visible and kept using the CPU and GPU.
+- Title bar buttons such as the menu now respond to clicks after you switch themes. Before, drag areas that the previous theme set with [`window.setDragRegions`](./api/window.md#window-setdragregions) stayed on the new page, so clicking a button dragged the window, even after a reload. A popup no longer keeps its old drag areas after a reload either.
+- The mouse pointer shows again when you switch themes or reload the page after a theme hid it with [`cursor.setHidden`](./api/cursor.md#cursor-sethidden).
+- When a navigation is canceled and the page stays, the maximize button set with [`window.setMaximizeButtonRegion`](./api/window.md#window-setmaximizebuttonregion) still shows Snap layouts.
 
 #### SDK and components
 - While an online track is loading or buffering, [`PlaybackClock`](./sdk/player.md#playbackclock) holds the reported position so progress bars and word-timed lyrics no longer jump back repeatedly. [`MediaElementFollower`](./sdk/media.md#following-playback) holds the current video frame and resumes when playback advances.

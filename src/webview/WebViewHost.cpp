@@ -288,6 +288,10 @@ void WebViewHost::SetNavigationStartingCallback(NavigationStartingCallback callb
     navigationStartingCallback_ = std::move(callback);
 }
 
+void WebViewHost::SetDocumentReplacedCallback(DocumentReplacedCallback callback) {
+    documentReplacedCallback_ = std::move(callback);
+}
+
 void WebViewHost::SetProcessFailedCallback(ProcessFailedCallback callback) {
     processFailedCallback_ = std::move(callback);
 }

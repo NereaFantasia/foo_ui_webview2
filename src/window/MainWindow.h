@@ -192,7 +192,7 @@ protected:
     // ========== 重写基类虚函数 ==========
     void OnWebViewReady() override;
     void OnNavigationCompleted(bool success) override;
-    void OnTopLevelNavigationStarting() override;
+    void OnTopLevelDocumentReplaced() override;
     void OnWindowReadySignal(const std::string& source) override;
     void OnVisualReadySignal(const std::string& source) override;
     void OnSetFocus() override;
@@ -384,6 +384,13 @@ private:
     int minHeightDip_ = kDefaultMinHeightPhysical;
     int maxWidthDip_ = 0;   // 0 表示无限制
     int maxHeightDip_ = 0;  // 0 表示无限制
+
+    // 页面没有设置时的最小尺寸（DIP），由 SeedDefaultConstraintsFromInitialDpi 写入
+    int defaultMinWidthDip_ = kDefaultMinWidthPhysical;
+    int defaultMinHeightDip_ = kDefaultMinHeightPhysical;
+    // 现有尺寸限制所属的页面来源。新文档的来源与它不同时恢复默认限制，重载同一来源时保留
+    FrontendOrigin sizeConstraintsOrigin_;
+    void ResetSizeConstraints();
 
     // 最小化期间收到的约束变更被推迟到恢复后执行。
     // 对 iconic 窗口调 SetWindowPos 会改写还原态几何，故不能就地校正。

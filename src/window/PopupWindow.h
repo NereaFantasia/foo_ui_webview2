@@ -263,6 +263,7 @@ protected:
     void OnWebViewInitFailed() override;
     void OnWebViewReady() override;
     void OnNavigationCompleted(bool success) override;
+    void OnTopLevelDocumentReplaced() override;
     void OnWindowReadySignal(const std::string& source) override;
     bool LoadFallbackFrontendPage() override;
 

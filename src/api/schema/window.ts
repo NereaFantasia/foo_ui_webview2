@@ -132,9 +132,10 @@ export interface Api {
   /**
    * Set a window's minimum size; fractions are dropped. The host keeps it in DIPs of the target
    * window, so it reads back within 1 px. A window smaller than the new minimum grows at once,
-   * unless it is maximized, fullscreen or minimized (a minimized window grows when restored). Fails
-   * in panel mode without `windowId`.
-   * @zh 设置窗口的最小尺寸，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px。窗口比新的下限小时立即长大；最大化、全屏时不动，最小化的窗口在还原时再长大。面板模式下不传 `windowId` 时失败。
+   * unless it is maximized, fullscreen or minimized (a minimized window grows when restored). The
+   * main window returns to its default minimum when it switches to another template; reloading the
+   * same template keeps the value. Fails in panel mode without `windowId`.
+   * @zh 设置窗口的最小尺寸，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px。窗口比新的下限小时立即长大；最大化、全屏时不动，最小化的窗口在还原时再长大。主窗口换用其他模板时恢复默认的最小尺寸，重新加载同一模板时保留。面板模式下不传 `windowId` 时失败。
    */
   setMinSize(params: SetMinSizeParams): SetMinSizeResult;
 
@@ -148,9 +149,10 @@ export interface Api {
   /**
    * Set a window's maximum size; `0` removes the bound and fractions are dropped. The host keeps it
    * in DIPs of the target window, so it reads back within 1 px (`0` exactly). A window larger than
-   * the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. Fails in
-   * panel mode without `windowId`.
-   * @zh 设置窗口的最大尺寸；`0` 表示不设上限，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px（`0` 读回仍是 `0`）。窗口比新的上限大时立即缩小；最大化、全屏、最小化时不动。面板模式下不传 `windowId` 时失败。
+   * the new maximum shrinks at once, unless it is maximized, fullscreen or minimized. The main
+   * window drops the bound when it switches to another template; reloading the same template keeps
+   * it. Fails in panel mode without `windowId`.
+   * @zh 设置窗口的最大尺寸；`0` 表示不设上限，小数部分舍去。宿主按目标窗口的 DIP 保存，所以读回时可能差 1 px（`0` 读回仍是 `0`）。窗口比新的上限大时立即缩小；最大化、全屏、最小化时不动。主窗口换用其他模板时取消上限，重新加载同一模板时保留。面板模式下不传 `windowId` 时失败。
    */
   setMaxSize(params: SetMaxSizeParams): SetMaxSizeResult;
 
@@ -164,17 +166,19 @@ export interface Api {
    * Keep a window's client area at a width-to-height ratio while the user resizes it by the frame
    * or through `window.startResize`; `0` removes the lock. The minimum and maximum size take
    * precedence over the ratio. Setting the ratio leaves the current size as it is, and programmatic
-   * resizing, maximizing, snapping and fullscreen ignore it. Fails in panel mode without
+   * resizing, maximizing, snapping and fullscreen ignore it. The main window drops the lock when it
+   * switches to another template; reloading the same template keeps it. Fails in panel mode without
    * `windowId`, and with `INVALID_PARAMS` when the ratio is negative.
-   * @zh 用户拖动边框或经 `window.startResize` 调整窗口大小时，让客户区保持给定的宽高比；`0` 取消锁定。最小、最大尺寸优先于宽高比。设置时窗口当前的大小不变；程序改尺寸、最大化、贴靠与全屏不受宽高比约束。面板模式下不传 `windowId` 时失败；比例为负数时以 `INVALID_PARAMS` 失败。
+   * @zh 用户拖动边框或经 `window.startResize` 调整窗口大小时，让客户区保持给定的宽高比；`0` 取消锁定。最小、最大尺寸优先于宽高比。设置时窗口当前的大小不变；程序改尺寸、最大化、贴靠与全屏不受宽高比约束。主窗口换用其他模板时取消锁定，重新加载同一模板时保留。面板模式下不传 `windowId` 时失败；比例为负数时以 `INVALID_PARAMS` 失败。
    */
   setAspectRatio(params: SetAspectRatioParams): SetAspectRatioResult;
 
   /**
    * Set whether the user can resize a window by its frame. Setting the value the window already has
-   * succeeds. Fails in panel mode without `windowId`, and with `OPERATION_FAILED` when Windows
-   * refuses the new style; that failure carries `windowId`.
-   * @zh 设置用户能否拖动边框调整窗口大小。设为窗口已有的值照常成功。面板模式下不传 `windowId` 时失败；Windows 拒绝新样式时以 `OPERATION_FAILED` 失败，失败里带 `windowId`。
+   * succeeds. The main window becomes resizable again when it switches to another template;
+   * reloading the same template keeps the value. Fails in panel mode without `windowId`, and with
+   * `OPERATION_FAILED` when Windows refuses the new style; that failure carries `windowId`.
+   * @zh 设置用户能否拖动边框调整窗口大小。设为窗口已有的值照常成功。主窗口换用其他模板时恢复为可调整，重新加载同一模板时保留。面板模式下不传 `windowId` 时失败；Windows 拒绝新样式时以 `OPERATION_FAILED` 失败，失败里带 `windowId`。
    */
   setResizable(params: SetResizableParams): SetResizableResult;
 
@@ -325,9 +329,10 @@ export interface Api {
    * Set draggable rectangles for the calling window (main window or popup), replacing earlier ones.
    * Rectangles use page CSS pixels and are scaled by `devicePixelRatio` (window DPI, text scaling,
    * and zoom). Update these rectangles whenever `devicePixelRatio` changes. Rectangles without
-   * positive width and height are ignored. Fails in panel mode, or with `NOT_FOUND` if the caller
-   * is neither the main window nor a popup.
-   * @zh 设置调用方窗口（主窗口或 popup）的可拖动矩形，替换已有区域。矩形使用页面 CSS 像素，由宿主按 `devicePixelRatio`（综合窗口 DPI、文本缩放与页面缩放）换算为物理像素。`devicePixelRatio` 变化时须重新设置。忽略宽高不为正的矩形。在面板模式下失败；调用方非主窗口且非 popup 时以 `NOT_FOUND` 失败。
+   * positive width and height are ignored. They are removed when the window loads a new page or
+   * reloads. Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor
+   * a popup.
+   * @zh 设置调用方窗口（主窗口或 popup）的可拖动矩形，替换已有区域。矩形使用页面 CSS 像素，由宿主按 `devicePixelRatio`（综合窗口 DPI、文本缩放与页面缩放）换算为物理像素。`devicePixelRatio` 变化时须重新设置。忽略宽高不为正的矩形。窗口加载新页面或重新加载时自动清除。在面板模式下失败；调用方非主窗口且非 popup 时以 `NOT_FOUND` 失败。
    */
   setDragRegions(params: SetDragRegionsParams): SetDragRegionsResult;
 
@@ -342,8 +347,9 @@ export interface Api {
    * Set non-draggable exclusion rectangles (such as buttons inside a drag area), replacing earlier ones.
    * Rectangles use page CSS pixels and are scaled by `devicePixelRatio`. Update these rectangles
    * whenever `devicePixelRatio` changes. Rectangles without positive width and height are ignored.
-   * Fails in panel mode, or with `NOT_FOUND` if the caller is neither the main window nor a popup.
-   * @zh 设置不可拖动的排除矩形（如拖拽区内部的按钮），替换已有区域。矩形使用页面 CSS 像素，由宿主按 `devicePixelRatio` 换算。`devicePixelRatio` 变化时须重新设置。忽略宽高不为正的矩形。在面板模式下失败；调用方非主窗口且非 popup 时以 `NOT_FOUND` 失败。
+   * They are removed when the window loads a new page or reloads. Fails in panel mode, or with
+   * `NOT_FOUND` if the caller is neither the main window nor a popup.
+   * @zh 设置不可拖动的排除矩形（如拖拽区内部的按钮），替换已有区域。矩形使用页面 CSS 像素，由宿主按 `devicePixelRatio` 换算。`devicePixelRatio` 变化时须重新设置。忽略宽高不为正的矩形。窗口加载新页面或重新加载时自动清除。在面板模式下失败；调用方非主窗口且非 popup 时以 `NOT_FOUND` 失败。
    */
   setNoDragRegions(params: SetNoDragRegionsParams): SetNoDragRegionsResult;
 

@@ -230,6 +230,12 @@ void PopupWindow::ClearNoDragRegions() {
     noDragRegions_.clear();
 }
 
+// 理由同 MainWindow。穿透热区不在此清除：它可由其他窗口按 windowId 设置，本窗口重载后仍然有效
+void PopupWindow::OnTopLevelDocumentReplaced() {
+    ClearDragRegions();
+    ClearNoDragRegions();
+}
+
 bool PopupWindow::SetContentRegionRects(const std::vector<RECT>& rects) {
     if (!hwnd_ || !IsWindow(hwnd_)) return false;
     if (rects.empty()) return ClearContentRegion();
