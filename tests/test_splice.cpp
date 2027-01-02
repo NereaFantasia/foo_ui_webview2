@@ -248,6 +248,81 @@ TEST(Splice, EveryMixedFrameLeavesBeforeTheReturnAtAnyPairOfRates) {
     }
 }
 
+// 按 SpliceDsp 的步骤走完一次过渡，返回各块的帧数。负数表示块内是 B 的采样率
+std::vector<Frame> OutputBlocks(unsigned rate, unsigned next, Frame block, Frame rest, Frame mark, Frame total,
+                                Frame enter, Frame missing, Frame& played) {
+    std::vector<Frame> blocks;
+    const Frame begin = enter - Rescale(total - mark, rate, next);
+    Frame segment = 0;
+    for (Frame start = 0; start < rest - missing; start += block) {
+        const auto input = std::min(block, rest - missing - start);
+        const auto count = FillChunk(Pace(mark - segment, rest - start, input), mark - segment, 0, input);
+        EXPECT_LE(count, input);
+        blocks.push_back(count);
+        segment += count;
+    }
+    if (segment < mark) {
+        const auto count = std::max(mark - segment, MinChunk);
+        blocks.push_back(count);
+        segment += count;
+    }
+    Frame start = 0;
+    for (; start + block <= enter; start += block) {
+        const auto remaining = total - segment;
+        const auto count = FillChunk(Pace(remaining, enter - start, block, begin - start), remaining, 0,
+                                     rate == next ? block : remaining);
+        blocks.push_back(count);
+        segment += count;
+    }
+    const Frame skip = enter - start;
+    if (rate == next) {
+        const auto count = std::min(total - segment, skip);
+        blocks.push_back(count + block - skip);
+        segment += count;
+    } else {
+        const auto back = std::clamp<Frame>(MinChunk - (block - skip), 0, skip);
+        blocks.push_back(total - segment - Rescale(back, next, rate));
+        segment += blocks.back();
+        blocks.push_back(-(block - skip + back));
+    }
+    played = segment;
+    return blocks;
+}
+
+TEST(Splice, NoOutputBlockIsTooShortForTheResampler) {
+    for (const auto& [rate, next] : {std::pair{44100u, 44100u}, {44100u, 48000u}, {48000u, 44100u}, {192000u, 44100u}}) {
+        for (const Frame block : {441, 1024, 1152, 4096}) {
+            for (const Frame rest : {2205, 44100, 156555, 2866500}) {
+                for (const Frame mark : {300, 1025, 2205}) {
+                    for (Frame shift = 0; shift < block; shift += shift < 8 || shift > block - 8 ? 1 : 97) {
+                        const Frame total = mark + 9000, enter = Rescale(9000, rate, next) + shift;
+                        for (const Frame missing : {0, 1, 2, 3}) {
+                            Frame played = 0;
+                            for (const auto frames : OutputBlocks(rate, next, block, rest, mark, total, enter, missing, played)) {
+                                ASSERT_TRUE(!frames || std::abs(frames) >= MinChunk)
+                                    << frames << ' ' << rate << ' ' << next << ' ' << block << ' ' << rest << ' ' << mark << ' ' << shift << ' ' << missing;
+                            }
+                            if (rate == next) ASSERT_EQ(played, total);
+                            else ASSERT_GE(played, total - Rescale(MinChunk, next, rate));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST(Splice, FillingAChunkNeverTakesMoreThanItMay) {
+    EXPECT_EQ(FillChunk(1, 5000, 0, 1024), 3);
+    EXPECT_EQ(FillChunk(0, 5000, 0, 1024), 0);
+    EXPECT_EQ(FillChunk(1, 5000, 1, 1023), 2);
+    EXPECT_EQ(FillChunk(1, 5000, 500, 524), 1);
+    EXPECT_EQ(FillChunk(1000, 1002, 0, 1024), 1002);
+    EXPECT_EQ(FillChunk(1024, 1025, 0, 1024), 1024);
+    EXPECT_EQ(FillChunk(1, 2, 0, 1024), 0);
+    EXPECT_EQ(FillChunk(2, 5000, 0, 2), 0);
+}
+
 TEST(Splice, NeitherSideNeedsMoreFramesThanTheInputChunkHolds) {
     for (const Frame block : {1, 15, 257, 441, 1024, 4096, 24000, 47104, 262144}) {
         for (const Frame length : {48000, 72000, 178913}) {

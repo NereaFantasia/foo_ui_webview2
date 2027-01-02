@@ -137,7 +137,9 @@ private:
         const Frame start = position_.FrameIndex();
         if (MayResume(phase, isB, matches, start, count, p.enter)) {
             const auto skip = std::max<Frame>(0, p.enter - start);
-            Replace(p, *chunk, 0, p.total - segment_, skip);
+            // 采样率不同时，B 的原声自成一块。剩得太短就少播片段末尾的几帧，那里已渐变成同一段原声
+            const auto back = p.nextRate == p.rate ? 0 : std::clamp<Frame>(MinChunk - (count - skip), 0, skip);
+            Replace(p, *chunk, 0, p.total - segment_ - Rescale(back, p.nextRate, p.rate), skip - back);
             p.phase = Phase::Draining;
             return true;
         }
@@ -160,8 +162,10 @@ private:
         auto& p = *read.plan;
         if (p.phase == Phase::From) {
             // 报告时长可能是估算值。切入后须在 A 的实际结尾播完换曲点之前的片段
-            Insert(p, p.samples.data() + 2 * segment_, p.mark - segment_);
-            segment_ = p.mark;
+            const Frame rest = p.mark - segment_;
+            const Frame count = rest ? std::max(rest, MinChunk) : 0;
+            Insert(p, p.samples.data() + 2 * segment_, count);
+            segment_ += count;
             p.phase = Phase::To;
             if (last || p.next == Successor::Original) {
                 Fade(p);
@@ -178,8 +182,11 @@ private:
 
     bool Advance(Plan& p, audio_chunk& chunk, Frame start, Frame consumed, Frame head = 0) {
         const bool from = p.phase == Phase::From;
-        const auto count = from ? Pace(p.mark - segment_, p.length - start, consumed)
-                                : Pace(p.total - segment_, p.enter - start, consumed, p.StartOfB() - start);
+        const Frame remaining = (from ? p.mark : p.total) - segment_;
+        const auto paced = from ? Pace(remaining, p.length - start, consumed)
+                                : Pace(remaining, p.enter - start, consumed, p.StartOfB() - start);
+        // 采样率不同时，片段另成块，不受原块大小限制
+        const auto count = FillChunk(paced, remaining, head, !from && p.nextRate != p.rate ? remaining : consumed);
         Replace(p, chunk, head, count, head + consumed);
         // 片段已播过 B 的开头时，整块可无输出，延迟仍按消耗的原声推进
         latency_ = from ? static_cast<double>(start + consumed - p.leave - segment_) / p.rate
@@ -207,7 +214,7 @@ private:
 
     void Insert(const Plan& p, const float* samples, Frame count) {
         while (count > 0) {
-            const auto frames = static_cast<size_t>(std::min<Frame>(4096, count));
+            const auto frames = static_cast<size_t>(count < 4096 + MinChunk ? count : 4096);
             auto* out = insert_chunk(frames * 2);
             out->set_data_32(samples, frames, audio_chunk::spec_t{p.rate, 2, config_});
             samples += 2 * frames;
@@ -216,7 +223,10 @@ private:
     }
 
     void Fade(Plan& p) {
-        Insert(p, p.fade.data(), static_cast<Frame>(p.fade.size() / 2));
+        // 换曲点之后的前几帧可能已随上一块输出
+        const auto frames = static_cast<Frame>(p.fade.size() / 2);
+        const auto played = std::clamp<Frame>(segment_ - p.mark, 0, frames);
+        Insert(p, p.fade.data() + 2 * played, frames - played);
         p.Finish(End::NextChanged);
     }
 

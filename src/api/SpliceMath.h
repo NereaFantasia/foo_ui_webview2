@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "api/PcmPack.h"
 #include "api/PlaybackApi.h"
 #include <algorithm>
 #include <atomic>
@@ -80,6 +81,19 @@ inline Frame Pace(Frame remainingOutput, Frame remainingInput, Frame consumed, F
     if (consumed >= remainingInput) return remainingOutput;
     return std::min(remainingOutput, static_cast<Frame>(std::ceil(
         static_cast<double>(remainingOutput) * static_cast<double>(consumed) / static_cast<double>(remainingInput))));
+}
+
+// 核心逐块转换采样率。有的重采样器会原样放行过短的块，核心收到未转换的采样率就停止播放
+constexpr Frame MinChunk = fb2k_pcm::kMinResamplerFrames;
+
+// 把 Pace 给出的帧数凑成足够长的一块：提前取用后面的片段，也不留下过短的余量。
+// kept 是块里保留的原声帧数，room 是最多可写入的帧数。凑不够时返回 0，留给后面的块
+inline Frame FillChunk(Frame count, Frame remaining, Frame kept, Frame room) {
+    if (kept + count == 0) return 0;
+    count = std::max(count, MinChunk - kept);
+    if (remaining - count < MinChunk) count = remaining;
+    count = std::min(count, room);
+    return kept + count < MinChunk ? 0 : count;
 }
 
 enum class Phase { Waiting, From, To, Draining, Closed };
